@@ -1,0 +1,16 @@
+# Build output
+/build/
+/out/
+
+# CMake user presets
+CMakeUserPresets.json
+
+# Editor / tooling
+.cache/
+.vscode/
+.idea/
+compile_commands.json
+
+# Runtime artifacts
+*.rdc
+pipeline_cache.bin
