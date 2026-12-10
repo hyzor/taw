@@ -31,8 +31,9 @@ bool cache_matches_device(std::span<const std::byte> data, VkPhysicalDevice phys
     std::memcpy(&header, data.data(), sizeof(header));
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(physical_device, &properties);
-    return header.headerSize >= sizeof(header) && header.headerVersion == VK_PIPELINE_CACHE_HEADER_VERSION_ONE &&
-           header.vendorID == properties.vendorID && header.deviceID == properties.deviceID &&
+    // The declared header must be at least version one's size and fit in the data actually read.
+    return header.headerSize >= sizeof(header) && header.headerSize <= data.size() &&
+           header.headerVersion == VK_PIPELINE_CACHE_HEADER_VERSION_ONE && header.vendorID == properties.vendorID && header.deviceID == properties.deviceID &&
            std::ranges::equal(header.pipelineCacheUUID, properties.pipelineCacheUUID);
 }
 
