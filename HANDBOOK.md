@@ -746,3 +746,26 @@ than ~15 minutes.
   compare and border color; `record_mesh_draws()` takes the shadow map (binding 3 of the lit set).
 - **Cost (780M, 1280×720, Debug, uncapped):** shadow pass 0.12 ms (~62k triangles); scene pass 0.339 → 0.385 ms
   for the 16 taps.
+
+### A-041 · 2026-12-10 · Bevelled pieces as sphere-swept convex prisms
+- **What:** `procgen::rounded_prism(profile, depth, radius, segments)` (`kiln/procgen/rounded_prism.hpp`) sweeps a
+  convex, counter-clockwise 2D profile along Z and rounds every edge and corner by `radius`: the Minkowski sum of the
+  prism shrunk by `radius` with a sphere. `bevelled_box()` (rectangle profile) and `ramp()` (quadrilateral profile,
+  turned a quarter turn about Y so it rises towards -Z) wrap it. Step 6 plan: PLAN.md "Design decisions for Step 6".
+- **Why one generator:** faces, edge cylinders and corner sphere patches all follow from one formula (surface point =
+  core point + radius × unit normal), so the box, the ramp and any later convex piece share the code and the tests.
+  The shape is exactly what Jolt simulates for a box or convex hull with that *convex radius* (Step 8), so render and
+  collision geometry agree.
+- **Mesh layout:** rings of columns around the shrunken outline, from the -Z pole to the +Z pole; a corner's arc has
+  ceil(segments × angle / 90°) steps, so no step turns more than 90° / segments. At the poles a corner's columns
+  collapse into one vertex and their quads into triangles (zero-area triangles are dropped); the caps are fans over
+  the pole outlines. Vertices are shared, so normals are continuous (flat on faces). The first column is repeated at
+  the end, so u (distance around the outline) doesn't wrap inside a triangle; v is the distance along the surface
+  between the caps. Per-face UVs would need split vertices, i.e. hard normals, which is what the bevel avoids; the
+  wood shader (Step 6.2) works from object-space position instead.
+- **Ramp lip:** rounding an acute edge pulls it back from the sharp tip by r (1 / sin(θ/2) − 1), ~6.7 r for a 15°
+  slope, so a sharp wedge would not meet the floor. The ramp keeps a vertical lip of `low_height` (≥ 2 r) at its low
+  end instead, matching a plank's thickness.
+- **Preconditions** (strictly convex CCW profile, radius small enough that no edge vanishes, depth ≥ 2 r) are
+  programmer errors and asserted; `segments` is clamped to 1..16.
+- **Cost:** a 1.5 cm-bevelled plank with 3 segments is 110 vertices / 204 triangles (a plain box: 24 / 12).
