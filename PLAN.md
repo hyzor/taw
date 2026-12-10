@@ -328,6 +328,17 @@ Concurrency group per PR cancels outdated runs.
 - **Done when:** the job is green; the planted-leak test from F-011 turns it red in CI.
 
 #### C.4 Branch protection · ⏳ planned
+- **Prerequisite: harden the CodeQL workflow** before its results can gate merges. Today one job runs the PR's own
+  build (CMake configure, compilers, any build-time code) with a token that has `security-events: write`, so build
+  code in a PR could upload or overwrite code-scanning results (raised by CodeRabbit on PR #11). Split it:
+  - `codeql-build` (`contents: read` only): builds dependencies, creates the CodeQL database while building Kiln
+    and Taw (`codeql database create` with the CodeQL CLI from the pinned bundle), and uploads the database as a
+    short-lived artifact.
+  - `codeql-analyze` (`security-events: write`, needs `codeql-build`): runs no repository code. It downloads the
+    database, runs `codeql database analyze` with the `security-and-quality` suite, and uploads the SARIF with
+    `github/codeql-action/upload-sarif` (pinned).
+  - **Done when:** both jobs are green on a PR, the build job's token has no write scopes (check the job's
+    "GITHUB_TOKEN Permissions" log section), and results still appear in code scanning.
 - Ask the user to make the CI checks required on `main` (GitHub settings; the user does this, agents don't change
   repository settings).
 - Update AGENTS.md (CI must be green before asking for a merge) and README (CI badge).
