@@ -652,10 +652,12 @@ than ~15 minutes.
 - **New engine types:** `ComputePipeline` (+ desc), `Sampler` (+ desc), `ImageView` (extra views of mips/layers),
   `ImageDesc::array_layers` and `::cube` (cube-compatible, default view CUBE), `full_mip_count()`.
   `UploadBatch::add_image` rejects layered images: its copy and transitions cover layer 0 only.
-- **Graphics queue supports compute:** compute work is recorded on the graphics queue, so `GpuContext` now picks
-  the first family with both graphics and compute (Vulkan guarantees one on a device with graphics) instead of
-  vk-bootstrap's first graphics family, and gets its queue directly (vk-bootstrap creates one queue per family by
-  default). Same family on all GPUs seen so far (CodeRabbit, PR #27).
+- **Graphics queue supports compute:** compute work is recorded on the graphics queue, so `GpuContext` picks the
+  first family with both graphics and compute instead of vk-bootstrap's first graphics family, and gets its queue
+  directly (vk-bootstrap creates one queue per family by default). Vulkan only guarantees such a family on some
+  device of the implementation, not on every one, so it is a device selection criterion: the most preferred of
+  vk-bootstrap's suitable devices (`select_devices()`) that has one. Same family on all GPUs seen so far
+  (CodeRabbit, PR #27).
 - **Size:** a power of two up to `maxImageDimensionCube`, checked before creation, so every mip is exactly half its
   parent and each blit is the documented 2×2 average (a size of 6 would blit 3 → 1 by point sampling).
 - **Timing:** the first barriers use ALL_COMMANDS as source stage so the generation waits for the start
