@@ -10,8 +10,10 @@
 //
 // begin_frame() waits for the frame-in-flight slot as late as possible (right before recording), and returns
 // nothing when there is nothing to draw into (minimized window, swapchain being recreated).
+// Pipelines are created at startup through a pipeline cache that is saved to disk at shutdown.
 
 #include "kiln/platform/window.hpp"
+#include "kiln/render/pipeline.hpp"
 #include "kiln/render/swapchain.hpp"
 #include "kiln/render/vulkan.hpp"
 
@@ -20,6 +22,7 @@
 #include <array>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -33,6 +36,7 @@ class GpuContext;
 
 struct RendererDesc {
     PresentMode present_mode = PresentMode::Mailbox;
+    std::filesystem::path pipeline_cache_path; // empty: the pipeline cache isn't loaded or saved
 };
 
 struct Frame {
@@ -57,7 +61,7 @@ public:
     [[nodiscard]] std::optional<Frame> begin_frame();
     void end_frame(const Frame& frame);
 
-    // Clears the frame's swapchain image with a dynamic-rendering pass.
+    // Fills the frame's swapchain image with `color` (placeholder tonemap pipeline: a fullscreen triangle).
     void clear(const Frame& frame, const glm::vec4& color) const noexcept;
 
     // GPU time of the most recently completed frame, in seconds (from timestamp queries). Each measurement is
@@ -82,6 +86,7 @@ private:
     Renderer(GpuContext& gpu, Window& window, Swapchain swapchain) noexcept;
 
     [[nodiscard]] std::expected<void, std::string> create_frame_slots();
+    [[nodiscard]] std::expected<void, std::string> create_pipelines();
     [[nodiscard]] std::expected<void, std::string> create_present_semaphores();
     void destroy_present_semaphores() noexcept;
     void read_timestamps(FrameSlot& slot) noexcept;
@@ -91,6 +96,9 @@ private:
     GpuContext& gpu_;
     Window& window_;
     Swapchain swapchain_;
+    PipelineCache pipeline_cache_;
+    GraphicsPipeline tonemap_;        // created for tonemap_format_
+    VkFormat tonemap_format_ = VK_FORMAT_UNDEFINED;
     std::array<FrameSlot, kFramesInFlight> slots_{};
     // One per swapchain image: presentation may still be reading a semaphore after its frame slot is reused.
     std::vector<VkSemaphore> render_finished_;

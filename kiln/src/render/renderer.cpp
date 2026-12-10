@@ -5,6 +5,7 @@
 #include "kiln/render/gpu_context.hpp"
 
 #include <limits>
+#include <span>
 #include <utility>
 
 namespace kiln {
@@ -45,9 +46,18 @@ std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create(GpuContex
         return std::unexpected(std::move(swapchain.error()));
     }
 
+    auto cache = PipelineCache::create(gpu, desc.pipeline_cache_path);
+    if (!cache) {
+        return std::unexpected(std::move(cache.error()));
+    }
+
     std::unique_ptr<Renderer> renderer{new Renderer(gpu, window, std::move(*swapchain))};
+    renderer->pipeline_cache_ = std::move(*cache);
     if (auto slots = renderer->create_frame_slots(); !slots) {
         return std::unexpected(std::move(slots.error()));
+    }
+    if (auto pipelines = renderer->create_pipelines(); !pipelines) {
+        return std::unexpected(std::move(pipelines.error()));
     }
     if (auto semaphores = renderer->create_present_semaphores(); !semaphores) {
         return std::unexpected(std::move(semaphores.error()));
@@ -67,6 +77,9 @@ Renderer::~Renderer()
 {
     const VkDevice device = gpu_.device();
     vkDeviceWaitIdle(device);
+    if (auto saved = pipeline_cache_.save(); !saved) {
+        log::warn("Pipeline cache not saved: {}", saved.error());
+    }
     destroy_present_semaphores();
     for (FrameSlot& slot : slots_) {
         vkDestroyQueryPool(device, slot.timestamps, nullptr);
@@ -126,6 +139,33 @@ std::expected<void, std::string> Renderer::create_frame_slots()
     return {};
 }
 
+std::expected<void, std::string> Renderer::create_pipelines()
+{
+    KILN_PROFILE_ZONE();
+    auto vertex = ShaderModule::load(gpu_, "fullscreen.vert");
+    if (!vertex) {
+        return std::unexpected(std::move(vertex.error()));
+    }
+    auto fragment = ShaderModule::load(gpu_, "tonemap.frag");
+    if (!fragment) {
+        return std::unexpected(std::move(fragment.error()));
+    }
+    const VkFormat format = swapchain_.format();
+    auto tonemap = GraphicsPipeline::create(gpu_, pipeline_cache_,
+                                            {.vertex = vertex->handle(),
+                                             .fragment = fragment->handle(),
+                                             .cull_mode = VK_CULL_MODE_NONE,
+                                             .color_formats = std::span{&format, 1},
+                                             .push_constant_size = sizeof(glm::vec4),
+                                             .debug_name = "tonemap"});
+    if (!tonemap) {
+        return std::unexpected(std::move(tonemap.error()));
+    }
+    tonemap_ = std::move(*tonemap);
+    tonemap_format_ = format;
+    return {};
+}
+
 std::expected<void, std::string> Renderer::create_present_semaphores()
 {
     // All or nothing: a partially filled list would hand null semaphores to submit/present.
@@ -169,6 +209,12 @@ bool Renderer::recreate_swapchain()
     if (auto semaphores = create_present_semaphores(); !semaphores) {
         log::error("{}", semaphores.error());
         return false;
+    }
+    if (swapchain_.format() != tonemap_format_) { // rare: the surface now offers a different sRGB format
+        if (auto pipelines = create_pipelines(); !pipelines) {
+            log::error("{}", pipelines.error());
+            return false;
+        }
     }
     swapchain_dirty_ = false;
     return true;
@@ -277,9 +323,8 @@ void Renderer::clear(const Frame& frame, const glm::vec4& color) const noexcept
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
         .imageView = frame.image_view,
         .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, // the fullscreen triangle covers every pixel
         .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-        .clearValue = {.color = {.float32 = {color.r, color.g, color.b, color.a}}},
     };
     const VkRenderingInfo rendering{
         .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
@@ -289,6 +334,16 @@ void Renderer::clear(const Frame& frame, const glm::vec4& color) const noexcept
         .pColorAttachments = &attachment,
     };
     vkCmdBeginRendering(frame.cmd, &rendering);
+    const VkViewport viewport{.width = static_cast<float>(frame.extent.width),
+                              .height = static_cast<float>(frame.extent.height),
+                              .maxDepth = 1.0f};
+    const VkRect2D scissor{.extent = frame.extent};
+    vkCmdSetViewport(frame.cmd, 0, 1, &viewport);
+    vkCmdSetScissor(frame.cmd, 0, 1, &scissor);
+    vkCmdBindPipeline(frame.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tonemap_.handle());
+    vkCmdPushConstants(frame.cmd, tonemap_.layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                       sizeof(color), &color);
+    vkCmdDraw(frame.cmd, 3, 1, 0, 0);
     vkCmdEndRendering(frame.cmd);
 }
 

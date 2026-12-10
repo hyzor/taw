@@ -13,9 +13,11 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -116,7 +118,15 @@ int main(int argc, char** argv)
         return kiln::run_render_self_test(**gpu) ? 0 : 1;
     }
 
-    auto renderer = kiln::Renderer::create(**gpu, *window, {.present_mode = options->present_mode});
+    // Without a writable preference directory the game still runs; pipelines are just compiled every time.
+    std::filesystem::path pipeline_cache_path;
+    if (auto prefs = kiln::pref_path("Taw"); prefs) {
+        pipeline_cache_path = *prefs / "pipeline_cache.bin";
+    } else {
+        kiln::log::warn("{}; the pipeline cache won't be saved", prefs.error());
+    }
+    auto renderer = kiln::Renderer::create(
+        **gpu, *window, {.present_mode = options->present_mode, .pipeline_cache_path = std::move(pipeline_cache_path)});
     if (!renderer) {
         kiln::log::error("{}", renderer.error());
         return 1;

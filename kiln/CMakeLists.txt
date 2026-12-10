@@ -1,6 +1,7 @@
 add_library(kiln STATIC
     src/core/assert.cpp
     src/core/build_info.cpp
+    src/core/file.cpp
     src/core/frame_stats.cpp
     src/core/log.cpp
     src/platform/events.cpp
@@ -9,6 +10,7 @@ add_library(kiln STATIC
     src/platform/window.cpp
     src/render/gpu_context.cpp
     src/render/gpu_memory.cpp
+    src/render/pipeline.cpp
     src/render/renderer.cpp
     src/render/self_test.cpp
     src/render/swapchain.cpp
@@ -49,4 +51,5 @@ kiln_configure_target(kiln)
 target_sources(kiln INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src/core/sanitizer_support.cpp)
 
 kiln_add_shaders(kiln SOURCES
-    shaders/fullscreen.vert)
+    shaders/fullscreen.vert
+    shaders/tonemap.frag)

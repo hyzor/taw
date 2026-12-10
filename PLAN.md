@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 4.3: Shaders, pipeline builder, pipeline cache (Track X deferred for now).
+**Current step:** Step 4.4: HDR target, depth, tonemapping, per-pass timings (Track X deferred for now).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -190,13 +190,16 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
 - Done as `UploadBatch` + `OneShotCommands` (`kiln/render/upload.hpp`, HANDBOOK A-028); the self test also uploads
   and reads back an RGBA8 image. Overlapping uploads to one destination in a batch are rejected (F-017).
 
-#### 4.3 Shaders, pipeline builder, pipeline cache · ⏳ planned
+#### 4.3 Shaders, pipeline builder, pipeline cache · ✅ done (2026-12-10)
 - Locate compiled SPIR-V next to the executable (`SDL_GetBasePath()` + `shaders/`) and load it into shader modules.
 - `GraphicsPipelineBuilder`: shaders, vertex layout, topology, rasterization (cull mode), depth test/write/compare,
   color attachment formats (dynamic rendering), blending, push-constant range; dynamic viewport/scissor.
 - On-disk pipeline cache: load at startup, save at shutdown, log hit/size and pipeline creation time.
 - **Done when:** the tonemap pipeline (fullscreen triangle + placeholder fragment shader) is created at startup;
   the second run loads the cache and creation is faster; validation clean.
+- Done as `ShaderModule`, `PipelineCache` and `GraphicsPipeline` + `GraphicsPipelineDesc` (a designated-initializer
+  struct instead of a fluent builder) in `kiln/render/pipeline.hpp` (HANDBOOK A-029). The renderer draws the
+  placeholder tonemap pass every frame. Cache miss 5.7 ms → hit 0.45 ms (Debug), 3.4 ms → 0.07 ms (Release).
 
 #### 4.4 HDR target, depth, tonemapping, per-pass timings · ⏳ planned
 - HDR color and depth targets owned by the renderer, sized to the swapchain, recreated on resize.

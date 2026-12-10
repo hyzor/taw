@@ -1,0 +1,384 @@
+#include "kiln/render/pipeline.hpp"
+
+#include "kiln/core/file.hpp"
+#include "kiln/core/log.hpp"
+#include "kiln/platform/platform.hpp"
+#include "kiln/render/gpu_context.hpp"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstring>
+#include <utility>
+#include <vector>
+
+namespace kiln {
+namespace {
+
+// True if `data` starts with a cache header written by this GPU and driver. Drivers check this too, but some have
+// crashed on foreign or corrupt caches, and the check is cheap.
+bool cache_matches_device(std::span<const std::byte> data, VkPhysicalDevice physical_device) noexcept
+{
+    // Explicit enum value: zero isn't a valid VkPipelineCacheHeaderVersion. memcpy overwrites all of it below.
+    VkPipelineCacheHeaderVersionOne header{.headerVersion = VK_PIPELINE_CACHE_HEADER_VERSION_ONE};
+    if (data.size() < sizeof(header)) {
+        return false;
+    }
+    std::memcpy(&header, data.data(), sizeof(header));
+    VkPhysicalDeviceProperties properties{};
+    vkGetPhysicalDeviceProperties(physical_device, &properties);
+    return header.headerSize >= sizeof(header) && header.headerVersion == VK_PIPELINE_CACHE_HEADER_VERSION_ONE &&
+           header.vendorID == properties.vendorID && header.deviceID == properties.deviceID &&
+           std::ranges::equal(header.pipelineCacheUUID, properties.pipelineCacheUUID);
+}
+
+} // namespace
+
+// --- ShaderModule ------------------------------------------------------------------------------------------
+
+std::expected<ShaderModule, std::string> ShaderModule::load(const GpuContext& gpu, std::string_view name)
+{
+    auto base = base_path();
+    if (!base) {
+        return std::unexpected(std::move(base.error()));
+    }
+    std::filesystem::path path = *base / "shaders" / name;
+    path += ".spv";
+    auto bytes = read_file(path);
+    if (!bytes) {
+        return std::unexpected(std::move(bytes.error()));
+    }
+    if (bytes->empty() || bytes->size() % sizeof(std::uint32_t) != 0) {
+        return std::unexpected(std::format("'{}' is not SPIR-V ({} bytes)", path.string(), bytes->size()));
+    }
+    // pCode must be 4-byte aligned: copy into words rather than relying on the byte vector's alignment.
+    std::vector<std::uint32_t> words(bytes->size() / sizeof(std::uint32_t));
+    std::memcpy(words.data(), bytes->data(), bytes->size());
+
+    ShaderModule shader;
+    shader.device_ = gpu.device();
+    const VkShaderModuleCreateInfo info{
+        .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+        .codeSize = bytes->size(),
+        .pCode = words.data(),
+    };
+    if (const VkResult r = vkCreateShaderModule(shader.device_, &info, nullptr, &shader.module_); r != VK_SUCCESS) {
+        return std::unexpected(vk_error(std::format("Creating shader module '{}'", name), r));
+    }
+    gpu.set_debug_name(VK_OBJECT_TYPE_SHADER_MODULE, reinterpret_cast<std::uint64_t>(shader.module_), name);
+    return shader;
+}
+
+ShaderModule::ShaderModule(ShaderModule&& other) noexcept
+    : device_{std::exchange(other.device_, VK_NULL_HANDLE)},
+      module_{std::exchange(other.module_, VK_NULL_HANDLE)}
+{
+}
+
+ShaderModule& ShaderModule::operator=(ShaderModule&& other) noexcept
+{
+    if (this != &other) {
+        destroy();
+        device_ = std::exchange(other.device_, VK_NULL_HANDLE);
+        module_ = std::exchange(other.module_, VK_NULL_HANDLE);
+    }
+    return *this;
+}
+
+ShaderModule::~ShaderModule()
+{
+    destroy();
+}
+
+void ShaderModule::destroy() noexcept
+{
+    if (module_ != VK_NULL_HANDLE) {
+        vkDestroyShaderModule(device_, module_, nullptr);
+        module_ = VK_NULL_HANDLE;
+    }
+}
+
+// --- PipelineCache -----------------------------------------------------------------------------------------
+
+std::expected<PipelineCache, std::string> PipelineCache::create(const GpuContext& gpu, std::filesystem::path path)
+{
+    std::vector<std::byte> initial;
+    if (!path.empty()) {
+        std::error_code ec;
+        if (!std::filesystem::exists(path, ec)) {
+            log::info("Pipeline cache: none yet at '{}'; starting empty", path.string());
+        } else if (auto data = read_file(path); !data) {
+            log::warn("Pipeline cache: {}; starting empty", data.error());
+        } else if (!cache_matches_device(*data, gpu.physical_device())) {
+            log::info("Pipeline cache: '{}' is invalid or from another GPU or driver; starting empty", path.string());
+        } else {
+            initial = std::move(*data);
+            log::info("Pipeline cache: loaded {:.1f} KiB from '{}'", static_cast<double>(initial.size()) / 1024.0,
+                      path.string());
+        }
+    }
+
+    PipelineCache cache;
+    cache.device_ = gpu.device();
+    cache.path_ = std::move(path);
+    const VkPipelineCacheCreateInfo info{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
+        .initialDataSize = initial.size(),
+        .pInitialData = initial.empty() ? nullptr : initial.data(),
+    };
+    if (const VkResult r = vkCreatePipelineCache(cache.device_, &info, nullptr, &cache.cache_); r != VK_SUCCESS) {
+        return std::unexpected(vk_error("vkCreatePipelineCache", r));
+    }
+    return cache;
+}
+
+PipelineCache::PipelineCache(PipelineCache&& other) noexcept
+    : device_{std::exchange(other.device_, VK_NULL_HANDLE)},
+      cache_{std::exchange(other.cache_, VK_NULL_HANDLE)},
+      path_{std::exchange(other.path_, {})}
+{
+}
+
+PipelineCache& PipelineCache::operator=(PipelineCache&& other) noexcept
+{
+    if (this != &other) {
+        destroy();
+        device_ = std::exchange(other.device_, VK_NULL_HANDLE);
+        cache_ = std::exchange(other.cache_, VK_NULL_HANDLE);
+        path_ = std::exchange(other.path_, {});
+    }
+    return *this;
+}
+
+PipelineCache::~PipelineCache()
+{
+    destroy();
+}
+
+void PipelineCache::destroy() noexcept
+{
+    if (cache_ != VK_NULL_HANDLE) {
+        vkDestroyPipelineCache(device_, cache_, nullptr);
+        cache_ = VK_NULL_HANDLE;
+    }
+}
+
+std::expected<void, std::string> PipelineCache::save() const
+{
+    if (path_.empty() || cache_ == VK_NULL_HANDLE) {
+        return {};
+    }
+    std::size_t size = 0;
+    if (const VkResult r = vkGetPipelineCacheData(device_, cache_, &size, nullptr); r != VK_SUCCESS) {
+        return std::unexpected(vk_error("vkGetPipelineCacheData (size)", r));
+    }
+    std::vector<std::byte> data(size);
+    // VK_INCOMPLETE can't happen here (the size was just queried), but would only mean a truncated, still valid cache.
+    if (const VkResult r = vkGetPipelineCacheData(device_, cache_, &size, data.data());
+        r != VK_SUCCESS && r != VK_INCOMPLETE) {
+        return std::unexpected(vk_error("vkGetPipelineCacheData", r));
+    }
+    data.resize(size);
+    if (auto written = write_file_atomic(path_, data); !written) {
+        return std::unexpected(std::move(written.error()));
+    }
+    log::info("Pipeline cache: saved {:.1f} KiB to '{}'", static_cast<double>(size) / 1024.0, path_.string());
+    return {};
+}
+
+// --- GraphicsPipeline --------------------------------------------------------------------------------------
+
+std::expected<GraphicsPipeline, std::string> GraphicsPipeline::create(const GpuContext& gpu,
+                                                                      const PipelineCache& cache,
+                                                                      const GraphicsPipelineDesc& desc)
+{
+    const auto start = std::chrono::steady_clock::now();
+
+    GraphicsPipeline pipeline;
+    pipeline.device_ = gpu.device();
+
+    const VkPushConstantRange push_range{
+        .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+        .offset = 0,
+        .size = desc.push_constant_size,
+    };
+    const VkPipelineLayoutCreateInfo layout_info{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .pushConstantRangeCount = desc.push_constant_size > 0 ? 1u : 0u,
+        .pPushConstantRanges = &push_range,
+    };
+    if (const VkResult r = vkCreatePipelineLayout(pipeline.device_, &layout_info, nullptr, &pipeline.layout_);
+        r != VK_SUCCESS) {
+        return std::unexpected(vk_error(std::format("Creating pipeline layout '{}'", desc.debug_name), r));
+    }
+
+    const std::array stages{
+        VkPipelineShaderStageCreateInfo{.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                        .stage = VK_SHADER_STAGE_VERTEX_BIT,
+                                        .module = desc.vertex,
+                                        .pName = "main"},
+        VkPipelineShaderStageCreateInfo{.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                        .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
+                                        .module = desc.fragment,
+                                        .pName = "main"},
+    };
+
+    const VkVertexInputBindingDescription binding{
+        .binding = 0,
+        .stride = desc.vertex_layout.stride,
+        .inputRate = VK_VERTEX_INPUT_RATE_VERTEX,
+    };
+    const bool has_vertices = desc.vertex_layout.stride > 0;
+    const VkPipelineVertexInputStateCreateInfo vertex_input{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+        .vertexBindingDescriptionCount = has_vertices ? 1u : 0u,
+        .pVertexBindingDescriptions = &binding,
+        .vertexAttributeDescriptionCount =
+            has_vertices ? static_cast<std::uint32_t>(desc.vertex_layout.attributes.size()) : 0u,
+        .pVertexAttributeDescriptions = desc.vertex_layout.attributes.data(),
+    };
+    const VkPipelineInputAssemblyStateCreateInfo input_assembly{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+        .topology = desc.topology,
+    };
+    const VkPipelineViewportStateCreateInfo viewport{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+        .viewportCount = 1,
+        .scissorCount = 1,
+    };
+    const VkPipelineRasterizationStateCreateInfo rasterization{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+        .polygonMode = VK_POLYGON_MODE_FILL,
+        .cullMode = desc.cull_mode,
+        .frontFace = desc.front_face,
+        .lineWidth = 1.0f,
+    };
+    const VkPipelineMultisampleStateCreateInfo multisample{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+        .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT,
+    };
+    const bool has_depth = desc.depth_format != VK_FORMAT_UNDEFINED;
+    const VkPipelineDepthStencilStateCreateInfo depth_stencil{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+        .depthTestEnable = has_depth && desc.depth_test ? VK_TRUE : VK_FALSE,
+        .depthWriteEnable = has_depth && desc.depth_write ? VK_TRUE : VK_FALSE,
+        .depthCompareOp = desc.depth_compare,
+    };
+
+    constexpr VkColorComponentFlags kRgba = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                                            VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    const VkPipelineColorBlendAttachmentState blend_attachment{
+        .blendEnable = desc.alpha_blend ? VK_TRUE : VK_FALSE,
+        .srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
+        .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+        .colorBlendOp = VK_BLEND_OP_ADD,
+        .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+        .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+        .alphaBlendOp = VK_BLEND_OP_ADD,
+        .colorWriteMask = kRgba,
+    };
+    // Load-time only: a small vector is fine here.
+    const std::vector<VkPipelineColorBlendAttachmentState> blend_attachments(desc.color_formats.size(),
+                                                                             blend_attachment);
+    const VkPipelineColorBlendStateCreateInfo color_blend{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+        .attachmentCount = static_cast<std::uint32_t>(blend_attachments.size()),
+        .pAttachments = blend_attachments.data(),
+    };
+    constexpr std::array kDynamicStates{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    const VkPipelineDynamicStateCreateInfo dynamic{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+        .dynamicStateCount = static_cast<std::uint32_t>(kDynamicStates.size()),
+        .pDynamicStates = kDynamicStates.data(),
+    };
+
+    // Core in Vulkan 1.3: tells whether the cache supplied the pipeline.
+    VkPipelineCreationFeedback feedback{};
+    std::array<VkPipelineCreationFeedback, stages.size()> stage_feedback{};
+    const VkPipelineCreationFeedbackCreateInfo feedback_info{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO,
+        .pPipelineCreationFeedback = &feedback,
+        .pipelineStageCreationFeedbackCount = static_cast<std::uint32_t>(stage_feedback.size()),
+        .pPipelineStageCreationFeedbacks = stage_feedback.data(),
+    };
+    const VkPipelineRenderingCreateInfo rendering{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+        .pNext = &feedback_info,
+        .colorAttachmentCount = static_cast<std::uint32_t>(desc.color_formats.size()),
+        .pColorAttachmentFormats = desc.color_formats.data(),
+        .depthAttachmentFormat = desc.depth_format,
+    };
+    const VkGraphicsPipelineCreateInfo info{
+        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+        .pNext = &rendering,
+        .stageCount = static_cast<std::uint32_t>(stages.size()),
+        .pStages = stages.data(),
+        .pVertexInputState = &vertex_input,
+        .pInputAssemblyState = &input_assembly,
+        .pViewportState = &viewport,
+        .pRasterizationState = &rasterization,
+        .pMultisampleState = &multisample,
+        .pDepthStencilState = &depth_stencil,
+        .pColorBlendState = &color_blend,
+        .pDynamicState = &dynamic,
+        .layout = pipeline.layout_,
+    };
+    if (const VkResult r =
+            vkCreateGraphicsPipelines(pipeline.device_, cache.handle(), 1, &info, nullptr, &pipeline.pipeline_);
+        r != VK_SUCCESS) {
+        return std::unexpected(vk_error(std::format("Creating graphics pipeline '{}'", desc.debug_name), r));
+    }
+
+    if (!desc.debug_name.empty()) {
+        gpu.set_debug_name(VK_OBJECT_TYPE_PIPELINE, reinterpret_cast<std::uint64_t>(pipeline.pipeline_),
+                           desc.debug_name);
+        gpu.set_debug_name(VK_OBJECT_TYPE_PIPELINE_LAYOUT, reinterpret_cast<std::uint64_t>(pipeline.layout_),
+                           desc.debug_name);
+    }
+    const std::string_view cache_result =
+        (feedback.flags & VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT) == 0 ? "cache use unknown"
+        : (feedback.flags & VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT) != 0 ? "cache hit"
+                                                                                                    : "cache miss";
+    log::info("Pipeline '{}': created in {:.3f} ms ({}; driver reports {:.3f} ms)", desc.debug_name,
+              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(),
+              cache_result, static_cast<double>(feedback.duration) / 1e6);
+    return pipeline;
+}
+
+GraphicsPipeline::GraphicsPipeline(GraphicsPipeline&& other) noexcept
+    : device_{std::exchange(other.device_, VK_NULL_HANDLE)},
+      layout_{std::exchange(other.layout_, VK_NULL_HANDLE)},
+      pipeline_{std::exchange(other.pipeline_, VK_NULL_HANDLE)}
+{
+}
+
+GraphicsPipeline& GraphicsPipeline::operator=(GraphicsPipeline&& other) noexcept
+{
+    if (this != &other) {
+        destroy();
+        device_ = std::exchange(other.device_, VK_NULL_HANDLE);
+        layout_ = std::exchange(other.layout_, VK_NULL_HANDLE);
+        pipeline_ = std::exchange(other.pipeline_, VK_NULL_HANDLE);
+    }
+    return *this;
+}
+
+GraphicsPipeline::~GraphicsPipeline()
+{
+    destroy();
+}
+
+void GraphicsPipeline::destroy() noexcept
+{
+    if (device_ == VK_NULL_HANDLE) {
+        return;
+    }
+    vkDestroyPipeline(device_, pipeline_, nullptr);
+    vkDestroyPipelineLayout(device_, layout_, nullptr);
+    device_ = VK_NULL_HANDLE;
+    pipeline_ = VK_NULL_HANDLE;
+    layout_ = VK_NULL_HANDLE;
+}
+
+} // namespace kiln

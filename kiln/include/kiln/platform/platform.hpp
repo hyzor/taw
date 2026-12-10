@@ -2,8 +2,10 @@
 
 // Platform lifetime: owns SDL initialization and shutdown.
 // Create exactly one Platform before any Window, and destroy it last.
+// Also: the standard per-application directories.
 
 #include <expected>
+#include <filesystem>
 #include <string>
 #include <string_view>
 
@@ -33,5 +35,12 @@ private:
     void shutdown() noexcept;
     bool active_ = false;
 };
+
+// The directory containing the executable; compiled shaders and other assets are next to it.
+[[nodiscard]] std::expected<std::filesystem::path, std::string> base_path();
+
+// The per-user writable directory for the application's settings and caches (created if missing),
+// e.g. ~/.local/share/<app_name>/ on Linux or %APPDATA%\<app_name>\ on Windows.
+[[nodiscard]] std::expected<std::filesystem::path, std::string> pref_path(std::string_view app_name);
 
 } // namespace kiln

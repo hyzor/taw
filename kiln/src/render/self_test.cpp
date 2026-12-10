@@ -1,8 +1,10 @@
 #include "kiln/render/self_test.hpp"
 
+#include "kiln/core/file.hpp"
 #include "kiln/core/log.hpp"
 #include "kiln/render/gpu_context.hpp"
 #include "kiln/render/gpu_memory.hpp"
+#include "kiln/render/pipeline.hpp"
 #include "kiln/render/upload.hpp"
 
 #include <algorithm>
@@ -10,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <span>
 #include <string>
 #include <string_view>
@@ -40,6 +43,15 @@ public:
             return nullptr;
         }
         return &*result;
+    }
+
+    bool expect(const std::expected<void, std::string>& result, std::string_view what)
+    {
+        check(result.has_value(), what);
+        if (!result) {
+            log::error("         {}", result.error());
+        }
+        return result.has_value();
     }
 
     [[nodiscard]] int failures() const noexcept { return failures_; }
@@ -156,10 +168,7 @@ std::vector<std::byte> read_back(const GpuContext& gpu, Checker& c, VkDeviceSize
                                       .memoryBarrierCount = 1,
                                       .pMemoryBarriers = &to_host};
     vkCmdPipelineBarrier2(one_shot->cmd(), &dependency);
-    auto done = one_shot->submit_and_wait();
-    c.check(done.has_value(), "readback submitted and finished");
-    if (!done) {
-        log::error("         {}", done.error());
+    if (!c.expect(one_shot->submit_and_wait(), "readback submitted and finished")) {
         return {};
     }
     if (readback->invalidate() != VK_SUCCESS) {
@@ -229,6 +238,56 @@ void test_upload(const GpuContext& gpu, Checker& c)
     c.check(std::ranges::equal(image_contents, texels), "uploaded image reads back identical");
 }
 
+void test_pipelines(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: shaders and pipelines");
+
+    auto vertex = ShaderModule::load(gpu, "fullscreen.vert");
+    auto fragment = ShaderModule::load(gpu, "tonemap.frag");
+    c.check(!ShaderModule::load(gpu, "no-such-shader.frag").has_value(), "loading a missing shader fails cleanly");
+    if (!c.expect(vertex, "shader fullscreen.vert loaded") || !c.expect(fragment, "shader tonemap.frag loaded")) {
+        return;
+    }
+
+    // A garbage cache file must be ignored, not handed to the driver.
+    std::error_code ec;
+    const std::filesystem::path path = std::filesystem::temp_directory_path(ec) / "kiln-self-test-pipeline-cache.bin";
+    const std::vector<std::byte> garbage = make_pattern(100, 4);
+    if (!c.expect(write_file_atomic(path, garbage), "garbage pipeline cache file written")) {
+        return;
+    }
+
+    constexpr VkFormat kFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+    const auto make_pipeline = [&](const PipelineCache& cache) {
+        return GraphicsPipeline::create(gpu, cache,
+                                        {.vertex = vertex->handle(),
+                                         .fragment = fragment->handle(),
+                                         .cull_mode = VK_CULL_MODE_NONE,
+                                         .depth_format = VK_FORMAT_D32_SFLOAT,
+                                         .color_formats = std::span{&kFormat, 1},
+                                         .alpha_blend = true,
+                                         .push_constant_size = 16,
+                                         .debug_name = "self-test"});
+    };
+    {
+        auto cache = PipelineCache::create(gpu, path);
+        if (!c.expect(cache, "pipeline cache created despite a garbage file")) {
+            return;
+        }
+        auto pipeline = make_pipeline(*cache);
+        if (GraphicsPipeline* p = c.expect(pipeline, "graphics pipeline (HDR color, depth, blending) created")) {
+            c.check(p->handle() != VK_NULL_HANDLE && p->layout() != VK_NULL_HANDLE, "pipeline has a layout");
+        }
+        c.expect(cache->save(), "pipeline cache saved");
+    }
+    auto reloaded = PipelineCache::create(gpu, path);
+    if (c.expect(reloaded, "saved pipeline cache reloaded")) {
+        auto pipeline = make_pipeline(*reloaded);
+        c.expect(pipeline, "graphics pipeline created from the reloaded cache");
+    }
+    std::filesystem::remove(path, ec);
+}
+
 } // namespace
 
 bool run_render_self_test(const GpuContext& gpu)
@@ -236,6 +295,7 @@ bool run_render_self_test(const GpuContext& gpu)
     Checker checker;
     test_gpu_memory(gpu, checker);
     test_upload(gpu, checker);
+    test_pipelines(gpu, checker);
     // All test resources are destroyed by now; the allocation count should be back to where it started.
     gpu.log_memory_usage();
 
