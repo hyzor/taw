@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 4.2: Upload path.
+**Current step:** Track C.1: CI build workflow, then Step 4.2: Upload path.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -272,6 +272,61 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
 - Smoothed third-person follow camera (fixed angle; no mouse).
 - Fall detection → instant respawn (`R` also resets); goal trigger → "level complete" + time (log / title bar to start).
 - **Done when:** the level is playable start to finish and the controls feel immediate.
+
+### Track C: Continuous integration · ⏳ planned
+Runs alongside the main steps, one PR per sub-step. Goal: every PR to `main` is built, statically analyzed and
+(from C.3) leak-tested automatically, so problems surface in review instead of later.
+
+**Runner choice:** GitHub's Ubuntu images ship an older clang and libraries than our C++23/clang 23 toolchain, so
+jobs run in an **`archlinux:latest` container** on `ubuntu-latest`. That matches the development machine
+(F-001) and gets current clang, CMake, Ninja, glslc and Vulkan headers from pacman. Builds use `ccache`,
+cached with `actions/cache` (key: compiler version + `CMakeLists`/`cmake/` hash), and the FetchContent
+download directory (`build/_deps/*-src`) is cached the same way. Actions are pinned to full commit SHAs, and the
+workflow gets read-only `permissions` except where a job needs more (CodeQL: `security-events: write`).
+Concurrency group per PR cancels outdated runs.
+
+#### C.1 Build workflow · ⏳ planned
+- `.github/workflows/ci.yml`, triggered on `pull_request` to `main` and `push` to `main`.
+- Job `build` (matrix: `debug`, `release`; clang): configure + build with the presets. Warnings are already
+  errors, so a warning fails CI. Upload `compile_commands.json` from Debug as an artifact for C.2.
+- Job `build-gcc` (release only): GCC 16 build to keep the code portable across compilers.
+- **Done when:** a PR shows green `build (debug)`, `build (release)` and `build-gcc` checks; a deliberately
+  introduced warning turns them red; warm-cache builds finish in a few minutes.
+
+#### C.2 Static analysis: clang-tidy and CodeQL · ⏳ planned
+- **`.clang-tidy`** at the repo root, used both locally and in CI. Checks:
+  `clang-analyzer-*` (Clang Static Analyzer: memory leaks, use-after-free, null dereference, uninitialized
+  values), `bugprone-*`, `performance-*`, `modernize-*`, `readability-*` (selected), `cppcoreguidelines-*`
+  (selected: owning memory, special member functions, pro-type casts), `concurrency-*`, `misc-*` (selected).
+  Noisy or style-conflicting checks are disabled with a one-line reason in the file (e.g. magic numbers,
+  trailing-return types, identifier length). `HeaderFilterRegex` limits findings to `kiln/` and `game/`;
+  third-party code is never analyzed. `WarningsAsErrors: '*'`.
+- `tools/tidy.sh`: runs `run-clang-tidy` with the Debug compile database on our sources (optionally only on
+  files changed against `main`), so agents get the same results locally.
+- CI job `clang-tidy`: Debug configure (no build needed beyond generated headers), then `tools/tidy.sh`. Fails on
+  any finding. Fix existing findings in the same PR; anything deliberately accepted gets a `NOLINT(check)` with a
+  reason.
+- CI workflow `codeql.yml`: GitHub CodeQL for C/C++ (`security-and-quality` query suite, manual build mode using
+  the release preset), on PRs, pushes to `main` and weekly. Free for public repos; results appear in the
+  Security tab and as PR annotations.
+- AGENTS.md: run `tools/tidy.sh` before PRs; `tools/verify.sh` calls it.
+- **Done when:** both jobs are green on `main`; a planted leak (`new` without `delete`) and a planted
+  use-after-move are reported by clang-tidy in CI.
+
+#### C.3 Runtime leak checks in CI (software Vulkan) · ⏳ planned
+- Install Mesa's software Vulkan driver (**lavapipe**, `vulkan-swrast`), the validation layers, and a virtual
+  display: `xvfb-run` with SDL's X11 driver (or SDL's offscreen video driver if it supports Vulkan surfaces;
+  check at implementation time and record in HANDBOOK).
+- CI job `runtime` (Debug, ASan + LSan + UBSan): `VK_DRIVER_FILES` pointing at lavapipe, then
+  `taw --self-test` and `taw --run-for 3` through `tools/verify.sh`-style checks (exit code, sanitizer reports,
+  `GPU memory: no leaked allocations`, zero validation messages). Validation catches undestroyed Vulkan objects.
+- Upload the logs as an artifact on failure.
+- **Done when:** the job is green; the planted-leak test from F-011 turns it red in CI.
+
+#### C.4 Branch protection · ⏳ planned
+- Ask the user to make the CI checks required on `main` (GitHub settings; the user does this, agents don't change
+  repository settings).
+- Update AGENTS.md (CI must be green before asking for a merge) and README (CI badge).
 
 ### Later (not in the first pass)
 - Bloom, SSAO or baked AO, fake caustics under the marble, MSAA or TAA.
