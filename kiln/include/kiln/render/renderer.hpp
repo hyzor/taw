@@ -22,6 +22,7 @@
 #include "kiln/platform/window.hpp"
 #include "kiln/render/camera.hpp"
 #include "kiln/render/gpu_memory.hpp"
+#include "kiln/render/mesh.hpp"
 #include "kiln/render/pipeline.hpp"
 #include "kiln/render/swapchain.hpp"
 #include "kiln/render/vulkan.hpp"
@@ -46,6 +47,7 @@ class GpuContext;
 struct RendererDesc {
     PresentMode present_mode = PresentMode::Mailbox;
     std::filesystem::path pipeline_cache_path; // empty: the pipeline cache isn't loaded or saved
+    MeshPoolDesc mesh_pool{.max_vertices = 256 * 1024, .max_indices = 1024 * 1024}; // 9 MiB + 4 MiB
 };
 
 struct Frame {
@@ -101,6 +103,9 @@ public:
     [[nodiscard]] bool failed() const noexcept { return failed_; }
 
     [[nodiscard]] const Swapchain& swapchain() const noexcept { return swapchain_; }
+    [[nodiscard]] const GpuContext& gpu() const noexcept { return gpu_; }
+    // Shared vertex and index buffers for all meshes; fill at load time through an UploadBatch (mesh.hpp).
+    [[nodiscard]] MeshPool& meshes() noexcept { return meshes_; }
 
 private:
     struct FrameSlot {
@@ -134,6 +139,7 @@ private:
     DescriptorSetLayout tonemap_inputs_; // binding 0: the HDR image (sampled, read with texelFetch)
     GraphicsPipeline tonemap_;           // created for tonemap_format_
     GraphicsPipeline sky_;
+    MeshPool meshes_;
     VkFormat tonemap_format_ = VK_FORMAT_UNDEFINED;
     // One of each for all frames in flight: frames are serialized on the queue by the barriers in begin_frame().
     Image hdr_;

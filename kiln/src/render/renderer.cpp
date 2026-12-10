@@ -86,6 +86,11 @@ std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create(GpuContex
     if (auto targets = renderer->create_targets(); !targets) {
         return std::unexpected(std::move(targets.error()));
     }
+    auto meshes = MeshPool::create(gpu, desc.mesh_pool);
+    if (!meshes) {
+        return std::unexpected(std::move(meshes.error()));
+    }
+    renderer->meshes_ = std::move(*meshes);
     if (auto semaphores = renderer->create_present_semaphores(); !semaphores) {
         return std::unexpected(std::move(semaphores.error()));
     }

@@ -9,9 +9,11 @@ add_library(kiln STATIC
     src/platform/keyboard.cpp
     src/platform/platform.cpp
     src/platform/window.cpp
+    src/procgen/box.cpp
     src/render/camera.cpp
     src/render/gpu_context.cpp
     src/render/gpu_memory.cpp
+    src/render/mesh.cpp
     src/render/pipeline.cpp
     src/render/renderer.cpp
     src/render/self_test.cpp

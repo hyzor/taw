@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 4.6: Meshes (Track X deferred for now).
+**Current step:** Step 4.7: Spinning lit cube (Track X deferred for now).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -238,12 +238,17 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
   (frame data reaches the shader through its address; the sky follows the view). Scene pass with the sky
   0.14 ms at 1280×720 on the Radeon 780M (was 0.11 ms with only the clear). Validation clean, including resize.
 
-#### 4.6 Meshes · ⏳ planned
-- Vertex format: position, normal, UV, packed color (interleaved, 36 bytes or less).
-- `MeshPool`: shared device-local vertex and index buffers, meshes as ranges (offsets + counts), filled through
-  the upload path.
-- `procgen::box()` generator (per-face normals) in `kiln/procgen/`.
-- **Done when:** a box mesh is generated, uploaded into the pool and its range logged; validation clean.
+#### 4.6 Meshes · ✅ done (2026-12-10)
+- Vertex format (`kiln/render/mesh.hpp`): position, normal, UV, RGBA8 color, interleaved, 36 bytes;
+  `kVertexLayout` for pipelines.
+- `MeshPool`: shared device-local vertex and index buffers (32-bit indices), meshes appended at load time through
+  an `UploadBatch` as ranges (`MeshRange`: first index, count, vertex offset); bump allocation, `reset()` for
+  level changes. Owned by the `Renderer` (`renderer.meshes()`, capacity in `RendererDesc`).
+- `procgen::box()` (`kiln/procgen/box.hpp`): 24 vertices with per-face normals, 36 indices, counter-clockwise
+  from outside.
+- **Result:** Taw generates a cube at startup and logs `Mesh 'cube': 24 vertices at offset 0, 36 indices from 0
+  (1008 bytes uploaded in ~2 ms)`. Self tests: box geometry (outward normals, winding, extents); pool ranges, rejection
+  of full-pool and out-of-range meshes, and a byte-exact readback of both buffers. Validation clean.
 
 #### 4.7 Spinning lit cube · ⏳ planned
 - Forward pipeline: vertex shader (model matrix in push constants, camera from per-frame data via BDA),

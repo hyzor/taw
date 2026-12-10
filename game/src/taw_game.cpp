@@ -1,6 +1,10 @@
 #include "taw_game.hpp"
 
 #include <kiln/core/log.hpp>
+#include <kiln/procgen/box.hpp>
+#include <kiln/render/upload.hpp>
+
+#include <chrono>
 
 namespace taw {
 namespace {
@@ -25,6 +29,24 @@ TawGame::TawGame(kiln::Renderer& renderer) : renderer_{renderer}
     actions_.bind(Action::Quit, kiln::Key::Escape);
 
     marble_ = scene_.create(kiln::Transform{.position = spawn_position_});
+}
+
+std::expected<void, std::string> TawGame::load()
+{
+    kiln::UploadBatch upload{renderer_.gpu()};
+    auto cube = renderer_.meshes().add(upload, kiln::procgen::box(glm::vec3{0.5f}));
+    if (!cube) {
+        return std::unexpected("cube mesh: " + cube.error());
+    }
+    auto uploaded = upload.submit();
+    if (!uploaded) {
+        return std::unexpected("mesh upload: " + uploaded.error());
+    }
+    cube_mesh_ = *cube;
+    kiln::log::info("Mesh 'cube': {} vertices at offset {}, {} indices from {} ({} bytes uploaded in {:.2f} ms)",
+                    cube_mesh_.vertex_count, cube_mesh_.vertex_offset, cube_mesh_.index_count, cube_mesh_.first_index,
+                    uploaded->bytes, std::chrono::duration<double, std::milli>{uploaded->duration}.count());
+    return {};
 }
 
 void TawGame::tick(const kiln::TickContext& ctx)
