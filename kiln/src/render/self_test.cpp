@@ -3,14 +3,18 @@
 #include "kiln/core/log.hpp"
 #include "kiln/render/gpu_context.hpp"
 #include "kiln/render/gpu_memory.hpp"
+#include "kiln/render/upload.hpp"
 
 #include <algorithm>
 #include <array>
-#include <expected>
-#include <string>
 #include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <span>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace kiln {
 namespace {
@@ -118,12 +122,120 @@ void test_gpu_memory(const GpuContext& gpu, Checker& c)
     gpu.log_memory_usage();
 }
 
+std::vector<std::byte> make_pattern(std::size_t size, std::uint32_t seed)
+{
+    std::vector<std::byte> data(size);
+    std::uint32_t x = seed;
+    for (std::byte& b : data) {
+        x = x * 1664525u + 1013904223u; // LCG: cheap, non-repeating within the sizes used here
+        b = static_cast<std::byte>(x >> 24);
+    }
+    return data;
+}
+
+// Records `record(cmd, readback)`, then makes the copy visible to the host, submits, waits and returns the
+// readback buffer's contents (empty on failure).
+template <class Record>
+std::vector<std::byte> read_back(const GpuContext& gpu, Checker& c, VkDeviceSize size, Record&& record)
+{
+    auto readback = Buffer::create(gpu, {.size = size,
+                                         .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                         .memory = MemoryUsage::Readback,
+                                         .debug_name = "self-test readback"});
+    auto one_shot = OneShotCommands::begin(gpu);
+    if (!c.expect(readback, "readback buffer created") || !c.expect(one_shot, "one-shot command buffer begun")) {
+        return {};
+    }
+    std::forward<Record>(record)(one_shot->cmd(), readback->handle());
+    const VkMemoryBarrier2 to_host{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+                                   .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+                                   .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                                   .dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT,
+                                   .dstAccessMask = VK_ACCESS_2_HOST_READ_BIT};
+    const VkDependencyInfo dependency{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                                      .memoryBarrierCount = 1,
+                                      .pMemoryBarriers = &to_host};
+    vkCmdPipelineBarrier2(one_shot->cmd(), &dependency);
+    auto done = one_shot->submit_and_wait();
+    c.check(done.has_value(), "readback submitted and finished");
+    if (!done) {
+        log::error("         {}", done.error());
+        return {};
+    }
+    if (readback->invalidate() != VK_SUCCESS) {
+        c.check(false, "readback buffer invalidate succeeds");
+        return {};
+    }
+    return {readback->mapped().begin(), readback->mapped().end()};
+}
+
+void test_upload(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: uploads");
+
+    UploadBatch empty_batch{gpu};
+    auto nothing = empty_batch.submit();
+    c.check(nothing.has_value() && nothing->bytes == 0, "empty upload batch is a no-op");
+
+    constexpr VkDeviceSize kBufferSize = VkDeviceSize{256} * 1024;
+    auto buffer = Buffer::create(gpu, {.size = kBufferSize,
+                                       .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                                       .memory = MemoryUsage::GpuOnly,
+                                       .debug_name = "self-test upload target"});
+    constexpr VkExtent2D kExtent{.width = 64, .height = 32};
+    auto image = Image::create(gpu, {.format = VK_FORMAT_R8G8B8A8_UNORM,
+                                     .extent = kExtent,
+                                     .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                              VK_IMAGE_USAGE_SAMPLED_BIT,
+                                     .debug_name = "self-test upload image"});
+    if (!c.expect(buffer, "device-local upload target buffer created") ||
+        !c.expect(image, "upload target image (64x32 RGBA8) created")) {
+        return;
+    }
+
+    // Two disjoint regions covering the whole buffer, split at an odd offset.
+    constexpr VkDeviceSize kSplit = 4099;
+    const std::vector<std::byte> expected_buffer = make_pattern(kBufferSize, 1);
+    const std::span<const std::byte> head = std::span{expected_buffer}.first(kSplit);
+    const std::span<const std::byte> tail = std::span{expected_buffer}.subspan(kSplit);
+    const std::vector<std::byte> texels = make_pattern(std::size_t{kExtent.width} * kExtent.height * 4, 3);
+
+    UploadBatch batch{gpu};
+    batch.add_buffer(*buffer, tail, kSplit);
+    batch.add_buffer(*buffer, head);
+    batch.add_image(*image, texels, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    auto stats = batch.submit();
+    if (!c.expect(stats, "upload batch (2 buffer copies, 1 image) submitted")) {
+        return;
+    }
+    c.check(stats->buffer_copies == 2 && stats->image_copies == 1, "upload stats count the copies");
+    c.check(batch.empty(), "upload batch is cleared after submit");
+
+    const std::vector<std::byte> buffer_contents =
+        read_back(gpu, c, kBufferSize, [&](VkCommandBuffer cmd, VkBuffer dst) {
+            const VkBufferCopy region{.size = kBufferSize};
+            vkCmdCopyBuffer(cmd, buffer->handle(), dst, 1, &region);
+        });
+    c.check(std::ranges::equal(buffer_contents, expected_buffer), "uploaded buffer reads back identical (256 KiB)");
+
+    const std::vector<std::byte> image_contents =
+        read_back(gpu, c, texels.size(), [&](VkCommandBuffer cmd, VkBuffer dst) {
+            const VkBufferImageCopy region{
+                .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
+                .imageExtent = {.width = kExtent.width, .height = kExtent.height, .depth = 1},
+            };
+            vkCmdCopyImageToBuffer(cmd, image->handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, 1, &region);
+        });
+    c.check(std::ranges::equal(image_contents, texels), "uploaded image reads back identical");
+}
+
 } // namespace
 
 bool run_render_self_test(const GpuContext& gpu)
 {
     Checker checker;
     test_gpu_memory(gpu, checker);
+    test_upload(gpu, checker);
     // All test resources are destroyed by now; the allocation count should be back to where it started.
     gpu.log_memory_usage();
 

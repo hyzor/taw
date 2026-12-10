@@ -12,6 +12,7 @@ add_library(kiln STATIC
     src/render/renderer.cpp
     src/render/self_test.cpp
     src/render/swapchain.cpp
+    src/render/upload.cpp
     src/render/vma.cpp
     src/render/vulkan.cpp
     src/scene/scene.cpp)
