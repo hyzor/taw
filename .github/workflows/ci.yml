@@ -28,24 +28,34 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # ccache and precompiled headers (Jolt uses them): clang PCHs are cacheable with -fno-pch-timestamp plus
+          # CCACHE_SLOPPINESS below; GCC PCHs differ between builds, so the GCC job turns PCH off (HANDBOOK F-013).
           - name: clang debug
             preset: debug
             cc: clang
             cxx: clang++
+            pch_flags: -Xclang -fno-pch-timestamp
           - name: clang release
             preset: release
             cc: clang
             cxx: clang++
+            pch_flags: -Xclang -fno-pch-timestamp
           # Keeps the code portable across compilers. LTO turns itself off here: lld can't link GCC LTO objects.
           - name: gcc release
             preset: release
             cc: gcc
             cxx: g++
+            pch_flags: ""
+            extra: -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
     env:
       BUILD_DIR: build/ci
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 500M
       CCACHE_COMPRESS: "true"
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+      # Read by CMake on the first configure as the initial CMAKE_C_FLAGS / CMAKE_CXX_FLAGS.
+      CFLAGS: ${{ matrix.pch_flags }}
+      CXXFLAGS: ${{ matrix.pch_flags }}
     steps:
       - name: Install toolchain and SDL build dependencies
         run: |
@@ -80,11 +90,11 @@ jobs:
         run: >
           cmake --preset ${{ matrix.preset }} -B "$BUILD_DIR"
           -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
-          -DKILN_WARNINGS_AS_ERRORS=ON -DKILN_SANITIZE=ON
+          -DKILN_WARNINGS_AS_ERRORS=ON -DKILN_SANITIZE=ON ${{ matrix.extra }}
 
       - name: Build
         run: cmake --build "$BUILD_DIR"
 
       - name: Compiler cache statistics
         if: always()
-        run: ccache --show-stats
+        run: ccache --show-stats --verbose

@@ -285,3 +285,16 @@ With GCC 16, CMake's IPO check fails because lld can't link GCC LTO (GIMPLE) obj
 reports LTO unsupported and the build continues without it. Release builds with GCC are therefore a
 portability check, not the shipping configuration (clang + lld with LTO). GCC 16 builds Kiln and Taw with
 zero warnings.
+
+### F-013 · 2026-12-10 · ccache and precompiled headers (Jolt)
+Jolt builds with a precompiled header, and by default ccache refuses every PCH compile ("could not use precompiled
+header"): 95% of CI compile calls were uncacheable. Measured locally (release, 16 cores, fresh build directory):
+
+| Configuration | Cold | Warm (ccache) |
+|---|---|---|
+| clang, PCH, `-Xclang -fno-pch-timestamp` + `CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime` | 17 s | 5 s (100% hits) |
+| GCC, PCH, same sloppiness | 22 s | 20 s (~1% hits: GCC PCH files differ between builds) |
+| GCC, PCH disabled (`CMAKE_DISABLE_PRECOMPILE_HEADERS=ON`) | 46 s | 6 s (100% hits) |
+
+Disabling PCH everywhere would slow cold clang builds (13 s → 23 s without ccache), so CI keeps PCH for clang with
+the settings above and disables it only for the GCC job.

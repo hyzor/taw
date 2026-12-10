@@ -291,7 +291,8 @@ Concurrency group per PR cancels outdated runs.
 - Job `build` with a matrix: `clang debug`, `clang release`, `gcc release` (GCC 16 keeps the code portable across
   compilers). Configure with the presets into `build/ci`, forcing `KILN_WARNINGS_AS_ERRORS=ON` and
   `KILN_SANITIZE=ON`; warnings are errors, so a warning fails CI. Each job caches its FetchContent sources
-  (key: `cmake/KilnDependencies.cmake`) and its ccache directory. C.2 generates its own compile database.
+  (key: `cmake/KilnDependencies.cmake`) and its ccache directory, set up to cache precompiled-header compiles
+  (F-013). C.2 generates its own compile database.
 - **Done when:** a PR shows green `build (clang debug)`, `build (clang release)` and `build (gcc release)`
   checks; a deliberately introduced warning turns them red; warm-cache builds finish in a few minutes.
 
