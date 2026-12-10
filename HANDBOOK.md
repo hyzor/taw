@@ -249,7 +249,10 @@ CodeQL database with the CodeQL CLI from a pinned, SHA-256-verified bundle (cach
 `.github/codeql/cpp-queries.qls` (security-and-quality minus four noise rules, each with a reason), drops results
 located in third-party headers under `build/`, and uploads the SARIF. The check name stays `CodeQL (c-cpp)`.
 **Why:** PR build code never holds a token that can write code-scanning results (CodeRabbit, PR #11), a C.4
-prerequisite. Using the CLI directly also means every run analyzes all of our code (F-016).
+prerequisite. Using the CLI directly also means every run analyzes all of our code (F-016), as built
+without sanitizers (`-DKILN_SANITIZE=OFF`): the sanitizer-only code in `kiln/src/core/sanitizer_support.cpp` (a
+`dlclose` stub for LeakSanitizer, F-005) is preprocessed out and not analyzed. Accepted: it is debug-only and a few
+lines; building the database with sanitizers on would cover it if that ever changes.
 
 ---
 
