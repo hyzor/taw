@@ -228,6 +228,11 @@ independent analyzer in CI on PRs, pushes and weekly, analyzing only our code. A
 reason; disabled checks carry a reason in `.clang-tidy`.
 **Why:** low-level C++/Vulkan code needs automated checks for leaks, lifetime bugs and misuse beyond compiler
 warnings; enforcing the naming rules mechanically keeps agent-written code consistent.
+### A-024 · 2026-12-10 · CodeRabbit review pauses: keep them, request reviews manually
+**Decision:** when CodeRabbit pauses automatic reviews on a PR (`auto_pause_after_reviewed_commits`), keep the
+pause; agents comment `@coderabbitai review` after each later fix round so every commit still gets reviewed.
+One commit per review round keeps the count low.
+**Why:** chosen by the user over raising the limit, which the `coderabbit config` CLI can't change.
 
 ---
 
