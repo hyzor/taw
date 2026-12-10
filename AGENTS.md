@@ -39,8 +39,10 @@ At the start of a session, read `PLAN.md` (current step and status) and skim the
      `gh event listen --resource <pr-url> --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1,com.github.pull_request.check_suite.status.changed.v1 --timeout 45m`
      It exits on the first event: a review, a merge/close, or a completed check suite (each CI workflow, CodeQL and
      CodeRabbit report separately). Events that happen before it attaches are lost, so always (re)start it first,
-     wait for its "Listening for events." status line, and only then read `gh pr checks <n>` and the reviews. Repeat
-     after each event until every check has finished.
+     wait for its "Listening for events." status line, and only then read `gh pr checks <n>` and the reviews. It
+     prints that line again whenever it reconnects after a dropped connection; events during the gap are lost, so
+     read the checks and reviews again after each reconnect too. Repeat after each event until every check has
+     finished.
      A clean CodeRabbit pass submits no review: it only completes the `CodeRabbit` check and edits its summary
      comment, so the check suite event is what reports it (HANDBOOK A-030). `gh event` needs GitHub CLI 2.106 or
      newer (`gh --version`); with an older `gh`, update it, or fall back to checking the PR with
