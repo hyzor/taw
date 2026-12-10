@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Builds Debug and Release and runs the automated checks every change must pass before a PR (see AGENTS.md):
+#   - zero warnings in our code (warnings are errors, so a warning fails the build)
+#   - self tests pass on the GPU (Debug and Release)
+#   - Debug runs exit cleanly: no AddressSanitizer/LeakSanitizer reports (host memory),
+#     "GPU memory: no leaked allocations" (VMA), and zero Vulkan validation errors or warnings
+#     (validation also reports Vulkan objects that were never destroyed)
+#
+# Usage: tools/verify.sh [seconds to run the game, default 5]
+# Needs a display: the game opens a window.
+
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+run_seconds="${1:-5}"
+logs="$(mktemp -d)"
+trap 'rm -rf "$logs"' EXIT
+failures=0
+
+pass() { printf '  \033[32mpass\033[0m %s\n' "$1"; }
+fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; failures=$((failures + 1)); }
+
+# Runs the game with the given arguments and checks exit code, sanitizer output and GPU leak/validation lines.
+check_run() {
+    local name="$1" binary="$2" log="$logs/$1.log"
+    shift 2
+    "$binary" "$@" >"$log" 2>&1
+    local status=$?
+    [[ $status -eq 0 ]] && pass "$name: exit code 0" || fail "$name: exit code $status (see output below)"
+    if grep -qE "ERROR: (AddressSanitizer|LeakSanitizer)|runtime error:" "$log"; then
+        fail "$name: sanitizer report"
+    else
+        pass "$name: no sanitizer reports"
+    fi
+    grep -q "GPU memory: no leaked allocations" "$log" && pass "$name: no leaked GPU allocations" \
+        || fail "$name: GPU allocations leaked or leak check missing"
+    if [[ "$binary" == *debug* ]]; then
+        grep -q "Vulkan validation: no errors or warnings" "$log" && pass "$name: Vulkan validation clean" \
+            || fail "$name: Vulkan validation messages"
+    fi
+    if [[ $status -ne 0 ]] || grep -qE "error |FAIL|ERROR:" "$log"; then
+        echo "---- $name output (errors) ----"
+        grep -E "error |FAIL|ERROR:|leak|Vulkan:" "$log" | head -40
+        echo "----"
+    fi
+}
+
+for preset in debug release; do
+    echo "== Build $preset"
+    if cmake --preset "$preset" >"$logs/configure-$preset.log" 2>&1 \
+        && cmake --build --preset "$preset" >"$logs/build-$preset.log" 2>&1; then
+        pass "$preset builds without warnings"
+    else
+        fail "$preset build"
+        grep -E "error|warning:" "$logs/build-$preset.log" "$logs/configure-$preset.log" | grep -v "_deps/" | head -40
+    fi
+done
+
+echo "== Run"
+check_run "debug self-test" ./build/debug/taw --self-test
+check_run "debug game (${run_seconds}s)" ./build/debug/taw --run-for "$run_seconds"
+check_run "release self-test" ./build/release/taw --self-test
+
+echo
+if [[ $failures -eq 0 ]]; then
+    echo "verify: all checks passed"
+else
+    echo "verify: $failures check(s) failed"
+    exit 1
+fi
