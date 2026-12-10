@@ -155,7 +155,7 @@ jobs:
       CFLAGS: -Xclang -fno-pch-timestamp
       CXXFLAGS: -Xclang -fno-pch-timestamp
       SDL_VIDEO_DRIVER: offscreen
-      VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+      VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.json
     steps:
       - name: Install toolchain, SDL build dependencies, lavapipe and validation layers
         run: |
