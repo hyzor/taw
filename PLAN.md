@@ -280,19 +280,20 @@ Runs alongside the main steps, one PR per sub-step. Goal: every PR to `main` is 
 **Runner choice:** GitHub's Ubuntu images ship an older clang and libraries than our C++23/clang 23 toolchain, so
 jobs run in an **`archlinux:latest` container** on `ubuntu-latest`. That matches the development machine
 (F-001) and gets current clang, CMake, Ninja, glslc and Vulkan headers from pacman. Builds use `ccache`,
-cached with `actions/cache` (key: compiler version + `CMakeLists`/`cmake/` hash). Dependency sources are shared
-across presets with `FETCHCONTENT_BASE_DIR=build/_deps` (set in CI; presets otherwise download into
-`build/<preset>/_deps`), and that directory is cached with a key on `cmake/KilnDependencies.cmake`. Actions are pinned to full commit SHAs, and the
+cached with `actions/cache` per compiler and preset. Each job builds one configuration into `build/ci`, and
+its FetchContent sources (`build/ci/_deps/*-src`, `*-subbuild`) are cached with a key on
+`cmake/KilnDependencies.cmake`. Actions are pinned to full commit SHAs, and the
 workflow gets read-only `permissions` except where a job needs more (CodeQL: `security-events: write`).
 Concurrency group per PR cancels outdated runs.
 
-#### C.1 Build workflow · ⏳ planned
+#### C.1 Build workflow · 🚧 in progress
 - `.github/workflows/ci.yml`, triggered on `pull_request` to `main` and `push` to `main`.
-- Job `build` (matrix: `debug`, `release`; clang): configure + build with the presets. Warnings are already
-  errors, so a warning fails CI. Upload `compile_commands.json` from Debug as an artifact for C.2.
-- Job `build-gcc` (release only): GCC 16 build to keep the code portable across compilers.
-- **Done when:** a PR shows green `build (debug)`, `build (release)` and `build-gcc` checks; a deliberately
-  introduced warning turns them red; warm-cache builds finish in a few minutes.
+- Job `build` with a matrix: `clang debug`, `clang release`, `gcc release` (GCC 16 keeps the code portable across
+  compilers). Configure with the presets into `build/ci`, forcing `KILN_WARNINGS_AS_ERRORS=ON` and
+  `KILN_SANITIZE=ON`; warnings are errors, so a warning fails CI. Each job caches its FetchContent sources
+  (key: `cmake/KilnDependencies.cmake`) and its ccache directory. C.2 generates its own compile database.
+- **Done when:** a PR shows green `build (clang debug)`, `build (clang release)` and `build (gcc release)`
+  checks; a deliberately introduced warning turns them red; warm-cache builds finish in a few minutes.
 
 #### C.2 Static analysis: clang-tidy and CodeQL · ⏳ planned
 - **`.clang-tidy`** at the repo root, used both locally and in CI. Checks:

@@ -1,0 +1,88 @@
+# Builds Taw on every pull request to main and every push to main (PLAN.md Track C.1).
+# Jobs run in an Arch Linux container so the toolchain matches development (clang 23, GCC 16, CMake 4.5);
+# GitHub's Ubuntu images ship an older clang that cannot build our C++23 code. Warnings are errors in our
+# code, so a warning fails the build.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container: archlinux:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: clang debug
+            preset: debug
+            cc: clang
+            cxx: clang++
+          - name: clang release
+            preset: release
+            cc: clang
+            cxx: clang++
+          # Keeps the code portable across compilers. LTO turns itself off here: lld can't link GCC LTO objects.
+          - name: gcc release
+            preset: release
+            cc: gcc
+            cxx: g++
+    env:
+      BUILD_DIR: build/ci
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+      CCACHE_COMPRESS: "true"
+    steps:
+      - name: Install toolchain and SDL build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel clang lld cmake ninja ccache git shaderc python \
+            libx11 libxext libxrandr libxcursor libxi libxfixes libxss libxtst libxkbcommon \
+            wayland wayland-protocols libdecor mesa alsa-lib libpulse
+          clang --version | head -1; gcc --version | head -1; cmake --version | head -1
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Dependency sources (FetchContent) only change when cmake/KilnDependencies.cmake changes.
+      - name: Restore dependency sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.BUILD_DIR }}/_deps/*-src
+            ${{ env.BUILD_DIR }}/_deps/*-subbuild
+          key: deps-${{ matrix.cc }}-${{ matrix.preset }}-${{ hashFiles('cmake/KilnDependencies.cmake') }}
+
+      - name: Restore compiler cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.cc }}-${{ matrix.preset }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.cc }}-${{ matrix.preset }}-
+
+      - name: Configure
+        run: >
+          cmake --preset ${{ matrix.preset }} -B "$BUILD_DIR"
+          -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+          -DKILN_WARNINGS_AS_ERRORS=ON -DKILN_SANITIZE=ON
+
+      - name: Build
+        run: cmake --build "$BUILD_DIR"
+
+      - name: Compiler cache statistics
+        if: always()
+        run: ccache --show-stats
