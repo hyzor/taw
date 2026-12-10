@@ -329,7 +329,8 @@ completion wasn't subscribed at all. The agent then waited silently until the us
   previous frame's tonemap reads and scene writes on the queue, so frames don't overlap on the GPU in these
   targets. At 0.3 ms of GPU per frame that costs nothing measurable; per-slot targets later only if profiling
   shows a stall. Targets are recreated with the swapchain (after the existing `vkDeviceWaitIdle`); the old pair is
-  released before allocating the new one, so a resize never needs memory for both (CodeRabbit, PR #22).
+  released right after the wait, before the swapchain itself is rebuilt, so neither the swapchain nor the new pair
+  competes with it for memory (CodeRabbit, PR #22).
 - **Push descriptors** (`VK_KHR_push_descriptor`, now a device requirement): the tonemap pass pushes one
   SAMPLED_IMAGE descriptor per frame; the shader uses `texelFetch` (`GL_EXT_samplerless_texture_functions`), so
   there's no sampler object: source and destination have the same size. New `DescriptorSetLayout::create_push`

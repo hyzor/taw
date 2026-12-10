@@ -210,11 +210,7 @@ std::expected<void, std::string> Renderer::create_pipelines()
 
 std::expected<void, std::string> Renderer::create_targets()
 {
-    // Old targets (wrong size after a resize) are released first, so the new pair doesn't need memory for both.
-    // The GPU is idle here: startup, or recreate_swapchain() after vkDeviceWaitIdle. On failure the targets stay
-    // empty and the swapchain stays dirty, so no frame is rendered until a retry succeeds.
-    hdr_ = {};
-    depth_ = {};
+    // Called at startup and from recreate_swapchain(), which has already released the old pair.
     const VkExtent2D extent = swapchain_.extent();
     auto hdr = Image::create(gpu_, {.format = kHdrFormat,
                                     .extent = extent,
@@ -272,6 +268,10 @@ bool Renderer::recreate_swapchain()
 
     // Resizes are rare: a full wait keeps this simple and guarantees no image or semaphore is in use.
     vkDeviceWaitIdle(gpu_.device());
+    // The targets have the old size and are idle: free them before the swapchain, so its allocation can use
+    // their memory. Until create_targets() succeeds the swapchain stays dirty and no frame is rendered.
+    hdr_ = {};
+    depth_ = {};
     if (auto rebuilt = swapchain_.recreate(size); !rebuilt) {
         log::error("{}", rebuilt.error());
         return false;
