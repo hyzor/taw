@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 3: Vulkan bootstrap.
+**Current step:** Step 4.1: GPU memory with VMA.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -144,7 +144,7 @@ Each step builds, runs and has a clear visible result before the next one starts
 - Input actions (`RollForward/Back/Left/Right`, `Reset`) mapped to keys.
 - **Done when:** a test entity moves in the fixed tick, the tick rate is stable regardless of frame rate, and frame stats are logged.
 
-### Step 3: Vulkan bootstrap · 🚧 in review (awaiting manual resize test)
+### Step 3: Vulkan bootstrap · ✅ done (2026-12-10)
 - Instance + validation + debug messenger (Debug only); surface from SDL3. Setup via vk-bootstrap (HANDBOOK A-016).
 - Device selection (prefer discrete, accept integrated) with required 1.3 features; graphics/present queue.
 - Swapchain with MAILBOX/FIFO and recreation on resize or minimize; 2 frames in flight.
@@ -152,13 +152,89 @@ Each step builds, runs and has a clear visible result before the next one starts
 - GPU timestamp queries.
 - **Done when:** the window clears to an animated color with zero validation errors, and resizing works.
 
-### Step 4: Rendering basics · ⏳ planned
-- Buffer/image helpers on VMA; staging uploads; persistently mapped per-frame buffers.
-- Per-frame scratch allocator (`std::pmr::monotonic_buffer_resource`), HANDBOOK A-013.
-- HDR color target + depth (`D32_SFLOAT`, reverse-Z); tonemap pass to the swapchain.
-- Pipeline builder + on-disk pipeline cache.
-- `Mesh` (ranges in shared vertex/index buffers), camera uniforms, push constants.
-- **Done when:** a spinning cube renders with simple lighting through the HDR → tonemap path, with per-pass GPU timings logged.
+### Step 4: Rendering basics · 🚧 in progress
+Goal: a lit, spinning cube rendered into an HDR target, tonemapped to the swapchain, with per-pass GPU timings.
+Split into sub-steps, **one PR each**, each building, running validation-clean and showing a visible or logged result.
+
+**Design decisions for Step 4** (recorded in HANDBOOK when implemented):
+- **Per-frame data via buffer device address (BDA):** per-frame uniform data (camera, time, light) lives in a
+  persistently mapped buffer per frame in flight; shaders get its 64-bit address in push constants. No descriptor
+  sets needed for buffers.
+- **Textures/images via push descriptors** (`VK_KHR_push_descriptor`, core in Vulkan 1.4, widely supported on 1.3
+  drivers including RADV, NVIDIA, Intel and MoltenVK): bound per pass with no descriptor pools to manage.
+  Becomes a device requirement in 4.4.
+- **Vertex input:** classic vertex buffers + `vkCmdBindVertexBuffers` (one interleaved binding), not vertex pulling:
+  fast everywhere, easy to inspect in RenderDoc. Revisit if a measurement says otherwise.
+- **Reverse-Z with an infinite far plane:** depth `D32_SFLOAT`, cleared to 0, compare `GREATER`. Best precision
+  for large view distances.
+- **HDR target:** `R16G16B16A16_SFLOAT`, linear Rec.709. **Tonemapper:** AgX (base look), applied in a
+  fullscreen-triangle pass that writes the sRGB swapchain. ACES fit kept as an option for comparison.
+- **Uploads:** load-time only for now, through a staging buffer and a one-shot command buffer on the graphics queue
+  with a fence. A dedicated transfer queue only if loading becomes measurably slow.
+- **Pipeline cache** saved to the user's preference directory (`SDL_GetPrefPath`); drivers validate cache headers,
+  so a stale or foreign cache is simply ignored.
+
+#### 4.1 GPU memory with VMA · ⏳ planned
+- Create the `VmaAllocator` in `GpuContext` (Vulkan 1.3, volk function pointers, BDA flag).
+- RAII `Buffer` (handle, allocation, size, optional persistent mapping, device address) and `Image`
+  (handle, allocation, view, format, extent) types with creation helpers in `kiln/render/`.
+- **Done when:** test buffers (device-local, host-visible mapped) and a test image are created and destroyed;
+  VMA statistics are logged at startup; validation clean; VMA reports no leaked allocations at shutdown.
+
+#### 4.2 Upload path · ⏳ planned
+- `UploadBatch`: collects buffer and image uploads, copies data into one staging buffer, records copies
+  (with layout transitions for images) into a one-shot command buffer, submits with a fence and waits.
+- **Done when:** a device-local test buffer is uploaded and read back through a host-visible buffer, contents
+  verified; upload time logged.
+
+#### 4.3 Shaders, pipeline builder, pipeline cache · ⏳ planned
+- Locate compiled SPIR-V next to the executable (`SDL_GetBasePath()` + `shaders/`) and load it into shader modules.
+- `GraphicsPipelineBuilder`: shaders, vertex layout, topology, rasterization (cull mode), depth test/write/compare,
+  color attachment formats (dynamic rendering), blending, push-constant range; dynamic viewport/scissor.
+- On-disk pipeline cache: load at startup, save at shutdown, log hit/size and pipeline creation time.
+- **Done when:** the tonemap pipeline (fullscreen triangle + placeholder fragment shader) is created at startup;
+  the second run loads the cache and creation is faster; validation clean.
+
+#### 4.4 HDR target, depth, tonemapping, per-pass timings · ⏳ planned
+- HDR color and depth targets owned by the renderer, sized to the swapchain, recreated on resize.
+- Frame becomes two passes: **scene** (clears HDR + depth) → **tonemap** (samples HDR through a push descriptor,
+  AgX, writes the swapchain). Correct sync2 barriers between them.
+- Require `VK_KHR_push_descriptor`.
+- Timestamp queries per pass (named), reported in frame stats as `scene x ms, tonemap y ms`.
+- **Done when:** the clear color is now an HDR value (above 1.0) and visibly tonemapped; resizing recreates the
+  targets; per-pass GPU times are logged; validation (including sync validation) clean.
+
+#### 4.5 Per-frame data, camera, frame allocator · ⏳ planned
+- Per-frame persistently mapped uniform buffer per frame in flight; address passed by push constant (BDA).
+  Contents: view/projection matrices, camera position, time, sun direction/color.
+- `Camera`: position/orientation, vertical FOV, reverse-Z infinite projection, aspect from the swapchain.
+- Per-frame scratch allocator: `std::pmr::monotonic_buffer_resource` over a preallocated buffer, reset each frame,
+  with a counting upstream that warns when the buffer overflows (HANDBOOK A-013). First consumer: the frame's
+  draw list.
+- **Heap allocation tracking** for the whole frame loop, not just the arena: Kiln replaces the global
+  `operator new`/`operator delete` with counting versions (compiled into the executable like `sanitizer_support.cpp`).
+  Frame stats report heap allocations per frame and warn when a steady-state frame allocates. Enabled in profile
+  builds and in debug builds without sanitizers (ASan provides its own `operator new`); a `KILN_TRACK_ALLOCATIONS`
+  CMake option controls it. Covers all C++ allocations (containers, strings, `std::function`, ...); allocations made
+  by C libraries and drivers through `malloc` are out of scope.
+- **Done when:** the camera matrices reach the GPU (verified by a fullscreen gradient that depends on the view
+  direction); the allocation tracker reports **zero heap allocations per steady-state frame** (after warm-up);
+  validation clean.
+
+#### 4.6 Meshes · ⏳ planned
+- Vertex format: position, normal, UV, packed color (interleaved, 36 bytes or less).
+- `MeshPool`: shared device-local vertex and index buffers, meshes as ranges (offsets + counts), filled through
+  the upload path.
+- `procgen::box()` generator (per-face normals) in `kiln/procgen/`.
+- **Done when:** a box mesh is generated, uploaded into the pool and its range logged; validation clean.
+
+#### 4.7 Spinning lit cube · ⏳ planned
+- Forward pipeline: vertex shader (model matrix in push constants, camera from per-frame data via BDA),
+  fragment shader with Lambert + ambient + simple specular in linear HDR; depth test (reverse-Z), back-face culling.
+- `MeshRenderer` component in `kiln::Scene` (mesh range + material color); the cube entity rotates in `tick()`
+  and is drawn interpolated in `render()`.
+- **Done when:** a lit cube spins smoothly at any frame rate, depth is correct, per-pass GPU timings are logged,
+  zero validation errors, zero heap allocations per steady-state frame (allocation tracker). Step 4 is then done.
 
 ### Step 5: Lighting core · ⏳ planned
 - PBR (GGX) shading for opaque surfaces; directional sun.
