@@ -327,7 +327,7 @@ Concurrency group per PR cancels outdated runs.
 - **Done when:** the job is green; the planted-leak test from F-011 turns it red in CI.
 
 #### C.4 Branch protection · ⏳ planned
-- **Prerequisite: harden the CodeQL workflow** before its results can gate merges. Today one job runs the PR's own
+- ✅ **Prerequisite: harden the CodeQL workflow** (done 2026-12-10, A-026) before its results can gate merges. One job ran the PR's own
   build (CMake configure, compilers, any build-time code) with a token that has `security-events: write`, so build
   code in a PR could upload or overwrite code-scanning results (raised by CodeRabbit on PR #11). Split it:
   - `codeql-build` (`contents: read` only): builds dependencies, creates the CodeQL database while building Kiln

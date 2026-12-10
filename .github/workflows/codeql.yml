@@ -1,8 +1,15 @@
-# GitHub CodeQL analysis for C/C++ (PLAN.md Track C.2): security and code-quality queries. Results appear in the
-# repository's Security tab and as pull request annotations.
+# GitHub CodeQL analysis for C/C++ (PLAN.md Track C.2, hardened in C.4): security and code-quality queries.
+# Results appear in the repository's Security tab and as pull request annotations.
 #
-# CodeQL extracts every file the compiler builds, and path filters don't apply to compiled languages. To analyze
-# only Kiln and Taw, dependencies are built first without CodeQL, then only our targets are rebuilt under it.
+# Two jobs, so pull-request code never runs with a write-capable token:
+#   codeql-build    (contents: read)          builds, and creates the CodeQL database while compiling Kiln and Taw
+#   codeql-analyze  (security-events: write)  runs no repository code: analyzes the database, uploads the SARIF
+#
+# CodeQL extracts every file the compiler builds, and path filters don't apply to compiled languages, so
+# dependencies are built first without CodeQL; then only our targets are rebuilt under it.
+#
+# The CodeQL CLI comes from a pinned, checksum-verified bundle (not the init action), so the build job needs no
+# token scopes beyond reading the repository.
 
 name: CodeQL
 
@@ -21,27 +28,52 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  CODEQL_BUNDLE_VERSION: codeql-bundle-v2.27.6
+  CODEQL_BUNDLE_SHA256: ebdb5704296af9751b378a03b24fe1f7ede5727455905bb64a9a82939beb1b4b
+
 jobs:
-  analyze:
-    name: CodeQL (c-cpp)
+  codeql-build:
+    name: CodeQL build (c-cpp)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     container: archlinux:latest
     permissions:
       contents: read
-      security-events: write # upload results
     env:
       BUILD_DIR: build/codeql
     steps:
       - name: Install toolchain and SDL build dependencies
         run: |
           pacman -Syu --noconfirm --needed \
-            base-devel clang lld cmake ninja git shaderc python \
+            base-devel clang lld cmake ninja git shaderc python zstd \
             libx11 libxext libxrandr libxcursor libxi libxfixes libxss libxtst libxkbcommon \
             wayland wayland-protocols libdecor mesa alsa-lib libpulse
 
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore CodeQL bundle
+        id: bundle-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: codeql-bundle.tar.zst
+          key: ${{ env.CODEQL_BUNDLE_VERSION }}-${{ env.CODEQL_BUNDLE_SHA256 }}
+
+      - name: Download CodeQL bundle
+        if: steps.bundle-cache.outputs.cache-hit != 'true'
+        run: >
+          curl -fsSL -o codeql-bundle.tar.zst
+          "https://github.com/github/codeql-action/releases/download/$CODEQL_BUNDLE_VERSION/codeql-bundle-linux64.tar.zst"
+
+      - name: Verify and unpack CodeQL bundle
+        run: |
+          echo "$CODEQL_BUNDLE_SHA256  codeql-bundle.tar.zst" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/codeql-dist"
+          tar --zstd -xf codeql-bundle.tar.zst -C "$RUNNER_TEMP/codeql-dist"
+          "$RUNNER_TEMP/codeql-dist/codeql/codeql" version --format=terse
 
       # Debug preset without sanitizers: fastest build, and sanitizer instrumentation adds nothing to CodeQL.
       - name: Configure
@@ -50,23 +82,85 @@ jobs:
       - name: Build dependencies (not analyzed)
         run: cmake --build "$BUILD_DIR"
 
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
-        with:
-          languages: c-cpp
-          build-mode: manual
-          queries: security-and-quality
-
       # Remove only our object files so the traced build recompiles Kiln and Taw and nothing else. ccache is off
       # here: a cache hit skips the compiler, and CodeQL would see nothing.
-      - name: Build Kiln and Taw (analyzed)
+      - name: Create CodeQL database from Kiln and Taw
         env:
           CCACHE_DISABLE: "1"
         run: |
           rm -rf "$BUILD_DIR/kiln/CMakeFiles/kiln.dir" "$BUILD_DIR/game/CMakeFiles/taw.dir"
-          cmake --build "$BUILD_DIR"
+          "$RUNNER_TEMP/codeql-dist/codeql/codeql" database create "$RUNNER_TEMP/codeql-db" \
+            --language=cpp --source-root=. --command="cmake --build $BUILD_DIR"
+          "$RUNNER_TEMP/codeql-dist/codeql/codeql" database bundle "$RUNNER_TEMP/codeql-db" \
+            --output=codeql-db.zip
 
-      - name: Analyze
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      - name: Upload CodeQL database
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          name: codeql-db-cpp
+          path: codeql-db.zip
+          retention-days: 1
+
+  codeql-analyze:
+    name: CodeQL (c-cpp)
+    needs: codeql-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write # upload results; this job runs no repository code
+    steps:
+      # Checked out only so the SARIF upload can map results to files; nothing from it is executed.
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore CodeQL bundle
+        id: bundle-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: codeql-bundle.tar.zst
+          key: ${{ env.CODEQL_BUNDLE_VERSION }}-${{ env.CODEQL_BUNDLE_SHA256 }}
+
+      - name: Download CodeQL bundle
+        if: steps.bundle-cache.outputs.cache-hit != 'true'
+        run: >
+          curl -fsSL -o codeql-bundle.tar.zst
+          "https://github.com/github/codeql-action/releases/download/$CODEQL_BUNDLE_VERSION/codeql-bundle-linux64.tar.zst"
+
+      - name: Verify and unpack CodeQL bundle
+        run: |
+          echo "$CODEQL_BUNDLE_SHA256  codeql-bundle.tar.zst" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/codeql-dist"
+          tar --zstd -xf codeql-bundle.tar.zst -C "$RUNNER_TEMP/codeql-dist"
+
+      - name: Download CodeQL database
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: codeql-db-cpp
+
+      # Full analysis of our code (not just the PR's diff, unlike the CodeQL action's PR mode), with the
+      # security-and-quality suite minus the noise rules listed in .github/codeql/cpp-queries.qls.
+      - name: Analyze
+        run: |
+          CODEQL="$RUNNER_TEMP/codeql-dist/codeql/codeql"
+          "$CODEQL" database unbundle codeql-db.zip --name=codeql-db --target="$RUNNER_TEMP"
+          "$CODEQL" database analyze "$RUNNER_TEMP/codeql-db" .github/codeql/cpp-queries.qls \
+            --format=sarif-latest --output=results-all.sarif --sarif-category=/language:c-cpp
+
+      # Our code includes third-party headers (FetchContent sources under build/); alerts located there aren't
+      # ours to fix, so they are dropped before upload.
+      - name: Drop results in third-party code
+        run: |
+          jq '.runs[].results |= map(select(
+                (.locations[0].physicalLocation.artifactLocation.uri // "") | startswith("build/") | not))' \
+            results-all.sarif > results.sarif
+          echo "results: $(jq '[.runs[].results[]] | length' results-all.sarif) total," \
+               "$(jq '[.runs[].results[]] | length' results.sarif) in Kiln/Taw"
+
+      - name: Upload results
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: results.sarif
           category: /language:c-cpp

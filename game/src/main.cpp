@@ -43,18 +43,20 @@ std::optional<Options> parse_options(std::span<char*> args)
         "Usage: taw [--run-for <seconds>] [--max-fps <n, 0 = uncapped>] [--present-mode mailbox|fifo|immediate] "
         "[--self-test]";
     Options options;
-    for (std::size_t i = 1; i < args.size(); ++i) {
-        const std::string_view arg = args[i];
-        const bool has_value = i + 1 < args.size();
+    // A cursor rather than a for-loop counter: options with a value consume the next argument too.
+    std::size_t next = 1;
+    while (next < args.size()) {
+        const std::string_view arg = args[next++];
+        const bool has_value = next < args.size();
         if (arg == "--run-for" && has_value) {
-            const auto seconds = parse_number<double>(args[++i]);
+            const auto seconds = parse_number<double>(args[next++]);
             if (!seconds || *seconds <= 0.0) {
                 kiln::log::error("Invalid --run-for value. {}", kUsage);
                 return std::nullopt;
             }
             options.run_for = std::chrono::duration<double>{*seconds};
         } else if (arg == "--max-fps" && has_value) {
-            options.max_fps = parse_number<std::uint32_t>(args[++i]);
+            options.max_fps = parse_number<std::uint32_t>(args[next++]);
             if (!options.max_fps) {
                 kiln::log::error("Invalid --max-fps value. {}", kUsage);
                 return std::nullopt;
@@ -62,7 +64,7 @@ std::optional<Options> parse_options(std::span<char*> args)
         } else if (arg == "--self-test") {
             options.self_test = true;
         } else if (arg == "--present-mode" && has_value) {
-            const std::string_view mode = args[++i];
+            const std::string_view mode = args[next++];
             if (mode == "mailbox") {
                 options.present_mode = kiln::PresentMode::Mailbox;
             } else if (mode == "fifo") {
