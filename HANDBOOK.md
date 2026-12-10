@@ -540,3 +540,11 @@ regions of the same buffer (and the same image twice) in one batch as a programm
   `vkDeviceWaitIdle`.
 - The sky pass adds ~0.03 ms to the scene pass at 1280×720 (0.137 ms, was ~0.11 ms with only the clear); tonemap
   0.09 ms.
+
+### F-020 · 2026-12-10 · A CodeRabbit check can hang when posting its review fails
+On PR #23, CodeRabbit finished a review, but GitHub timed out while it posted the two inline comments. The
+`CodeRabbit` check run stayed "Review in progress" (38 min and counting), no review was submitted, and no check suite
+event fired, so the PR listener (A-030) never woke up. CodeRabbit had instead posted an issue comment "Review comment
+publication is unconfirmed" listing the findings. A pushed fix plus `@coderabbitai review` started a fresh review that
+completed normally. AGENTS.md now says to look for that comment when `CodeRabbit` is the last pending check for more
+than ~15 minutes.

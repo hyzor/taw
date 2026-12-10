@@ -56,7 +56,12 @@ At the start of a session, read `PLAN.md` (current step and status) and skim the
      and whenever the listener times out, look for it with
      `gh api --paginate repos/<owner>/<repo>/issues/<n>/comments --jq '.[].body' | grep -q "Reviews paused"`.
      If the PR is paused, keep the pause: comment `@coderabbitai review` to get one review of the new commits,
-     then wait for it as above. Never leave fix commits unreviewed. To keep the commit count down, push one commit
+     then wait for it as above.
+   - **Stuck CodeRabbit check:** if GitHub times out while CodeRabbit posts its review, the `CodeRabbit` check stays
+     "in progress" forever and no event fires. CodeRabbit then leaves a PR comment "Review comment publication is
+     unconfirmed" with the findings. When `CodeRabbit` is the last pending check for more than ~15 minutes, look for
+     that comment (`... --jq '.[].body' | grep -q "publication is unconfirmed"`), handle the findings it lists,
+     and request a new review with `@coderabbitai review` (HANDBOOK F-020). Never leave fix commits unreviewed. To keep the commit count down, push one commit
      per review round.
 
 ## Code practices

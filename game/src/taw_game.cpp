@@ -84,7 +84,7 @@ bool TawGame::render(const kiln::FrameContext& ctx)
     renderer_.draw_sky(*frame);
     renderer_.end_scene(*frame);
     renderer_.end_frame(*frame);
-    return true;
+    return !renderer_.failed(); // a failed submit drew nothing
 }
 
 } // namespace taw
