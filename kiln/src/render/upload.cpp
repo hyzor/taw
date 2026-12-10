@@ -29,6 +29,7 @@ constexpr bool layout_allowed(VkImageLayout layout, VkImageUsageFlags usage) noe
 {
     switch (layout) {
     case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+    case VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL:
         return (usage & (VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT)) != 0;
     case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
         return (usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
@@ -150,7 +151,13 @@ std::expected<void, std::string> OneShotCommands::submit_and_wait()
         .commandBufferInfoCount = 1,
         .pCommandBufferInfos = &cmd_info,
     };
+    // Out-of-memory results guarantee the submission had no effect; device loss doesn't (the work may have
+    // partly run), so it goes through the same completion check as a failed wait.
     if (const VkResult r = vkQueueSubmit2(queue_, 1, &submit, fence_); r != VK_SUCCESS) {
+        if (r == VK_ERROR_DEVICE_LOST) {
+            submitted_ = true;
+            wait_idle_or_abort("vkQueueSubmit2", r);
+        }
         return std::unexpected(vk_error("vkQueueSubmit2 (one-shot)", r));
     }
     submitted_ = true;
@@ -159,16 +166,22 @@ std::expected<void, std::string> OneShotCommands::submit_and_wait()
     if (wait == VK_SUCCESS) {
         return {};
     }
-    // The submitted work may still read the pool and the caller's buffers, which are released as soon as this
-    // returns. Only return once the work is known to be finished (or the device is lost, which ends it).
-    const VkResult idle = wait == VK_ERROR_DEVICE_LOST ? wait : vkQueueWaitIdle(queue_);
+    wait_idle_or_abort("vkWaitForFences", wait);
+    return std::unexpected(vk_error("vkWaitForFences (one-shot)", wait));
+}
+
+void OneShotCommands::wait_idle_or_abort(std::string_view what, VkResult failure) const noexcept
+{
+    // The submitted work may still read the pool and the caller's buffers, which are released as soon as
+    // submit_and_wait() returns. Only return once the work is known to be finished, or the device is lost (which
+    // ends all work; resources may then be destroyed).
+    const VkResult idle = vkQueueWaitIdle(queue_);
     if (idle != VK_SUCCESS && idle != VK_ERROR_DEVICE_LOST) {
         // Fail-stop: neither releasing nor leaking-and-continuing is safe while the GPU may use freed memory.
-        log::error("OneShotCommands: vkWaitForFences failed ({}) and vkQueueWaitIdle failed ({}); aborting",
-                   to_string(wait), to_string(idle));
+        log::error("OneShotCommands: {} failed ({}) and vkQueueWaitIdle failed ({}); aborting", what,
+                   to_string(failure), to_string(idle));
         std::abort();
     }
-    return std::unexpected(vk_error("vkWaitForFences (one-shot)", wait));
 }
 
 // --- UploadBatch -------------------------------------------------------------------------------------------

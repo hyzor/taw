@@ -19,6 +19,7 @@
 #include <expected>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace kiln {
@@ -43,11 +44,13 @@ public:
 
     // Ends recording, submits to the graphics queue and waits until the GPU has finished. Call at most once.
     // When it returns, the GPU no longer uses anything the commands referenced, also on failure: if completion can't
-    // be established (the fence wait and a queue-idle fallback both fail without device loss), it aborts.
+    // be established (a failed fence wait or a device-lost submit, then a queue-idle fallback failing without device
+    // loss), it aborts.
     [[nodiscard]] std::expected<void, std::string> submit_and_wait();
 
 private:
     void destroy() noexcept;
+    void wait_idle_or_abort(std::string_view what, VkResult failure) const noexcept;
 
     VkDevice device_ = VK_NULL_HANDLE;
     VkQueue queue_ = VK_NULL_HANDLE;
@@ -75,8 +78,8 @@ public:
 
     // Queues an upload of `data` (tightly packed texels) into mip level 0 of `dst`, then transitions every mip level
     // of `dst` to `final_layout`; levels above 0 have undefined contents. `final_layout` must suit `dst`'s usage
-    // (SHADER_READ_ONLY needs SAMPLED or INPUT_ATTACHMENT, TRANSFER_SRC needs TRANSFER_SRC, COLOR_ATTACHMENT needs
-    // COLOR_ATTACHMENT; GENERAL and TRANSFER_DST always work). `dst` needs VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+    // (SHADER_READ_ONLY and READ_ONLY need SAMPLED or INPUT_ATTACHMENT, TRANSFER_SRC needs TRANSFER_SRC,
+    // COLOR_ATTACHMENT needs COLOR_ATTACHMENT; GENERAL and TRANSFER_DST always work). `dst` needs VK_IMAGE_USAGE_TRANSFER_DST_BIT,
     // a color format known to texel_size() and data of exactly width * height * texel_size() bytes, and may appear
     // once per batch; otherwise it asserts and submit() fails without uploading.
     void add_image(const Image& dst, std::span<const std::byte> data,
