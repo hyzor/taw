@@ -60,7 +60,8 @@ cmake --build --preset release
 ./build/release/taw
 ```
 
-Options: `--present-mode mailbox|fifo|immediate`, `--max-fps <n>` (0 = uncapped), `--run-for <seconds>`.
+Options: `--present-mode mailbox|fifo|immediate`, `--max-fps <n>` (0 = uncapped), `--run-for <seconds>`,
+`--self-test` (run GPU self tests and exit with 0 on success).
 
 Presets: `debug` (validation layers, sanitizers), `release` (optimized, LTO), `profile` (release + Tracy + symbols).
 The first configure downloads the dependencies and takes a minute or two; `ccache` speeds up rebuilds if installed.

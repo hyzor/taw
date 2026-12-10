@@ -2,10 +2,12 @@
 
 #include "kiln/core/log.hpp"
 #include "kiln/platform/window.hpp"
+#include "vma.hpp"
 
 #include <SDL3/SDL_vulkan.h>
 #include <VkBootstrap.h>
 
+#include <array>
 #include <atomic>
 #include <format>
 #include <string>
@@ -98,6 +100,7 @@ std::expected<std::unique_ptr<GpuContext>, std::string> GpuContext::create(const
     }
     context->instance_ = instance->instance;
     context->debug_messenger_ = instance->debug_messenger;
+    context->debug_utils_ = desc.validation; // vk-bootstrap enables VK_EXT_debug_utils with validation
     volkLoadInstanceOnly(context->instance_);
 
     // --- Surface ---------------------------------------------------------------------------------
@@ -144,6 +147,23 @@ std::expected<std::unique_ptr<GpuContext>, std::string> GpuContext::create(const
     context->present_queue_ = *present_queue;
     context->present_family_ = *present_family;
 
+    // --- Memory allocator ----------------------------------------------------------------------------
+    VmaAllocatorCreateInfo allocator_info{
+        .flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT,
+        .physicalDevice = context->physical_device_,
+        .device = context->device_,
+        .instance = context->instance_,
+        .vulkanApiVersion = VK_API_VERSION_1_3,
+    };
+    VmaVulkanFunctions vma_functions{};
+    if (const VkResult r = vmaImportVulkanFunctionsFromVolk(&allocator_info, &vma_functions); r != VK_SUCCESS) {
+        return std::unexpected(vk_error("vmaImportVulkanFunctionsFromVolk", r));
+    }
+    allocator_info.pVulkanFunctions = &vma_functions;
+    if (const VkResult r = vmaCreateAllocator(&allocator_info, &context->allocator_); r != VK_SUCCESS) {
+        return std::unexpected(vk_error("vmaCreateAllocator", r));
+    }
+
     const VkPhysicalDeviceProperties& props = physical->properties;
     context->timestamp_period_ = props.limits.timestampPeriod;
     context->timestamp_valid_bits_ = device->queue_families[context->graphics_family_].timestampValidBits;
@@ -160,6 +180,19 @@ GpuContext::~GpuContext()
 {
     if (device_ != VK_NULL_HANDLE) {
         vkDeviceWaitIdle(device_);
+    }
+    if (allocator_ != nullptr) {
+        VmaTotalStatistics stats{};
+        vmaCalculateStatistics(allocator_, &stats);
+        if (stats.total.statistics.allocationCount > 0) {
+            log::error("GPU memory: {} allocations ({} bytes) still alive at shutdown",
+                       stats.total.statistics.allocationCount, stats.total.statistics.allocationBytes);
+        } else {
+            log::info("GPU memory: no leaked allocations");
+        }
+        vmaDestroyAllocator(allocator_);
+    }
+    if (device_ != VK_NULL_HANDLE) {
         vkDestroyDevice(device_, nullptr);
     }
     if (surface_ != VK_NULL_HANDLE) {
@@ -177,6 +210,42 @@ GpuContext::~GpuContext()
     }
     if (instance_ != VK_NULL_HANDLE) {
         vkDestroyInstance(instance_, nullptr);
+    }
+}
+
+void GpuContext::set_debug_name(VkObjectType type, std::uint64_t handle, std::string_view name) const
+{
+    if (!debug_utils_ || vkSetDebugUtilsObjectNameEXT == nullptr) {
+        return;
+    }
+    const std::string text{name};
+    const VkDebugUtilsObjectNameInfoEXT info{
+        .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
+        .objectType = type,
+        .objectHandle = handle,
+        .pObjectName = text.c_str(),
+    };
+    // Naming is a debugging aid: report a failure, but never fail resource creation over it.
+    if (const VkResult r = vkSetDebugUtilsObjectNameEXT(device_, &info); r != VK_SUCCESS) {
+        log::warn("{}", vk_error(std::format("Naming Vulkan object '{}'", name), r));
+    }
+}
+
+void GpuContext::log_memory_usage() const
+{
+    const VkPhysicalDeviceMemoryProperties* memory = nullptr;
+    vmaGetMemoryProperties(allocator_, &memory);
+    std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> budgets{};
+    vmaGetHeapBudgets(allocator_, budgets.data());
+
+    constexpr double kMiB = 1024.0 * 1024.0;
+    for (std::uint32_t heap = 0; heap < memory->memoryHeapCount; ++heap) {
+        const VmaBudget& b = budgets[heap];
+        const bool device_local = (memory->memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0;
+        log::info("GPU memory heap {} ({}): {} allocations, {:.1f} MiB allocated, {:.1f} MiB used of {:.0f} MiB budget",
+                  heap, device_local ? "device-local" : "host", b.statistics.allocationCount,
+                  static_cast<double>(b.statistics.allocationBytes) / kMiB, static_cast<double>(b.usage) / kMiB,
+                  static_cast<double>(b.budget) / kMiB);
     }
 }
 
