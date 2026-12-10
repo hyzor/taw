@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 4.4: HDR target, depth, tonemapping, per-pass timings (Track X deferred for now).
+**Current step:** Step 4.5: Per-frame data, camera, frame allocator (Track X deferred for now).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -203,7 +203,7 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
   Pipeline recreation on a swapchain format change was exercised by temporarily forcing it: rebuilt cleanly, and a
   forced failure stops the renderer (exit 1) without leaks or validation messages.
 
-#### 4.4 HDR target, depth, tonemapping, per-pass timings · ⏳ planned
+#### 4.4 HDR target, depth, tonemapping, per-pass timings · ✅ done (2026-12-10)
 - HDR color and depth targets owned by the renderer, sized to the swapchain, recreated on resize.
 - Frame becomes two passes: **scene** (clears HDR + depth) → **tonemap** (samples HDR through a push descriptor,
   AgX, writes the swapchain). Correct sync2 barriers between them.
@@ -211,6 +211,11 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
 - Timestamp queries per pass (named), reported in frame stats as `scene x ms, tonemap y ms`.
 - **Done when:** the clear color is now an HDR value (above 1.0) and visibly tonemapped; resizing recreates the
   targets; per-pass GPU times are logged; validation (including sync validation) clean.
+- Done (HANDBOOK A-031): `begin_scene`/`end_scene` render into RGBA16F + D32 targets, `end_frame` runs AgX through
+  a push descriptor. The self test tonemaps 0 / 0.18 / 1 / 16 on the GPU and matches a CPU reference exactly
+  (0, 128, 202, 254 in sRGB). The clear color is now HDR (red ≈ 1.4). Per-pass GPU time at 1280x720 (780M):
+  scene 0.12 ms, tonemap 0.21 ms. Resizes to 800x600 and 1600x900 rebuilt the targets cleanly (forced in a
+  temporary test patch); minimize was handled, restore not exercised.
 
 #### 4.5 Per-frame data, camera, frame allocator · ⏳ planned
 - Per-frame persistently mapped uniform buffer per frame in flight; address passed by push constant (BDA).

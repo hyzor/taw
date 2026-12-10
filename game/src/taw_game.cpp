@@ -13,6 +13,8 @@ namespace {
 // Placeholder movement until physics exists (Step 8): metres per second while a key is held.
 constexpr float kTestMoveSpeed = 2.0f;
 constexpr float kColorRange = 5.0f; // metres from spawn mapped onto the clear color (until there is geometry)
+// Scales the clear color into HDR (red ≈ 1.4 at spawn, up to ≈ 3.6), so the AgX tonemap visibly compresses it.
+constexpr float kClearIntensity = 8.0f;
 
 } // namespace
 
@@ -60,8 +62,10 @@ void TawGame::render(const kiln::FrameContext& ctx)
         ctx.control.request_quit();
         return;
     }
-    if (const auto gpu_time = renderer_.take_gpu_time()) {
-        ctx.stats.record_gpu_time(std::chrono::duration<double>{*gpu_time});
+    if (const auto gpu = renderer_.take_gpu_times()) {
+        ctx.stats.set_gpu_pass_names(kiln::Renderer::kGpuPassNames); // two string_views: cheap per frame
+        ctx.stats.record_gpu_time(std::chrono::duration<double>{gpu->total});
+        ctx.stats.record_gpu_pass_times(gpu->passes);
     }
 
     auto frame = renderer_.begin_frame();
@@ -69,12 +73,13 @@ void TawGame::render(const kiln::FrameContext& ctx)
         return;
     }
 
-    // Until there is geometry (Step 4), the interpolated test position shifts the clear color, which makes
-    // smooth, frame-rate independent motion visible. Colors are authored in sRGB; the swapchain is sRGB.
+    // Until there is geometry, the interpolated test position shifts the clear color, which makes smooth,
+    // frame-rate independent motion visible. The hue is authored in sRGB and converted to linear HDR.
     const glm::vec3 position = scene_.interpolated(marble_, ctx.alpha).position - spawn_position_;
     const auto shade = [](float v) { return std::clamp(v / kColorRange, -1.0f, 1.0f) * 0.25f; };
     const glm::vec3 srgb{0.45f + shade(position.x), 0.30f, 0.18f + shade(-position.z)};
-    renderer_.clear(*frame, glm::vec4{glm::convertSRGBToLinear(srgb), 1.0f});
+    renderer_.begin_scene(*frame, glm::vec4{glm::convertSRGBToLinear(srgb) * kClearIntensity, 1.0f});
+    renderer_.end_scene(*frame);
     renderer_.end_frame(*frame);
 }
 

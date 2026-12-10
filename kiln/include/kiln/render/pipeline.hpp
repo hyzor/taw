@@ -5,7 +5,8 @@
 // ShaderModule loads compiled SPIR-V from the "shaders" directory next to the executable (kiln_add_shaders puts
 // "<source>.spv" there). PipelineCache is a VkPipelineCache persisted to a file between runs. GraphicsPipeline
 // owns a pipeline and its layout, built from a GraphicsPipelineDesc for dynamic rendering, with dynamic viewport
-// and scissor. All of these are created at load time, never in the frame loop.
+// and scissor. DescriptorSetLayout describes push-descriptor sets (textures bound per pass, no descriptor pools).
+// All of these are created at load time, never in the frame loop.
 
 #include "kiln/render/vulkan.hpp"
 
@@ -68,6 +69,28 @@ private:
     std::filesystem::path path_;
 };
 
+class DescriptorSetLayout {
+public:
+    // A layout for vkCmdPushDescriptorSetKHR (VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR).
+    [[nodiscard]] static std::expected<DescriptorSetLayout, std::string> create_push(
+        const GpuContext& gpu, std::span<const VkDescriptorSetLayoutBinding> bindings, std::string_view debug_name);
+
+    DescriptorSetLayout() = default;
+    DescriptorSetLayout(DescriptorSetLayout&& other) noexcept;
+    DescriptorSetLayout& operator=(DescriptorSetLayout&& other) noexcept;
+    DescriptorSetLayout(const DescriptorSetLayout&) = delete;
+    DescriptorSetLayout& operator=(const DescriptorSetLayout&) = delete;
+    ~DescriptorSetLayout();
+
+    [[nodiscard]] VkDescriptorSetLayout handle() const noexcept { return layout_; }
+
+private:
+    void destroy() noexcept;
+
+    VkDevice device_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout layout_ = VK_NULL_HANDLE;
+};
+
 struct VertexLayout {
     std::uint32_t stride = 0; // one interleaved binding (0); stride 0 = no vertex input (e.g. fullscreen triangle)
     std::span<const VkVertexInputAttributeDescription> attributes;
@@ -88,6 +111,7 @@ struct GraphicsPipelineDesc {
     std::span<const VkFormat> color_formats;
     bool alpha_blend = false; // premultiplied alpha (src + dst * (1 - src.a)) on every color attachment
     std::uint32_t push_constant_size = 0; // bytes, one range visible to the vertex and fragment stages
+    std::span<const VkDescriptorSetLayout> set_layouts; // set 0, 1, ...; must outlive only the create() call
     std::string_view debug_name;
 };
 

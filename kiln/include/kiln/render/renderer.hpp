@@ -1,18 +1,22 @@
 #pragma once
 
 // Frame orchestration: frames in flight, swapchain image acquisition and presentation, resize handling,
-// and GPU frame timing.
+// the HDR scene target, tonemapping and per-pass GPU timing.
 //
 //   if (auto frame = renderer.begin_frame()) {
-//       renderer.clear(*frame, color);   // or record other passes into frame->cmd
-//       renderer.end_frame(*frame);
+//       renderer.begin_scene(*frame, hdr_clear_color); // renders into the HDR color + depth targets
+//       ...                                            // record scene draws into frame->cmd
+//       renderer.end_scene(*frame);
+//       renderer.end_frame(*frame);                    // tonemaps HDR → swapchain (AgX), presents
 //   }
 //
 // begin_frame() waits for the frame-in-flight slot as late as possible (right before recording), and returns
 // nothing when there is nothing to draw into (minimized window, swapchain being recreated).
-// Pipelines are created at startup through a pipeline cache that is saved to disk at shutdown.
+// The HDR (RGBA16F, linear Rec.709) and depth (D32, reverse-Z: cleared to 0) targets match the swapchain size and
+// are recreated with it. Pipelines are created at startup through a pipeline cache saved to disk at shutdown.
 
 #include "kiln/platform/window.hpp"
+#include "kiln/render/gpu_memory.hpp"
 #include "kiln/render/pipeline.hpp"
 #include "kiln/render/swapchain.hpp"
 #include "kiln/render/vulkan.hpp"
@@ -41,15 +45,22 @@ struct RendererDesc {
 
 struct Frame {
     VkCommandBuffer cmd = VK_NULL_HANDLE;
-    VkImage image = VK_NULL_HANDLE;      // swapchain image, in COLOR_ATTACHMENT_OPTIMAL layout
-    VkImageView image_view = VK_NULL_HANDLE;
-    VkExtent2D extent{};
-    std::uint32_t image_index = 0;
+    VkExtent2D extent{};           // of the HDR target and the swapchain image
+    std::uint32_t image_index = 0; // swapchain image, written by end_frame()
+};
+
+// GPU time of one frame, in seconds: the whole frame and each pass (named by Renderer::kGpuPassNames).
+struct GpuFrameTimes {
+    double total = 0.0;
+    std::array<double, 2> passes{};
 };
 
 class Renderer {
 public:
     static constexpr std::uint32_t kFramesInFlight = 2;
+    static constexpr VkFormat kHdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+    static constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
+    static constexpr std::array<std::string_view, 2> kGpuPassNames{"scene", "tonemap"};
 
     [[nodiscard]] static std::expected<std::unique_ptr<Renderer>, std::string> create(GpuContext& gpu, Window& window,
                                                                                       const RendererDesc& desc);
@@ -59,14 +70,22 @@ public:
     ~Renderer();
 
     [[nodiscard]] std::optional<Frame> begin_frame();
+    // Starts rendering into the HDR and depth targets, cleared to `clear_color` (linear, may exceed 1) and depth 0,
+    // with viewport and scissor set to the full target. Call exactly once per frame, then end_scene().
+    void begin_scene(const Frame& frame, const glm::vec4& clear_color) noexcept;
+    void end_scene(const Frame& frame) noexcept;
+    // Tonemaps the HDR target into the swapchain image, submits and presents.
     void end_frame(const Frame& frame);
 
-    // Fills the frame's swapchain image with `color` (placeholder tonemap pipeline: a fullscreen triangle).
-    void clear(const Frame& frame, const glm::vec4& color) const noexcept;
+    // Linear multiplier applied to the HDR image before tonemapping.
+    void set_exposure(float exposure) noexcept { exposure_ = exposure; }
 
-    // GPU time of the most recently completed frame, in seconds (from timestamp queries). Each measurement is
-    // returned once; empty if there is no new one since the last call.
-    [[nodiscard]] std::optional<double> take_gpu_time() noexcept { return std::exchange(last_gpu_time_, std::nullopt); }
+    // GPU times of the most recently completed frame (from timestamp queries). Each measurement is returned once;
+    // empty if there is no new one since the last call.
+    [[nodiscard]] std::optional<GpuFrameTimes> take_gpu_times() noexcept
+    {
+        return std::exchange(last_gpu_times_, std::nullopt);
+    }
 
     // True after an unrecoverable Vulkan error (device lost, out of memory); no further frames are rendered.
     [[nodiscard]] bool failed() const noexcept { return failed_; }
@@ -79,7 +98,7 @@ private:
         VkCommandBuffer cmd = VK_NULL_HANDLE;
         VkFence in_flight = VK_NULL_HANDLE;           // signalled when the GPU finished this slot's last submit
         VkSemaphore image_acquired = VK_NULL_HANDLE;  // signalled when the acquired image is ready
-        VkQueryPool timestamps = VK_NULL_HANDLE;      // 2 queries: frame start and end
+        VkQueryPool timestamps = VK_NULL_HANDLE;      // kTimestampCount queries: frame start, after each pass
         bool timestamps_written = false;
     };
 
@@ -87,6 +106,9 @@ private:
 
     [[nodiscard]] std::expected<void, std::string> create_frame_slots();
     [[nodiscard]] std::expected<void, std::string> create_pipelines();
+    [[nodiscard]] std::expected<void, std::string> create_targets();
+    void write_timestamp(VkCommandBuffer cmd, std::uint32_t query) noexcept;
+    void record_tonemap(const Frame& frame) noexcept;
     [[nodiscard]] std::expected<void, std::string> create_present_semaphores();
     void destroy_present_semaphores() noexcept;
     void read_timestamps(FrameSlot& slot) noexcept;
@@ -97,15 +119,22 @@ private:
     Window& window_;
     Swapchain swapchain_;
     PipelineCache pipeline_cache_;
-    GraphicsPipeline tonemap_;        // created for tonemap_format_
+    DescriptorSetLayout tonemap_inputs_; // binding 0: the HDR image (sampled, read with texelFetch)
+    GraphicsPipeline tonemap_;           // created for tonemap_format_
     VkFormat tonemap_format_ = VK_FORMAT_UNDEFINED;
+    // One of each for all frames in flight: frames are serialized on the queue by the barriers in begin_frame().
+    Image hdr_;
+    Image depth_;
+    float exposure_ = 1.0f;
+    bool in_scene_ = false;
+    bool scene_recorded_ = false;
     std::array<FrameSlot, kFramesInFlight> slots_{};
     // One per swapchain image: presentation may still be reading a semaphore after its frame slot is reused.
     std::vector<VkSemaphore> render_finished_;
     std::uint32_t slot_index_ = 0;
     bool swapchain_dirty_ = false;
     bool failed_ = false;
-    std::optional<double> last_gpu_time_;
+    std::optional<GpuFrameTimes> last_gpu_times_;
     double timestamp_period_ns_ = 0.0;
     std::uint64_t timestamp_mask_ = 0;
 };

@@ -3,6 +3,9 @@
 #include "kiln/core/log.hpp"
 
 #include <algorithm>
+#include <charconv>
+#include <system_error>
+#include <cstddef>
 
 namespace kiln {
 
@@ -27,6 +30,20 @@ void FrameStats::record_gpu_time(std::chrono::duration<double> gpu) noexcept
     gpu_max_ = std::max(gpu_max_, gpu.count());
 }
 
+void FrameStats::set_gpu_pass_names(std::span<const std::string_view> names) noexcept
+{
+    pass_count_ = std::min(names.size(), kMaxGpuPasses);
+    std::copy_n(names.begin(), pass_count_, pass_names_.begin());
+}
+
+void FrameStats::record_gpu_pass_times(std::span<const double> seconds) noexcept
+{
+    ++pass_samples_;
+    for (std::size_t i = 0; i < std::min(seconds.size(), pass_count_); ++i) {
+        pass_sums_[i] += seconds[i];
+    }
+}
+
 void FrameStats::log_if_due(Clock::time_point now) noexcept
 {
     const std::chrono::duration<double> elapsed = now - window_start_;
@@ -37,10 +54,39 @@ void FrameStats::log_if_due(Clock::time_point now) noexcept
     const double seconds = elapsed.count();
     const double frames = std::max(1.0, static_cast<double>(frames_));
     const double gpu_samples = std::max(1.0, static_cast<double>(gpu_samples_));
+
+    // " (scene 0.012, tonemap 0.034 ms)", built in a fixed buffer with noexcept primitives: no allocation, and
+    // log_if_due stays noexcept (std::format_to_n may throw). Text that doesn't fit is cut off.
+    std::array<char, 160> passes{};
+    std::size_t length = 0;
+    const auto append_text = [&](std::string_view text) noexcept {
+        const std::size_t count = std::min(text.size(), passes.size() - length);
+        std::copy_n(text.begin(), count, passes.begin() + static_cast<std::ptrdiff_t>(length));
+        length += count;
+    };
+    const auto append_ms = [&](double milliseconds) noexcept {
+        char* const first = passes.data() + length;
+        const auto [end, ec] = std::to_chars(first, passes.data() + passes.size(), milliseconds,
+                                             std::chars_format::fixed, 3);
+        if (ec == std::errc{}) {
+            length = static_cast<std::size_t>(end - passes.data());
+        }
+    };
+    if (pass_count_ > 0 && pass_samples_ > 0) {
+        for (std::size_t i = 0; i < pass_count_; ++i) {
+            append_text(i == 0 ? " (" : ", ");
+            append_text(pass_names_[i]);
+            append_text(" ");
+            append_ms(pass_sums_[i] / static_cast<double>(pass_samples_) * 1e3);
+        }
+        append_text(" ms)");
+    }
+    const std::string_view pass_text{passes.data(), length};
+
     log::debug("Frame stats: {:.1f} fps | frame avg {:.2f} ms, max {:.2f} ms | work avg {:.3f} ms, max {:.3f} ms | "
-               "gpu avg {:.3f} ms, max {:.3f} ms | {:.0f} ticks/s{}",
+               "gpu avg {:.3f} ms{}, max {:.3f} ms | {:.0f} ticks/s{}",
                frames_ / seconds, frame_sum_ / frames * 1e3, frame_max_ * 1e3, work_sum_ / frames * 1e3,
-               work_max_ * 1e3, gpu_sum_ / gpu_samples * 1e3, gpu_max_ * 1e3, ticks_ / seconds,
+               work_max_ * 1e3, gpu_sum_ / gpu_samples * 1e3, pass_text, gpu_max_ * 1e3, ticks_ / seconds,
                dropped_.count() > 0.0 ? " | simulation fell behind" : "");
     if (dropped_.count() > 0.0) {
         log::warn("Simulation dropped {:.1f} ms to catch up", dropped_.count() * 1e3);
@@ -60,6 +106,8 @@ void FrameStats::reset(Clock::time_point now) noexcept
     gpu_samples_ = 0;
     gpu_sum_ = 0.0;
     gpu_max_ = 0.0;
+    pass_samples_ = 0;
+    pass_sums_.fill(0.0);
     dropped_ = {};
 }
 

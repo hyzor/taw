@@ -120,6 +120,8 @@ std::expected<std::unique_ptr<GpuContext>, std::string> GpuContext::create(const
                         .set_minimum_version(1, 3)
                         .set_required_features_13(features13)
                         .set_required_features_12(features12)
+                        // Textures are bound per pass with push descriptors: no descriptor pools (core in 1.4).
+                        .add_required_extension(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME)
                         .prefer_gpu_device_type(vkb::PreferredDeviceType::discrete)
                         .select();
     if (!physical) {

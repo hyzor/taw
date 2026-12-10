@@ -203,6 +203,57 @@ std::expected<void, std::string> PipelineCache::save() const
     return {};
 }
 
+// --- DescriptorSetLayout -----------------------------------------------------------------------------------
+
+std::expected<DescriptorSetLayout, std::string> DescriptorSetLayout::create_push(
+    const GpuContext& gpu, std::span<const VkDescriptorSetLayoutBinding> bindings, std::string_view debug_name)
+{
+    DescriptorSetLayout layout;
+    layout.device_ = gpu.device();
+    const VkDescriptorSetLayoutCreateInfo info{
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
+        .bindingCount = static_cast<std::uint32_t>(bindings.size()),
+        .pBindings = bindings.data(),
+    };
+    if (const VkResult r = vkCreateDescriptorSetLayout(layout.device_, &info, nullptr, &layout.layout_);
+        r != VK_SUCCESS) {
+        return std::unexpected(vk_error(std::format("Creating descriptor set layout '{}'", debug_name), r));
+    }
+    gpu.set_debug_name(VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, reinterpret_cast<std::uint64_t>(layout.layout_),
+                       debug_name);
+    return layout;
+}
+
+DescriptorSetLayout::DescriptorSetLayout(DescriptorSetLayout&& other) noexcept
+    : device_{std::exchange(other.device_, VK_NULL_HANDLE)},
+      layout_{std::exchange(other.layout_, VK_NULL_HANDLE)}
+{
+}
+
+DescriptorSetLayout& DescriptorSetLayout::operator=(DescriptorSetLayout&& other) noexcept
+{
+    if (this != &other) {
+        destroy();
+        device_ = std::exchange(other.device_, VK_NULL_HANDLE);
+        layout_ = std::exchange(other.layout_, VK_NULL_HANDLE);
+    }
+    return *this;
+}
+
+DescriptorSetLayout::~DescriptorSetLayout()
+{
+    destroy();
+}
+
+void DescriptorSetLayout::destroy() noexcept
+{
+    if (layout_ != VK_NULL_HANDLE) {
+        vkDestroyDescriptorSetLayout(device_, layout_, nullptr);
+        layout_ = VK_NULL_HANDLE;
+    }
+}
+
 // --- GraphicsPipeline --------------------------------------------------------------------------------------
 
 std::expected<GraphicsPipeline, std::string> GraphicsPipeline::create(const GpuContext& gpu,
@@ -214,7 +265,7 @@ std::expected<GraphicsPipeline, std::string> GraphicsPipeline::create(const GpuC
     GraphicsPipeline pipeline; // its destructor releases the layout if pipeline creation fails below
     pipeline.device_ = gpu.device();
 
-    // Layout: push constants only. Push-descriptor set layouts arrive with the HDR pass (Step 4.4).
+    // Layout: the caller's descriptor set layouts (push descriptors) and one push-constant range.
     const VkPushConstantRange push_range{
         .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         .offset = 0,
@@ -222,6 +273,8 @@ std::expected<GraphicsPipeline, std::string> GraphicsPipeline::create(const GpuC
     };
     const VkPipelineLayoutCreateInfo layout_info{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .setLayoutCount = static_cast<std::uint32_t>(desc.set_layouts.size()),
+        .pSetLayouts = desc.set_layouts.data(),
         .pushConstantRangeCount = desc.push_constant_size > 0 ? 1u : 0u,
         .pPushConstantRanges = &push_range,
     };
