@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Track X: cross-platform development (X.1 first); then Step 4.2: Upload path.
+**Current step:** Step 4.3: Shaders, pipeline builder, pipeline cache (Track X deferred for now).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -182,11 +182,13 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
 - **Done when:** test buffers (device-local, host-visible mapped) and a test image are created and destroyed;
   VMA statistics are logged at startup; validation clean; VMA reports no leaked allocations at shutdown.
 
-#### 4.2 Upload path · ⏳ planned
+#### 4.2 Upload path · ✅ done (2026-12-10)
 - `UploadBatch`: collects buffer and image uploads, copies data into one staging buffer, records copies
   (with layout transitions for images) into a one-shot command buffer, submits with a fence and waits.
 - **Done when:** a device-local test buffer is uploaded and read back through a host-visible buffer, contents
   verified; upload time logged.
+- Done as `UploadBatch` + `OneShotCommands` (`kiln/render/upload.hpp`, HANDBOOK A-028); the self test also uploads
+  and reads back an RGBA8 image. Overlapping uploads to one destination in a batch are rejected (F-017).
 
 #### 4.3 Shaders, pipeline builder, pipeline cache · ⏳ planned
 - Locate compiled SPIR-V next to the executable (`SDL_GetBasePath()` + `shaders/`) and load it into shader modules.

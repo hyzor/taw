@@ -97,6 +97,7 @@ public:
     [[nodiscard]] VkExtent2D extent() const noexcept { return extent_; }
     [[nodiscard]] std::uint32_t mip_levels() const noexcept { return mip_levels_; }
     [[nodiscard]] VkImageAspectFlags aspect() const noexcept { return aspect_; }
+    [[nodiscard]] VkImageUsageFlags usage() const noexcept { return usage_; }
     [[nodiscard]] explicit operator bool() const noexcept { return image_ != VK_NULL_HANDLE; }
 
 private:
@@ -111,6 +112,7 @@ private:
     VkExtent2D extent_{};
     std::uint32_t mip_levels_ = 1;
     VkImageAspectFlags aspect_ = VK_IMAGE_ASPECT_COLOR_BIT;
+    VkImageUsageFlags usage_ = 0;
 };
 
 } // namespace kiln

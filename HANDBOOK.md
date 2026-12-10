@@ -268,6 +268,26 @@ checks. Required checks are matched by job name, so renaming a job needs a rules
 
 ---
 
+### A-028 · 2026-12-10 · Upload path: UploadBatch and OneShotCommands
+- `OneShotCommands` (RAII: transient command pool, one command buffer, fence) records, submits to the graphics
+  queue and waits: the shared primitive for load-time GPU work (uploads, readbacks in tests, later one-time setup).
+- `UploadBatch` copies source data into a host-side `std::vector` as uploads are added (callers can free their data
+  at once), with offsets aligned to 16 bytes (valid `bufferOffset` for every uncompressed format up to 16-byte
+  texels). `submit()` creates one staging buffer sized to that vector, writes it with a single copy, records all
+  copies, then one barrier (COPY → ALL_COMMANDS, memory read/write) and the images' final layout transitions.
+  The fence only makes writes available to the host, so the barrier is what makes the data visible to later
+  submissions on the queue.
+- Images: mip 0 only, color formats with a known texel size (small table in `UploadBatch::texel_size`; no new
+  dependency for a format table). Uploads are load-time only: they allocate and block, so they stay out of the frame
+  loop (Step 4 decision). Measured (RADV, 780M, 264 KiB, 2 buffer copies + 1 image): ~1.2 ms Release, ~2.4 ms Debug
+  with validation, including staging creation and the wait.
+- **Fail-stop when completion is unknown** (CodeRabbit, PR #19): if the fence wait fails, `submit_and_wait()` falls
+  back to `vkQueueWaitIdle`; if that fails too without device loss, it aborts. A submit that returns
+  `VK_ERROR_DEVICE_LOST` takes the same path: unlike out-of-memory results, it doesn't guarantee the work had no effect. Returning would let the pool and the
+  caller's staging/readback buffers be freed while the GPU may still read them, and there is no safe way to continue.
+- `Image` now records its usage flags, so `add_image()` rejects images without TRANSFER_DST and final layouts the
+  usage doesn't allow (e.g. the default SHADER_READ_ONLY_OPTIMAL without SAMPLED) before any GPU work.
+
 ## Findings
 
 ### F-001 · 2026-12-10 · Toolchain baseline
@@ -398,3 +418,9 @@ found 443 alerts: 434 in third-party headers (395 `cpp/unused-static-variable` i
 false positives for our code (`unused-local-variable` on empty parameter packs in `log.hpp`, `commented-out-code` on
 a usage example, `irregular-enum-init` on the HID-mirroring `Key` enum) and those rules are excluded. After the fix:
 13 results in total, all in third-party headers and dropped; 0 in Kiln/Taw; 176 rules. Both jobs take ~6 min together.
+
+### F-017 · 2026-12-10 · Copies in one command buffer race without a barrier, even if they look ordered
+The first upload self test wrote a whole buffer, then patched a sub-range in the same batch, expecting the second
+copy to win. Synchronization validation reported `WRITE_AFTER_WRITE hazard` on `vkCmdCopyBuffer`: transfer commands
+in one command buffer may execute in any order without a barrier between them. `UploadBatch` now rejects overlapping
+regions of the same buffer (and the same image twice) in one batch as a programmer error instead of inserting barriers.
