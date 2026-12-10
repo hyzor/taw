@@ -137,10 +137,12 @@ void record_shadow_pass(VkCommandBuffer cmd, const ShadowMap& shadow_map, const 
 {
     const Image& image = shadow_map.image();
     // Earlier passes (this or the previous frame) read the map in fragment shaders: wait for them, discard it.
-    // Source ALL_COMMANDS rather than just FRAGMENT_SHADER: the pass also waits for a timestamp written just before
-    // it (the renderer's frame start), so the measured shadow time covers all of its work.
+    // Source ALL_COMMANDS rather than just FRAGMENT_SHADER, and the vertex stages in the destination too: all of the
+    // pass's work (vertex fetch and shading included) waits for a timestamp written just before it (the renderer's
+    // frame start), so the measured shadow time covers it.
     transition(cmd, image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-               VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE, kDepthStages,
+               VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE,
+               VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | kDepthStages,
                VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
     begin_rendering(cmd, image);
     const VkViewport viewport{.width = static_cast<float>(image.extent().width),
