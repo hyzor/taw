@@ -250,9 +250,11 @@ CodeQL database with the CodeQL CLI from a pinned, SHA-256-verified bundle (cach
 located in third-party headers under `build/`, and uploads the SARIF. The check name stays `CodeQL (c-cpp)`.
 **Why:** PR build code never holds a token that can write code-scanning results (CodeRabbit, PR #11), a C.4
 prerequisite. Using the CLI directly also means every run analyzes all of our code (F-016), as built
-without sanitizers (`-DKILN_SANITIZE=OFF`): the sanitizer-only code in `kiln/src/core/sanitizer_support.cpp` (a
-`dlclose` stub for LeakSanitizer, F-005) is preprocessed out and not analyzed. Accepted: it is debug-only and a few
-lines; building the database with sanitizers on would cover it if that ever changes.
+by the Debug preset without sanitizers or profiling. Code behind other configurations is preprocessed out and not
+analyzed: the sanitizer-only `dlclose` stub in `kiln/src/core/sanitizer_support.cpp` (F-005), `KILN_PROFILE`
+branches (`profile.hpp`, `log.cpp`) and `NDEBUG` (Release-only) branches such as in `gpu_context.hpp`. Accepted:
+these are small and mostly debug or tooling paths; a second database per configuration would cover them if that
+ever changes. GitHub annotates PRs only for alerts on changed lines; the full list is under code scanning alerts.
 
 ---
 
