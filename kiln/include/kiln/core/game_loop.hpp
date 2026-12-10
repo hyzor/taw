@@ -9,6 +9,7 @@
 //
 // The game is any type with tick() and render() members (see the Game concept): no virtual calls.
 
+#include "kiln/core/alloc_tracker.hpp"
 #include "kiln/core/frame_stats.hpp"
 #include "kiln/platform/events.hpp"
 #include "kiln/platform/keyboard.hpp"
@@ -27,6 +28,8 @@ struct LoopConfig {
     std::uint32_t max_frame_rate = 0;        // 0 = uncapped (pacing left to presentation)
     std::uint32_t max_ticks_per_frame = 24;  // beyond this (100 ms at 240 Hz), time is dropped
     std::optional<std::chrono::duration<double>> run_for;  // quit automatically after this long
+    // Heap allocations after this long count as steady state (caches, pools and log buffers have grown by then).
+    std::chrono::duration<double> warmup{1.0};
 };
 
 class LoopControl {
@@ -90,6 +93,7 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
     // slows the simulation nor delays input; the accumulator clamp only absorbs real stalls.
     while (!control.quit_requested() && !window.close_requested()) {
         const Clock::time_point iteration_start = Clock::now();
+        const std::uint64_t allocations_before = heap_allocation_count();
         accumulator += iteration_start - previous_iteration;
         previous_iteration = iteration_start;
         if (accumulator > max_accumulated) {
@@ -134,8 +138,12 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
         if (render) {
             stats.record_frame(frame_interval, busy);
             busy = nanoseconds{0};
+            if (work_end - start >= config.warmup) {
+                stats.record_steady_frame();
+            }
         }
         stats.log_if_due(work_end);
+        stats.record_allocations(heap_allocation_count() - allocations_before, work_end - start >= config.warmup);
 
         if (config.run_for && work_end - start >= *config.run_for) {
             break;
@@ -151,6 +159,7 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
         }
         std::this_thread::sleep_until(wake);
     }
+    stats.log_summary();
 }
 
 } // namespace kiln

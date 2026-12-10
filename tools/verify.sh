@@ -6,6 +6,7 @@
 #   - Debug runs exit cleanly: no AddressSanitizer/LeakSanitizer reports (host memory),
 #     "GPU memory: no leaked allocations" (VMA), and zero Vulkan validation errors or warnings
 #     (validation also reports Vulkan objects that were never destroyed)
+#   - a Release game run makes zero heap allocations per steady-state frame (allocation tracker)
 #
 # Usage: tools/verify.sh [--debug-only] [--no-tidy] [seconds to run the game, default 5]
 #   --debug-only  skip the Release build and Release self test (CI runs Release elsewhere)
@@ -51,6 +52,13 @@ check_run() {
     fi
     grep -q "GPU memory: no leaked allocations" "$log" && pass "$name: no leaked GPU allocations" \
         || fail "$name: GPU allocations leaked or leak check missing"
+    # Builds with heap tracking (all but Debug with sanitizers) must not allocate in steady-state frames.
+    local steady
+    steady=$(grep -oE "Heap allocations in the frame loop: [0-9]+" "$log" | grep -oE "[0-9]+$")
+    if [[ -n "$steady" ]]; then
+        [[ "$steady" == 0 ]] && pass "$name: zero heap allocations per steady-state frame" \
+            || fail "$name: $steady heap allocation(s) in steady-state frames"
+    fi
     if [[ "$binary" == *debug* ]]; then
         grep -q "Vulkan validation: no errors or warnings" "$log" && pass "$name: Vulkan validation clean" \
             || fail "$name: Vulkan validation messages"
@@ -90,6 +98,7 @@ check_run "debug self-test" ./build/debug/taw --self-test
 check_run "debug game (${run_seconds}s)" ./build/debug/taw --run-for "$run_seconds"
 if [[ " ${presets[*]} " == *" release "* ]]; then
     check_run "release self-test" ./build/release/taw --self-test
+    check_run "release game (${run_seconds}s)" ./build/release/taw --run-for "$run_seconds"
 fi
 
 echo

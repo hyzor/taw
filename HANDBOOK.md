@@ -486,3 +486,56 @@ regions of the same buffer (and the same image twice) in one batch as a programm
   so our cache matters most on drivers without a built-in disk cache and for the first run after a driver update.
 - Debug and Release share the cache file, but miss each other's entries: Debug shaders are compiled with `-g`, so
   their SPIR-V differs. Each build re-adds its pipelines on its first run; harmless.
+
+### A-032 · 2026-12-10 · Heap allocation tracking with counting operator new/delete
+- **Decision:** Kiln replaces all forms of the global `operator new`/`operator delete` (plain, array, sized,
+  aligned, nothrow) with versions that count allocations in one relaxed atomic and forward to `malloc`/`free`
+  (`aligned_alloc` for over-aligned types; `_aligned_malloc`/`_aligned_free` on Windows, whose `free` can't release
+  aligned blocks). Defining every form keeps each allocation paired with the matching deallocation.
+  `new_delete.cpp` is compiled into each executable, like `sanitizer_support.cpp`: replacement functions must be
+  linked into the program, and the linker wouldn't pull them out of the static library.
+- **Builds:** `KILN_TRACK_ALLOCATIONS` (CMake option, on) enables it everywhere except Debug with sanitizers,
+  where ASan provides its own `operator new`. That includes Release: the cost is one uncontended atomic increment
+  per allocation, and the frame loop should make none, so the number that matters is measured in the build that
+  ships. Turn the option off for distribution builds if it ever shows up in a profile.
+- **Reporting:** the game loop samples the count around each iteration (ticks, render, stats). Frame stats show
+  allocations per interval ("n/a" when not tracked) and warn when allocations happen after a 1 s warm-up
+  (`LoopConfig::warmup`). At exit the loop logs the steady-state total; `tools/verify.sh` runs the Release game and
+  fails unless it is 0. A self test checks that allocations are actually counted, so a broken tracker can't
+  report a false 0.
+- **Scope:** C++ allocations only. C libraries and drivers calling `malloc` directly (SDL, the Vulkan loader,
+  Mesa) aren't counted; per-frame driver allocations would show up as growth in a long run instead.
+- **Why:** "no heap allocations in the frame loop" (AGENTS.md) needs a detector, or it silently regresses. A
+  counting `operator new` is the standard, dependency-free way; heaptrack and Tracy's memory profiling remain for
+  finding where allocations come from.
+- **CI:** the runtime job runs Debug with sanitizers, so it doesn't check allocations; the Release check runs in
+  `tools/verify.sh` before every PR.
+
+### A-033 · 2026-12-10 · Per-frame data through a buffer device address; camera conventions; arena deferred
+- **Per-frame data:** one `sizeof(FrameData)` (320 bytes) mapped `Dynamic` buffer per frame in flight, written
+  after `begin_frame()` waited for that slot's fence; the queue submit makes the host write visible, so no flush
+  or barrier is needed. Shaders get the address in push constants and read it as a `buffer_reference` block
+  (std430). Every member is a `mat4` or `vec4`, so C++ and GLSL layouts match without padding rules; a
+  `static_assert` pins the size. Chosen over a uniform buffer descriptor: no descriptor sets or updates, and the
+  same mechanism will serve per-draw and scene data (PLAN, Step 4 design decisions).
+- **Camera conventions:** right-handed, +Y up, cameras look along local -Z. Projection: reverse-Z with an
+  infinite far plane (depth = near / -z: 1 at the near plane, → 0 at infinity), matching the depth target cleared
+  to 0 with GREATER. Vulkan's clip space has +Y down; the projection flips Y (`m[1][1] = -f`) rather than using a
+  negative viewport height, so every viewport stays standard. `yaw_pitch_orientation()` builds a roll-free
+  orientation.
+- **Sky:** `Renderer::draw_sky()` draws a procedural gradient + sun disk as the scene background, unprojecting each
+  pixel with the inverse view-projection. It is the visible proof that camera data reaches the GPU, and the
+  background until Step 5's lighting brings a proper sky.
+- **Frame scratch allocator deferred to 4.7:** nothing in 4.5 needs per-frame scratch memory (the frame loop makes
+  no allocations at all), and its planned first consumer, the draw list, arrives with the cube in 4.7. Per A-013:
+  no speculative code without a consumer.
+
+### F-019 · 2026-12-10 · Allocation counts in the frame loop
+- Release, uncapped, 5 s (21 465 frames, Radeon 780M): **0** heap allocations in steady state and 0 during the
+  first second. Nothing in the current loop allocates (Release doesn't print the per-second stats line, which is
+  debug level; its formatting reuses a per-thread buffer anyway).
+- A window resize allocates **16 times** per swapchain rebuild (swapchain creation through vk-bootstrap and the
+  image/view vectors; not traced individually); the tracker reports it as a steady-state warning. Acceptable: resizes are rare and already stall on
+  `vkDeviceWaitIdle`.
+- The sky pass adds ~0.03 ms to the scene pass at 1280×720 (0.137 ms, was ~0.11 ms with only the clear); tonemap
+  0.09 ms.

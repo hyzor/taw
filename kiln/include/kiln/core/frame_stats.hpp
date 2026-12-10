@@ -1,7 +1,8 @@
 #pragma once
 
 // Rolling frame statistics, summarized and logged at a fixed interval (default once per second).
-// Records plain numbers only: no allocations.
+// Records plain numbers only: no allocations. With heap tracking (alloc_tracker.hpp) it also counts heap
+// allocations per loop iteration and warns when one happens in steady state.
 
 #include <array>
 #include <chrono>
@@ -30,8 +31,14 @@ public:
     void set_gpu_pass_names(std::span<const std::string_view> names) noexcept;
     void record_gpu_pass_times(std::span<const double> seconds) noexcept;
 
+    // Heap allocations made during one loop iteration; `steady` once warm-up is over.
+    void record_allocations(std::uint64_t count, bool steady) noexcept;
+    void record_steady_frame() noexcept { ++total_steady_frames_; }
+
     // Logs and resets the summary if the interval has elapsed.
     void log_if_due(Clock::time_point now) noexcept;
+    // Logs whole-run totals (heap allocations in steady state); call once when the loop ends.
+    void log_summary() const noexcept;
 
 private:
     void reset(Clock::time_point now) noexcept;
@@ -52,6 +59,11 @@ private:
     std::uint32_t pass_samples_ = 0;
     std::array<double, kMaxGpuPasses> pass_sums_{};
     std::chrono::duration<double> dropped_{};
+    std::uint64_t allocations_ = 0;        // this interval
+    std::uint64_t steady_allocations_ = 0; // this interval, after warm-up
+    std::uint64_t total_steady_allocations_ = 0;
+    std::uint64_t total_warmup_allocations_ = 0;
+    std::uint64_t total_steady_frames_ = 0;
 };
 
 } // namespace kiln
