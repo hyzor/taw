@@ -308,8 +308,8 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
 - **Result** (HANDBOOK A-037): `brdf.glsl` + `lit.frag`; the sun's highlight is never narrower than its 1.8° disk
   (GGX alpha ≥ 0.0316), so roughness 0 shows a small round highlight instead of a sub-pixel spark.
   `procgen::icosphere()` (capped at 6 subdivisions; UV seam and poles handled). Taw's test scene: blue plastic row
-  in front, gold row behind, roughness 0 → 1 left to right; the camera moved higher (offset (0, 2.5, 5), pitch
-  −0.32) so the cube sits below the spheres on screen. Smooth metals look black away from the highlight, as expected
+  in front, gold row behind, roughness 0 → 1 left to right; the camera moved higher and further back (camera-space
+  offset (0, 1.1, 6.7), pitch −0.47) so the whole cube sits below the spheres on screen (CodeRabbit, PR #26). Smooth metals look black away from the highlight, as expected
   until 5.3 (no specular ambient). Self tests: icosphere geometry (winding, unit radius, closed volume, seam), and a
   sweep of six BRDF cases (rough, highlight peak with and without the sun-lobe clamp, metal, n·v = 0.27, sun behind)
   through the renderer's recording path matches the CPU reference within 1e-4 relative. Release: 0 heap

@@ -624,4 +624,7 @@ than ~15 minutes.
   copy per triangle with the average u of its neighbours. Capped at 6 subdivisions (41k vertices); the self test's
   cap check took 0.6 s at 7 in Debug with sanitizers.
 - **Test scene:** Taw shows spheres in two rows (blue plastic, gold; roughness 0 → 1) on a floor, with the cube, until
-  levels exist. The placeholder camera moved higher and pitched further down so the cube doesn't hide the spheres.
+  levels exist. The placeholder camera moved higher, further back and pitched further down so the cube doesn't hide the spheres
+  and stays fully in view. Its offset is in camera space (rotated with the camera), so the cube's place on screen
+  depends on the offset's direction, not on the pitch: a first try at (0, 2.5, 5) cut off the cube's bottom
+  (CodeRabbit, PR #26); (0, 1.1, 6.7) with pitch −0.47 puts the marble 9° below the view centre.

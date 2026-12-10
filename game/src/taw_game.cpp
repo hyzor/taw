@@ -21,8 +21,10 @@ namespace {
 constexpr float kTestMoveSpeed = 2.0f;
 // Placeholder camera until there is a level: fixed orientation, following the marble from behind and above, high
 // enough that the marble sits below the test spheres on screen instead of in front of them.
-constexpr float kCameraPitch = -0.32f;               // radians, looking down
-constexpr glm::vec3 kCameraOffset{0.0f, 2.5f, 5.0f}; // from the marble, in world space (the camera looks along -Z)
+// The offset is in camera space (rotated by the camera's orientation): the marble sits 9° below the view centre,
+// leaving the spinning cube's full extent inside the 60° view. In world space the camera is ~4 m up, ~5.5 m behind.
+constexpr float kCameraPitch = -0.47f;               // radians, looking down
+constexpr glm::vec3 kCameraOffset{0.0f, 1.1f, 6.7f}; // from the marble, in camera space (the camera looks along -Z)
 // Fixed in the world: high, behind the camera and to its right, so the faces turning towards the camera are lit.
 // Color = irradiance on a surface facing the sun.
 constexpr kiln::SunLight kSun{.direction = {0.5f, 0.6f, 0.6f}, .color = glm::vec3{1.0f, 0.9f, 0.75f} * 3.0f};
@@ -38,8 +40,8 @@ constexpr int kSpheresPerRow = 6;
 constexpr float kSphereRadius = 0.6f;
 constexpr float kSphereSpacing = 1.5f; // between centres in a row
 constexpr float kFloorTop = -0.9f; // below the spinning cube's reach (half diagonal 0.87)
-constexpr glm::vec3 kFloorHalfExtents{6.0f, 0.1f, 5.5f};
-constexpr glm::vec3 kFloorCentre{0.0f, kFloorTop - kFloorHalfExtents.y, -3.5f};
+constexpr glm::vec3 kFloorHalfExtents{6.0f, 0.1f, 6.5f}; // z from -9 to 4: past the view's bottom edge
+constexpr glm::vec3 kFloorCentre{0.0f, kFloorTop - kFloorHalfExtents.y, -2.5f};
 constexpr glm::vec3 kFloorColorSrgb{0.55f, 0.52f, 0.48f};
 constexpr float kFloorRoughness = 0.8f;
 struct SphereRow {
