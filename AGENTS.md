@@ -166,7 +166,7 @@ tools/tidy.sh                                               # clang-tidy: no fin
   diff: auto-fixes don't follow our formatting). Accept a finding only deliberately, with
   `// NOLINT(check-name)` or `// NOLINTNEXTLINE(check-name)` and a reason on the line above. Disabling a check in
   `.clang-tidy` needs a one-line reason in that file.
-- **CI** runs on every PR: builds (clang Debug/Release, GCC Release), clang-tidy and CodeQL. All must be green.
+- **CI** runs on every PR: builds (clang Debug/Release, GCC Release), clang-tidy, runtime checks (lavapipe) and CodeQL. All must be green.
   CodeQL alerts show on the PR and in the Security tab; fix them or dismiss them with a reason. CodeQL analyzes
   all of Kiln and Taw on every run (not just the diff; sanitizer-only code excepted, A-026), so a new alert anywhere needs attention. Excluding a rule
   goes in `.github/codeql/cpp-queries.qls` with a one-line reason; never exclude a security query.
