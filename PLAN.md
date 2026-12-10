@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Track C.3: runtime leak checks in CI (software Vulkan); then C.4 (CodeQL hardening, required checks), Track X, Step 4.2: Upload path.
+**Current step:** Track C.4: CodeQL hardening, then required checks; then Track X, Step 4.2: Upload path.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
