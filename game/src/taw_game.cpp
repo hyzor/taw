@@ -2,20 +2,30 @@
 
 #include <kiln/core/log.hpp>
 #include <kiln/procgen/box.hpp>
+#include <kiln/render/scene_draws.hpp>
 #include <kiln/render/upload.hpp>
 
+#include <glm/gtc/color_space.hpp>
+
 #include <chrono>
+#include <memory_resource>
+#include <vector>
 
 namespace taw {
 namespace {
 
 // Placeholder movement until physics exists (Step 8): metres per second while a key is held.
 constexpr float kTestMoveSpeed = 2.0f;
-constexpr float kCameraTurnRate = 0.2f;     // radians per second
-constexpr float kCameraPitch = -0.12f;      // radians: slightly down, so the horizon sits above the centre
-constexpr glm::vec3 kCameraOffset{0.0f, 1.0f, 4.0f}; // behind and above the marble, before yaw
-// Low in the sky ahead at yaw 0, so the turning camera sweeps across it; bright enough for AgX to compress.
-constexpr kiln::SunLight kSun{.direction = {0.3f, 0.25f, -1.0f}, .color = glm::vec3{1.0f, 0.9f, 0.75f} * 40.0f};
+// Placeholder camera until there is a level: fixed orientation, following the marble from behind and above.
+constexpr float kCameraPitch = -0.12f;               // radians: slightly down, so the horizon sits above the centre
+constexpr glm::vec3 kCameraOffset{0.0f, 1.0f, 4.0f}; // from the marble, in world space (the camera looks along -Z)
+// Fixed in the world: high, behind the camera and to its right, so the faces turning towards the camera are lit.
+// Color = irradiance on a surface facing the sun.
+constexpr kiln::SunLight kSun{.direction = {0.5f, 0.6f, 0.6f}, .color = glm::vec3{1.0f, 0.9f, 0.75f} * 3.0f};
+// Placeholder marble until Step 6: a cube spinning about a tilted axis, so every face passes through the light.
+constexpr float kCubeSpinRate = 1.2f; // radians per second
+constexpr glm::vec3 kCubeSpinAxis{0.3f, 1.0f, 0.2f}; // normalized where used
+constexpr glm::vec3 kCubeColorSrgb{0.85f, 0.35f, 0.20f};
 
 } // namespace
 
@@ -43,6 +53,10 @@ std::expected<void, std::string> TawGame::load()
         return std::unexpected("mesh upload: " + uploaded.error());
     }
     cube_mesh_ = *cube;
+    scene_.set_mesh_renderer(marble_, kiln::MeshRenderer{
+                                          .mesh = cube_mesh_,
+                                          .color = glm::vec4{glm::convertSRGBToLinear(kCubeColorSrgb), 1.0f},
+                                      });
     kiln::log::info("Mesh 'cube': {} vertices at offset {}, {} indices from {} ({} bytes uploaded in {:.2f} ms)",
                     cube_mesh_.vertex_count, cube_mesh_.vertex_offset, cube_mesh_.index_count, cube_mesh_.first_index,
                     uploaded->bytes, std::chrono::duration<double, std::milli>{uploaded->duration}.count());
@@ -52,8 +66,6 @@ std::expected<void, std::string> TawGame::load()
 void TawGame::tick(const kiln::TickContext& ctx)
 {
     scene_.begin_tick();
-    previous_camera_yaw_ = camera_yaw_;
-    camera_yaw_ += kCameraTurnRate * static_cast<float>(ctx.dt);
 
     if (actions_.pressed(ctx.keyboard, Action::Quit)) {
         ctx.control.request_quit();
@@ -70,6 +82,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
     const float z = actions_.axis(ctx.keyboard, Action::RollForward, Action::RollBack);
     kiln::Transform& transform = scene_.transform(marble_);
     transform.position += glm::vec3{x, 0.0f, z} * (kTestMoveSpeed * static_cast<float>(ctx.dt));
+    transform.rotation =
+        glm::normalize(glm::angleAxis(kCubeSpinRate * static_cast<float>(ctx.dt), glm::normalize(kCubeSpinAxis)) *
+                       transform.rotation);
 
     if (ctx.tick % 240 == 0 && (x != 0.0f || z != 0.0f)) {
         kiln::log::info("Marble at ({:.2f}, {:.2f}, {:.2f})", transform.position.x, transform.position.y,
@@ -95,8 +110,7 @@ bool TawGame::render(const kiln::FrameContext& ctx)
         return false;
     }
 
-    const float yaw = previous_camera_yaw_ + (camera_yaw_ - previous_camera_yaw_) * ctx.alpha;
-    const glm::quat orientation = kiln::yaw_pitch_orientation(yaw, kCameraPitch);
+    const glm::quat orientation = kiln::yaw_pitch_orientation(0.0f, kCameraPitch);
     const glm::vec3 marble = scene_.interpolated(marble_, ctx.alpha).position;
     const kiln::Camera camera{.position = marble + orientation * kCameraOffset, .orientation = orientation};
     const float aspect = static_cast<float>(frame->extent.width) / static_cast<float>(frame->extent.height);
@@ -104,6 +118,10 @@ bool TawGame::render(const kiln::FrameContext& ctx)
 
     renderer_.begin_scene(*frame, glm::vec4{0.0f, 0.0f, 0.0f, 1.0f}); // fully covered by the sky
     renderer_.draw_sky(*frame);
+    // The draw list lives in the frame arena: no heap allocation once warmed up.
+    std::pmr::vector<kiln::MeshDraw> draws{ctx.arena.resource()};
+    kiln::append_mesh_draws(scene_, ctx.alpha, draws);
+    renderer_.draw_meshes(*frame, draws);
     renderer_.end_scene(*frame);
     renderer_.end_frame(*frame);
     return !renderer_.failed(); // a failed submit drew nothing

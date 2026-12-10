@@ -12,6 +12,7 @@ Scene::Scene(std::size_t capacity)
 {
     current_.reserve(capacity);
     previous_.reserve(capacity);
+    mesh_slot_.reserve(capacity);
 }
 
 Entity Scene::create(Transform transform)
@@ -19,6 +20,7 @@ Entity Scene::create(Transform transform)
     const Entity entity{static_cast<std::uint32_t>(current_.size())};
     current_.push_back(transform);
     previous_.push_back(transform);
+    mesh_slot_.push_back(kNoSlot);
     return entity;
 }
 
@@ -39,6 +41,19 @@ void Scene::teleport(Entity entity, const Transform& transform) noexcept
     KILN_ASSERT(entity.index < current_.size(), "invalid entity");
     current_[entity.index] = transform;
     previous_[entity.index] = transform;
+}
+
+void Scene::set_mesh_renderer(Entity entity, const MeshRenderer& renderer)
+{
+    KILN_ASSERT(entity.index < current_.size(), "invalid entity");
+    std::uint32_t& slot = mesh_slot_[entity.index];
+    if (slot == kNoSlot) {
+        slot = static_cast<std::uint32_t>(mesh_renderers_.size());
+        mesh_entities_.push_back(entity);
+        mesh_renderers_.push_back(renderer);
+    } else {
+        mesh_renderers_[slot] = renderer;
+    }
 }
 
 void Scene::begin_tick() noexcept

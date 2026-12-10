@@ -6,10 +6,14 @@
 // iterate linearly over exactly the data they need. Each transform keeps the value from the previous tick
 // as well, so rendering can interpolate between ticks (see game_loop.hpp).
 //
-// Only transforms exist so far; render and physics components are added in the steps that need them.
+// Components: transforms (every entity) and mesh renderers (optional, stored densely with their entities so
+// rendering iterates only drawable entities). Physics components are added in the step that needs them.
+
+#include "kiln/render/mesh_range.hpp"
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -29,6 +33,12 @@ struct Transform {
     glm::vec3 position{0.0f};
     glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
     glm::vec3 scale{1.0f};
+};
+
+// Draws a mesh from the renderer's MeshPool with the entity's interpolated transform.
+struct MeshRenderer {
+    MeshRange mesh;
+    glm::vec4 color{1.0f}; // linear RGB albedo, multiplied with the vertex color; alpha unused for now
 };
 
 class Scene {
@@ -55,12 +65,22 @@ public:
     // Transform blended between the previous and current tick (alpha 0 = previous, 1 = current).
     [[nodiscard]] Transform interpolated(Entity entity, float alpha) const noexcept;
 
+    // Gives `entity` a mesh renderer, or replaces its existing one.
+    void set_mesh_renderer(Entity entity, const MeshRenderer& renderer);
+    // Drawable entities and their mesh renderers, index-aligned.
+    [[nodiscard]] std::span<const Entity> mesh_renderer_entities() const noexcept { return mesh_entities_; }
+    [[nodiscard]] std::span<const MeshRenderer> mesh_renderers() const noexcept { return mesh_renderers_; }
+
     [[nodiscard]] std::span<Transform> transforms() noexcept { return current_; }
     [[nodiscard]] std::span<const Transform> transforms() const noexcept { return current_; }
 
 private:
     std::vector<Transform> current_;
     std::vector<Transform> previous_;
+    std::vector<std::uint32_t> mesh_slot_; // per entity: index into mesh_renderers_, or kNoSlot
+    std::vector<Entity> mesh_entities_;
+    std::vector<MeshRenderer> mesh_renderers_;
+    static constexpr std::uint32_t kNoSlot = ~0u;
 };
 
 } // namespace kiln

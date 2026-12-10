@@ -3,6 +3,7 @@ add_library(kiln STATIC
     src/core/assert.cpp
     src/core/build_info.cpp
     src/core/file.cpp
+    src/core/frame_arena.cpp
     src/core/frame_stats.cpp
     src/core/log.cpp
     src/platform/events.cpp
@@ -14,8 +15,10 @@ add_library(kiln STATIC
     src/render/gpu_context.cpp
     src/render/gpu_memory.cpp
     src/render/mesh.cpp
+    src/render/mesh_draw.cpp
     src/render/pipeline.cpp
     src/render/renderer.cpp
+    src/render/scene_draws.cpp
     src/render/self_test.cpp
     src/render/swapchain.cpp
     src/render/upload.cpp
@@ -59,5 +62,7 @@ target_sources(kiln INTERFACE
 
 kiln_add_shaders(kiln SOURCES
     shaders/fullscreen.vert
+    shaders/lit.frag
+    shaders/mesh.vert
     shaders/sky.frag
     shaders/tonemap.frag)

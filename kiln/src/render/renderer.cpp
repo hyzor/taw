@@ -246,6 +246,19 @@ std::expected<void, std::string> Renderer::create_sky_pipeline(const ShaderModul
         return std::unexpected(std::move(sky.error()));
     }
     sky_ = std::move(*sky);
+    return create_lit_pipeline();
+}
+
+std::expected<void, std::string> Renderer::create_lit_pipeline()
+{
+    if (lit_.normal) {
+        return {}; // renders into the HDR and depth targets, whose formats never change
+    }
+    auto lit = create_lit_pipelines(gpu_, pipeline_cache_, kHdrFormat, kDepthFormat, "lit");
+    if (!lit) {
+        return std::unexpected(std::move(lit.error()));
+    }
+    lit_ = std::move(*lit);
     return {};
 }
 
@@ -536,6 +549,16 @@ void Renderer::draw_sky(const Frame& frame) noexcept
     vkCmdPushConstants(frame.cmd, sky_.layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                        sizeof(VkDeviceAddress), &frame.frame_data);
     vkCmdDraw(frame.cmd, 3, 1, 0, 0);
+}
+
+void Renderer::draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) noexcept
+{
+    KILN_ASSERT(in_scene_, "draw_meshes outside begin_scene/end_scene");
+    KILN_ASSERT(frame_data_written_ || failed_, "draw_meshes before set_frame_data");
+    if (draws.empty() || !frame_data_written_) {
+        return;
+    }
+    record_mesh_draws(frame.cmd, lit_, meshes_, frame.frame_data, draws);
 }
 
 void Renderer::record_tonemap(const Frame& frame) noexcept

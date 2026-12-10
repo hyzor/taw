@@ -7,7 +7,7 @@
 //       renderer.set_frame_data(*frame, make_frame_data(camera, aspect, sun, time)); // camera, sun, time
 //       renderer.begin_scene(*frame, hdr_clear_color); // renders into the HDR color + depth targets
 //       renderer.draw_sky(*frame);                     // optional procedural sky (uses the frame data)
-//       ...                                            // record scene draws into frame->cmd
+//       renderer.draw_meshes(*frame, draws);           // lit pool meshes (depth-tested, back faces culled)
 //       renderer.end_scene(*frame);
 //       renderer.end_frame(*frame);                    // tonemaps HDR → swapchain (AgX), presents
 //   }
@@ -23,10 +23,12 @@
 #include "kiln/render/camera.hpp"
 #include "kiln/render/gpu_memory.hpp"
 #include "kiln/render/mesh.hpp"
+#include "kiln/render/mesh_draw.hpp"
 #include "kiln/render/pipeline.hpp"
 #include "kiln/render/swapchain.hpp"
 #include "kiln/render/vulkan.hpp"
 
+#include <glm/mat4x4.hpp>
 #include <glm/vec4.hpp>
 
 #include <array>
@@ -35,6 +37,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -86,6 +89,10 @@ public:
     void set_frame_data(const Frame& frame, const FrameData& data) noexcept;
     // Draws the procedural sky (sky.frag) over the whole target; call right after begin_scene().
     void draw_sky(const Frame& frame) noexcept;
+    // Draws pool meshes with forward lighting (mesh.vert, lit.frag): sun from the frame data, the sky as ambient
+    // light, reverse-Z depth test and write, back faces culled (mirrored models too; singular ones are skipped,
+    // see mesh_draw.hpp). Call between begin_scene() and end_scene().
+    void draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
     // Tonemaps the HDR target into the swapchain image, submits and presents.
     void end_frame(const Frame& frame);
 
@@ -123,6 +130,7 @@ private:
     [[nodiscard]] std::expected<void, std::string> create_frame_slots();
     [[nodiscard]] std::expected<void, std::string> create_pipelines();
     [[nodiscard]] std::expected<void, std::string> create_sky_pipeline(const ShaderModule& vertex);
+    [[nodiscard]] std::expected<void, std::string> create_lit_pipeline();
     [[nodiscard]] std::expected<void, std::string> create_targets();
     void write_timestamp(VkCommandBuffer cmd, std::uint32_t query) noexcept;
     void record_tonemap(const Frame& frame) noexcept;
@@ -139,6 +147,7 @@ private:
     DescriptorSetLayout tonemap_inputs_; // binding 0: the HDR image (sampled, read with texelFetch)
     GraphicsPipeline tonemap_;           // created for tonemap_format_
     GraphicsPipeline sky_;
+    LitPipelines lit_;
     MeshPool meshes_;
     VkFormat tonemap_format_ = VK_FORMAT_UNDEFINED;
     // One of each for all frames in flight: frames are serialized on the queue by the barriers in begin_frame().

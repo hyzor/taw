@@ -567,3 +567,39 @@ than ~15 minutes.
 - **Winding:** generators emit counter-clockwise front faces seen from outside (checked by the self test). Whether
   the pipeline's `VK_FRONT_FACE_COUNTER_CLOCKWISE` matches after the projection's Y flip is verified in 4.7, when
   the first mesh is drawn.
+
+### A-035 · 2026-12-10 · Forward lit meshes, frame arena in the game loop, MeshRenderer
+- **Lit pipeline:** `mesh.vert` + `lit.frag`, one pipeline for all pool meshes. Push constants (88 bytes): model
+  matrix, color, frame-data address (`mesh_push.glsl` mirrors `MeshPushConstants`). Normals use the inverse-transpose
+  of the model matrix in the vertex shader. Lighting is a placeholder until Step 5: Lambert (albedo/π) and normalized
+  Blinn-Phong (n = 64, F0 = 0.04) from the sun, plus `albedo × sky_radiance(n)` as ambient, which is what a diffuse
+  surface receives from a uniform sky. `sky.glsl` holds the sky function for both the background and the ambient.
+- **Sun units:** `FrameData::sun_color` is the sun's irradiance on a surface facing it. The sky draws the disk
+  `kSunDiskScale` (15) times brighter, so it reads as a light source without a physical ~10⁴ ratio.
+- **Winding:** counter-clockwise front faces (procgen) with `VK_FRONT_FACE_COUNTER_CLOCKWISE` are correct with the
+  projection's Y flip (A-033). Verified by a self test that fails if the front face is flipped (it then sees an
+  inside face without direct light), if depth testing is off (the far box drawn last wins), or with LESS.
+- **Frame arena:** owned by `run_game_loop` (`LoopConfig::frame_arena_bytes`, 1 MiB), reset before each
+  `render()`, passed as `FrameContext::arena`. A `std::pmr::monotonic_buffer_resource` over a preallocated buffer;
+  the upstream counts heap fallbacks and `reset()` warns with the size to configure. `release()` rewinds to the
+  initial buffer (C++20 semantics; checked by a self test that gets the same pointer after reset).
+- **MeshRenderer:** stored densely (entity list + components, index-aligned) with a per-entity slot index, so draw
+  list building iterates only drawable entities. `MeshRange` moved to its own header so `scene.hpp` doesn't include
+  Vulkan. `append_mesh_draws(scene, alpha, draws)` builds `MeshDraw`s (model matrix from the interpolated
+  transform) into a `std::pmr::vector` on the frame arena.
+
+### A-036 · 2026-12-10 · Mirrored and singular mesh draws; shared draw recording; fixed placeholder camera
+- **Mirrored models:** a model matrix with a negative determinant (e.g. scale −1 on one axis) reverses the
+  screen-space winding, so the counter-clockwise pipeline would cull its outside faces. `create_lit_pipelines()`
+  builds a second pipeline with clockwise front faces, and `record_mesh_draws()` picks one per draw by the sign of
+  `determinant(mat3(model))`, rebinding only when it changes. Chosen over dynamic front-face state because it keeps
+  every other pipeline's dynamic state unchanged; it costs one extra pipeline at startup.
+- **Singular models:** draws with |determinant| < 1e-12 (an axis scaled to zero, e.g. while interpolating a scale
+  through 0) are skipped: they cover no area, and the shader's inverse normal matrix would be undefined.
+- **Shared recording:** pipelines and draw recording live in `kiln/render/mesh_draw.hpp`, used by
+  `Renderer::draw_meshes()` and by the lit self test, so the test exercises the production path (CodeRabbit, PR #25).
+- **Draw list growth:** `append_mesh_draws()` grows the list geometrically; an exact reserve per call would
+  reallocate on every append, and the arena only reclaims memory at the next reset.
+- **Camera:** the slowly orbiting camera from 4.5 (proof that the sky follows the view) made the lit cube hard to
+  read, since highlights moved with both the spin and the orbit. The sky and lit self tests cover view dependence
+  now, so Taw's camera keeps a fixed orientation, following the marble, with the sun behind it and to the right.

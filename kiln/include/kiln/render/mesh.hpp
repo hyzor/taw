@@ -8,6 +8,7 @@
 // and lets static geometry be merged into few draws later. Indices are 32-bit and relative to the mesh's vertices.
 
 #include "kiln/render/gpu_memory.hpp"
+#include "kiln/render/mesh_range.hpp"
 #include "kiln/render/pipeline.hpp"
 #include "kiln/render/vulkan.hpp"
 
@@ -53,13 +54,6 @@ inline constexpr VertexLayout kVertexLayout{.stride = sizeof(Vertex), .attribute
 struct MeshData {
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices; // triangle list, counter-clockwise front faces, relative to `vertices`
-};
-
-struct MeshRange {
-    std::uint32_t first_index = 0;
-    std::uint32_t index_count = 0;
-    std::int32_t vertex_offset = 0; // added to each index (vkCmdDrawIndexed's vertexOffset)
-    std::uint32_t vertex_count = 0;
 };
 
 struct MeshPoolDesc {
