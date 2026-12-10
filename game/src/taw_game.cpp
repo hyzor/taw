@@ -8,6 +8,7 @@
 #include <cmath>
 
 namespace taw {
+int ci_warning_test(long value) { return value; } // deliberate -Wshorten-64-to-32 / -Wconversion warning
 namespace {
 
 // Placeholder movement until physics exists (Step 8): metres per second while a key is held.
