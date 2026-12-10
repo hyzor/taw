@@ -734,8 +734,12 @@ than ~15 minutes.
   at 45° to the sun comes out fully lit.
 - **Filtering:** `sampler2DShadow` with compare GREATER_OR_EQUAL (lit when the surface is at least as near the sun
   as the stored occluder), bilinear where the format supports it (hardware 2×2 PCF per tap; a warning and point
-  taps otherwise), 4×4 taps one texel apart: edges blur over ~5 texels. Border depth 0 and a reference clamped to
-  [0, 1]: outside the bounds is lit.
+  taps otherwise), 4×4 taps one texel apart: edges blur over ~5 texels. Border depth 0: lookups beside the map (outside
+  the bounds' x and y) are lit. The reference is clamped to [0, 1]; a receiver beyond the far side of the bounds
+  compares as depth 0 and is shadowed by any occluder above it, which is right, but casters beyond the near side
+  are lost: every caster and receiver must be inside the bounds (camera.hpp). The shadow pass's first barrier
+  waits for all earlier commands, including the frame-start timestamp, so the `shadow` GPU time covers the pass
+  (CodeRabbit, PR #29).
 - **Scope:** only the sun's direct light is shadowed; ambient (IBL) is not (no ambient occlusion yet). The glass
   marble's lighter, tinted shadow comes with the glass shader (Step 6).
 - **Engine changes:** `GraphicsPipelineDesc` gains depth bias and allows no fragment shader; `SamplerDesc` gains

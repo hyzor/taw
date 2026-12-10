@@ -41,7 +41,7 @@ float sun_visibility(vec3 position, vec3 n, vec3 l)
     const float offset = kShadowNormalOffset * texel * (1.0 - 0.5 * clamp(dot(n, l), 0.0, 1.0));
     const vec4 clip = pc.frame.sun_view_projection * vec4(position + n * offset, 1.0); // orthographic: w = 1
     const vec2 uv = clip.xy * 0.5 + 0.5;
-    const float reference = clamp(clip.z, 0.0, 1.0); // beyond the bounds: compare against the clear (lit)
+    const float reference = clamp(clip.z, 0.0, 1.0); // keeps points just past the depth range comparable
     float lit = 0.0;
     for (int y = 0; y < 4; ++y) {
         for (int x = 0; x < 4; ++x) {
