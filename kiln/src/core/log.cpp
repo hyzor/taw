@@ -17,7 +17,7 @@ constexpr Level kDefaultLevel = Level::Info;
 #endif
 
 std::atomic<Level> g_level{kDefaultLevel};
-const auto g_start = std::chrono::steady_clock::now();
+const auto kStartTime = std::chrono::steady_clock::now();
 
 constexpr std::string_view tag(Level level) noexcept
 {
@@ -51,7 +51,7 @@ void detail::vwrite(Level level, std::string_view fmt, std::format_args args) no
 
     try {
         line.clear();
-        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - g_start;
+        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - kStartTime;
         std::format_to(std::back_inserter(line), "[{:10.4f}] {} ", elapsed.count(), tag(level));
         std::vformat_to(std::back_inserter(line), fmt, args);
         line.push_back('\n');

@@ -5,10 +5,10 @@
 
 #include <volk.h>
 
-// VMA handles, declared exactly as vk_mem_alloc.h does (VK_DEFINE_HANDLE), so public headers don't need to
+// VMA handles, the same types vk_mem_alloc.h declares with VK_DEFINE_HANDLE, so public headers don't need to
 // include the large VMA header. Only kiln/src/render files that call VMA include it.
-typedef struct VmaAllocator_T* VmaAllocator;
-typedef struct VmaAllocation_T* VmaAllocation;
+using VmaAllocator = struct VmaAllocator_T*;
+using VmaAllocation = struct VmaAllocation_T*;
 
 #include <format>
 #include <string>

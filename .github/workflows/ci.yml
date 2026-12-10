@@ -100,3 +100,42 @@ jobs:
       - name: Compiler cache statistics
         if: always()
         run: ccache --show-stats --verbose
+
+  # Static analysis with clang-tidy (.clang-tidy, tools/tidy.sh): Clang Static Analyzer (leaks, use-after-free,
+  # use-after-move, null dereference), bugprone, performance, modernize and naming checks. Configure only; no build.
+  clang-tidy:
+    name: clang-tidy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: archlinux:latest
+    env:
+      KILN_TIDY_BUILD_DIR: build/ci
+    steps:
+      # SDL's configure requires X11 or Wayland development files, so this matches the build jobs' packages.
+      - name: Install toolchain and SDL build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel clang lld cmake ninja git shaderc python \
+            libx11 libxext libxrandr libxcursor libxi libxfixes libxss libxtst libxkbcommon \
+            wayland wayland-protocols libdecor mesa alsa-lib libpulse
+          clang-tidy --version | head -2
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Same key as the clang debug build job, so both share one copy of the dependency sources.
+      - name: Restore dependency sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/ci/_deps/*-src
+            build/ci/CMakeFiles/fc-stamp
+            build/ci/CMakeFiles/fc-tmp
+          key: deps-v2-clang-debug-${{ hashFiles('cmake/KilnDependencies.cmake') }}
+
+      - name: Configure
+        run: cmake --preset debug -B build/ci
+
+      - name: clang-tidy
+        run: tools/tidy.sh
+

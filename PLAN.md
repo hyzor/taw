@@ -296,25 +296,24 @@ Concurrency group per PR cancels outdated runs.
 - **Done when:** a PR shows green `build (clang debug)`, `build (clang release)` and `build (gcc release)`
   checks; a deliberately introduced warning turns them red; warm-cache builds finish in a few minutes.
 
-#### C.2 Static analysis: clang-tidy and CodeQL · ⏳ planned
-- **`.clang-tidy`** at the repo root, used both locally and in CI. Checks:
-  `clang-analyzer-*` (Clang Static Analyzer: memory leaks, use-after-free, null dereference, uninitialized
-  values), `bugprone-*`, `performance-*`, `modernize-*`, `readability-*` (selected), `cppcoreguidelines-*`
-  (selected: owning memory, special member functions, pro-type casts), `concurrency-*`, `misc-*` (selected).
-  Noisy or style-conflicting checks are disabled with a one-line reason in the file (e.g. magic numbers,
-  trailing-return types, identifier length). `HeaderFilterRegex` limits findings to `kiln/` and `game/`;
-  third-party code is never analyzed. `WarningsAsErrors: '*'`.
-- `tools/tidy.sh`: runs `run-clang-tidy` with the Debug compile database on our sources (optionally only on
-  files changed against `main`), so agents get the same results locally.
-- CI job `clang-tidy`: Debug configure (no build needed beyond generated headers), then `tools/tidy.sh`. Fails on
-  any finding. Fix existing findings in the same PR; anything deliberately accepted gets a `NOLINT(check)` with a
-  reason.
-- CI workflow `codeql.yml`: GitHub CodeQL for C/C++ (`security-and-quality` query suite, manual build mode using
-  the release preset), on PRs, pushes to `main` and weekly. Free for public repos; results appear in the
-  Security tab and as PR annotations.
-- AGENTS.md: run `tools/tidy.sh` before PRs; `tools/verify.sh` calls it (needs PR #6, which adds `verify.sh`; merge order #5 → #6 → #7 puts it in place before C.2 starts).
+#### C.2 Static analysis: clang-tidy and CodeQL · 🚧 in progress
+- **`.clang-tidy`** at the repo root, used locally and in CI: `clang-analyzer-*` (Clang Static Analyzer: leaks,
+  use-after-free, use-after-move, null dereference, uninitialized values), `bugprone-*`, `concurrency-*`,
+  `misc-*`, `modernize-*`, `performance-*`, selected `cppcoreguidelines-*` (owning memory, special member
+  functions, casts, member init, forwarding) and selected `readability-*` checks, plus `readability-identifier-naming`
+  enforcing the AGENTS.md naming rules. Disabled checks have a one-line reason in the file. Only `kiln/` and `game/`
+  are analyzed. `WarningsAsErrors: '*'`.
+- **`tools/tidy.sh`** (`--changed`, `--fix`): runs `run-clang-tidy` on our sources with the Debug compile
+  database; needs only a configure, not a build. `tools/verify.sh` runs it.
+- `CMAKE_CXX_SCAN_FOR_MODULES OFF`: we don't use modules, and the scan put build-time `.modmap` files into the
+  compile database, which broke clang-tidy on an unbuilt tree (also saves a scan step per file).
+- CI job `clang-tidy` in `ci.yml` (configure + `tools/tidy.sh`).
+- **`codeql.yml`**: CodeQL `security-and-quality` for C/C++, manual build mode, on PRs, pushes to `main` and weekly.
+  Dependencies are built before CodeQL starts tracing, then only Kiln and Taw are rebuilt under it, so only our
+  code is analyzed.
+- AGENTS.md: clang-tidy and CI rules in Verification.
 - **Done when:** both jobs are green on `main`; a planted leak (`new` without `delete`) and a planted
-  use-after-move are reported by clang-tidy in CI.
+  use-after-move are reported by clang-tidy in CI. (Locally: both caught, each by two checks.)
 
 #### C.3 Runtime leak checks in CI (software Vulkan) · ⏳ planned
 - **Depends on Step 4.1** (PR #5: `taw --self-test` and the VMA shutdown leak report) and on `tools/verify.sh`

@@ -220,6 +220,15 @@ and later from Linux runtime CI (Track C.3, planned). Windows build CI (X.4) and
 planned too; until they exist, nothing in CI covers Windows.
 **Status:** toolchain approved by the user on 2026-12-10.
 
+### A-023 · 2026-12-10 · Static analysis: clang-tidy and CodeQL
+**Decision:** clang-tidy with a curated `.clang-tidy` (Clang Static Analyzer, bugprone, concurrency, misc,
+modernize, performance, selected cppcoreguidelines and readability checks, and our naming rules), findings as
+errors, run by `tools/tidy.sh`, `tools/verify.sh` and a CI job. CodeQL (`security-and-quality`) runs as a second,
+independent analyzer in CI on PRs, pushes and weekly, analyzing only our code. Accepted findings use `NOLINT` with a
+reason; disabled checks carry a reason in `.clang-tidy`.
+**Why:** low-level C++/Vulkan code needs automated checks for leaks, lifetime bugs and misuse beyond compiler
+warnings; enforcing the naming rules mechanically keeps agent-written code consistent.
+
 ---
 
 ## Findings
@@ -317,3 +326,16 @@ the settings above and disables it only for the GCC job.
 In CI (warm re-run, every compile a ccache hit): Build step 3 s (clang Debug), 21 s (clang Release, LTO link),
 28 s (GCC Release); whole jobs 61–84 s, down from 2.5–5.5 min cold. Configure (~20 s) and package installation
 are now the largest parts of a job.
+
+### F-014 · 2026-12-10 · First clang-tidy pass
+27 unique findings on the existing code: one real issue (`Renderer::fail()` is `noexcept` but built a
+`std::string` via `vk_error()`, which could throw), small fixes (an `int` multiplication widened to
+`VkDeviceSize`, a member initialized in the constructor body, a nested `if`, `typedef` → `using`, a constant named
+`g_` instead of `k`, 7 places without designated initializers) and false positives that led to config changes:
+`misc-misplaced-const` (flags `const VkDevice`), `bugprone-signed-bitwise` (every Vulkan flags OR is signed by C
+enum rules), and one `missing-std-forward` in `log::write` (`std::make_format_args` needs lvalues; `NOLINT`).
+clang-tidy's auto-fixes ignore our formatting (`.width=x`) and once added a duplicate include: review `--fix`
+diffs. Planted bugs: a leak is reported by `clang-analyzer-cplusplus.NewDeleteLeaks` and
+`cppcoreguidelines-owning-memory`, a use-after-move by `bugprone-use-after-move` and `clang-analyzer-cplusplus.Move`.
+Full run: ~8 s on 16 cores. CMake 4's module scanning (on by default for C++20+) put `.modmap` response files into
+`compile_commands.json`, breaking clang-tidy on an unbuilt tree; disabled with `CMAKE_CXX_SCAN_FOR_MODULES OFF`.

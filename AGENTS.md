@@ -136,7 +136,7 @@ easy to introduce and hard to find later. Prevent them by construction, and dete
 A change is done only when all of these hold:
 
 ```sh
-tools/verify.sh        # builds Debug + Release, runs self tests and a game run, checks leaks and validation
+tools/verify.sh        # builds Debug + Release, runs clang-tidy, self tests and a game run, checks leaks and validation
 ```
 
 It replaces running these by hand:
@@ -144,12 +144,19 @@ It replaces running these by hand:
 ```sh
 cmake --preset debug   && cmake --build --preset debug     # zero warnings in kiln/ and game/
 cmake --preset release && cmake --build --preset release
+tools/tidy.sh                                               # clang-tidy: no findings (--changed: only changed files)
 ./build/debug/taw --self-test                               # GPU self tests pass
 ./build/debug/taw --run-for 5                               # exit 0; no sanitizer, GPU-leak or validation errors
 ```
 
 - Warnings are errors in our code; fix them, don't suppress them. Never disable a warning or sanitizer to make
   a build pass without a HANDBOOK entry explaining why.
+- **clang-tidy** findings are errors too. Fix the code; `tools/tidy.sh --fix` applies suggested fixes (review the
+  diff: auto-fixes don't follow our formatting). Accept a finding only deliberately, with
+  `// NOLINT(check-name)` or `// NOLINTNEXTLINE(check-name)` and a reason on the line above. Disabling a check in
+  `.clang-tidy` needs a one-line reason in that file.
+- **CI** runs on every PR: builds (clang Debug/Release, GCC Release), clang-tidy and CodeQL. All must be green.
+  CodeQL alerts show on the PR and in the Security tab; fix them or dismiss them with a reason.
 - Rendering changes: run the Debug build and confirm zero Vulkan validation messages.
 - Performance-sensitive changes: compare frame stats against the previous numbers.
 - If something can't be verified (e.g. no display available), say so explicitly.
