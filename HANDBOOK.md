@@ -211,8 +211,9 @@ Windows CI job.
 **Why:** the user will also work on a Windows PC. Using clang on both systems keeps warnings, C++23 support and
 sanitizer behaviour the same, so a change that is clean on one system is very likely clean on the other.
 **Exception:** LeakSanitizer doesn't exist on Windows, so a Windows verification run doesn't check for host-memory
-leaks (GPU leaks are still checked by VMA and the validation layers). Host-leak coverage comes from Linux runs and
-Linux CI. Until Windows runtime checks exist in CI (Track X.5), CI only proves that Windows builds.
+leaks (GPU leaks are still checked by VMA and the validation layers). Host-leak coverage comes from Linux runs,
+and later from Linux runtime CI (Track C.3, planned). Windows build CI (X.4) and Windows runtime CI (X.5) are
+planned too; until they exist, nothing in CI covers Windows.
 **Status:** toolchain approved by the user on 2026-12-10.
 
 ---

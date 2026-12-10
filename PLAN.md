@@ -359,7 +359,9 @@ caught there (VMA leak check, validation layers), and host-memory leaks are caug
   `.editorconfig` with the style from AGENTS.md (LF, UTF-8, 4 spaces, final newline).
 - Move the checks in `tools/verify.sh` into **CTest** tests registered in CMake, so verification is
   `ctest --preset <preset>` on every OS:
-  - `self-test` (`taw --self-test`) and `run` (`taw --run-for 3`) get **the same checks as today, both of them**:
+  - `self-test` (`taw --self-test`) and `run` (`taw --run-for <seconds>`) get **the same checks as today, both of
+    them**. The run length stays configurable with today's default: a `KILN_VERIFY_RUN_SECONDS` cache variable
+    (default 5), and the wrappers keep accepting the seconds as their first argument:
     exit code 0; no sanitizer reports (`ERROR: AddressSanitizer`, `ERROR: LeakSanitizer`, `runtime error:`);
     the required clean summaries present (`GPU memory: no leaked allocations` always,
     `Vulkan validation: no errors or warnings` in Debug).
