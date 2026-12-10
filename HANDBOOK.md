@@ -210,6 +210,7 @@ endings via `.gitattributes`, verification through CTest with `.sh`/`.ps1` wrapp
 Windows CI job.
 **Why:** the user will also work on a Windows PC. Using clang on both systems keeps warnings, C++23 support and
 sanitizer behaviour the same, so a change that is clean on one system is very likely clean on the other.
+**Status:** toolchain approved by the user on 2026-12-10.
 
 ---
 

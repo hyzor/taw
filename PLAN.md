@@ -347,7 +347,7 @@ tooling and CI:
 - `tools/verify.sh` is bash and greps logs; it doesn't run in a plain Windows shell.
 - No `.gitattributes`: a Windows checkout with `core.autocrlf=true` rewrites line endings in scripts and shaders.
 
-**Toolchain on Windows (decision for review):** **clang-cl** (LLVM, same major version as on Linux) with the MSVC
+**Toolchain on Windows (approved by the user 2026-12-10):** **clang-cl** (LLVM, same major version as on Linux) with the MSVC
 standard library and Windows SDK from Visual Studio Build Tools, plus **Ninja**, **CMake** and the **Vulkan SDK**
 (for `glslc` and the validation layers). One compiler front end on both systems gives the same warnings,
 C++23 support and sanitizer behaviour. MSVC's own compiler (`cl.exe`) is not a supported target in the first pass.
