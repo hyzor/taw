@@ -316,7 +316,7 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
   allocations over 15 325 uncapped frames. GPU at 1280×720 (780M, Debug, uncapped): scene 0.260 ms (was 0.151 with
   sky + cube; now ~62k triangles), tonemap 0.092 ms. Validation clean.
 
-#### 5.2 Compute pipelines, cubemaps, environment and skybox · ⏳ planned
+#### 5.2 Compute pipelines, cubemaps, environment and skybox · ✅ done (2026-12-10)
 - `ComputePipeline` (+ desc) in `pipeline.hpp`; `Image` gains array layers / cube compatibility and per-mip views
   for storage writes; RAII `Sampler`.
 - `env.comp`: renders the procedural environment (sky gradient + workshop panels, no sun) into the environment
@@ -324,6 +324,19 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
 - Skybox: `sky.frag` samples the cube instead of computing the gradient, plus the analytic sun disk.
 - **Done when:** the skybox looks like the old sky plus the panels; self test: cube texels match a CPU reference of
   the environment function per face (checks face orientation), and mips average their parents.
+- **Result** (HANDBOOK A-038, F-021): `Environment` (`kiln/render/environment.hpp`) owns the cube and its sampler;
+  `ComputePipeline`, `Sampler`, `ImageView` and cube/array `Image`s are new engine types; the skybox is shared code
+  (`kiln/render/sky_draw.hpp`) used by the renderer and the self test. Three panels: an overhead softbox, a window
+  to the left and a warm strip light front right. Generation (256², 9 mips): 0.17 ms GPU, 1.1 ms CPU including
+  pipeline creation (Release, pipeline cache hit); 0.39 ms GPU in Debug. Self tests: every texel of a 16² cube
+  matches the CPU environment (worst 9.4e-4 relative, fp16), mip 1 equals the 2×2 average of mip 0 (8.1e-4); the
+  skybox through the production path matches the analytic sky for six views whose centres sample all six faces
+  (≤ 0.8% away from the gradient's two kinks, F-021; 3% allowed, 12% within 1.2° of the horizon, all channels).
+  Hardware sampling confirms the orientation where the content allows it: a view straight at the window sees it at
+  the centre, looking down sees the ground and looking up the zenith; the uniform ground can't reveal a flip within
+  the −Y face. The graphics queue family is now chosen to support compute too (CodeRabbit, PR #27). GPU at 1280×720 (780M, Debug, uncapped): scene 0.297 ms (was 0.260; sampling the cube
+  instead of the analytic gradient), tonemap 0.091 ms. Release: 0 heap allocations over 13 534 uncapped frames.
+  Validation clean (including sync validation).
 
 #### 5.3 Image-based lighting · ⏳ planned
 - Compute shaders: irradiance convolution, GGX prefiltered specular (importance sampling with filtered sampling from

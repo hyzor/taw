@@ -5,7 +5,8 @@
 // ShaderModule loads compiled SPIR-V from the "shaders" directory next to the executable (kiln_add_shaders puts
 // "<source>.spv" there). PipelineCache is a VkPipelineCache persisted to a file between runs. GraphicsPipeline
 // owns a pipeline and its layout, built from a GraphicsPipelineDesc for dynamic rendering, with dynamic viewport
-// and scissor. DescriptorSetLayout describes push-descriptor sets (textures bound per pass, no descriptor pools).
+// and scissor; ComputePipeline is the compute equivalent. DescriptorSetLayout describes push-descriptor sets
+// (textures bound per pass, no descriptor pools); Sampler owns a VkSampler.
 // All of these are created at load time, never in the frame loop.
 
 #include "kiln/render/vulkan.hpp"
@@ -91,6 +92,33 @@ private:
     VkDescriptorSetLayout layout_ = VK_NULL_HANDLE;
 };
 
+struct SamplerDesc {
+    VkFilter filter = VK_FILTER_LINEAR;                         // magnification and minification
+    VkSamplerMipmapMode mipmap = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    VkSamplerAddressMode address = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE; // all three axes
+    std::string_view debug_name;
+};
+
+class Sampler {
+public:
+    [[nodiscard]] static std::expected<Sampler, std::string> create(const GpuContext& gpu, const SamplerDesc& desc);
+
+    Sampler() = default;
+    Sampler(Sampler&& other) noexcept;
+    Sampler& operator=(Sampler&& other) noexcept;
+    Sampler(const Sampler&) = delete;
+    Sampler& operator=(const Sampler&) = delete;
+    ~Sampler();
+
+    [[nodiscard]] VkSampler handle() const noexcept { return sampler_; }
+
+private:
+    void destroy() noexcept;
+
+    VkDevice device_ = VK_NULL_HANDLE;
+    VkSampler sampler_ = VK_NULL_HANDLE;
+};
+
 struct VertexLayout {
     std::uint32_t stride = 0; // one interleaved binding (0); stride 0 = no vertex input (e.g. fullscreen triangle)
     std::span<const VkVertexInputAttributeDescription> attributes;
@@ -128,6 +156,39 @@ public:
     GraphicsPipeline(const GraphicsPipeline&) = delete;
     GraphicsPipeline& operator=(const GraphicsPipeline&) = delete;
     ~GraphicsPipeline();
+
+    [[nodiscard]] VkPipeline handle() const noexcept { return pipeline_; }
+    [[nodiscard]] VkPipelineLayout layout() const noexcept { return layout_; }
+    [[nodiscard]] explicit operator bool() const noexcept { return pipeline_ != VK_NULL_HANDLE; }
+
+private:
+    void destroy() noexcept;
+
+    VkDevice device_ = VK_NULL_HANDLE;
+    VkPipelineLayout layout_ = VK_NULL_HANDLE;
+    VkPipeline pipeline_ = VK_NULL_HANDLE;
+};
+
+struct ComputePipelineDesc {
+    VkShaderModule shader = VK_NULL_HANDLE;
+    std::uint32_t push_constant_size = 0; // bytes, one range visible to the compute stage
+    std::span<const VkDescriptorSetLayout> set_layouts; // set 0, 1, ...; must outlive only the create() call
+    std::string_view debug_name;
+};
+
+class ComputePipeline {
+public:
+    // Creates the layout and pipeline, logging the creation time and whether the cache supplied it.
+    [[nodiscard]] static std::expected<ComputePipeline, std::string> create(const GpuContext& gpu,
+                                                                           const PipelineCache& cache,
+                                                                           const ComputePipelineDesc& desc);
+
+    ComputePipeline() = default;
+    ComputePipeline(ComputePipeline&& other) noexcept;
+    ComputePipeline& operator=(ComputePipeline&& other) noexcept;
+    ComputePipeline(const ComputePipeline&) = delete;
+    ComputePipeline& operator=(const ComputePipeline&) = delete;
+    ~ComputePipeline();
 
     [[nodiscard]] VkPipeline handle() const noexcept { return pipeline_; }
     [[nodiscard]] VkPipelineLayout layout() const noexcept { return layout_; }

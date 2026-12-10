@@ -7,11 +7,13 @@
 #include "kiln/procgen/box.hpp"
 #include "kiln/procgen/icosphere.hpp"
 #include "kiln/render/camera.hpp"
+#include "kiln/render/environment.hpp"
 #include "kiln/render/gpu_context.hpp"
 #include "kiln/render/gpu_memory.hpp"
 #include "kiln/render/mesh.hpp"
 #include "kiln/render/mesh_draw.hpp"
 #include "kiln/render/pipeline.hpp"
+#include "kiln/render/sky_draw.hpp"
 #include "kiln/render/upload.hpp"
 #include "kiln/scene/scene.hpp"
 
@@ -720,29 +722,106 @@ glm::vec3 sky_radiance_reference(glm::vec3 dir)
                       : glm::mix(kHorizon, kGround, std::sqrt(std::min(-up * 4.0f, 1.0f)));
 }
 
-// CPU copy of sky.frag for one pixel, using the same unprojection as the shader.
+// Skybox vs the analytic environment. The cube (256²) is bilinearly filtered, which rounds off the sky gradient's
+// two slope discontinuities (F-021): the sqrt at the horizon (8% right at it) and the ground blend saturating 14.5°
+// below it (2.2% there, on small values). Everywhere else the error is below 1%; the environment test checks the
+// cube's texels themselves to 2e-3. Pixels within ~1.2° of the horizon get their own, looser tolerance (still on
+// every channel) instead of loosening it for all pixels.
+constexpr float kSkyTolerance = 3e-2f;
+constexpr float kSkyHorizonBand = 0.02f;     // |dir.y| below this is near the horizon
+constexpr float kSkyHorizonTolerance = 0.12f;
+
+// CPU copy of cube_direction() in cube.glsl (Vulkan's cube face table): unnormalized direction through `st` of `face`.
+glm::vec3 cube_direction_reference(std::uint32_t face, glm::vec2 st)
+{
+    switch (face) {
+    case 0: return {1.0f, -st.y, -st.x};
+    case 1: return {-1.0f, -st.y, st.x};
+    case 2: return {st.x, 1.0f, st.y};
+    case 3: return {st.x, -1.0f, -st.y};
+    case 4: return {st.x, -st.y, 1.0f};
+    default: return {-st.x, -st.y, -1.0f};
+    }
+}
+
+// CPU copy of environment.glsl: the sky gradient plus the workshop panels.
+struct PanelReference {
+    glm::vec3 centre;
+    glm::vec3 up_hint;
+    glm::vec2 half_size;
+    float softness;
+    glm::vec3 radiance;
+};
+constexpr std::array kPanelsReference{
+    PanelReference{.centre = {0.15f, 1.0f, 0.35f},
+                   .up_hint = {0.0f, 0.0f, -1.0f},
+                   .half_size = {0.55f, 0.35f},
+                   .softness = 0.12f,
+                   .radiance = {3.2f, 3.1f, 2.9f}},
+    PanelReference{.centre = {-1.0f, 0.3f, -0.25f},
+                   .up_hint = {0.0f, 1.0f, 0.0f},
+                   .half_size = {0.30f, 0.45f},
+                   .softness = 0.06f,
+                   .radiance = {2.0f, 2.3f, 2.8f}},
+    PanelReference{.centre = {0.8f, 0.12f, -1.0f},
+                   .up_hint = {0.0f, 1.0f, 0.0f},
+                   .half_size = {0.30f, 0.06f},
+                   .softness = 0.04f,
+                   .radiance = {3.5f, 2.6f, 1.6f}},
+};
+
+float panel_coverage_reference(const PanelReference& p, glm::vec3 dir)
+{
+    const glm::vec3 c = glm::normalize(p.centre);
+    const float along = glm::dot(dir, c);
+    if (along <= 0.0f) {
+        return 0.0f;
+    }
+    const glm::vec3 right = glm::normalize(glm::cross(p.up_hint, c));
+    const glm::vec3 up = glm::cross(c, right);
+    const glm::vec2 q = glm::abs(glm::vec2{glm::dot(dir, right), glm::dot(dir, up)} / along);
+    const glm::vec2 inside = 1.0f - glm::smoothstep(p.half_size - p.softness, p.half_size, q);
+    return inside.x * inside.y;
+}
+
+glm::vec3 environment_reference(glm::vec3 dir)
+{
+    glm::vec3 radiance = sky_radiance_reference(dir);
+    for (const PanelReference& panel : kPanelsReference) {
+        radiance = glm::mix(radiance, panel.radiance, panel_coverage_reference(panel, dir));
+    }
+    return radiance;
+}
+
+// World-space view direction through `ndc`, unprojected as sky.frag does.
+glm::vec3 view_direction_reference(const FrameData& frame, glm::vec2 ndc)
+{
+    const glm::vec4 near_point = frame.inverse_view_projection * glm::vec4{ndc, 1.0f, 1.0f};
+    return glm::normalize(glm::vec3{near_point} / near_point.w - glm::vec3{frame.camera_position});
+}
+
+// CPU copy of sky.frag for one pixel (the analytic environment instead of its cube map).
 glm::vec3 sky_reference(const FrameData& frame, glm::vec2 ndc)
 {
     constexpr float kSunCosRadius = 0.9995f;
     constexpr float kSunDiskScale = 15.0f;
-    const glm::vec4 near_point = frame.inverse_view_projection * glm::vec4{ndc, 1.0f, 1.0f};
-    const glm::vec3 dir = glm::normalize(glm::vec3{near_point} / near_point.w - glm::vec3{frame.camera_position});
+    const glm::vec3 dir = view_direction_reference(frame, ndc);
     const float sun =
         glm::smoothstep(kSunCosRadius - 0.0002f, kSunCosRadius, glm::dot(dir, glm::vec3{frame.sun_direction}));
-    return sky_radiance_reference(dir) + sun * kSunDiskScale * glm::vec3{frame.sun_color};
+    return environment_reference(dir) + sun * kSunDiskScale * glm::vec3{frame.sun_color};
 }
 
-// Renders sky.frag for several cameras and compares every pixel with the CPU reference: checks that the per-frame
-// data reaches the shader through its buffer device address and that the sky follows the view direction.
+// Renders the skybox through the renderer's recording path (sky_draw.hpp, with the renderer's environment cube) for
+// several cameras and compares every pixel with the analytic CPU reference. Checks that the per-frame data reaches
+// the shader through its buffer device address, that the sky follows the view direction, and that the cube's
+// faces are oriented as the hardware samples them (a view straight at the window panel must see it).
 void test_sky(const GpuContext& gpu, Checker& c)
 {
-    log::info("Self test: per-frame data and sky");
+    log::info("Self test: per-frame data, environment cube and skybox");
     constexpr VkExtent2D kExtent{.width = 9, .height = 9}; // odd: the centre pixel looks exactly along the view axis
     constexpr VkFormat kFormat = VK_FORMAT_R32G32B32A32_SFLOAT;
     constexpr std::size_t kPixels = std::size_t{kExtent.width} * kExtent.height;
 
-    auto vertex = ShaderModule::load(gpu, "fullscreen.vert");
-    auto fragment = ShaderModule::load(gpu, "sky.frag");
     auto frame_data = Buffer::create(gpu, {.size = sizeof(FrameData),
                                            .usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                                            .memory = MemoryUsage::Dynamic,
@@ -752,20 +831,14 @@ void test_sky(const GpuContext& gpu, Checker& c)
                                       .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                                       .debug_name = "self-test sky output"});
     auto cache = PipelineCache::create(gpu, {});
-    if (!c.expect(vertex, "fullscreen.vert loaded") || !c.expect(fragment, "sky.frag loaded") ||
-        !c.expect(frame_data, "frame data buffer created") || !c.expect(output, "sky output image created") ||
+    if (!c.expect(frame_data, "frame data buffer created") || !c.expect(output, "sky output image created") ||
         !c.expect(cache, "pipeline cache created")) {
         return;
     }
     c.check(frame_data->device_address() != 0, "frame data buffer has a device address");
-    auto pipeline = GraphicsPipeline::create(gpu, *cache,
-                                             {.vertex = vertex->handle(),
-                                              .fragment = fragment->handle(),
-                                              .cull_mode = VK_CULL_MODE_NONE,
-                                              .color_formats = std::span{&kFormat, 1},
-                                              .push_constant_size = sizeof(VkDeviceAddress),
-                                              .debug_name = "self-test sky"});
-    if (!c.expect(pipeline, "sky pipeline created")) {
+    auto environment = Environment::create(gpu, *cache, {}); // the renderer's default size
+    auto sky = create_sky_pipeline(gpu, *cache, kFormat, VK_FORMAT_UNDEFINED, "self-test sky");
+    if (!c.expect(environment, "environment generated") || !c.expect(sky, "sky pipeline created")) {
         return;
     }
 
@@ -774,11 +847,16 @@ void test_sky(const GpuContext& gpu, Checker& c)
         float yaw;
         float pitch;
     };
-    // The sun sits 20° up along +X (yaw -90°): only the last view looks straight at it.
+    // The sun sits 20° up along +X (yaw -90°): only "at the sun" looks straight at it. The window panel's centre
+    // (-1, 0.3, -0.25) is 76° to the left of -Z (yaw +1.326) and 16.2° up. The views' centres sample all six cube
+    // faces: -Z (level), +Y (looking up), +X (sun), -X (window), +Z (behind), -Y (down).
     const SunLight sun{.direction = {std::cos(0.349f), std::sin(0.349f), 0.0f}, .color = glm::vec3{50.0f}};
     constexpr std::array kViews{View{.name = "level", .yaw = 0.0f, .pitch = 0.0f},
                                 View{.name = "looking up", .yaw = 0.0f, .pitch = 1.0f},
-                                View{.name = "at the sun", .yaw = -1.5707964f, .pitch = 0.349f}};
+                                View{.name = "at the sun", .yaw = -1.5707964f, .pitch = 0.349f},
+                                View{.name = "at the window", .yaw = 1.3258f, .pitch = 0.2829f},
+                                View{.name = "behind", .yaw = std::numbers::pi_v<float>, .pitch = 0.3f},
+                                View{.name = "looking down", .yaw = 0.0f, .pitch = -1.45f}};
     std::array<glm::vec3, kViews.size()> centres{};
     for (std::size_t v = 0; v < kViews.size(); ++v) {
         const Camera camera{.position = {0.0f, 1.0f, 0.0f},
@@ -788,15 +866,11 @@ void test_sky(const GpuContext& gpu, Checker& c)
             c.check(false, "frame data written");
             return;
         }
-        const VkDeviceAddress address = frame_data->device_address();
-        const auto bind = [&](VkCommandBuffer cmd) {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->handle());
-            vkCmdPushConstants(cmd, pipeline->layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                               sizeof(address), &address);
-            vkCmdDraw(cmd, 3, 1, 0, 0);
+        const auto draw = [&](VkCommandBuffer cmd) {
+            record_sky(cmd, *sky, *environment, frame_data->device_address());
         };
         const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
-            record_offscreen_test(cmd, dst, *output, nullptr, bind);
+            record_offscreen_test(cmd, dst, *output, nullptr, draw);
         };
         const std::vector<std::byte> result = read_back(gpu, c, kPixels * sizeof(glm::vec4), record);
         if (result.size() != kPixels * sizeof(glm::vec4)) {
@@ -807,7 +881,8 @@ void test_sky(const GpuContext& gpu, Checker& c)
 
         // Pixel centres, as the rasterizer interpolates the fullscreen triangle's uv. Relative tolerance: the sun
         // is far brighter than the sky.
-        float worst = 0.0f;
+        float worst = 0.0f;         // away from the horizon
+        float worst_horizon = 0.0f; // within kSkyHorizonBand of it
         for (std::uint32_t y = 0; y < kExtent.height; ++y) {
             for (std::uint32_t x = 0; x < kExtent.width; ++x) {
                 const glm::vec2 ndc{(static_cast<float>(x) + 0.5f) / static_cast<float>(kExtent.width) * 2.0f - 1.0f,
@@ -817,18 +892,142 @@ void test_sky(const GpuContext& gpu, Checker& c)
                 const glm::vec3 error = glm::abs(actual - expected) / glm::max(glm::abs(expected), glm::vec3{0.05f});
                 // NaN would compare false in std::max and hide a broken pixel: treat it as an infinite error.
                 const bool finite = std::isfinite(error.r) && std::isfinite(error.g) && std::isfinite(error.b);
-                worst = finite ? std::max({worst, error.r, error.g, error.b}) : std::numeric_limits<float>::infinity();
+                float& bucket =
+                    std::abs(view_direction_reference(data, ndc).y) < kSkyHorizonBand ? worst_horizon : worst;
+                bucket = finite ? std::max({bucket, error.r, error.g, error.b}) : std::numeric_limits<float>::infinity();
             }
         }
         centres[v] = glm::vec3{pixels[kPixels / 2]};
-        log::info("         {:10}: centre ({:.3f}, {:.3f}, {:.3f}), worst relative error {:.2e}", kViews[v].name,
-                  centres[v].r, centres[v].g, centres[v].b, worst);
-        c.check(worst < 1e-3f, std::format("sky matches the CPU reference ({})", kViews[v].name));
+        log::info("         {:13}: centre ({:.3f}, {:.3f}, {:.3f}), worst relative error {:.2e} (at the horizon {:.2e})",
+                  kViews[v].name, centres[v].r, centres[v].g, centres[v].b, worst, worst_horizon);
+        c.check(worst < kSkyTolerance && worst_horizon < kSkyHorizonTolerance,
+                std::format("sky matches the CPU reference ({})", kViews[v].name));
     }
     // Horizon (0.70, 0.80, 1.00) is near white, zenith (0.10, 0.25, 0.80) deep blue: red drops, blue dominates.
     c.check(centres[1].r < centres[0].r * 0.5f && centres[1].b > centres[1].r * 4.0f,
             "looking up turns the centre from horizon white to zenith blue");
     c.check(centres[2].r > 50.0f * 15.0f * 0.9f, "looking at the sun shows the sun disk at the centre");
+    c.check(glm::all(glm::lessThan(glm::abs(centres[3] - glm::vec3{2.0f, 2.3f, 2.8f}), glm::vec3{0.01f})),
+            "looking at the window shows the window panel at the centre (cube faces oriented as sampled)");
+    // Ground (0.12, 0.10, 0.09) straight down: catches a -Y face swapped with +Y (zenith blue) or a side face.
+    c.check(glm::all(glm::lessThan(glm::abs(centres[5] - glm::vec3{0.12f, 0.10f, 0.09f}), glm::vec3{0.005f})),
+            "looking down shows the ground at the centre");
+}
+
+// Environment::create() on a small cube: every mip 0 texel of every face matches the CPU environment along its
+// texel-centre direction (generation and face table), and mip 1 is the 2×2 average of mip 0 (the blit chain).
+void test_environment(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: environment cube generation (texels per face, mips)");
+    constexpr std::uint32_t kSize = 16;
+    auto cache = PipelineCache::create(gpu, {});
+    if (!c.expect(cache, "pipeline cache created")) {
+        return;
+    }
+    auto environment = Environment::create(gpu, *cache, {.size = kSize});
+    if (!c.expect(environment, "environment generated")) {
+        return;
+    }
+    const Image& cube = environment->cube();
+    c.check(cube.cube() && cube.array_layers() == 6 && cube.mip_levels() == 5 && cube.extent().width == kSize,
+            "environment is a 16² cube with a full mip chain (5 levels)");
+
+    // Reads mip `mip` of all six faces (RGBA16F, face after face) and returns it as floats.
+    const auto read_mip = [&](std::uint32_t mip) {
+        const std::uint32_t side = kSize >> mip;
+        const std::size_t texels = std::size_t{side} * side * 6;
+        const auto transition = [&](VkCommandBuffer cmd, VkImageLayout from, VkImageLayout to,
+                                    VkPipelineStageFlags2 src_stage, VkPipelineStageFlags2 dst_stage,
+                                    VkAccessFlags2 dst_access) {
+            const VkImageMemoryBarrier2 image_barrier{
+                .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+                .srcStageMask = src_stage,
+                .dstStageMask = dst_stage,
+                .dstAccessMask = dst_access,
+                .oldLayout = from,
+                .newLayout = to,
+                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .image = cube.handle(),
+                .subresourceRange = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                                     .levelCount = cube.mip_levels(),
+                                     .layerCount = 6},
+            };
+            const VkDependencyInfo dependency{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                                              .imageMemoryBarrierCount = 1,
+                                              .pImageMemoryBarriers = &image_barrier};
+            vkCmdPipelineBarrier2(cmd, &dependency);
+        };
+        const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
+            transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                       VK_PIPELINE_STAGE_2_NONE, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+            const VkBufferImageCopy region{
+                .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = mip, .layerCount = 6},
+                .imageExtent = {.width = side, .height = side, .depth = 1},
+            };
+            vkCmdCopyImageToBuffer(cmd, cube.handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, 1, &region);
+            transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                       VK_PIPELINE_STAGE_2_COPY_BIT, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE);
+        };
+        const std::vector<std::byte> bytes = read_back(gpu, c, texels * sizeof(std::uint64_t), record);
+        std::vector<glm::vec4> values;
+        if (bytes.size() == texels * sizeof(std::uint64_t)) {
+            std::vector<std::uint64_t> packed(texels); // one RGBA16F texel each, R in the lowest 16 bits
+            std::memcpy(packed.data(), bytes.data(), bytes.size());
+            values.reserve(texels);
+            for (const std::uint64_t texel : packed) {
+                values.push_back(glm::unpackHalf4x16(texel));
+            }
+        }
+        return values;
+    };
+    const std::vector<glm::vec4> mip0 = read_mip(0);
+    const std::vector<glm::vec4> mip1 = read_mip(1);
+    if (mip0.empty() || mip1.empty()) {
+        return;
+    }
+
+    // fp16 keeps 11 significant bits (relative step 4.9e-4); GPU and CPU math differ slightly on top of that.
+    constexpr float kTolerance = 2e-3f;
+    const auto relative_error = [](glm::vec3 actual, glm::vec3 expected) {
+        const glm::vec3 e = glm::abs(actual - expected) / glm::max(glm::abs(expected), glm::vec3{0.05f});
+        return std::isfinite(e.r) && std::isfinite(e.g) && std::isfinite(e.b)
+                   ? std::max({e.r, e.g, e.b})
+                   : std::numeric_limits<float>::infinity();
+    };
+    float worst_texel = 0.0f;
+    bool alpha_ok = true;
+    for (std::uint32_t face = 0; face < 6; ++face) {
+        for (std::uint32_t y = 0; y < kSize; ++y) {
+            for (std::uint32_t x = 0; x < kSize; ++x) {
+                const glm::vec2 st = ((glm::vec2{x, y} + 0.5f) / static_cast<float>(kSize) * 2.0f) - 1.0f;
+                const glm::vec3 expected = environment_reference(glm::normalize(cube_direction_reference(face, st)));
+                const glm::vec4 actual = mip0[(((face * kSize) + y) * kSize) + x];
+                worst_texel = std::max(worst_texel, relative_error(glm::vec3{actual}, expected));
+                alpha_ok = alpha_ok && actual.a == 1.0f;
+            }
+        }
+    }
+    constexpr std::uint32_t kHalf = kSize / 2;
+    float worst_mip = 0.0f;
+    for (std::uint32_t face = 0; face < 6; ++face) {
+        for (std::uint32_t y = 0; y < kHalf; ++y) {
+            for (std::uint32_t x = 0; x < kHalf; ++x) {
+                const auto parent = [&](std::uint32_t px, std::uint32_t py) {
+                    return glm::vec3{mip0[(((face * kSize) + py) * kSize) + px]};
+                };
+                const glm::vec3 average = (parent(2 * x, 2 * y) + parent((2 * x) + 1, 2 * y) +
+                                           parent(2 * x, (2 * y) + 1) + parent((2 * x) + 1, (2 * y) + 1)) *
+                                          0.25f;
+                const glm::vec3 actual{mip1[(((face * kHalf) + y) * kHalf) + x]};
+                worst_mip = std::max(worst_mip, relative_error(actual, average));
+            }
+        }
+    }
+    log::info("         worst relative error: mip 0 texels {:.2e}, mip 1 vs 2x2 average {:.2e}", worst_texel,
+              worst_mip);
+    c.check(worst_texel < kTolerance && alpha_ok, "every mip 0 texel matches the environment along its direction");
+    c.check(worst_mip < kTolerance, "mip 1 is the 2x2 average of mip 0");
 }
 
 // Material parameters of brdf.glsl's Material.
@@ -1138,6 +1337,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_brdf(gpu, checker);
     test_camera(checker);
     test_sky(gpu, checker);
+    test_environment(gpu, checker);
     // All test resources are destroyed by now; the allocation count should be back to where it started.
     gpu.log_memory_usage();
 

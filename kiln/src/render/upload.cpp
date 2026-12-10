@@ -251,7 +251,8 @@ void UploadBatch::add_image(const Image& dst, std::span<const std::byte> data, V
 {
     const std::uint32_t texel = texel_size(dst.format());
     const VkExtent2D extent = dst.extent();
-    const bool valid = dst && texel != 0 && dst.aspect() == VK_IMAGE_ASPECT_COLOR_BIT &&
+    // Single-layer images only: the copy and the layout transitions cover layer 0 (A-038).
+    const bool valid = dst && texel != 0 && dst.aspect() == VK_IMAGE_ASPECT_COLOR_BIT && dst.array_layers() == 1 &&
                        (dst.usage() & VK_IMAGE_USAGE_TRANSFER_DST_BIT) != 0 &&
                        data.size() == VkDeviceSize{extent.width} * extent.height * texel &&
                        layout_allowed(final_layout, dst.usage()) &&

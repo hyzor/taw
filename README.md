@@ -12,7 +12,7 @@ The marble and the levels are generated procedurally: no textures and no hand-ma
 
 **Status:** early development. The engine renders a lighting test scene (spheres of varying roughness, dielectric
 and metal, on a floor, plus a spinning placeholder cube) with physically based (GGX) sun lighting under a procedural
-sky (HDR, AgX tonemapping); see [PLAN.md](PLAN.md) for the roadmap.
+environment rendered into a cube map at startup (HDR, AgX tonemapping); see [PLAN.md](PLAN.md) for the roadmap.
 
 **Docs:** [PLAN.md](PLAN.md) (live roadmap) · [HANDBOOK.md](HANDBOOK.md) (timestamped decisions and findings) ·
 [AGENTS.md](AGENTS.md) (working rules for contributors and AI agents).

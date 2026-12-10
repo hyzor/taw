@@ -628,3 +628,49 @@ than ~15 minutes.
   and stays fully in view. Its offset is in camera space (rotated with the camera), so the cube's place on screen
   depends on the offset's direction, not on the pitch: a first try at (0, 2.5, 5) cut off the cube's bottom
   (CodeRabbit, PR #26); (0, 1.1, 6.7) with pitch −0.47 puts the marble 9° below the view centre.
+
+### A-038 · 2026-12-10 · Environment cube generated at startup; compute pipelines, samplers, image views
+- **Environment** (`kiln/render/environment.hpp`, `kiln/shaders/environment.glsl`): the sky gradient plus three
+  soft rectangular "workshop" panels (an overhead softbox, a window to the left, a warm strip light front right),
+  defined by a centre direction, an up hint, half sizes on the plane at distance 1 (a gnomonic projection, so they
+  stay rectangles in reflections) and an edge softness. The sun stays out of it: it is the analytic light that
+  also casts the shadow (5.4), so including it would count it twice.
+- **Generation:** at renderer creation, in one `OneShotCommands` submission: `env.comp` writes mip 0 of a 256²
+  RGBA16F cube through a 2D-array storage view (one invocation per texel, z = face), then blits build the full mip
+  chain (linear filter at exactly half size = 2×2 box average), and one barrier leaves every mip in
+  SHADER_READ_ONLY. GPU time from two timestamps, logged with the CPU time. The compute pipeline, its layout and
+  the storage view are released after the wait; only the cube and its sampler are kept. Mip 0 at 256² is coarser
+  than the screen, but it is only seen directly as the skybox (magnified, bilinear); 5.3 derives the lighting from
+  its mips.
+- **Cube face convention:** `cube.glsl` follows the Vulkan spec's face selection table (layer order +X, −X, +Y, −Y,
+  +Z, −Z). The self test checks it against hardware sampling with a view straight at the window panel; a texel
+  readback alone would only compare the shader with its own CPU copy.
+- **Skybox:** `sky.frag` samples the cube at LOD 0 (always magnified at screen resolution; explicit LOD also avoids
+  derivative-based mip selection in tiny test targets) and adds the sun disk analytically. Pipeline and recording
+  are shared code (`sky_draw.hpp`), as with the lit meshes. `lit.frag` keeps the analytic sky gradient as diffuse
+  ambient until 5.3.
+- **New engine types:** `ComputePipeline` (+ desc), `Sampler` (+ desc), `ImageView` (extra views of mips/layers),
+  `ImageDesc::array_layers` and `::cube` (cube-compatible, default view CUBE), `full_mip_count()`.
+  `UploadBatch::add_image` rejects layered images: its copy and transitions cover layer 0 only.
+- **Graphics queue supports compute:** compute work is recorded on the graphics queue, so `GpuContext` picks the
+  first family with both graphics and compute instead of vk-bootstrap's first graphics family, and gets its queue
+  directly (vk-bootstrap creates one queue per family by default). Vulkan only guarantees such a family on some
+  device of the implementation, not on every one, so it is a device selection criterion: the most preferred of
+  vk-bootstrap's suitable devices (`select_devices()`) that has one. Same family on all GPUs seen so far
+  (CodeRabbit, PR #27).
+- **Size:** a power of two up to `maxImageDimensionCube`, checked before creation, so every mip is exactly half its
+  parent and each blit is the documented 2×2 average (a size of 6 would blit 3 → 1 by point sampling).
+- **Timing:** the first barriers use ALL_COMMANDS as source stage so the generation waits for the start
+  timestamp; otherwise the dispatch may start before it and the logged GPU time would be too short.
+
+### F-021 · 2026-12-10 · Bilinear cube sampling rounds off the sky gradient's kinks
+- Comparing the skybox (cube, 256², bilinear) with the analytic environment per pixel: below 0.8% relative error
+  everywhere except at the gradient's two slope discontinuities: right at the horizon (`sqrt(up)`, infinite slope:
+  8%) and 14.5° below it, where the ground blend saturates (`sqrt(min(-4 up, 1))`: 2.2% on small values). It is
+  correct filtering, not a bug. The sky test allows 3%, and 12% within ~1.2° of the horizon (still on every
+  channel, so a broken channel there is caught); the cube's texels are checked exactly (2e-3) by a readback test. If the horizon line ever looks too soft, give the gradient
+  a smooth (C¹) shape rather than raising the cube resolution.
+- First suspect was the strip light's thin soft edge (0.04, ~5 texels), but softening it changed nothing; the debug
+  log of the worst pixels pointed at y = −0.249. Rule of thumb kept anyway: panel edges should span several cube
+  texels, or they alias in the skybox.
+

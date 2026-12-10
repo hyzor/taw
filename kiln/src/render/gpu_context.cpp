@@ -7,9 +7,12 @@
 #include <SDL3/SDL_vulkan.h>
 #include <VkBootstrap.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <format>
+#include <optional>
 #include <string>
 
 namespace kiln {
@@ -115,7 +118,7 @@ std::expected<std::unique_ptr<GpuContext>, std::string> GpuContext::create(const
     VkPhysicalDeviceVulkan12Features features12{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     features12.bufferDeviceAddress = VK_TRUE;
 
-    auto physical = vkb::PhysicalDeviceSelector{*instance}
+    auto candidates = vkb::PhysicalDeviceSelector{*instance}
                         .set_surface(context->surface_)
                         .set_minimum_version(1, 3)
                         .set_required_features_13(features13)
@@ -123,9 +126,22 @@ std::expected<std::unique_ptr<GpuContext>, std::string> GpuContext::create(const
                         // Textures are bound per pass with push descriptors: no descriptor pools (core in 1.4).
                         .add_required_extension(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME)
                         .prefer_gpu_device_type(vkb::PreferredDeviceType::discrete)
-                        .select();
-    if (!physical) {
-        return std::unexpected(vkb_error("Selecting a Vulkan 1.3 GPU", physical));
+                        .select_devices(); // in order of preference
+    if (!candidates) {
+        return std::unexpected(vkb_error("Selecting a Vulkan 1.3 GPU", candidates));
+    }
+    // The graphics queue also records compute work (environment generation, A-038). Vulkan only guarantees a family
+    // with both on some device of the implementation, so it is a selection criterion: the most preferred device
+    // that has one.
+    constexpr VkQueueFlags kGraphicsCompute = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
+    const auto has_graphics_compute = [](const vkb::PhysicalDevice& candidate) {
+        return std::ranges::any_of(candidate.get_queue_families(), [](const VkQueueFamilyProperties& family) {
+            return (family.queueFlags & kGraphicsCompute) == kGraphicsCompute;
+        });
+    };
+    const auto physical = std::ranges::find_if(*candidates, has_graphics_compute);
+    if (physical == candidates->end()) {
+        return std::unexpected(std::string{"No Vulkan 1.3 GPU with a graphics + compute queue family"});
     }
     context->physical_device_ = physical->physical_device;
 
@@ -137,14 +153,22 @@ std::expected<std::unique_ptr<GpuContext>, std::string> GpuContext::create(const
     context->device_ = device->device;
     volkLoadDevice(context->device_);
 
-    auto graphics_queue = device->get_queue(vkb::QueueType::graphics);
-    auto graphics_family = device->get_queue_index(vkb::QueueType::graphics);
+    // vk-bootstrap's graphics queue is just the first family with the graphics bit, which needn't support compute:
+    // use the first family with both (the device was selected for having one). The DeviceBuilder creates one queue
+    // in every family by default.
+    std::optional<std::uint32_t> graphics_family;
+    for (std::uint32_t family = 0; family < device->queue_families.size(); ++family) {
+        if ((device->queue_families[family].queueFlags & kGraphicsCompute) == kGraphicsCompute) {
+            graphics_family = family;
+            break;
+        }
+    }
     auto present_queue = device->get_queue(vkb::QueueType::present);
     auto present_family = device->get_queue_index(vkb::QueueType::present);
-    if (!graphics_queue || !graphics_family || !present_queue || !present_family) {
-        return std::unexpected(std::string{"The selected GPU has no graphics or present queue"});
+    if (!graphics_family || !present_queue || !present_family) {
+        return std::unexpected(std::string{"The selected GPU has no graphics + compute or present queue"});
     }
-    context->graphics_queue_ = *graphics_queue;
+    vkGetDeviceQueue(context->device_, *graphics_family, 0, &context->graphics_queue_);
     context->graphics_family_ = *graphics_family;
     context->present_queue_ = *present_queue;
     context->present_family_ = *present_family;
