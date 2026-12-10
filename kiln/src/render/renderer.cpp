@@ -546,7 +546,7 @@ void Renderer::draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) 
     if (draws.empty() || !frame_data_written_) {
         return;
     }
-    record_mesh_draws(frame.cmd, lit_, meshes_, frame.frame_data, draws);
+    record_mesh_draws(frame.cmd, lit_, meshes_, environment_, frame.frame_data, draws);
 }
 
 void Renderer::record_tonemap(const Frame& frame) noexcept

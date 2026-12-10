@@ -64,9 +64,12 @@ target_sources(kiln INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/new_delete.cpp)
 
 kiln_add_shaders(kiln SOURCES
+    shaders/brdf_lut.comp
     shaders/env.comp
+    shaders/irradiance.comp
     shaders/fullscreen.vert
     shaders/lit.frag
     shaders/mesh.vert
     shaders/sky.frag
+    shaders/specular.comp
     shaders/tonemap.frag)

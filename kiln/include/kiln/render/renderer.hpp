@@ -94,8 +94,8 @@ public:
     // Draws the skybox (sky.frag: the environment cube plus the sun disk) over the whole target; call right after
     // begin_scene().
     void draw_sky(const Frame& frame) noexcept;
-    // Draws pool meshes with forward lighting (mesh.vert, lit.frag): sun from the frame data, the sky as ambient
-    // light, reverse-Z depth test and write, back faces culled (mirrored models too; singular ones are skipped,
+    // Draws pool meshes with forward lighting (mesh.vert, lit.frag): sun from the frame data, image-based ambient
+    // light from the environment, reverse-Z depth test and write, back faces culled (mirrored models too; singular ones are skipped,
     // see mesh_draw.hpp). Call between begin_scene() and end_scene().
     void draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
     // Tonemaps the HDR target into the swapchain image, submits and presents.

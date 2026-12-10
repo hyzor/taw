@@ -7,6 +7,7 @@
 // `mirrored` with clockwise ones for models with a negative determinant (a reflection reverses the screen-space
 // winding, so the normal pipeline would cull the outside faces). Draws whose model matrix is (nearly) singular, e.g. a
 // scale interpolating through zero, are skipped: their normal matrix is undefined and they cover no area anyway.
+// Ambient light comes from the environment's image-based lighting maps (environment.hpp), pushed once per call.
 
 #include "kiln/render/mesh.hpp"
 #include "kiln/render/mesh_range.hpp"
@@ -23,6 +24,7 @@
 
 namespace kiln {
 
+class Environment;
 class GpuContext;
 
 // One lit mesh draw: a pool mesh with a world transform and a material: color (linear albedo, times the vertex
@@ -36,8 +38,9 @@ struct MeshDraw {
 };
 
 struct LitPipelines {
-    GraphicsPipeline normal;   // counter-clockwise front faces
-    GraphicsPipeline mirrored; // clockwise front faces, for negative-determinant models
+    DescriptorSetLayout inputs; // set 0: irradiance, specular cube and BRDF LUT (combined image samplers), pushed
+    GraphicsPipeline normal;    // counter-clockwise front faces
+    GraphicsPipeline mirrored;  // clockwise front faces, for negative-determinant models
 };
 
 // Both use reverse-Z depth test and write (GREATER) and cull back faces.
@@ -45,9 +48,11 @@ struct LitPipelines {
 create_lit_pipelines(const GpuContext& gpu, PipelineCache& cache, VkFormat color_format, VkFormat depth_format,
                      std::string_view debug_name);
 
-// Records `draws` inside an active rendering pass: binds the pool and, per draw, the pipeline matching the model's
-// handedness, the push constants (model, material, `frame_data`) and an indexed draw.
+// Records `draws` inside an active rendering pass: binds the pool, pushes the environment's lighting maps (which
+// must be in SHADER_READ_ONLY_OPTIMAL layout) and, per draw, binds the pipeline matching the model's handedness,
+// the push constants (model, material, `frame_data`) and an indexed draw.
 void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const MeshPool& pool,
-                       VkDeviceAddress frame_data, std::span<const MeshDraw> draws) noexcept;
+                       const Environment& environment, VkDeviceAddress frame_data,
+                       std::span<const MeshDraw> draws) noexcept;
 
 } // namespace kiln

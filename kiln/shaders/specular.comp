@@ -1,0 +1,57 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+// Specular image-based lighting, the first half of the split-sum approximation (Karis 2013; HANDBOOK A-039): the
+// environment convolved with the GGX lobe of one roughness, assuming n = v = r, weighted by n·l. One dispatch per
+// mip of the specular cube, mip m holding roughness m / (mips - 1). Roughness 0 is the environment itself, read at
+// the mip with this cube's resolution. Filtered importance sampling as in irradiance.comp. Runs once at startup.
+
+#include "brdf.glsl"
+#include "cube.glsl"
+#include "ibl_sampling.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, rgba16f) uniform writeonly image2DArray specular_mip;
+layout(set = 0, binding = 1) uniform samplerCube environment_cube;
+
+layout(push_constant) uniform Push {
+    float roughness; // perceptual, of this mip
+} pc;
+
+const uint kSamples = 256;
+
+void main()
+{
+    const ivec2 size = imageSize(specular_mip).xy;
+    const ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(texel, size))) {
+        return;
+    }
+    const uint face = gl_GlobalInvocationID.z;
+    const vec2 st = (vec2(texel) + 0.5) / vec2(size) * 2.0 - 1.0;
+    const vec3 n = normalize(cube_direction(face, st));
+    const float environment_size = float(textureSize(environment_cube, 0).x);
+
+    vec3 result;
+    if (pc.roughness <= 0.0) {
+        result = textureLod(environment_cube, n, max(log2(environment_size / float(size.x)), 0.0)).rgb;
+    } else {
+        const float alpha = pc.roughness * pc.roughness;
+        const mat3 frame = tangent_frame(n);
+        vec3 sum = vec3(0.0);
+        float weight = 0.0;
+        for (uint i = 0; i < kSamples; ++i) {
+            const vec3 h = sample_ggx(hammersley(i, kSamples), alpha);
+            const vec3 l = 2.0 * h.z * h - vec3(0.0, 0.0, 1.0); // reflect v = n = +Z about h
+            if (l.z > 0.0) {
+                // With n = v, the pdf of l is D(h) (n·h) / (4 v·h) = D(h) / 4.
+                const float lod = sample_lod(d_ggx(h.z, alpha) * 0.25, kSamples, environment_size, 1.0);
+                sum += textureLod(environment_cube, frame * l, lod).rgb * l.z;
+                weight += l.z;
+            }
+        }
+        result = sum / weight; // the first sample (h = n) always contributes
+    }
+    imageStore(specular_mip, ivec3(texel, int(face)), vec4(result, 1.0));
+}

@@ -1,8 +1,11 @@
 #include "kiln/render/mesh_draw.hpp"
 
+#include "kiln/render/environment.hpp"
+
 #include <glm/mat3x3.hpp>
 #include <glm/matrix.hpp>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <format>
@@ -39,6 +42,19 @@ std::expected<LitPipelines, std::string> create_lit_pipelines(const GpuContext& 
     if (!fragment) {
         return std::unexpected(std::move(fragment.error()));
     }
+    VkDescriptorSetLayoutBinding binding{.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                         .descriptorCount = 1,
+                                         .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT};
+    std::array<VkDescriptorSetLayoutBinding, 3> bindings{};
+    for (std::uint32_t i = 0; i < bindings.size(); ++i) {
+        binding.binding = i;
+        bindings[i] = binding;
+    }
+    auto inputs = DescriptorSetLayout::create_push(gpu, bindings, debug_name);
+    if (!inputs) {
+        return std::unexpected(std::move(inputs.error()));
+    }
+    const VkDescriptorSetLayout set_layout = inputs->handle();
     // Counter-clockwise front faces match the procgen winding with the projection's Y flip (HANDBOOK A-035).
     const auto create = [&](VkFrontFace front_face, std::string_view name) {
         return GraphicsPipeline::create(gpu, cache,
@@ -49,6 +65,7 @@ std::expected<LitPipelines, std::string> create_lit_pipelines(const GpuContext& 
                                          .depth_format = depth_format,
                                          .color_formats = std::span{&color_format, 1},
                                          .push_constant_size = sizeof(MeshPushConstants),
+                                         .set_layouts = std::span{&set_layout, 1},
                                          .debug_name = name});
     };
     auto normal = create(VK_FRONT_FACE_COUNTER_CLOCKWISE, debug_name);
@@ -60,16 +77,34 @@ std::expected<LitPipelines, std::string> create_lit_pipelines(const GpuContext& 
     if (!mirrored) {
         return std::unexpected(std::move(mirrored.error()));
     }
-    return LitPipelines{.normal = std::move(*normal), .mirrored = std::move(*mirrored)};
+    return LitPipelines{.inputs = std::move(*inputs), .normal = std::move(*normal), .mirrored = std::move(*mirrored)};
 }
 
 void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const MeshPool& pool,
-                       VkDeviceAddress frame_data, std::span<const MeshDraw> draws) noexcept
+                       const Environment& environment, VkDeviceAddress frame_data,
+                       std::span<const MeshDraw> draws) noexcept
 {
     if (draws.empty()) {
         return;
     }
     pool.bind(cmd);
+    // Both pipelines use the same set layout, so the pushed set stays bound across pipeline switches.
+    const auto map = [&](const Image& image) {
+        return VkDescriptorImageInfo{.sampler = environment.sampler(),
+                                     .imageView = image.view(),
+                                     .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    };
+    const std::array maps{map(environment.irradiance()), map(environment.specular()), map(environment.brdf_lut())};
+    std::array<VkWriteDescriptorSet, maps.size()> writes{};
+    for (std::uint32_t i = 0; i < writes.size(); ++i) {
+        writes[i] = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                     .dstBinding = i,
+                     .descriptorCount = 1,
+                     .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                     .pImageInfo = &maps[i]};
+    }
+    vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.normal.layout(), 0,
+                              static_cast<std::uint32_t>(writes.size()), writes.data());
     const GraphicsPipeline* bound = nullptr;
     for (const MeshDraw& draw : draws) {
         const float determinant = glm::determinant(glm::mat3{draw.model});

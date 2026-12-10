@@ -25,10 +25,12 @@
 #include <glm/vector_relational.hpp>
 #include <glm/gtc/packing.hpp>
 #include <glm/mat3x3.hpp>
+#include <glm/packing.hpp>
 #include <glm/vec3.hpp>
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -914,6 +916,61 @@ void test_sky(const GpuContext& gpu, Checker& c)
             "looking down shows the ground at the centre");
 }
 
+// Reads mip `mip` of every layer of an RGBA16F `image` in SHADER_READ_ONLY_OPTIMAL layout (left as it was), layer
+// after layer, as floats. Empty on failure.
+std::vector<glm::vec4> read_image_mip(const GpuContext& gpu, Checker& c, const Image& image, std::uint32_t mip)
+{
+    const std::uint32_t side = std::max(image.extent().width >> mip, 1u);
+    const std::size_t texels = std::size_t{side} * side * image.array_layers();
+    const auto transition = [&](VkCommandBuffer cmd, VkImageLayout from, VkImageLayout to,
+                                VkPipelineStageFlags2 src_stage, VkPipelineStageFlags2 dst_stage,
+                                VkAccessFlags2 dst_access) {
+        const VkImageMemoryBarrier2 image_barrier{
+            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+            .srcStageMask = src_stage,
+            .dstStageMask = dst_stage,
+            .dstAccessMask = dst_access,
+            .oldLayout = from,
+            .newLayout = to,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image = image.handle(),
+            .subresourceRange = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                                 .baseMipLevel = mip,
+                                 .levelCount = 1,
+                                 .layerCount = image.array_layers()},
+        };
+        const VkDependencyInfo dependency{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                                          .imageMemoryBarrierCount = 1,
+                                          .pImageMemoryBarriers = &image_barrier};
+        vkCmdPipelineBarrier2(cmd, &dependency);
+    };
+    const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
+        transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   VK_PIPELINE_STAGE_2_NONE, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+        const VkBufferImageCopy region{
+            .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                                 .mipLevel = mip,
+                                 .layerCount = image.array_layers()},
+            .imageExtent = {.width = side, .height = side, .depth = 1},
+        };
+        vkCmdCopyImageToBuffer(cmd, image.handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, 1, &region);
+        transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                   VK_PIPELINE_STAGE_2_COPY_BIT, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE);
+    };
+    const std::vector<std::byte> bytes = read_back(gpu, c, texels * sizeof(std::uint64_t), record);
+    std::vector<glm::vec4> values;
+    if (bytes.size() == texels * sizeof(std::uint64_t)) {
+        std::vector<std::uint64_t> packed(texels); // one RGBA16F texel each, R in the lowest 16 bits
+        std::memcpy(packed.data(), bytes.data(), bytes.size());
+        values.reserve(texels);
+        for (const std::uint64_t texel : packed) {
+            values.push_back(glm::unpackHalf4x16(texel));
+        }
+    }
+    return values;
+}
+
 // Environment::create() on a small cube: every mip 0 texel of every face matches the CPU environment along its
 // texel-centre direction (generation and face table), and mip 1 is the 2×2 average of mip 0 (the blit chain).
 void test_environment(const GpuContext& gpu, Checker& c)
@@ -932,57 +989,8 @@ void test_environment(const GpuContext& gpu, Checker& c)
     c.check(cube.cube() && cube.array_layers() == 6 && cube.mip_levels() == 5 && cube.extent().width == kSize,
             "environment is a 16² cube with a full mip chain (5 levels)");
 
-    // Reads mip `mip` of all six faces (RGBA16F, face after face) and returns it as floats.
-    const auto read_mip = [&](std::uint32_t mip) {
-        const std::uint32_t side = kSize >> mip;
-        const std::size_t texels = std::size_t{side} * side * 6;
-        const auto transition = [&](VkCommandBuffer cmd, VkImageLayout from, VkImageLayout to,
-                                    VkPipelineStageFlags2 src_stage, VkPipelineStageFlags2 dst_stage,
-                                    VkAccessFlags2 dst_access) {
-            const VkImageMemoryBarrier2 image_barrier{
-                .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-                .srcStageMask = src_stage,
-                .dstStageMask = dst_stage,
-                .dstAccessMask = dst_access,
-                .oldLayout = from,
-                .newLayout = to,
-                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .image = cube.handle(),
-                .subresourceRange = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                                     .levelCount = cube.mip_levels(),
-                                     .layerCount = 6},
-            };
-            const VkDependencyInfo dependency{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-                                              .imageMemoryBarrierCount = 1,
-                                              .pImageMemoryBarriers = &image_barrier};
-            vkCmdPipelineBarrier2(cmd, &dependency);
-        };
-        const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
-            transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                       VK_PIPELINE_STAGE_2_NONE, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
-            const VkBufferImageCopy region{
-                .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = mip, .layerCount = 6},
-                .imageExtent = {.width = side, .height = side, .depth = 1},
-            };
-            vkCmdCopyImageToBuffer(cmd, cube.handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, 1, &region);
-            transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                       VK_PIPELINE_STAGE_2_COPY_BIT, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE);
-        };
-        const std::vector<std::byte> bytes = read_back(gpu, c, texels * sizeof(std::uint64_t), record);
-        std::vector<glm::vec4> values;
-        if (bytes.size() == texels * sizeof(std::uint64_t)) {
-            std::vector<std::uint64_t> packed(texels); // one RGBA16F texel each, R in the lowest 16 bits
-            std::memcpy(packed.data(), bytes.data(), bytes.size());
-            values.reserve(texels);
-            for (const std::uint64_t texel : packed) {
-                values.push_back(glm::unpackHalf4x16(texel));
-            }
-        }
-        return values;
-    };
-    const std::vector<glm::vec4> mip0 = read_mip(0);
-    const std::vector<glm::vec4> mip1 = read_mip(1);
+    const std::vector<glm::vec4> mip0 = read_image_mip(gpu, c, cube, 0);
+    const std::vector<glm::vec4> mip1 = read_image_mip(gpu, c, cube, 1);
     if (mip0.empty() || mip1.empty()) {
         return;
     }
@@ -1037,6 +1045,14 @@ struct MaterialParams {
     float metallic = 0.0f;
 };
 
+// CPU copy of v_smith_ggx_correlated() in brdf.glsl.
+float v_smith_reference(float n_dot_v, float n_dot_l, float alpha)
+{
+    const float a2 = alpha * alpha;
+    return 0.5f / ((n_dot_l * std::sqrt((n_dot_v * n_dot_v * (1.0f - a2)) + a2)) +
+                   (n_dot_v * std::sqrt((n_dot_l * n_dot_l * (1.0f - a2)) + a2)));
+}
+
 // CPU copy of brdf_directional() in brdf.glsl.
 glm::vec3 brdf_reference(const MaterialParams& m, glm::vec3 n, glm::vec3 v, glm::vec3 l, float min_alpha)
 {
@@ -1057,16 +1073,109 @@ glm::vec3 brdf_reference(const MaterialParams& m, glm::vec3 n, glm::vec3 v, glm:
     const float a2 = alpha * alpha;
     const float d_denominator = (n_dot_h * n_dot_h * (a2 - 1.0f)) + 1.0f;
     const float d = a2 / (kPi * d_denominator * d_denominator);
-    const float visibility = 0.5f / ((n_dot_l * std::sqrt((n_dot_v * n_dot_v * (1.0f - a2)) + a2)) +
-                                     (n_dot_v * std::sqrt((n_dot_l * n_dot_l * (1.0f - a2)) + a2)));
+    const float visibility = v_smith_reference(n_dot_v, n_dot_l, alpha);
     const glm::vec3 f0 = glm::mix(glm::vec3{kDielectricF0}, m.albedo, m.metallic);
     const glm::vec3 fresnel = f0 + ((1.0f - f0) * std::pow(1.0f - v_dot_h, 5.0f));
     const glm::vec3 diffuse = m.albedo * (1.0f - m.metallic) / kPi;
     return (diffuse + (d * visibility * fresnel)) * n_dot_l;
 }
 
+// CPU copies of ibl_sampling.glsl.
+glm::vec2 hammersley_reference(std::uint32_t i, std::uint32_t count)
+{
+    std::uint32_t bits = i; // reversed below, like GLSL's bitfieldReverse()
+    bits = std::rotl(bits, 16);
+    bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);
+    bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);
+    bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);
+    bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
+    return {static_cast<float>(i) / static_cast<float>(count), static_cast<float>(bits) * 2.3283064365386963e-10f};
+}
+
+glm::mat3 tangent_frame_reference(glm::vec3 n)
+{
+    const float s = n.z >= 0.0f ? 1.0f : -1.0f;
+    const float a = -1.0f / (s + n.z);
+    const float b = n.x * n.y * a;
+    return {glm::vec3{1.0f + (s * n.x * n.x * a), s * b, -s * n.x}, glm::vec3{b, s + (n.y * n.y * a), -n.y}, n};
+}
+
+glm::vec3 sample_cosine_reference(glm::vec2 xi)
+{
+    const float phi = 2.0f * std::numbers::pi_v<float> * xi.x;
+    const float r = std::sqrt(xi.y);
+    return {r * std::cos(phi), r * std::sin(phi), std::sqrt(std::max(1.0f - xi.y, 0.0f))};
+}
+
+glm::vec3 sample_ggx_reference(glm::vec2 xi, float alpha)
+{
+    const float phi = 2.0f * std::numbers::pi_v<float> * xi.x;
+    const float cos_theta = std::sqrt((1.0f - xi.y) / (1.0f + (((alpha * alpha) - 1.0f) * xi.y)));
+    const float sin_theta = std::sqrt(std::max(1.0f - (cos_theta * cos_theta), 0.0f));
+    return {sin_theta * std::cos(phi), sin_theta * std::sin(phi), cos_theta};
+}
+
+// CPU copy of brdf_lut.comp for one (n·v, perceptual roughness): (A, B) with the same 1024 Hammersley samples.
+glm::vec2 brdf_lut_reference(float n_dot_v, float roughness)
+{
+    constexpr std::uint32_t kSamples = 1024;
+    const float alpha = roughness * roughness;
+    const glm::vec3 v{std::sqrt(1.0f - (n_dot_v * n_dot_v)), 0.0f, n_dot_v};
+    glm::vec2 ab{0.0f};
+    for (std::uint32_t i = 0; i < kSamples; ++i) {
+        const glm::vec3 h = sample_ggx_reference(hammersley_reference(i, kSamples), alpha);
+        const float v_dot_h = glm::dot(v, h);
+        const glm::vec3 l = (2.0f * v_dot_h * h) - v;
+        if (l.z > 0.0f && h.z > 0.0f && v_dot_h > 0.0f) {
+            const float weight = v_smith_reference(n_dot_v, l.z, alpha) * 4.0f * l.z * v_dot_h / h.z;
+            const float fc = std::pow(1.0f - v_dot_h, 5.0f);
+            ab += glm::vec2{1.0f - fc, fc} * weight;
+        }
+    }
+    return ab / static_cast<float>(kSamples);
+}
+
+// The BRDF LUT as lit.frag samples it: fp16 texels (x = n·v, y = roughness at texel centres), bilinear, clamped.
+glm::vec2 brdf_lut_sample_reference(float n_dot_v, float roughness, std::uint32_t size)
+{
+    const auto texel = [&](float x, float y) {
+        const auto last = static_cast<float>(size - 1);
+        const glm::vec2 centre = (glm::clamp(glm::vec2{x, y}, 0.0f, last) + 0.5f) / static_cast<float>(size);
+        return glm::unpackHalf2x16(glm::packHalf2x16(brdf_lut_reference(centre.x, centre.y)));
+    };
+    const glm::vec2 coord = (glm::vec2{n_dot_v, roughness} * static_cast<float>(size)) - 0.5f;
+    const glm::vec2 base = glm::floor(coord);
+    const glm::vec2 f = coord - base;
+    const glm::vec2 bottom = glm::mix(texel(base.x, base.y), texel(base.x + 1.0f, base.y), f.x);
+    const glm::vec2 top = glm::mix(texel(base.x, base.y + 1.0f), texel(base.x + 1.0f, base.y + 1.0f), f.x);
+    return glm::mix(bottom, top, f.y);
+}
+
+// CPU copy of lit.frag's image_based_light() under a uniform environment of radiance `ambient` (irradiance and
+// prefiltered specular both equal it, see test_ibl()).
+glm::vec3 ibl_reference(const MaterialParams& m, glm::vec3 n, glm::vec3 v, glm::vec3 ambient, std::uint32_t lut_size)
+{
+    constexpr float kDielectricF0 = 0.04f;
+    constexpr float kMinRoughness = 0.045f;
+    const float n_dot_v = std::clamp(glm::dot(n, v), 1e-4f, 1.0f);
+    const float roughness = std::clamp(m.roughness, kMinRoughness, 1.0f);
+    const glm::vec3 f0 = glm::mix(glm::vec3{kDielectricF0}, m.albedo, m.metallic);
+    const glm::vec2 ab = brdf_lut_sample_reference(n_dot_v, roughness, lut_size);
+    const glm::vec3 single = (f0 * ab.x) + ab.y;
+    const float missing = 1.0f - (ab.x + ab.y);
+    const glm::vec3 f_average = f0 + ((1.0f - f0) / 21.0f);
+    const glm::vec3 multiple = single * f_average / (1.0f - (missing * f_average)) * missing;
+    const glm::vec3 diffuse = m.albedo * (1.0f - m.metallic) * (1.0f - single - multiple);
+    return (single * ambient) + ((multiple + diffuse) * ambient);
+}
+
+// The lit tests' environment: uniform (so the IBL terms have an exact reference), with fp16-exact radiance and the
+// renderer's LUT size.
+constexpr glm::vec3 kLitAmbient{0.25f, 0.5f, 0.375f};
+constexpr std::uint32_t kLitLutSize = 128;
+
 // CPU copy of lit.frag for one surface point: sun through the BRDF (with the sun disk's minimum lobe width), plus
-// the sky as diffuse ambient.
+// image-based ambient light from the lit tests' uniform environment.
 glm::vec3 lit_reference(const FrameData& frame, const MaterialParams& m, glm::vec3 position, glm::vec3 normal)
 {
     constexpr float kSunSinRadius = 0.0316f; // sky.glsl
@@ -1074,7 +1183,138 @@ glm::vec3 lit_reference(const FrameData& frame, const MaterialParams& m, glm::ve
     const glm::vec3 v = glm::normalize(glm::vec3{frame.camera_position} - position);
     const glm::vec3 direct =
         brdf_reference(m, n, v, glm::vec3{frame.sun_direction}, kSunSinRadius) * glm::vec3{frame.sun_color};
-    return direct + (m.albedo * (1.0f - m.metallic) * sky_radiance_reference(n));
+    return direct + ibl_reference(m, n, v, kLitAmbient, kLitLutSize);
+}
+
+// A + B on the BRDF LUT's smoothest row (roughness 1/64): Smith masking is negligible there (measured >= 0.9995).
+constexpr float kSmoothReflectance = 0.99f;
+// The GPU irradiance reads prefiltered environment mips (filtered importance sampling), which blur the ground's
+// blend into the sky across the horizon: 2.2% on the ground-facing (-Y) face, <= 1% elsewhere (HANDBOOK F-022).
+constexpr float kIrradianceTolerance = 3.5e-2f;
+
+// Irradiance (E / pi) of the procedural environment around `n`, integrated finely on the CPU: a stratified
+// 128 × 128 grid of cosine-weighted directions, each read from environment_reference() itself (no cube, no mips).
+glm::vec3 irradiance_reference(glm::vec3 n)
+{
+    constexpr std::uint32_t kGrid = 128;
+    const glm::mat3 frame = tangent_frame_reference(n);
+    glm::dvec3 sum{0.0};
+    for (std::uint32_t j = 0; j < kGrid; ++j) {
+        for (std::uint32_t i = 0; i < kGrid; ++i) {
+            const glm::vec2 xi = (glm::vec2{i, j} + 0.5f) / static_cast<float>(kGrid);
+            sum += glm::dvec3{environment_reference(glm::normalize(frame * sample_cosine_reference(xi)))};
+        }
+    }
+    return glm::vec3{sum / static_cast<double>(kGrid * kGrid)};
+}
+
+// The image-based lighting maps (HANDBOOK A-039).
+// - White furnace: under a uniform environment of radiance L, every irradiance texel and every texel of every
+//   specular mip equals L (both are normalized averages of L), and the BRDF LUT doesn't create energy (A, B >= 0,
+//   A + B <= 1); a nearly smooth surface reflects almost everything.
+// - The LUT matches the CPU integration with the same samples, texel for texel.
+// - The irradiance of the procedural environment matches a fine CPU integration at the centre of every face: checks
+//   the convolution's orientation and cosine weighting, not just its normalization.
+void test_ibl(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: image-based lighting (white furnace, BRDF LUT, irradiance)");
+    auto cache = PipelineCache::create(gpu, {});
+    if (!c.expect(cache, "pipeline cache created")) {
+        return;
+    }
+    constexpr glm::vec3 kRadiance{0.5f, 1.0f, 2.0f};
+    constexpr std::uint32_t kLutSize = 32;
+    auto furnace = Environment::create(gpu, *cache,
+                                       {.size = 16,
+                                        .irradiance_size = 8,
+                                        .specular_size = 16,
+                                        .specular_mips = 5,
+                                        .brdf_lut_size = kLutSize,
+                                        .uniform_radiance = kRadiance});
+    if (!c.expect(furnace, "uniform environment generated")) {
+        return;
+    }
+
+    // Worst relative error of `texels` against `expected`; infinite for no texels or a NaN.
+    const auto worst_error = [](std::span<const glm::vec4> texels, glm::vec3 expected) {
+        float worst = texels.empty() ? std::numeric_limits<float>::infinity() : 0.0f;
+        for (const glm::vec4& texel : texels) {
+            const glm::vec3 e = glm::abs(glm::vec3{texel} - expected) / expected;
+            const bool finite = std::isfinite(e.r) && std::isfinite(e.g) && std::isfinite(e.b);
+            worst = finite ? std::max({worst, e.r, e.g, e.b}) : std::numeric_limits<float>::infinity();
+        }
+        return worst;
+    };
+    constexpr float kTolerance = 2e-3f; // fp16 storage plus summation order
+    const float irradiance_error = worst_error(read_image_mip(gpu, c, furnace->irradiance(), 0), kRadiance);
+    float specular_error = 0.0f;
+    for (std::uint32_t mip = 0; mip < furnace->specular().mip_levels(); ++mip) {
+        const std::vector<glm::vec4> texels = read_image_mip(gpu, c, furnace->specular(), mip);
+        specular_error = std::max(specular_error, worst_error(texels, kRadiance));
+    }
+    log::info("         white furnace: worst relative error irradiance {:.2e}, specular (all {} mips) {:.2e}",
+              irradiance_error, furnace->specular().mip_levels(), specular_error);
+    c.check(irradiance_error < kTolerance, "white furnace: every irradiance texel equals the uniform radiance");
+    c.check(specular_error < kTolerance, "white furnace: every texel of every specular mip equals the radiance");
+
+    const std::vector<glm::vec4> lut = read_image_mip(gpu, c, furnace->brdf_lut(), 0);
+    if (lut.size() != std::size_t{kLutSize} * kLutSize) {
+        return;
+    }
+    bool bounded = true;
+    float worst_lut = 0.0f;
+    float smooth_min = std::numeric_limits<float>::infinity(); // A + B on the smoothest row
+    for (std::uint32_t y = 0; y < kLutSize; ++y) {
+        for (std::uint32_t x = 0; x < kLutSize; ++x) {
+            const glm::vec2 actual{lut[(y * kLutSize) + x]};
+            const glm::vec2 centre = (glm::vec2{x, y} + 0.5f) / static_cast<float>(kLutSize);
+            const glm::vec2 expected = brdf_lut_reference(centre.x, centre.y);
+            const glm::vec2 error = glm::abs(actual - expected);
+            worst_lut = std::isfinite(error.x) && std::isfinite(error.y) ? std::max({worst_lut, error.x, error.y})
+                                                                        : std::numeric_limits<float>::infinity();
+            bounded = bounded && actual.x >= 0.0f && actual.y >= 0.0f && actual.x + actual.y <= 1.0f + kTolerance;
+            if (y == 0) {
+                smooth_min = std::min(smooth_min, actual.x + actual.y);
+            }
+        }
+    }
+    log::info("         BRDF LUT {}²: worst absolute error {:.2e}, smoothest row A + B >= {:.4f}", kLutSize, worst_lut,
+              smooth_min);
+    c.check(bounded, "BRDF LUT: scale and bias are non-negative and A + B <= 1");
+    c.check(worst_lut < kTolerance, "BRDF LUT matches the CPU integration texel for texel");
+    c.check(smooth_min > kSmoothReflectance, "BRDF LUT: a nearly smooth surface reflects almost all light");
+
+    constexpr std::uint32_t kIrradianceSize = 8;
+    auto procedural = Environment::create(gpu, *cache,
+                                          {.size = 64,
+                                           .irradiance_size = kIrradianceSize,
+                                           .specular_size = 4,
+                                           .specular_mips = 2,
+                                           .brdf_lut_size = 4});
+    if (!c.expect(procedural, "procedural environment generated")) {
+        return;
+    }
+    const std::vector<glm::vec4> irradiance = read_image_mip(gpu, c, procedural->irradiance(), 0);
+    if (irradiance.size() != std::size_t{kIrradianceSize} * kIrradianceSize * 6) {
+        return;
+    }
+    constexpr std::uint32_t kTexel = kIrradianceSize / 2; // just off the face centre
+    float worst_irradiance = 0.0f;
+    for (std::uint32_t face = 0; face < 6; ++face) {
+        const glm::vec2 st = ((glm::vec2{kTexel} + 0.5f) / static_cast<float>(kIrradianceSize) * 2.0f) - 1.0f;
+        const glm::vec3 n = glm::normalize(cube_direction_reference(face, st));
+        const glm::vec3 expected = irradiance_reference(n);
+        const glm::vec3 actual{irradiance[(((face * kIrradianceSize) + kTexel) * kIrradianceSize) + kTexel]};
+        const glm::vec3 error = glm::abs(actual - expected) / expected;
+        log::info("         face {}: irradiance ({:.4f}, {:.4f}, {:.4f}), reference ({:.4f}, {:.4f}, {:.4f})", face,
+                  actual.r, actual.g, actual.b, expected.r, expected.g, expected.b);
+        worst_irradiance = std::isfinite(error.r) && std::isfinite(error.g) && std::isfinite(error.b)
+                               ? std::max({worst_irradiance, error.r, error.g, error.b})
+                               : std::numeric_limits<float>::infinity();
+    }
+    c.check(worst_irradiance < kIrradianceTolerance,
+            std::format("irradiance of the procedural environment matches the CPU integration ({:.2e})",
+                        worst_irradiance));
 }
 
 // GPU resources for test_lit_meshes(), created together so the test body stays short.
@@ -1084,6 +1324,7 @@ struct LitTestResources {
     Image output;
     Image depth;
     PipelineCache cache;
+    Environment environment;
     LitPipelines pipelines;
     MeshRange box;
 };
@@ -1111,6 +1352,16 @@ std::optional<LitTestResources> create_lit_test_resources(const GpuContext& gpu,
         !c.expect(cache, "pipeline cache created")) {
         return std::nullopt;
     }
+    auto environment = Environment::create(gpu, *cache,
+                                           {.size = 16,
+                                            .irradiance_size = 8,
+                                            .specular_size = 16,
+                                            .specular_mips = 5,
+                                            .brdf_lut_size = kLitLutSize,
+                                            .uniform_radiance = kLitAmbient});
+    if (!c.expect(environment, "uniform environment generated")) {
+        return std::nullopt;
+    }
     // The renderer's pipelines (mesh_draw.hpp), with this test's color format.
     auto pipelines = create_lit_pipelines(gpu, *cache, kFormat, VK_FORMAT_D32_SFLOAT, "self-test lit");
     UploadBatch upload{gpu};
@@ -1127,6 +1378,7 @@ std::optional<LitTestResources> create_lit_test_resources(const GpuContext& gpu,
                             .output = std::move(*output),
                             .depth = std::move(*depth),
                             .cache = std::move(*cache),
+                            .environment = std::move(*environment),
                             .pipelines = std::move(*pipelines),
                             .box = *box};
 }
@@ -1153,7 +1405,7 @@ std::optional<std::array<glm::vec3, 2>> render_lit_boxes(const GpuContext& gpu, 
                  .color = glm::vec4{0.0f, 0.0f, 1.0f, 1.0f}},
     };
     const auto draw = [&](VkCommandBuffer cmd) {
-        record_mesh_draws(cmd, r.pipelines, r.pool, r.frame_data.device_address(), draws);
+        record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.frame_data.device_address(), draws);
     };
     const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
         record_offscreen_test(cmd, dst, r.output, &r.depth, draw);
@@ -1338,6 +1590,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_camera(checker);
     test_sky(gpu, checker);
     test_environment(gpu, checker);
+    test_ibl(gpu, checker);
     // All test resources are destroyed by now; the allocation count should be back to where it started.
     gpu.log_memory_usage();
 
