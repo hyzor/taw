@@ -315,14 +315,13 @@ Concurrency group per PR cancels outdated runs.
 - **Done when:** both jobs are green on `main`; a planted leak (`new` without `delete`) and a planted
   use-after-move are reported by clang-tidy in CI. (Locally: both caught, each by two checks.)
 
-#### C.3 Runtime leak checks in CI (software Vulkan) · ⏳ planned
+#### C.3 Runtime leak checks in CI (software Vulkan) · ✅ done (2026-12-10)
 - **Depends on Step 4.1** (PR #5: `taw --self-test` and the VMA shutdown leak report) and on `tools/verify.sh`
   (PR #6). C.1 and C.2 have no such dependency.
-- Install Mesa's software Vulkan driver (**lavapipe**, `vulkan-swrast`), the validation layers, and a virtual
-  display: `xvfb-run` with SDL's X11 driver (or SDL's offscreen video driver if it supports Vulkan surfaces;
-  check at implementation time and record in HANDBOOK).
+- Install Mesa's software Vulkan driver (**lavapipe**, `vulkan-swrast`) and the validation layers. No virtual
+  display: SDL's **offscreen** video driver supports Vulkan surfaces (F-015), so `SDL_VIDEO_DRIVER=offscreen`.
 - CI job `runtime` (Debug, ASan + LSan + UBSan): `VK_DRIVER_FILES` pointing at lavapipe, then
-  `taw --self-test` and `taw --run-for 3` through `tools/verify.sh`-style checks (exit code, sanitizer reports,
+  `tools/verify.sh --debug-only --no-tidy 3` (self test and a 3 s game run; exit code, sanitizer reports,
   `GPU memory: no leaked allocations`, zero validation messages). Validation catches undestroyed Vulkan objects.
 - Upload the logs as an artifact on failure.
 - **Done when:** the job is green; the planted-leak test from F-011 turns it red in CI.
@@ -363,7 +362,7 @@ standard library and Windows SDK from Visual Studio Build Tools, plus **Ninja**,
 C++23 support. MSVC's own compiler (`cl.exe`) is not a supported target in the first pass.
 Linking uses `lld-link`. Runtime checking differs: ASan works with clang-cl, UBSan with clang-cl is untested (Linux
 runs provide undefined-behaviour coverage until X.2 shows it works), and LeakSanitizer doesn't exist on Windows: GPU leaks are still
-caught there (VMA leak check, validation layers), and host-memory leaks are caught on Linux (in Linux CI too once C.3 is done; today CI only builds).
+caught there (VMA leak check, validation layers), and host-memory leaks are caught on Linux, locally and in Linux CI (C.3).
 
 #### X.1 Repository hygiene and cross-platform verification · ⏳ planned
 - `.gitattributes`: `* text=auto eol=lf` (LF working trees on both systems), binary types marked `binary`.

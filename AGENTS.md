@@ -132,7 +132,9 @@ easy to introduce and hard to find later. Prevent them by construction, and dete
 
 **Rules**
 - `tools/verify.sh` must pass before every PR: it builds Debug and Release and checks exit codes, sanitizer reports,
-  the GPU leak check and validation messages for the self test and a short game run.
+  the GPU leak check and validation messages for the self test and a short game run. CI runs the same runtime
+  checks on every PR (`runtime (lavapipe, sanitizers)` job: Debug, software Vulkan, no GPU or display needed);
+  when it fails, download the `runtime-logs` artifact for the full output.
 - Code paths that create and destroy resources at runtime (resize, minimize/restore, swapchain recreation,
   level reload) must be exercised manually or by a test before claiming done; say which ones were exercised.
 - Suppressions are only for leaks inside third-party or system libraries, as narrow as possible, in
