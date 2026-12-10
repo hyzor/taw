@@ -6,6 +6,12 @@ The marble and the levels are procedurally generated.
 
 *(A "taw" is the shooter marble, the one you play with. Glass marbles are made in a kiln.)*
 
+> **Live document.** Update step status, scope and order as work progresses (see [AGENTS.md](AGENTS.md)).
+> Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
+> Status markers: ✅ done · 🚧 in progress · ⏳ planned.
+
+**Current step:** Step 1: Window and platform layer.
+
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
 
@@ -96,56 +102,60 @@ taw/
   CMakePresets.json
   cmake/              # dependency fetching, shader compile helper
   kiln/               # the engine (static library)
-    platform/         # SDL3 window, keyboard input, timing
-    core/             # app loop, logging, allocators, scene, transforms
-    render/           # Vulkan context, swapchain, pipelines, meshes, lighting, IBL, shadows, post
-    physics/          # thin wrapper over Jolt
-    procgen/          # mesh generators (icosphere, bevelled box, ramp), noise
+    include/kiln/     # public headers, mirroring src/
+    src/
+      platform/       # SDL3 window, keyboard input, timing
+      core/           # app loop, logging, allocators, scene, transforms
+      render/         # Vulkan context, swapchain, pipelines, meshes, lighting, IBL, shadows, post
+      physics/        # thin wrapper over Jolt
+      procgen/        # mesh generators (icosphere, bevelled box, ramp), noise
+    shaders/          # engine shaders (post, IBL, shadows)
   game/               # Taw (executable)
-    main.cpp
-    marble/           # marble parameters + controller
-    level/            # level description, generator, goal/reset logic
-  shaders/            # *.vert / *.frag / *.comp
+    src/
+      main.cpp
+      marble/         # marble parameters + controller
+      level/          # level description, generator, goal/reset logic
+    shaders/          # game shaders (glass marble, wood)
 ```
 
 ## Steps
 
 Each step builds, runs and has a clear visible result before the next one starts.
 
-### Step 0: Project skeleton
+### Step 0: Project skeleton · ✅ done (2026-12-10)
 - CMake project with `kiln` (static lib) and `taw` (executable) targets; presets `debug`, `release`, `profile`.
 - FetchContent for SDL3, Vulkan-Headers, volk, VMA, GLM, Jolt (Tracy optional); shader compile step via `glslc`.
 - Strict warnings, ASan/UBSan in Debug, LTO in Release, `lld`, `compile_commands.json` for clangd.
 - **Done when:** `cmake --preset debug && cmake --build --preset debug` produces `taw`, which prints a log line.
 
-### Step 1: Window and platform layer
+### Step 1: Window and platform layer · ⏳ planned
 - SDL3 init, resizable window, event pump, quit on close or Escape.
 - Keyboard state with *pressed / held / released* per tick, read from SDL's keyboard state array.
 - High-resolution clock.
 - **Done when:** an empty window opens on Wayland, resizes and closes cleanly; arrow-key states are logged.
 
-### Step 2: Core game engine
+### Step 2: Core game engine · ⏳ planned
 - `Application` loop: fixed 240 Hz simulation with a clamped accumulator, variable-rate render with an interpolation alpha.
 - Logging (`std::print`-based), asserts, linear frame allocator.
 - Data-oriented scene: entities as indices; `Transform`, `MeshRenderer`, `RigidBody` components in arrays.
 - Input actions (`RollForward/Back/Left/Right`, `Reset`) mapped to keys.
 - **Done when:** a test entity moves in the fixed tick, the tick rate is stable regardless of frame rate, and frame stats are logged.
 
-### Step 3: Vulkan bootstrap
+### Step 3: Vulkan bootstrap · ⏳ planned
 - Instance + validation + debug messenger (Debug only); surface from SDL3.
 - Device selection (prefer discrete, accept integrated) with required 1.3 features; graphics/present queue.
 - Swapchain with MAILBOX/FIFO and recreation on resize or minimize; 2 frames in flight.
 - GPU timestamp queries.
 - **Done when:** the window clears to an animated color with zero validation errors, and resizing works.
 
-### Step 4: Rendering basics
+### Step 4: Rendering basics · ⏳ planned
 - Buffer/image helpers on VMA; staging uploads; persistently mapped per-frame buffers.
 - HDR color target + depth (`D32_SFLOAT`, reverse-Z); tonemap pass to the swapchain.
 - Pipeline builder + on-disk pipeline cache.
 - `Mesh` (ranges in shared vertex/index buffers), camera uniforms, push constants.
 - **Done when:** a spinning cube renders with simple lighting through the HDR → tonemap path, with per-pass GPU timings logged.
 
-### Step 5: Lighting core
+### Step 5: Lighting core · ⏳ planned
 - PBR (GGX) shading for opaque surfaces; directional sun.
 - Procedural environment → cubemap → prefiltered specular mips + irradiance + BRDF LUT (compute shaders, once at startup).
 - Sun shadow map with PCF.
@@ -153,7 +163,7 @@ Each step builds, runs and has a clear visible result before the next one starts
 - **Done when:** a test scene (spheres with varying roughness on a floor) shows correct reflections, soft shadows and
   smooth highlights; startup IBL generation is timed.
 
-### Step 6: Procedural meshes and materials
+### Step 6: Procedural meshes and materials · ⏳ planned
 - Generators: **icosphere**, bevelled box, ramp.
 - Wood shader: procedural grain, per-plank variation, species colors, varnish.
 - **Glass marble shader**: analytic sphere refraction, interior swirl ribbons, Fresnel reflection/refraction,
@@ -161,21 +171,21 @@ Each step builds, runs and has a clear visible result before the next one starts
 - **Done when:** a marble sits on a wooden plank, the wood is visible distorted through the glass, the swirl reads clearly,
   and changing the seed changes the marble.
 
-### Step 7: Level generation (super simple first)
+### Step 7: Level generation (super simple first) · ⏳ planned
 - Level description: a grid of tiles (`Floor`, `RampUp`, `Goal`) with heights, plus a start position.
 - The generator produces **one merged render mesh** and **collision shapes** from the same data.
 - First level, hard-coded: start pad → straight wooden track with low side rails → one ramp up → flat section → goal pad.
 - Later: generate the description from a seed.
 - **Done when:** the level renders in one draw call, lit and shadowed, and a keyboard fly camera can inspect it.
 
-### Step 8: Physics integration
+### Step 8: Physics integration · ⏳ planned
 - Jolt wrapper: world, broadphase layers, job system sized to the CPU, stepping inside the 240 Hz tick.
 - Static bodies for tiles (boxes; convex hull for the ramp); dynamic sphere for the marble.
   Glass-on-wood tuning: glass density, low restitution (small bounce), moderate friction, light rolling resistance.
 - Physics → transform sync with render interpolation.
 - **Done when:** the marble drops onto the track, rolls down the ramp convincingly and comes to rest.
 
-### Step 9: Gameplay
+### Step 9: Gameplay · ⏳ planned
 - Arrow keys roll the marble relative to the camera (torque + small assist force, braking when reversing).
 - Smoothed third-person follow camera (fixed angle; no mouse).
 - Fall detection → instant respawn (`R` also resets); goal trigger → "level complete" + time (log / title bar to start).

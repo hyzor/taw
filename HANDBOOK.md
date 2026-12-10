@@ -1,0 +1,125 @@
+# Taw Handbook
+
+A timestamped log of decisions and findings for Taw and the Kiln engine.
+
+**Rules:** append-only. Add new entries at the bottom of the relevant section, dated `YYYY-MM-DD`.
+To change a decision, add a new entry that supersedes the old one (reference it by its ID) instead of editing it.
+IDs: `G-` game design, `A-` architecture and tooling, `F-` findings.
+
+---
+
+## Game design decisions
+
+### G-001 · 2026-12-10 · Glass marble on wooden courses
+**Decision:** The player controls a glass marble that rolls through wooden courses.
+**Why:** A glass marble showcases reflection and refraction; wood gives a warm, tactile contrast and suits
+procedural generation (grain from shaders).
+**History:** Considered first a generic marble, then a steel ball (reflections only); glass chosen because it
+adds refraction and an interior swirl, and it ties to the engine name (glass marbles are made in a kiln).
+
+### G-002 · 2026-12-10 · Names: Taw (game) and Kiln (engine)
+**Decision:** The game is **Taw** (a taw is the shooter marble); the engine is **Kiln**.
+**Why:** Short, marble-themed, distinctive; Kiln fits glass-making.
+**Considered:** Marblewood, Glass & Gravity, Steelie, Steel & Timber, Swirlbound, and others.
+
+### G-003 · 2026-12-10 · Keyboard-only controls to start
+**Decision:** Arrow keys roll the marble (relative to the camera); `R` resets; `Esc` quits. The camera follows
+automatically at a fixed angle. Mouse and gamepad come later.
+**Why:** Keeps input simple while the core feel is tuned.
+
+### G-004 · 2026-12-10 · Responsive controls are a core requirement
+**Decision:** Controls must feel immediate. Rolling uses torque plus a small direct assist force, with stronger
+braking when reversing.
+**Why:** Pure torque on a sphere feels sluggish to start and stop.
+
+### G-005 · 2026-12-10 · Procedural marble and levels
+**Decision:** The marble is a plain sphere mesh with its look (swirl ribbons, tint) generated in the shader from
+a seed. Levels are generated from a tile description into one merged mesh plus matching collision shapes.
+The first level is hard-coded and simple (start pad, straight track with rails, one ramp, goal). Seeded level
+generation comes later.
+**Why:** No asset pipeline is needed, every marble can differ, and render and collision geometry always match.
+
+---
+
+## Architecture and tooling decisions
+
+### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
+**Decision:** C++23 with clang as the primary compiler (GCC also supported). Headers rather than C++20 modules.
+**Why:** The key libraries (SDL3, Vulkan, Jolt, VMA) are C++/C headers; modules still add build and clangd
+friction. Rust was considered (memory safety, Cargo), but the renderer would be mostly `unsafe` Vulkan code,
+and Jolt and VMA are C++-native. Can revisit modules later.
+
+### A-002 · 2026-12-10 · Custom engine (Kiln) with third-party physics
+**Decision:** Write our own small rendering and game engine; use Jolt Physics for physics.
+**Why:** The renderer and engine are a goal of the project; physics is a solved problem where a mature library
+is better and faster than a custom one.
+
+### A-003 · 2026-12-10 · Library stack
+**Decision:** SDL3 (window/input), Vulkan 1.3 core with volk (loader) and VMA (memory), GLM (math),
+Jolt Physics (physics), Tracy (profiling, profile builds only), GLSL compiled with `glslc`.
+**Why:** Cross-platform, current, widely used. SDL3 over GLFW for gamepad and audio support later.
+Vulkan 1.3 features used: dynamic rendering, synchronization2, buffer device address.
+
+### A-004 · 2026-12-10 · Build: CMake + Ninja, dependencies via FetchContent
+**Decision:** CMake 4 with presets (`debug`, `release`, `profile`), Ninja, `lld`, `ccache` if present.
+Dependencies fetched at configure time, pinned to exact tags, declared `SYSTEM`.
+Release and profile builds use LTO (including dependencies). Debug builds use ASan + UBSan.
+Our code compiles with strict warnings as errors.
+**Why:** Reproducible builds independent of system packages; same flow on all platforms.
+
+### A-005 · 2026-12-10 · Engine/game separation
+**Decision:** `kiln` is a static library; `taw` is the executable. Dependency is one-way (game → engine).
+Public headers in `kiln/include/kiln/`, implementation in `kiln/src/`. Engine shaders in `kiln/shaders/`,
+game shaders in `game/shaders/`.
+**Why:** Keeps the engine reusable and the boundaries clear.
+
+### A-006 · 2026-12-10 · Performance and latency strategy
+**Decision:** Fixed 240 Hz simulation with input sampled before each tick; render interpolation between ticks;
+MAILBOX present mode (FIFO fallback); 2 frames in flight; no heap allocations in the steady-state frame loop;
+data-oriented scene; the whole level merged into one draw call; pipelines and IBL data built up front.
+**Why:** Responsive controls and efficiency are primary goals. Details in `PLAN.md`.
+
+### A-007 · 2026-12-10 · Lighting as a core engine feature
+**Decision:** HDR rendering with tonemapping, PBR (GGX), image-based lighting from a procedural environment
+(prefiltered on the GPU at startup), sun shadow map with PCF. The glass marble uses analytic sphere refraction,
+Fresnel, absorption, and refraction of the rendered scene through a copy of the HDR buffer.
+**Why:** A glass marble is mostly reflection and refraction; lighting quality defines the look of the game.
+
+### A-008 · 2026-12-10 · Logging
+**Decision:** `kiln::log` with levels, built on `std::format`. Lines are formatted into a reused per-thread
+buffer and written with a single `fwrite`. Default level: Debug in debug builds, Info otherwise.
+**Why:** No allocations in steady state, no interleaved lines between threads, no extra dependency.
+
+### A-009 · 2026-12-10 · AI-agent workflow documents
+**Decision:** `AGENTS.md` holds the working rules (with `CLAUDE.md` importing it), `PLAN.md` is the live roadmap,
+and this handbook is the append-only decision and findings log.
+**Why:** The project is largely LLM-driven; decisions and context must survive across sessions.
+
+---
+
+## Findings
+
+### F-001 · 2026-12-10 · Toolchain baseline
+All current at project start: GCC 16.2, clang/lld 23.1, CMake 4.5, Ninja 1.13, shaderc/glslc 2026.4,
+SPIRV-Tools 1.4.363, Vulkan loader/headers/validation layers 1.4.363, Mesa RADV 26.3 (AMD Radeon 780M),
+SDL3 3.4.22, gdb 18.1, RenderDoc 1.46, ccache 4.14. Session type: Wayland.
+Pinned dependency tags: SDL `release-3.4.22`, Vulkan-Headers/volk `vulkan-sdk-1.4.363.0`, VMA `v3.5.0`,
+GLM `1.0.3`, Jolt `v5.7.0`, Tracy `v0.15.0`.
+
+### F-002 · 2026-12-10 · Jolt 5.7 builds GPU compute shaders by default
+Jolt 5.7 added GPU compute backends (DX12, Vulkan, Metal, CPU compute) for its hair simulation and tries to
+compile HLSL shaders with `dxc`, which fails when `dxc` isn't installed (exit 127).
+**Fix:** `JPH_USE_DX12`, `JPH_USE_VK`, `JPH_USE_MTL`, `JPH_USE_CPU_COMPUTE` set `OFF` in
+`cmake/KilnDependencies.cmake`. We don't use hair simulation.
+
+### F-003 · 2026-12-10 · Jolt build defaults worth knowing
+- Jolt compiles with AVX2 (`USE_AVX2` ON) by default, so x86 builds need a CPU from roughly 2015 or later.
+  Revisit before distributing builds.
+- Jolt's `INTERPROCEDURAL_OPTIMIZATION` option only enables LTO for its Release configs; Debug is unaffected.
+- RTTI and object streams are disabled (`CPP_RTTI_ENABLED`, `ENABLE_OBJECT_STREAM` OFF); Jolt's debug renderer
+  and profiler are off.
+
+### F-004 · 2026-12-10 · SDL warnings come from its own sources
+SDL 3.4.22 emits a few `-Wunused-but-set-global` warnings when compiling its own `.c` files with clang 23.
+Declaring the dependency `SYSTEM` only silences warnings from its headers in our code, not its own sources.
+Harmless; our targets build warning-free.

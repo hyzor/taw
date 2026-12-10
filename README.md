@@ -7,7 +7,10 @@ The marble and the levels are generated procedurally: no textures and no hand-ma
 
 > *A taw is the shooter marble, the one you play with. Glass marbles are made in a kiln.*
 
-**Status:** early development. The project is at the planning stage; see [PLAN.md](PLAN.md) for the roadmap.
+**Status:** early development. The build skeleton is in place; see [PLAN.md](PLAN.md) for the roadmap.
+
+**Docs:** [PLAN.md](PLAN.md) (live roadmap) · [HANDBOOK.md](HANDBOOK.md) (timestamped decisions and findings) ·
+[AGENTS.md](AGENTS.md) (working rules for contributors and AI agents).
 
 ## Goals
 
@@ -42,8 +45,6 @@ Third-party libraries are fetched and pinned by CMake at configure time.
 
 ## Building
 
-Build support arrives with the project skeleton (Step 0 in the plan). The intended workflow:
-
 **Requirements**
 - A C++23 compiler (clang 23 or GCC 16 recommended)
 - CMake 4.x and Ninja
@@ -59,14 +60,18 @@ cmake --build --preset release
 ./build/release/taw
 ```
 
-Presets: `debug` (validation layers, sanitizers), `release` (optimized, LTO), `profile` (Tracy).
+Presets: `debug` (validation layers, sanitizers), `release` (optimized, LTO), `profile` (release + Tracy + symbols).
+The first configure downloads the dependencies and takes a minute or two; `ccache` speeds up rebuilds if installed.
 
 ## Project layout
 
 ```
-kiln/      The engine: platform, core, rendering, physics wrapper, procedural meshes
-game/      Taw itself: marble, levels, gameplay
-shaders/   GLSL shaders
+cmake/          Build options, dependency pins, shader compilation
+kiln/           The engine: platform, core, rendering, physics wrapper, procedural meshes
+  include/kiln/   Public headers
+  src/            Implementation
+  shaders/        Engine shaders (post-processing, lighting)
+game/           Taw itself: marble, levels, gameplay
 ```
 
 Kiln does not depend on the game; Taw depends on Kiln.

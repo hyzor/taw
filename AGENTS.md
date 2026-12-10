@@ -1,0 +1,102 @@
+# AGENTS.md
+
+Guidance for AI coding agents (and humans) working on **Taw**, a glass-marble game, and **Kiln**, its engine.
+This project is largely LLM-driven: these rules keep it coherent, fast and maintainable across many sessions.
+
+## Read first
+
+| Document | Role | Rule |
+|---|---|---|
+| [PLAN.md](PLAN.md) | Roadmap: decisions, strategy, steps with status | **Live document.** Update it whenever scope, order or status changes. |
+| [HANDBOOK.md](HANDBOOK.md) | Timestamped log of decisions and findings | **Append-only.** Record every design/architecture decision and every non-obvious finding. |
+| [README.md](README.md) | Public overview, build instructions | Keep in sync with what actually works. |
+
+At the start of a session, read `PLAN.md` (current step and status) and skim the recent `HANDBOOK.md` entries.
+
+## Workflow
+
+1. **Plan before executing large tasks.** Anything that spans several files, adds a subsystem or dependency,
+   or changes architecture needs a written plan first: add or refine the step in `PLAN.md`
+   (goal, approach, files touched, "done when" criteria) and get it reviewed by the user before writing code.
+   Small, local changes don't need this.
+2. **Work in small, verifiable steps.** Each step builds, runs and shows a clear result before the next starts.
+3. **Keep PLAN.md live.** Mark steps `✅ done (YYYY-MM-DD)`, `🚧 in progress` or `⏳ planned`, adjust later steps
+   when reality differs from the plan, and move ideas between "Later" and the main steps as priorities change.
+4. **Log to HANDBOOK.md.** For every decision (game design, architecture, dependency, tooling) and every finding
+   (a library quirk, a driver issue, a measured performance result), add a timestamped entry.
+   Never rewrite history: if a decision is reversed, add a new entry that supersedes the old one and links to it.
+5. **Verify before claiming done** (see [Verification](#verification)). Report failures honestly, with the output.
+6. **Commit** in small, focused commits with descriptive messages. Never commit `build/` or generated files.
+
+## Code practices
+
+### Reuse first
+- **Search before writing.** Before adding a helper, type or function, look for an existing one in `kiln/`
+  and in the libraries we already depend on. Extend existing code rather than writing a parallel version.
+- **Don't reinvent the wheel.** If a well-maintained library fits the need, use it instead of writing our own
+  (current stack: SDL3, Vulkan + volk + VMA, GLM, Jolt, Tracy). Custom code is justified only when it is
+  a core goal of the project (the renderer and game engine themselves), or when it is measurably faster or simpler.
+- **Adding a dependency** requires: pinning an exact release tag in `cmake/KilnDependencies.cmake`,
+  declaring it `SYSTEM`, disabling its tests/examples/unused features, and a HANDBOOK entry explaining why.
+- Generic, game-agnostic code belongs in **Kiln**; marble/level/gameplay code belongs in **game/**.
+  Kiln must never include game headers.
+
+### Modern C++ (C++23)
+- Use the standard library first: `std::span`, `std::array`, `std::expected`, `std::optional`, `std::string_view`,
+  `std::format`, ranges and algorithms, concepts, designated initializers, `constexpr`.
+- **RAII for every resource** (Vulkan handles, SDL objects, memory). No manual `new`/`delete`;
+  prefer value types and `std::unique_ptr` when ownership must be on the heap.
+- **Errors:** `std::expected` for recoverable failures (init, file loading); assertions for programmer errors;
+  no exceptions thrown in engine code. Never ignore a `VkResult`.
+- `[[nodiscard]]` on functions whose result matters; `noexcept` where it is true; `const` by default.
+- Avoid inheritance hierarchies and virtual dispatch in hot paths; prefer plain structs, free functions and composition.
+- No global mutable state beyond clearly owned singletons-in-disguise (e.g. the logger level).
+
+### Style
+- Formatting: 4-space indent, braces on the same line except for function definitions, ~120 columns.
+- Naming: `PascalCase` types, `snake_case` functions and variables, `kPascalCase` constants,
+  trailing underscore for private members (`device_`), `g_` prefix for file-local globals,
+  `KILN_` prefix for macros. Namespaces: `kiln::`, game code in `taw::`.
+- Layout: public engine headers in `kiln/include/kiln/<module>/`, implementation in `kiln/src/<module>/`;
+  shaders in `kiln/shaders/` (engine) or `game/shaders/` (game).
+- Comments explain *why*, not *what*. Every header starts with a short comment on the module's purpose.
+- No TODOs without a matching item in `PLAN.md`.
+
+## Performance and efficiency
+
+Performance and responsive controls are primary goals, not polish. The full strategy is in `PLAN.md`; the rules:
+
+- **No heap allocations in the steady-state frame loop.** Use preallocated storage, per-frame linear allocators,
+  and containers that are `clear()`ed and reused.
+- **Data-oriented design:** contiguous arrays of plain data, indices instead of pointers, batch work by type.
+- **Input latency:** input is sampled right before each 240 Hz simulation tick; never add buffering that delays input.
+- **GPU:** minimize draw calls (merge static geometry), upload once to device-local memory, use push constants for
+  small per-draw data, create pipelines up front, generate expensive data (IBL, noise) once, not per frame.
+- **Measure, don't guess.** Optimizations need a before/after number (frame stats, GPU timestamps or Tracy).
+  Record significant measurements in HANDBOOK.md.
+- Design for performance up front, but don't make code obscure for micro-gains that haven't been measured.
+- Mind build cost too: keep headers light, forward-declare where it helps, don't include heavy third-party
+  headers (Jolt, Vulkan, SDL) in widely used Kiln public headers unless needed.
+
+## Verification
+
+A change is done only when all of these hold:
+
+```sh
+cmake --preset debug   && cmake --build --preset debug     # zero warnings in kiln/ and game/
+cmake --preset release && cmake --build --preset release
+./build/debug/taw                                           # runs; no sanitizer or validation-layer errors
+```
+
+- Warnings are errors in our code; fix them, don't suppress them. Never disable a warning or sanitizer to make
+  a build pass without a HANDBOOK entry explaining why.
+- Rendering changes: run the Debug build and confirm zero Vulkan validation messages.
+- Performance-sensitive changes: compare frame stats against the previous numbers.
+- If something can't be verified (e.g. no display available), say so explicitly.
+
+## Don'ts
+
+- Don't start a large task without a reviewed plan.
+- Don't add a library, or write a custom replacement for one, without recording the reason in HANDBOOK.md.
+- Don't edit fetched dependency sources under `build/_deps/`; configure them through CMake options instead.
+- Don't let `PLAN.md`, `HANDBOOK.md` or `README.md` drift from reality.
