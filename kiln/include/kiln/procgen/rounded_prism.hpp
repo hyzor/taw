@@ -42,8 +42,10 @@ inline constexpr std::uint32_t kMaxBevelSegments = 16;
                                     std::uint32_t segments = kDefaultBevelSegments);
 
 // A ramp rising towards -Z (forward): a box whose top slopes up from `low_height` at z = +length/2 to
-// `low_height + rise` at z = -length/2, centred on the origin like bevelled_box() (bounding box ±width/2,
-// ±(low_height + rise)/2, ±length/2). The low end keeps a vertical lip of `low_height` (>= 2 * radius), so it doesn't
+// `low_height + rise` at z = -length/2. The sharp (unrounded) ramp is centred on the origin like bevelled_box(),
+// spanning ±width/2, ±(low_height + rise)/2, ±length/2; the rounded mesh lies inside it and touches each of its
+// faces, but its acute high edge (slope meets back face) rounds off slightly below +(low_height + rise)/2, so place
+// ramps by their bottom (-(low_height + rise)/2), which is exact. The low end keeps a vertical lip of `low_height` (>= 2 * radius), so it doesn't
 // end in a thin, acute edge: rounding an acute edge pulls it back from the sharp tip, and the lip lets the ramp meet
 // a floor of that thickness flush.
 struct RampDesc {

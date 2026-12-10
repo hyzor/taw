@@ -114,10 +114,12 @@ MeshData rounded_prism(std::span<const glm::vec2> profile, float depth, float ra
     const float v_total = (2.0f * bevel_length) + (2.0f * half_core);
 
     MeshData mesh;
-    mesh.vertices.reserve((std::size_t{2} * corners) + (rings.size() * column_count));
+    mesh.vertices.reserve((std::size_t{2} * (corners + 1)) + (rings.size() * column_count));
     mesh.indices.reserve(((rings.size() + 1) * column_count * 6) + (std::size_t{6} * corners));
 
-    // Pole outlines: the shrunken profile at the caps, one vertex per corner, uv of the corner's first column.
+    // Pole outlines: the shrunken profile at the caps, one vertex per corner, uv of the corner's first column, plus a
+    // copy of corner 0 at u = perimeter for the closing column (as in the rings), so no triangle wraps u. The cap fans
+    // use only the per-corner vertices.
     const auto add_pole = [&](float z, float normal_z, float v) {
         const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
         for (std::uint32_t i = 0; i < corners; ++i) {
@@ -126,10 +128,13 @@ MeshData rounded_prism(std::span<const glm::vec2> profile, float depth, float ra
             mesh.vertices.push_back(Vertex{.position = {core[i], z}, .normal = {0.0f, 0.0f, normal_z},
                                            .uv = {u[column], v}});
         }
+        mesh.vertices.push_back(mesh.vertices[first]);
+        mesh.vertices.back().uv.x = u.back();
         std::vector<std::uint32_t> row(column_count);
-        for (std::uint32_t j = 0; j < column_count; ++j) {
+        for (std::uint32_t j = 0; j + 1 < column_count; ++j) {
             row[j] = first + columns[j].corner;
         }
+        row.back() = first + corners;
         return row;
     };
     const std::vector<std::uint32_t> bottom = add_pole(-depth * 0.5f, -1.0f, 0.0f);

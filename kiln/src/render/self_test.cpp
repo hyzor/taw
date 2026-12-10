@@ -654,7 +654,7 @@ struct Plane {
 // directions), unit outward normals, white vertices, every vertex inside the sharp shape and on the sphere of `radius`
 // around the shrunken shape (p - radius * normal lies inside it), each face touched, and smooth normals: vertices at
 // the same position share their normal, and no triangle's vertex normals differ by more than two bevel steps (a hard
-// edge would differ by a quarter turn or more).
+// edge would differ by a quarter turn or more), and no ring triangle interpolating u across the seam.
 void check_rounded_mesh(Checker& c, std::string_view name, const MeshData& mesh, std::span<const Plane> planes,
                         float radius, std::uint32_t segments)
 {
@@ -694,6 +694,12 @@ void check_rounded_mesh(Checker& c, std::string_view name, const MeshData& mesh,
     }
     // A quad's diagonal spans one step around the outline and one along the bevel.
     const float max_step = (std::numbers::pi_v<float> / static_cast<float>(segments)) + 1e-3f;
+    // u runs around the outline up to the perimeter without wrapping inside a triangle (seam copies at u = perimeter).
+    float perimeter = 0.0f;
+    for (const Vertex& v : mesh.vertices) {
+        perimeter = std::max(perimeter, v.uv.x);
+    }
+    bool seam_ok = perimeter > 0.0f;
     bool winding_ok = mesh.indices.size() % 3 == 0;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> edges;
     for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
@@ -701,6 +707,11 @@ void check_rounded_mesh(Checker& c, std::string_view name, const MeshData& mesh,
                                              &mesh.vertices[mesh.indices[i + 2]]};
         const glm::vec3 geometric = glm::cross(t[1]->position - t[0]->position, t[2]->position - t[0]->position);
         winding_ok = winding_ok && glm::dot(geometric, t[0]->normal + t[1]->normal + t[2]->normal) > 0.0f;
+        const float min_u = std::min({t[0]->uv.x, t[1]->uv.x, t[2]->uv.x});
+        const float max_u = std::max({t[0]->uv.x, t[1]->uv.x, t[2]->uv.x});
+        // Cap fans (all three vertices at one v) reuse their ring's u by design: only the rings must not wrap.
+        const bool cap = t[0]->uv.y == t[1]->uv.y && t[1]->uv.y == t[2]->uv.y;
+        seam_ok = seam_ok && min_u >= 0.0f && (cap || max_u - min_u < 0.5f * perimeter);
         for (std::size_t k = 0; k < 3; ++k) {
             const float cosine = std::clamp(glm::dot(t[k]->normal, t[(k + 1) % 3]->normal), -1.0f, 1.0f);
             smooth = smooth && std::acos(cosine) <= max_step;
@@ -715,6 +726,7 @@ void check_rounded_mesh(Checker& c, std::string_view name, const MeshData& mesh,
     log::info("         {}: {} vertices, {} triangles", name, mesh.vertices.size(), mesh.indices.size() / 3);
     c.check(winding_ok, std::format("{}: triangles wind counter-clockwise seen from outside", name));
     c.check(closed, std::format("{}: closed surface, each edge shared by two triangles in opposite directions", name));
+    c.check(seam_ok, std::format("{}: no triangle wraps u around the outline (seam copies at the poles too)", name));
     c.check(smooth, std::format("{}: normals continuous (no hard edges: neighbours within two bevel steps)", name));
 }
 
