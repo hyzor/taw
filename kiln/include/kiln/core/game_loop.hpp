@@ -94,6 +94,8 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
     while (!control.quit_requested() && !window.close_requested()) {
         const Clock::time_point iteration_start = Clock::now();
         const std::uint64_t allocations_before = heap_allocation_count();
+        // Classified by when the iteration started, so a warm-up iteration that ends after the boundary stays warm-up.
+        const bool steady = iteration_start - start >= config.warmup;
         accumulator += iteration_start - previous_iteration;
         previous_iteration = iteration_start;
         if (accumulator > max_accumulated) {
@@ -138,12 +140,12 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
         if (render) {
             stats.record_frame(frame_interval, busy);
             busy = nanoseconds{0};
-            if (work_end - start >= config.warmup) {
+            if (steady) {
                 stats.record_steady_frame();
             }
         }
         stats.log_if_due(work_end);
-        stats.record_allocations(heap_allocation_count() - allocations_before, work_end - start >= config.warmup);
+        stats.record_allocations(heap_allocation_count() - allocations_before, steady);
 
         if (config.run_for && work_end - start >= *config.run_for) {
             break;

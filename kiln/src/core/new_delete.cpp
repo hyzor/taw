@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdlib>
+#include <limits>
 #include <new>
 
 namespace {
@@ -37,8 +38,12 @@ void* allocate_aligned(std::size_t size, std::align_val_t alignment)
 {
     kiln::detail::count_heap_allocation();
     const auto align = static_cast<std::size_t>(alignment);
+    const std::size_t requested = size == 0 ? 1 : size;
+    if (requested > std::numeric_limits<std::size_t>::max() - (align - 1)) {
+        throw std::bad_alloc{}; // rounding up would wrap around to a tiny size
+    }
     // aligned_alloc needs a size that is a multiple of the alignment.
-    const std::size_t bytes = ((size == 0 ? 1 : size) + align - 1) / align * align;
+    const std::size_t bytes = (requested + align - 1) / align * align;
     for (;;) {
 #if defined(_WIN32)
         void* p = _aligned_malloc(bytes, align);

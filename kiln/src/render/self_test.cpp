@@ -25,6 +25,7 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <memory>
 #include <random>
 #include <span>
@@ -648,7 +649,9 @@ void test_sky(const GpuContext& gpu, Checker& c)
                 const glm::vec3 expected = sky_reference(data, ndc);
                 const glm::vec3 actual{pixels[(y * kExtent.width) + x]};
                 const glm::vec3 error = glm::abs(actual - expected) / glm::max(glm::abs(expected), glm::vec3{0.05f});
-                worst = std::max({worst, error.r, error.g, error.b});
+                // NaN would compare false in std::max and hide a broken pixel: treat it as an infinite error.
+                const bool finite = std::isfinite(error.r) && std::isfinite(error.g) && std::isfinite(error.b);
+                worst = finite ? std::max({worst, error.r, error.g, error.b}) : std::numeric_limits<float>::infinity();
             }
         }
         centres[v] = glm::vec3{pixels[kPixels / 2]};

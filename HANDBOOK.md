@@ -513,8 +513,9 @@ regions of the same buffer (and the same image twice) in one batch as a programm
 
 ### A-033 · 2026-12-10 · Per-frame data through a buffer device address; camera conventions; arena deferred
 - **Per-frame data:** one `sizeof(FrameData)` (320 bytes) mapped `Dynamic` buffer per frame in flight, written
-  after `begin_frame()` waited for that slot's fence; the queue submit makes the host write visible, so no flush
-  or barrier is needed. Shaders get the address in push constants and read it as a `buffer_reference` block
+  after `begin_frame()` waited for that slot's fence. `Buffer::write()` flushes the range (needed when `Dynamic`
+  memory isn't host-coherent; a no-op otherwise), and the queue submit makes the host write visible to the GPU, so
+  no pipeline barrier is needed. Shaders get the address in push constants and read it as a `buffer_reference` block
   (std430). Every member is a `mat4` or `vec4`, so C++ and GLSL layouts match without padding rules; a
   `static_assert` pins the size. Chosen over a uniform buffer descriptor: no descriptor sets or updates, and the
   same mechanism will serve per-draw and scene data (PLAN, Step 4 design decisions).

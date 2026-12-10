@@ -231,7 +231,8 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
   stats report allocations per second and warn on steady-state allocations (after 1 s warm-up); a summary at exit
   feeds `tools/verify.sh`, which now also runs the Release game and requires zero.
 - The per-frame scratch allocator moved to 4.7, where its first consumer (the draw list) appears (HANDBOOK A-033).
-- **Result:** the frame loop makes **0 heap allocations** (21 000+ uncapped frames in 5 s, Release; also 0 during
+- **Result:** the frame loop makes **0 tracked C++ heap allocations** (C libraries and drivers calling `malloc`
+  aren't counted; 21 000+ uncapped frames in 5 s, Release; also 0 during
   warm-up). A resize allocates 16 times per swapchain rebuild, reported as a warning. Self tests: camera
   conventions on the CPU, and the sky rendered on the GPU for three cameras matches a CPU reference within 1e-3
   (frame data reaches the shader through its address; the sky follows the view). Scene pass with the sky

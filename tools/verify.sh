@@ -52,12 +52,22 @@ check_run() {
     fi
     grep -q "GPU memory: no leaked allocations" "$log" && pass "$name: no leaked GPU allocations" \
         || fail "$name: GPU allocations leaked or leak check missing"
-    # Builds with heap tracking (all but Debug with sanitizers) must not allocate in steady-state frames.
-    local steady
-    steady=$(grep -oE "Heap allocations in the frame loop: [0-9]+" "$log" | grep -oE "[0-9]+$")
-    if [[ -n "$steady" ]]; then
-        [[ "$steady" == 0 ]] && pass "$name: zero heap allocations per steady-state frame" \
-            || fail "$name: $steady heap allocation(s) in steady-state frames"
+    # Release game runs (the configure step forces heap tracking on) must not allocate in steady-state frames,
+    # and must have run past the warm-up. Debug runs use sanitizers, which replace operator new, so they aren't tracked.
+    if [[ "$binary" == *release* && "$name" == *game* ]]; then
+        local summary steady frames
+        summary=$(grep -oE "Heap allocations in the frame loop: [0-9]+ in steady state over [0-9]+ frames" "$log")
+        steady=$(sed -E 's/.*loop: ([0-9]+) in.*/\1/' <<<"$summary")
+        frames=$(sed -E 's/.*over ([0-9]+) frames/\1/' <<<"$summary")
+        if [[ -z "$summary" ]]; then
+            fail "$name: heap allocation summary missing (tracking off?)"
+        elif [[ "$frames" -eq 0 ]]; then
+            fail "$name: no steady-state frames (run longer than the 1 s warm-up)"
+        elif [[ "$steady" -eq 0 ]]; then
+            pass "$name: zero heap allocations over $frames steady-state frames"
+        else
+            fail "$name: $steady heap allocation(s) in steady-state frames"
+        fi
     fi
     if [[ "$binary" == *debug* ]]; then
         grep -q "Vulkan validation: no errors or warnings" "$log" && pass "$name: Vulkan validation clean" \
@@ -74,7 +84,8 @@ check_run() {
 # values, and a build without sanitizers would "pass" the sanitizer check.
 for preset in "${presets[@]}"; do
     echo "== Build $preset"
-    if cmake --preset "$preset" -DKILN_SANITIZE=ON -DKILN_WARNINGS_AS_ERRORS=ON >"$logs/configure-$preset.log" 2>&1 \
+    if cmake --preset "$preset" -DKILN_SANITIZE=ON -DKILN_WARNINGS_AS_ERRORS=ON -DKILN_TRACK_ALLOCATIONS=ON \
+            >"$logs/configure-$preset.log" 2>&1 \
         && cmake --build --preset "$preset" >"$logs/build-$preset.log" 2>&1; then
         pass "$preset builds without warnings"
     else

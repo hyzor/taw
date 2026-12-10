@@ -67,12 +67,12 @@ void TawGame::render(const kiln::FrameContext& ctx)
         ctx.stats.record_gpu_pass_times(gpu->passes);
     }
 
+    time_ += ctx.frame_dt; // before begin_frame(): a skipped frame's time still counts
     auto frame = renderer_.begin_frame();
     if (!frame) {
         return;
     }
 
-    time_ += ctx.frame_dt;
     const float yaw = previous_camera_yaw_ + (camera_yaw_ - previous_camera_yaw_) * ctx.alpha;
     const glm::quat orientation = kiln::yaw_pitch_orientation(yaw, kCameraPitch);
     const glm::vec3 marble = scene_.interpolated(marble_, ctx.alpha).position;
