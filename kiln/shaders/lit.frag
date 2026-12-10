@@ -4,7 +4,9 @@
 // Forward lighting in linear HDR: physically based (GGX) direct light from the sun (brdf.glsl), plus image-based
 // ambient light from the environment (HANDBOOK A-039): diffuse irradiance and split-sum specular (prefiltered cube
 // times the BRDF LUT's f0 scale and bias), with multiple-scattering energy compensation (Fdez-Aguera 2019), so rough
-// metals don't lose the energy single-scattering GGX drops. Mirrored on the CPU by the self tests (lit_reference()).
+// metals don't lose the energy single-scattering GGX drops. The sun is shadowed through the shadow map with PCF
+// (HANDBOOK A-040); ambient light is not (no ambient occlusion yet). Mirrored on the CPU by the self tests
+// (lit_reference()).
 
 #include "frame_data.glsl"
 #include "mesh_push.glsl"
@@ -20,6 +22,34 @@ layout(location = 0) out vec4 out_color;
 layout(set = 0, binding = 0) uniform samplerCube irradiance_cube; // E / pi per normal
 layout(set = 0, binding = 1) uniform samplerCube specular_cube;   // mip m: roughness m / (mips - 1)
 layout(set = 0, binding = 2) uniform sampler2D brdf_lut;          // (A, B) per (n·v, roughness)
+layout(set = 0, binding = 3) uniform sampler2DShadow shadow_map;  // reverse-Z sun depth; compare ref >= texel: lit
+
+// Normal offset in shadow map texels, scaled up as the surface turns away from the sun: moves the lookup off the
+// surface so it doesn't shadow itself (acne), without the large depth bias that detaches shadows (peter-panning).
+const float kShadowNormalOffset = 1.5;
+
+// Fraction of the sun visible from `position` (1 = fully lit): 4×4 taps one texel apart, each a hardware 2×2
+// comparison, so edges blur over ~5 texels.
+float sun_visibility(vec3 position, vec3 n, vec3 l)
+{
+    const float radius = pc.frame.shadow.x;
+    if (radius <= 0.0) {
+        return 1.0;
+    }
+    const vec2 size = vec2(textureSize(shadow_map, 0));
+    const float texel = 2.0 * radius / size.x; // world size of one texel
+    const float offset = kShadowNormalOffset * texel * (1.0 - 0.5 * clamp(dot(n, l), 0.0, 1.0));
+    const vec4 clip = pc.frame.sun_view_projection * vec4(position + n * offset, 1.0); // orthographic: w = 1
+    const vec2 uv = clip.xy * 0.5 + 0.5;
+    const float reference = clamp(clip.z, 0.0, 1.0); // keeps points just past the depth range comparable
+    float lit = 0.0;
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            lit += texture(shadow_map, vec3(uv + (vec2(x, y) - 1.5) / size, reference));
+        }
+    }
+    return lit / 16.0;
+}
 
 // Ambient light reflected towards v: diffuse and specular image-based lighting.
 vec3 image_based_light(Material m, vec3 n, vec3 v)
@@ -51,6 +81,7 @@ void main()
     const vec3 v = normalize(pc.frame.camera_position.xyz - in_world_position);
     const Material material = Material(in_color.rgb, pc.roughness, pc.metallic);
 
-    const vec3 direct = brdf_directional(material, n, v, l, kSunSinRadius) * pc.frame.sun_color.rgb;
+    const vec3 direct = brdf_directional(material, n, v, l, kSunSinRadius) * pc.frame.sun_color.rgb *
+                        sun_visibility(in_world_position, n, l);
     out_color = vec4(direct + image_based_light(material, n, v), 1.0);
 }

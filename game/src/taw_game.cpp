@@ -43,6 +43,8 @@ constexpr float kFloorTop = -0.9f; // below the spinning cube's reach (half diag
 constexpr glm::vec3 kFloorHalfExtents{6.0f, 0.1f, 6.5f}; // z from -9 to 4: past the view's bottom edge
 constexpr glm::vec3 kFloorCentre{0.0f, kFloorTop - kFloorHalfExtents.y, -2.5f};
 constexpr glm::vec3 kFloorColorSrgb{0.55f, 0.52f, 0.48f};
+// The sun's shadow map covers the floor and everything on it: the floor's half diagonal is 8.85 m.
+constexpr kiln::ShadowBounds kShadowBounds{.centre = {kFloorCentre.x, kFloorTop, kFloorCentre.z}, .radius = 9.0f};
 constexpr float kFloorRoughness = 0.8f;
 struct SphereRow {
     float z;
@@ -171,13 +173,15 @@ bool TawGame::render(const kiln::FrameContext& ctx)
     const glm::vec3 marble = scene_.interpolated(marble_, ctx.alpha).position;
     const kiln::Camera camera{.position = marble + orientation * kCameraOffset, .orientation = orientation};
     const float aspect = static_cast<float>(frame->extent.width) / static_cast<float>(frame->extent.height);
-    renderer_.set_frame_data(*frame, kiln::make_frame_data(camera, aspect, kSun, static_cast<float>(time_)));
+    renderer_.set_frame_data(
+        *frame, kiln::make_frame_data(camera, aspect, kSun, static_cast<float>(time_), kShadowBounds));
 
-    renderer_.begin_scene(*frame, glm::vec4{0.0f, 0.0f, 0.0f, 1.0f}); // fully covered by the sky
-    renderer_.draw_sky(*frame);
-    // The draw list lives in the frame arena: no heap allocation once warmed up.
+    // The draw list lives in the frame arena: no heap allocation once warmed up. Everything casts a shadow.
     std::pmr::vector<kiln::MeshDraw> draws{ctx.arena.resource()};
     kiln::append_mesh_draws(scene_, ctx.alpha, draws);
+    renderer_.draw_shadows(*frame, draws);
+    renderer_.begin_scene(*frame, glm::vec4{0.0f, 0.0f, 0.0f, 1.0f}); // fully covered by the sky
+    renderer_.draw_sky(*frame);
     renderer_.draw_meshes(*frame, draws);
     renderer_.end_scene(*frame);
     renderer_.end_frame(*frame);

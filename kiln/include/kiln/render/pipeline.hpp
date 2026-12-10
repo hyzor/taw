@@ -96,6 +96,10 @@ struct SamplerDesc {
     VkFilter filter = VK_FILTER_LINEAR;                         // magnification and minification
     VkSamplerMipmapMode mipmap = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     VkSamplerAddressMode address = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE; // all three axes
+    VkBorderColor border = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;       // for CLAMP_TO_BORDER
+    // Depth comparison (sampler2DShadow): texture() returns the fraction of texels for which `reference op texel`.
+    bool compare = false;
+    VkCompareOp compare_op = VK_COMPARE_OP_GREATER_OR_EQUAL;
     std::string_view debug_name;
 };
 
@@ -126,7 +130,7 @@ struct VertexLayout {
 
 struct GraphicsPipelineDesc {
     VkShaderModule vertex = VK_NULL_HANDLE;
-    VkShaderModule fragment = VK_NULL_HANDLE;
+    VkShaderModule fragment = VK_NULL_HANDLE; // none: depth-only (e.g. shadow maps)
     VertexLayout vertex_layout;
     VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     VkCullModeFlags cull_mode = VK_CULL_MODE_BACK_BIT;
@@ -136,6 +140,10 @@ struct GraphicsPipelineDesc {
     bool depth_test = true;
     bool depth_write = true;
     VkCompareOp depth_compare = VK_COMPARE_OP_GREATER;
+    // Rasterizer depth bias (enabled when either is non-zero): depth += constant × r + slope × max depth slope, r the
+    // format's smallest step. Negative moves surfaces away in reverse-Z.
+    float depth_bias_constant = 0.0f;
+    float depth_bias_slope = 0.0f;
     std::span<const VkFormat> color_formats;
     bool alpha_blend = false; // premultiplied alpha (src + dst * (1 - src.a)) on every color attachment
     std::uint32_t push_constant_size = 0; // bytes, one range visible to the vertex and fragment stages

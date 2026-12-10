@@ -715,3 +715,34 @@ than ~15 minutes.
   4.2%, at 4× the cost. Scaling the samples with the mip (256 at mip 1, ×4 per level, capped at 4096): within 1%,
   for 5.5 ms instead of 2.4 ms GPU at startup. The test allows 2.5%.
 - If bias shows up again, cap the lod for grazing samples, or use more samples, before suspecting the shader.
+
+### A-040 · 2026-12-10 · Sun shadow map: one orthographic map, bounds in the frame data, PCF
+- **What:** `ShadowMap` (`kiln/render/shadow.hpp`) owns a D32 2048² map, a comparison sampler and a depth-only
+  pipeline (`shadow.vert`, no fragment shader). `record_shadow_pass()` clears it, draws the scene's draw list from
+  the sun and leaves it readable; the renderer calls it from `draw_shadows()` (before `begin_scene()`, its own
+  `shadow` GPU pass), the self tests call it directly. One map for all frames in flight, like the HDR target:
+  the pass's first barrier waits for the previous frame's fragment reads.
+- **Projection:** one orthographic view of a bounding sphere given by the game, reverse-Z like the main view
+  (depth 1 on the sun's side of the sphere, cleared to 0). The bounds travel in the frame data
+  (`make_frame_data(..., ShadowBounds)`; `FrameData::sun_view_projection` and `shadow.x` = radius, 0 = no
+  shadows) rather than through a `set_shadow_bounds()` call as planned: the matrix depends on the sun, which is
+  frame data already, and tests build frame data directly. Bounds are static in Taw, so the map doesn't shimmer;
+  moving bounds would need texel snapping. No cascades: levels are small (a 9 m radius gives 8.8 mm texels).
+- **Acne vs peter-panning:** rasterizer bias −1 constant, −2 slope (negative pushes stored depth away from the sun
+  in reverse-Z) plus a normal offset of 0.75 texels facing the sun to 1.5 texels at grazing angles. No culling in
+  the shadow pass: meshes are closed, and mirrored models need no second pipeline. The self test checks a receiver
+  at 45° to the sun comes out fully lit.
+- **Filtering:** `sampler2DShadow` with compare GREATER_OR_EQUAL (lit when the surface is at least as near the sun
+  as the stored occluder), bilinear where the format supports it (hardware 2×2 PCF per tap; a warning and point
+  taps otherwise), 4×4 taps one texel apart: edges blur over ~5 texels. Border depth 0: lookups beside the map (outside
+  the bounds' x and y) are lit. The reference is clamped to [0, 1]; a receiver beyond the far side of the bounds
+  compares as depth 0 and is shadowed by any occluder above it, which is right, but casters beyond the near side
+  are lost: every caster and receiver must be inside the bounds (camera.hpp). The shadow pass's first barrier
+  waits for all earlier commands, including the frame-start timestamp, and holds the pass's vertex stages as well
+  as its depth tests, so the `shadow` GPU time covers the whole pass (CodeRabbit, PR #29).
+- **Scope:** only the sun's direct light is shadowed; ambient (IBL) is not (no ambient occlusion yet). The glass
+  marble's lighter, tinted shadow comes with the glass shader (Step 6).
+- **Engine changes:** `GraphicsPipelineDesc` gains depth bias and allows no fragment shader; `SamplerDesc` gains
+  compare and border color; `record_mesh_draws()` takes the shadow map (binding 3 of the lit set).
+- **Cost (780M, 1280×720, Debug, uncapped):** shadow pass 0.12 ms (~62k triangles); scene pass 0.339 → 0.385 ms
+  for the 16 taps.

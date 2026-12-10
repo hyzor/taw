@@ -268,7 +268,10 @@ std::expected<Sampler, std::string> Sampler::create(const GpuContext& gpu, const
         .addressModeU = desc.address,
         .addressModeV = desc.address,
         .addressModeW = desc.address,
+        .compareEnable = desc.compare ? VK_TRUE : VK_FALSE,
+        .compareOp = desc.compare_op,
         .maxLod = VK_LOD_CLAMP_NONE,
+        .borderColor = desc.border,
     };
     if (const VkResult r = vkCreateSampler(sampler.device_, &info, nullptr, &sampler.sampler_); r != VK_SUCCESS) {
         return std::unexpected(vk_error(std::format("Creating sampler '{}'", desc.debug_name), r));
@@ -371,11 +374,15 @@ std::expected<GraphicsPipeline, std::string> GraphicsPipeline::create(const GpuC
         .viewportCount = 1,
         .scissorCount = 1,
     };
+    const bool depth_bias = desc.depth_bias_constant != 0.0f || desc.depth_bias_slope != 0.0f;
     const VkPipelineRasterizationStateCreateInfo rasterization{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
         .polygonMode = VK_POLYGON_MODE_FILL,
         .cullMode = desc.cull_mode,
         .frontFace = desc.front_face,
+        .depthBiasEnable = depth_bias ? VK_TRUE : VK_FALSE,
+        .depthBiasConstantFactor = desc.depth_bias_constant,
+        .depthBiasSlopeFactor = desc.depth_bias_slope,
         .lineWidth = 1.0f,
     };
     const VkPipelineMultisampleStateCreateInfo multisample{
@@ -421,11 +428,13 @@ std::expected<GraphicsPipeline, std::string> GraphicsPipeline::create(const GpuC
 
     // Core in Vulkan 1.3: tells whether the cache supplied the pipeline.
     VkPipelineCreationFeedback feedback{};
+    // Depth-only pipelines have no fragment stage.
+    const auto stage_count = static_cast<std::uint32_t>(desc.fragment != VK_NULL_HANDLE ? stages.size() : 1);
     std::array<VkPipelineCreationFeedback, stages.size()> stage_feedback{};
     const VkPipelineCreationFeedbackCreateInfo feedback_info{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO,
         .pPipelineCreationFeedback = &feedback,
-        .pipelineStageCreationFeedbackCount = static_cast<std::uint32_t>(stage_feedback.size()),
+        .pipelineStageCreationFeedbackCount = stage_count,
         .pPipelineStageCreationFeedbacks = stage_feedback.data(),
     };
     // Dynamic rendering: attachment formats replace a render pass object.
@@ -439,7 +448,7 @@ std::expected<GraphicsPipeline, std::string> GraphicsPipeline::create(const GpuC
     const VkGraphicsPipelineCreateInfo info{
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = &rendering,
-        .stageCount = static_cast<std::uint32_t>(stages.size()),
+        .stageCount = stage_count,
         .pStages = stages.data(),
         .pVertexInputState = &vertex_input,
         .pInputAssemblyState = &input_assembly,

@@ -22,6 +22,7 @@ add_library(kiln STATIC
     src/render/renderer.cpp
     src/render/scene_draws.cpp
     src/render/self_test.cpp
+    src/render/shadow.cpp
     src/render/sky_draw.cpp
     src/render/swapchain.cpp
     src/render/upload.cpp
@@ -70,6 +71,7 @@ kiln_add_shaders(kiln SOURCES
     shaders/fullscreen.vert
     shaders/lit.frag
     shaders/mesh.vert
+    shaders/shadow.vert
     shaders/sky.frag
     shaders/specular.comp
     shaders/tonemap.frag)
