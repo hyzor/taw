@@ -234,6 +234,14 @@ pause; agents comment `@coderabbitai review` after each later fix round so every
 One commit per review round keeps the count low.
 **Why:** chosen by the user over raising the limit, which the `coderabbit config` CLI can't change.
 
+### A-025 · 2026-12-10 · Runtime leak checks in CI on lavapipe
+**Decision:** a `runtime (lavapipe, sanitizers)` CI job runs `tools/verify.sh --debug-only --no-tidy 3` on every PR:
+Debug build with ASan + LSan + UBSan, Mesa's lavapipe (`VK_DRIVER_FILES`) and SDL's offscreen video driver, with
+validation and sync validation on. Logs are uploaded as `runtime-logs` when a check fails. This makes the
+"Linux runtime CI (Track C.3, planned)" in A-022 real.
+**Why:** catches host and GPU leaks, undestroyed Vulkan objects and validation errors on every PR, without a GPU.
+lavapipe isn't the real driver, so GPU-specific bugs and performance still need local runs on hardware.
+
 ---
 
 ## Findings
@@ -346,3 +354,14 @@ Full run: ~8 s on 16 cores. CMake 4's module scanning (on by default for C++20+)
 `compile_commands.json`, breaking clang-tidy on an unbuilt tree; disabled with `CMAKE_CXX_SCAN_FOR_MODULES OFF`.
 CI confirmation (2026-12-10): a throwaway draft PR (#15) with the same planted leak and use-after-move failed the
 `clang-tidy` CI job (run 48469847099) with all four findings above.
+
+### F-015 · 2026-12-10 · Running Kiln headless: SDL offscreen driver + lavapipe
+- SDL 3.4's `offscreen` video driver creates Vulkan surfaces (headless), so the self test and game run need no
+  display server or Xvfb; verified with RADV locally and lavapipe in CI.
+- Arch's `vulkan-swrast` installs the ICD as `/usr/share/vulkan/icd.d/lvp_icd.json` (no `.x86_64` suffix); a wrong
+  `VK_DRIVER_FILES` path makes SDL report "Installed Vulkan doesn't implement the VK_KHR_surface extension".
+- In CI lavapipe reports `llvmpipe (LLVM 23.1.5, 256 bits)`; the job takes ~3 min (1 min of it package install).
+  Validation and ASan/LSan/UBSan report nothing from Mesa, so no suppressions were needed.
+- Planted-leak test (throwaway PR #16, run 48470209450): the job fails (6 checks), with
+  `GPU memory: 1 allocations (4096 bytes) still alive at shutdown` in both runs; as in F-011, VMA's assertion aborts
+  before LSan prints.

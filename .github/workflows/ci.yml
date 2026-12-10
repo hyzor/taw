@@ -139,3 +139,64 @@ jobs:
       - name: clang-tidy
         run: tools/tidy.sh
 
+  # Runtime checks without a GPU or display (PLAN.md Track C.3): Debug build with ASan + LSan + UBSan, run on Mesa's
+  # software Vulkan driver (lavapipe) with SDL's offscreen video driver. tools/verify.sh checks exit codes, sanitizer
+  # reports, the VMA leak check and Vulkan validation output (which also reports undestroyed Vulkan objects).
+  runtime:
+    name: runtime (lavapipe, sanitizers)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: archlinux:latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+      CCACHE_COMPRESS: "true"
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+      CFLAGS: -Xclang -fno-pch-timestamp
+      CXXFLAGS: -Xclang -fno-pch-timestamp
+      SDL_VIDEO_DRIVER: offscreen
+      VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.json
+    steps:
+      - name: Install toolchain, SDL build dependencies, lavapipe and validation layers
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel clang lld cmake ninja ccache git shaderc python \
+            libx11 libxext libxrandr libxcursor libxi libxfixes libxss libxtst libxkbcommon \
+            wayland wayland-protocols libdecor mesa alsa-lib libpulse \
+            vulkan-icd-loader vulkan-swrast vulkan-validation-layers
+          ls /usr/share/vulkan/icd.d/
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # tools/verify.sh builds the debug preset into build/debug; same dependency sources as the build jobs.
+      - name: Restore dependency sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/debug/_deps/*-src
+            build/debug/CMakeFiles/fc-stamp
+            build/debug/CMakeFiles/fc-tmp
+          key: deps-v2-runtime-${{ hashFiles('cmake/KilnDependencies.cmake') }}
+
+      - name: Restore compiler cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-runtime-${{ github.sha }}
+          restore-keys: ccache-runtime-
+
+      # verify.sh keeps its logs (in a mktemp directory under TMPDIR) only when a check fails.
+      - name: Build and run checks
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/verify-logs"
+          TMPDIR="$GITHUB_WORKSPACE/verify-logs" tools/verify.sh --debug-only --no-tidy 3
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runtime-logs
+          path: verify-logs/
+          retention-days: 7
+

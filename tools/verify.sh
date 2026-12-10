@@ -7,13 +7,25 @@
 #     "GPU memory: no leaked allocations" (VMA), and zero Vulkan validation errors or warnings
 #     (validation also reports Vulkan objects that were never destroyed)
 #
-# Usage: tools/verify.sh [seconds to run the game, default 5]
-# Needs a display: the game opens a window.
+# Usage: tools/verify.sh [--debug-only] [--no-tidy] [seconds to run the game, default 5]
+#   --debug-only  skip the Release build and Release self test (CI runs Release elsewhere)
+#   --no-tidy     skip clang-tidy (CI runs it in its own job)
+# Needs a display, or SDL_VIDEO_DRIVER=offscreen (used in CI with Mesa's lavapipe software Vulkan driver).
 
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-run_seconds="${1:-5}"
+run_seconds=5
+presets=(debug release)
+run_tidy=1
+for arg in "$@"; do
+    case "$arg" in
+        --debug-only) presets=(debug) ;;
+        --no-tidy) run_tidy=0 ;;
+        [0-9]*) run_seconds="$arg" ;;
+        *) echo "unknown option: $arg" >&2; exit 2 ;;
+    esac
+done
 logs="$(mktemp -d)"
 failures=0
 # Keep the logs when something failed, so the full diagnostics (sanitizer stack traces, validation messages)
@@ -29,6 +41,8 @@ check_run() {
     shift 2
     "$binary" "$@" >"$log" 2>&1
     local status=$?
+    # Which device the run used (the real GPU locally, lavapipe in CI).
+    grep -m1 -oE "GPU: [^(]+\([^)]*\)" "$log" | sed "s/^/  info $name: /" || true
     [[ $status -eq 0 ]] && pass "$name: exit code 0" || fail "$name: exit code $status (see output below)"
     if grep -qE "ERROR: (AddressSanitizer|LeakSanitizer)|runtime error:" "$log"; then
         fail "$name: sanitizer report"
@@ -50,7 +64,7 @@ check_run() {
 
 # Force the checks on: a build directory configured earlier with them disabled would otherwise keep the cached
 # values, and a build without sanitizers would "pass" the sanitizer check.
-for preset in debug release; do
+for preset in "${presets[@]}"; do
     echo "== Build $preset"
     if cmake --preset "$preset" -DKILN_SANITIZE=ON -DKILN_WARNINGS_AS_ERRORS=ON >"$logs/configure-$preset.log" 2>&1 \
         && cmake --build --preset "$preset" >"$logs/build-$preset.log" 2>&1; then
@@ -61,18 +75,22 @@ for preset in debug release; do
     fi
 done
 
-echo "== Static analysis"
-if tools/tidy.sh >"$logs/tidy.log" 2>&1; then
-    pass "clang-tidy: no findings"
-else
-    fail "clang-tidy findings (full log: $logs/tidy.log)"
-    grep -E "(error|warning): " "$logs/tidy.log" | head -40
+if [[ $run_tidy -eq 1 ]]; then
+    echo "== Static analysis"
+    if tools/tidy.sh >"$logs/tidy.log" 2>&1; then
+        pass "clang-tidy: no findings"
+    else
+        fail "clang-tidy findings (full log: $logs/tidy.log)"
+        grep -E "(error|warning): " "$logs/tidy.log" | head -40
+    fi
 fi
 
 echo "== Run"
 check_run "debug self-test" ./build/debug/taw --self-test
 check_run "debug game (${run_seconds}s)" ./build/debug/taw --run-for "$run_seconds"
-check_run "release self-test" ./build/release/taw --self-test
+if [[ " ${presets[*]} " == *" release "* ]]; then
+    check_run "release self-test" ./build/release/taw --self-test
+fi
 
 echo
 if [[ $failures -eq 0 ]]; then
