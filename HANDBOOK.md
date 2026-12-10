@@ -328,7 +328,8 @@ completion wasn't subscribed at all. The agent then waited silently until the us
 - **One HDR and one depth target for all frames in flight.** The barriers at the start of each frame wait for the
   previous frame's tonemap reads and scene writes on the queue, so frames don't overlap on the GPU in these
   targets. At 0.3 ms of GPU per frame that costs nothing measurable; per-slot targets later only if profiling
-  shows a stall. Targets are recreated with the swapchain (after the existing `vkDeviceWaitIdle`).
+  shows a stall. Targets are recreated with the swapchain (after the existing `vkDeviceWaitIdle`); the old pair is
+  released before allocating the new one, so a resize never needs memory for both (CodeRabbit, PR #22).
 - **Push descriptors** (`VK_KHR_push_descriptor`, now a device requirement): the tonemap pass pushes one
   SAMPLED_IMAGE descriptor per frame; the shader uses `texelFetch` (`GL_EXT_samplerless_texture_functions`), so
   there's no sampler object: source and destination have the same size. New `DescriptorSetLayout::create_push`
@@ -336,8 +337,8 @@ completion wasn't subscribed at all. The agent then waited silently until the us
 - **AgX** (base look) in `tonemap.frag`: Troy Sobotka's design with the polynomial fit and matrices of Benjamin
   Wrensch's minimal implementation (iolite-engine.com blog), followed by `pow(2.2)` because the sRGB swapchain
   re-encodes. A push-constant exposure multiplies the input. The self test runs the real pipeline offscreen
-  on 0 / 0.18 / 1 / 16 and matches a CPU copy of the same math (0, 128, 202, 254), so shader regressions show up
-  in CI (lavapipe). ACES stays a possible comparison option; not implemented.
+  on 0 / 0.18 / 1 / 16 and matches a CPU copy of the same math (0, 128, 202, 254), at exposure 1 and 0.5 (which
+  must change the output), so shader and push-constant regressions show up in CI (lavapipe). ACES stays a possible comparison option; not implemented.
 - **Timings:** three timestamps per frame (start, after scene, after tonemap) → `GpuFrameTimes{total, passes}`;
   `FrameStats` logs `gpu avg X ms (scene a, tonemap b ms)`, formatting into a fixed buffer (no allocation).
 

@@ -346,6 +346,80 @@ int to_srgb8(float linear)
     return static_cast<int>(std::lround(encoded * 255.0f));
 }
 
+// Records one tonemap draw from `input` (SHADER_READ_ONLY) into `output` (any prior contents discarded), then copies
+// `output` into `dst` for readback. Mirrors Renderer::record_tonemap with an offscreen target.
+void record_tonemap_test(VkCommandBuffer cmd, VkBuffer dst, const GraphicsPipeline& pipeline, const Image& input,
+                         const Image& output, float exposure)
+{
+    const VkExtent2D extent = output.extent();
+    // Layout transitions of the output image only; the input was left in SHADER_READ_ONLY by its upload.
+    const auto barrier = [&](VkImageLayout from, VkImageLayout to, VkPipelineStageFlags2 src_stage,
+                             VkAccessFlags2 src_access, VkPipelineStageFlags2 dst_stage, VkAccessFlags2 dst_access) {
+        const VkImageMemoryBarrier2 image_barrier{
+            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+            .srcStageMask = src_stage,
+            .srcAccessMask = src_access,
+            .dstStageMask = dst_stage,
+            .dstAccessMask = dst_access,
+            .oldLayout = from,
+            .newLayout = to,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image = output.handle(),
+            .subresourceRange = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .levelCount = 1, .layerCount = 1},
+        };
+        const VkDependencyInfo dependency{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                                          .imageMemoryBarrierCount = 1,
+                                          .pImageMemoryBarriers = &image_barrier};
+        vkCmdPipelineBarrier2(cmd, &dependency);
+    };
+    barrier(VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE,
+            VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+    // Dynamic rendering into the 8-bit sRGB target; the fullscreen triangle covers it, so no clear.
+    const VkRenderingAttachmentInfo attachment{.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                                               .imageView = output.view(),
+                                               .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                               .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+                                               .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
+    const VkRenderingInfo rendering{.sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+                                    .renderArea = {.extent = extent},
+                                    .layerCount = 1,
+                                    .colorAttachmentCount = 1,
+                                    .pColorAttachments = &attachment};
+    vkCmdBeginRendering(cmd, &rendering);
+    const VkViewport viewport{.width = static_cast<float>(extent.width),
+                              .height = static_cast<float>(extent.height),
+                              .maxDepth = 1.0f};
+    const VkRect2D scissor{.extent = extent};
+    vkCmdSetViewport(cmd, 0, 1, &viewport);
+    vkCmdSetScissor(cmd, 0, 1, &scissor);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.handle());
+    const VkDescriptorImageInfo input_info{.imageView = input.view(),
+                                           .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    const VkWriteDescriptorSet write{.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                     .dstBinding = 0,
+                                     .descriptorCount = 1,
+                                     .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                                     .pImageInfo = &input_info};
+    vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 0, 1, &write);
+    vkCmdPushConstants(cmd, pipeline.layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                       sizeof(exposure), &exposure);
+    vkCmdDraw(cmd, 3, 1, 0, 0);
+    vkCmdEndRendering(cmd);
+
+    // Rendered texels → copy source for the readback buffer (read_back() adds the host barrier).
+    barrier(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    const VkBufferImageCopy region{
+        .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
+        .imageExtent = {.width = extent.width, .height = extent.height, .depth = 1},
+    };
+    vkCmdCopyImageToBuffer(cmd, output.handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, 1, &region);
+}
+
 // Tonemaps known HDR values with the real tonemap pipeline into an offscreen sRGB image and compares the result
 // with the CPU reference: checks the shader, the push descriptor, the exposure push constant and sRGB output.
 void test_tonemap(const GpuContext& gpu, Checker& c)
@@ -353,7 +427,6 @@ void test_tonemap(const GpuContext& gpu, Checker& c)
     log::info("Self test: tonemapping");
 
     constexpr std::array kInputs{0.0f, 0.18f, 1.0f, 16.0f}; // black, middle grey, 1.0, far above 1
-    constexpr float kExposure = 1.0f;
     constexpr VkExtent2D kExtent{.width = kInputs.size(), .height = 1};
     constexpr VkFormat kOutputFormat = VK_FORMAT_R8G8B8A8_SRGB;
 
@@ -405,89 +478,44 @@ void test_tonemap(const GpuContext& gpu, Checker& c)
         return;
     }
 
-    const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
-        const auto barrier = [&](VkImageLayout from, VkImageLayout to, VkPipelineStageFlags2 src_stage,
-                                 VkAccessFlags2 src_access, VkPipelineStageFlags2 dst_stage, VkAccessFlags2 dst_access) {
-            const VkImageMemoryBarrier2 image_barrier{
-                .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-                .srcStageMask = src_stage,
-                .srcAccessMask = src_access,
-                .dstStageMask = dst_stage,
-                .dstAccessMask = dst_access,
-                .oldLayout = from,
-                .newLayout = to,
-                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .image = output->handle(),
-                .subresourceRange = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .levelCount = 1, .layerCount = 1},
-            };
-            const VkDependencyInfo dependency{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-                                              .imageMemoryBarrierCount = 1,
-                                              .pImageMemoryBarriers = &image_barrier};
-            vkCmdPipelineBarrier2(cmd, &dependency);
+    // Exposure 1 is the baseline; 0.5 must give different, still matching results, proving exposure is applied.
+    std::array<int, kInputs.size()> baseline{};
+    for (const float exposure : {1.0f, 0.5f}) {
+        const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
+            record_tonemap_test(cmd, dst, *pipeline, *input, *output, exposure);
         };
-        barrier(VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE,
-                VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+        const std::vector<std::byte> result = read_back(gpu, c, kInputs.size() * 4, record);
+        if (result.size() != kInputs.size() * 4) {
+            return;
+        }
 
-        const VkRenderingAttachmentInfo attachment{.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-                                                   .imageView = output->view(),
-                                                   .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                                                   .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-                                                   .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
-        const VkRenderingInfo rendering{.sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
-                                        .renderArea = {.extent = kExtent},
-                                        .layerCount = 1,
-                                        .colorAttachmentCount = 1,
-                                        .pColorAttachments = &attachment};
-        vkCmdBeginRendering(cmd, &rendering);
-        const VkViewport viewport{.width = static_cast<float>(kExtent.width),
-                                  .height = static_cast<float>(kExtent.height),
-                                  .maxDepth = 1.0f};
-        const VkRect2D scissor{.extent = kExtent};
-        vkCmdSetViewport(cmd, 0, 1, &viewport);
-        vkCmdSetScissor(cmd, 0, 1, &scissor);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->handle());
-        const VkDescriptorImageInfo input_info{.imageView = input->view(),
-                                               .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        const VkWriteDescriptorSet write{.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                                         .dstBinding = 0,
-                                         .descriptorCount = 1,
-                                         .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-                                         .pImageInfo = &input_info};
-        vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->layout(), 0, 1, &write);
-        vkCmdPushConstants(cmd, pipeline->layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                           sizeof(kExposure), &kExposure);
-        vkCmdDraw(cmd, 3, 1, 0, 0);
-        vkCmdEndRendering(cmd);
-
-        barrier(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
-        const VkBufferImageCopy region{
-            .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
-            .imageExtent = {.width = kExtent.width, .height = kExtent.height, .depth = 1},
-        };
-        vkCmdCopyImageToBuffer(cmd, output->handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, 1, &region);
-    };
-    const std::vector<std::byte> result = read_back(gpu, c, kInputs.size() * 4, record);
-    if (result.size() != kInputs.size() * 4) {
-        return;
+        // Red channel only: inputs are grey, so all channels agree. A few levels of slack for GPU float precision.
+        bool matches = true;
+        bool differs_from_baseline = false;
+        int previous = -1;
+        bool increasing = true;
+        for (std::size_t i = 0; i < kInputs.size(); ++i) {
+            const int expected = to_srgb8(agx_reference(glm::vec3{kInputs[i] * exposure}).r);
+            const int actual = std::to_integer<int>(result[i * 4]);
+            log::info("         HDR {:6.2f} x {:.1f} -> sRGB {:3} (reference {:3})", kInputs[i], exposure, actual,
+                      expected);
+            matches = matches && std::abs(actual - expected) <= 2;
+            increasing = increasing && actual > previous;
+            previous = actual;
+            if (exposure == 1.0f) {
+                baseline[i] = actual;
+            } else {
+                differs_from_baseline = differs_from_baseline || actual != baseline[i];
+            }
+        }
+        c.check(matches, exposure == 1.0f ? "tonemap matches the CPU AgX reference at exposure 1 (within 2/255)"
+                                          : "tonemap matches the CPU AgX reference at exposure 0.5 (within 2/255)");
+        if (exposure == 1.0f) {
+            c.check(increasing && previous < 255, "tonemap is monotonic and compresses 16.0 below white");
+        } else {
+            c.check(differs_from_baseline, "exposure 0.5 changes the output (the push constant is applied)");
+        }
     }
-
-    bool matches = true;
-    int previous = -1;
-    bool increasing = true;
-    for (std::size_t i = 0; i < kInputs.size(); ++i) {
-        const int expected = to_srgb8(agx_reference(glm::vec3{kInputs[i] * kExposure}).r);
-        const int actual = std::to_integer<int>(result[i * 4]);
-        log::info("         HDR {:6.2f} -> sRGB {:3} (reference {:3})", kInputs[i], actual, expected);
-        matches = matches && std::abs(actual - expected) <= 2;
-        increasing = increasing && actual > previous;
-        previous = actual;
-    }
-    c.check(matches, "tonemap output matches the CPU AgX reference (within 2/255)");
-    c.check(increasing && previous < 255, "tonemap is monotonic and compresses 16.0 below white");
 }
 
 } // namespace

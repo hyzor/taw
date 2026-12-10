@@ -210,6 +210,11 @@ std::expected<void, std::string> Renderer::create_pipelines()
 
 std::expected<void, std::string> Renderer::create_targets()
 {
+    // Old targets (wrong size after a resize) are released first, so the new pair doesn't need memory for both.
+    // The GPU is idle here: startup, or recreate_swapchain() after vkDeviceWaitIdle. On failure the targets stay
+    // empty and the swapchain stays dirty, so no frame is rendered until a retry succeeds.
+    hdr_ = {};
+    depth_ = {};
     const VkExtent2D extent = swapchain_.extent();
     auto hdr = Image::create(gpu_, {.format = kHdrFormat,
                                     .extent = extent,
@@ -226,7 +231,6 @@ std::expected<void, std::string> Renderer::create_targets()
     if (!depth) {
         return std::unexpected(std::move(depth.error()));
     }
-    // Only replace the targets once both exist: the old ones stay valid if creation fails.
     hdr_ = std::move(*hdr);
     depth_ = std::move(*depth);
     log::debug("Render targets: {}x{} HDR RGBA16F + D32", extent.width, extent.height);
@@ -395,7 +399,8 @@ std::optional<Frame> Renderer::begin_frame()
         Transition{.image = hdr_.handle(),
                    .from = VK_IMAGE_LAYOUT_UNDEFINED,
                    .to = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                   .src_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                   .src_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                    .src_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                    .dst_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                    .dst_access = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT},

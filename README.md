@@ -51,7 +51,8 @@ Third-party libraries are fetched and pinned by CMake at configure time.
 **Requirements**
 - A C++23 compiler (clang 23 or GCC 16 recommended)
 - CMake 4.x and Ninja
-- Vulkan 1.3 capable GPU and driver
+- Vulkan 1.3 capable GPU and driver with `VK_KHR_push_descriptor` (core in 1.4; offered by current AMD, NVIDIA,
+  Intel and Mesa drivers, including lavapipe)
 - `glslc` (shaderc)
 - Vulkan validation layers (for Debug builds)
 
