@@ -68,7 +68,7 @@ void test_gpu_memory(const GpuContext& gpu, Checker& c)
         for (std::size_t i = 0; i < pattern.size(); ++i) {
             pattern[i] = static_cast<std::byte>(i);
         }
-        b->write(pattern, 128);
+        c.check(b->write(pattern, 128) == VK_SUCCESS, "upload buffer write (with flush) succeeds");
         c.check(std::ranges::equal(b->mapped().subspan(128, pattern.size()), pattern), "upload buffer write lands");
     }
 
@@ -87,6 +87,7 @@ void test_gpu_memory(const GpuContext& gpu, Checker& c)
                                          .debug_name = "self-test readback"});
     if (Buffer* b = c.expect(readback, "readback buffer (4 KiB) created")) {
         c.check(!b->mapped().empty(), "readback buffer is mapped");
+        c.check(b->invalidate() == VK_SUCCESS, "readback buffer invalidate succeeds");
     }
 
     auto color = Image::create(gpu, {.format = VK_FORMAT_R16G16B16A16_SFLOAT,

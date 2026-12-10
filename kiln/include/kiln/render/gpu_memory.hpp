@@ -52,10 +52,11 @@ public:
     // GPU address for buffers created with VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT; 0 otherwise.
     [[nodiscard]] VkDeviceAddress device_address() const noexcept { return address_; }
 
-    // Copies into the mapped memory and flushes it (a no-op on coherent memory).
-    void write(std::span<const std::byte> data, VkDeviceSize offset = 0) noexcept;
+    // Copies into the mapped memory and flushes it (a no-op on coherent memory). Writing outside the buffer or
+    // into an unmapped buffer is a programmer error (asserts; returns VK_ERROR_UNKNOWN without writing).
+    [[nodiscard]] VkResult write(std::span<const std::byte> data, VkDeviceSize offset = 0) noexcept;
     // Makes GPU writes visible before reading mapped memory (a no-op on coherent memory).
-    void invalidate() noexcept;
+    [[nodiscard]] VkResult invalidate() noexcept;
 
 private:
     void destroy() noexcept;

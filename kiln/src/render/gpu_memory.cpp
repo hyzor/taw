@@ -1,5 +1,6 @@
 #include "kiln/render/gpu_memory.hpp"
 
+#include "kiln/core/assert.hpp"
 #include "kiln/render/gpu_context.hpp"
 #include "vma.hpp"
 
@@ -109,20 +110,24 @@ void Buffer::destroy() noexcept
     }
 }
 
-void Buffer::write(std::span<const std::byte> data, VkDeviceSize offset) noexcept
+VkResult Buffer::write(std::span<const std::byte> data, VkDeviceSize offset) noexcept
 {
-    if (mapped_.empty() || offset + data.size() > mapped_.size()) {
-        return;
+    // Overflow-safe bounds check: never compute offset + size, which can wrap around.
+    const bool in_bounds = !mapped_.empty() && offset <= mapped_.size() && data.size() <= mapped_.size() - offset;
+    KILN_ASSERT(in_bounds, "Buffer::write outside the mapped range");
+    if (!in_bounds) {
+        return VK_ERROR_UNKNOWN;
     }
     std::memcpy(mapped_.data() + offset, data.data(), data.size());
-    vmaFlushAllocation(allocator_, allocation_, offset, data.size());
+    return vmaFlushAllocation(allocator_, allocation_, offset, data.size());
 }
 
-void Buffer::invalidate() noexcept
+VkResult Buffer::invalidate() noexcept
 {
-    if (!mapped_.empty()) {
-        vmaInvalidateAllocation(allocator_, allocation_, 0, VK_WHOLE_SIZE);
+    if (mapped_.empty()) {
+        return VK_SUCCESS;
     }
+    return vmaInvalidateAllocation(allocator_, allocation_, 0, VK_WHOLE_SIZE);
 }
 
 // --- Image -------------------------------------------------------------------------------------------------

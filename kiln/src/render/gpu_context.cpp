@@ -225,7 +225,10 @@ void GpuContext::set_debug_name(VkObjectType type, std::uint64_t handle, std::st
         .objectHandle = handle,
         .pObjectName = text.c_str(),
     };
-    vkSetDebugUtilsObjectNameEXT(device_, &info);
+    // Naming is a debugging aid: report a failure, but never fail resource creation over it.
+    if (const VkResult r = vkSetDebugUtilsObjectNameEXT(device_, &info); r != VK_SUCCESS) {
+        log::warn("{}", vk_error(std::format("Naming Vulkan object '{}'", name), r));
+    }
 }
 
 void GpuContext::log_memory_usage() const
