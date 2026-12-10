@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Track C.2: static analysis (clang-tidy, CodeQL); then Track X, then Step 4.2: Upload path.
+**Current step:** Track C.3: runtime leak checks in CI (software Vulkan); then C.4 (CodeQL hardening, required checks), Track X, Step 4.2: Upload path.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -296,7 +296,7 @@ Concurrency group per PR cancels outdated runs.
 - **Done when:** a PR shows green `build (clang debug)`, `build (clang release)` and `build (gcc release)`
   checks; a deliberately introduced warning turns them red; warm-cache builds finish in a few minutes.
 
-#### C.2 Static analysis: clang-tidy and CodeQL · 🚧 in progress
+#### C.2 Static analysis: clang-tidy and CodeQL · ✅ done (2026-12-10)
 - **`.clang-tidy`** at the repo root, used locally and in CI: `clang-analyzer-*` (Clang Static Analyzer: leaks,
   use-after-free, use-after-move, null dereference, uninitialized values), `bugprone-*`, `concurrency-*`,
   `misc-*`, `modernize-*`, `performance-*`, selected `cppcoreguidelines-*` (owning memory, special member
@@ -328,6 +328,17 @@ Concurrency group per PR cancels outdated runs.
 - **Done when:** the job is green; the planted-leak test from F-011 turns it red in CI.
 
 #### C.4 Branch protection · ⏳ planned
+- **Prerequisite: harden the CodeQL workflow** before its results can gate merges. Today one job runs the PR's own
+  build (CMake configure, compilers, any build-time code) with a token that has `security-events: write`, so build
+  code in a PR could upload or overwrite code-scanning results (raised by CodeRabbit on PR #11). Split it:
+  - `codeql-build` (`contents: read` only): builds dependencies, creates the CodeQL database while building Kiln
+    and Taw (`codeql database create` with the CodeQL CLI from the pinned bundle), and uploads the database as a
+    short-lived artifact.
+  - `codeql-analyze` (`security-events: write`, needs `codeql-build`): runs no repository code. It downloads the
+    database, runs `codeql database analyze` with the `security-and-quality` suite, and uploads the SARIF with
+    `github/codeql-action/upload-sarif` (pinned).
+  - **Done when:** both jobs are green on a PR, the build job's token has no write scopes (check the job's
+    "GITHUB_TOKEN Permissions" log section), and results still appear in code scanning.
 - Ask the user to make the CI checks required on `main` (GitHub settings; the user does this, agents don't change
   repository settings).
 - Update AGENTS.md (CI must be green before asking for a merge) and README (CI badge).

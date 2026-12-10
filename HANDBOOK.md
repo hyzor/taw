@@ -344,3 +344,5 @@ diffs. Planted bugs: a leak is reported by `clang-analyzer-cplusplus.NewDeleteLe
 `cppcoreguidelines-owning-memory`, a use-after-move by `bugprone-use-after-move` and `clang-analyzer-cplusplus.Move`.
 Full run: ~8 s on 16 cores. CMake 4's module scanning (on by default for C++20+) put `.modmap` response files into
 `compile_commands.json`, breaking clang-tidy on an unbuilt tree; disabled with `CMAKE_CXX_SCAN_FOR_MODULES OFF`.
+CI confirmation (2026-12-10): a throwaway draft PR (#15) with the same planted leak and use-after-move failed the
+`clang-tidy` CI job (run 48469847099) with all four findings above.
