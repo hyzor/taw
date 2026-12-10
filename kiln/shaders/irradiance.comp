@@ -1,0 +1,40 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+// Diffuse image-based lighting (HANDBOOK A-039): the environment's irradiance divided by pi, per direction, so a
+// Lambert surface's ambient light is albedo * texel and a uniform environment of radiance L gives exactly L (the
+// white furnace test). Monte Carlo with cosine-weighted samples, each read from the environment mip that matches its
+// solid angle (filtered importance sampling), so few samples give a smooth result. Runs once at startup.
+
+#include "cube.glsl"
+#include "ibl_sampling.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, rgba16f) uniform writeonly image2DArray irradiance_cube;
+layout(set = 0, binding = 1) uniform samplerCube environment_cube;
+
+const uint kSamples = 1024;
+
+void main()
+{
+    const ivec2 size = imageSize(irradiance_cube).xy;
+    const ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(texel, size))) {
+        return;
+    }
+    const uint face = gl_GlobalInvocationID.z;
+    const vec2 st = (vec2(texel) + 0.5) / vec2(size) * 2.0 - 1.0;
+    const vec3 n = normalize(cube_direction(face, st));
+    const mat3 frame = tangent_frame(n);
+    const float environment_size = float(textureSize(environment_cube, 0).x);
+
+    // With pdf = cos / pi, the estimator of E / pi = (1 / pi) * integral of L cos is just the mean of L.
+    vec3 sum = vec3(0.0);
+    for (uint i = 0; i < kSamples; ++i) {
+        const vec3 local = sample_cosine(hammersley(i, kSamples));
+        const float lod = sample_lod(local.z / kIblPi, kSamples, environment_size, 0.0);
+        sum += textureLod(environment_cube, frame * local, lod).rgb;
+    }
+    imageStore(irradiance_cube, ivec3(texel, int(face)), vec4(sum / float(kSamples), 1.0));
+}

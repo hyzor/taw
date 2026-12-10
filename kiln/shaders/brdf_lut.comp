@@ -1,0 +1,44 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+// The second half of the split-sum approximation (Karis 2013; HANDBOOK A-039): the specular BRDF integrated over
+// the hemisphere under uniform white light, as scale A and bias B on f0 (integral = f0 * A + B), per n·v (x, texel
+// centres) and perceptual roughness (y). Uses brdf.glsl's GGX and height-correlated Smith visibility, so it matches
+// the direct lighting's BRDF. RGBA16F (A, B, 0, 1): rg16f storage would need an optional feature. Mirrored on the
+// CPU by the self tests (brdf_lut_reference() in self_test.cpp). Runs once at startup.
+
+#include "brdf.glsl"
+#include "ibl_sampling.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D brdf_lut;
+
+const uint kSamples = 1024;
+
+void main()
+{
+    const ivec2 size = imageSize(brdf_lut);
+    const ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(texel, size))) {
+        return;
+    }
+    const vec2 uv = (vec2(texel) + 0.5) / vec2(size);
+    const float n_dot_v = uv.x;
+    const float alpha = uv.y * uv.y;
+    const vec3 v = vec3(sqrt(1.0 - n_dot_v * n_dot_v), 0.0, n_dot_v); // n = +Z
+
+    // GGX-sampled half vectors: f(l) (n·l) / pdf(l) = V * F * 4 (n·l) (v·h) / (n·h), F split into (1 - Fc) and Fc.
+    vec2 ab = vec2(0.0);
+    for (uint i = 0; i < kSamples; ++i) {
+        const vec3 h = sample_ggx(hammersley(i, kSamples), alpha);
+        const float v_dot_h = dot(v, h);
+        const vec3 l = 2.0 * v_dot_h * h - v;
+        if (l.z > 0.0 && h.z > 0.0 && v_dot_h > 0.0) {
+            const float weight = v_smith_ggx_correlated(n_dot_v, l.z, alpha) * 4.0 * l.z * v_dot_h / h.z;
+            const float fc = pow(1.0 - v_dot_h, 5.0);
+            ab += vec2(1.0 - fc, fc) * weight;
+        }
+    }
+    imageStore(brdf_lut, texel, vec4(ab / float(kSamples), 0.0, 1.0));
+}

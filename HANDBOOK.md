@@ -674,3 +674,44 @@ than ~15 minutes.
   log of the worst pixels pointed at y = −0.249. Rule of thumb kept anyway: panel edges should span several cube
   texels, or they alias in the skybox.
 
+### A-039 · 2026-12-10 · Image-based lighting: irradiance, prefiltered specular, BRDF LUT
+- **What:** ambient light in `lit.frag` comes from three maps derived from the environment cube (A-038), all owned
+  by `Environment` and generated in its startup submission after the environment's mips: an irradiance cube
+  (`irradiance.comp`, 32², stores E/π so a Lambert surface reflects albedo × texel and a uniform radiance L gives
+  exactly L), a GGX-prefiltered specular cube (`specular.comp`, 128², 6 mips, mip m = perceptual roughness
+  m / 5, n = v = r assumed, weighted by n·l; roughness 0 is the environment read at the matching mip) and the
+  split-sum BRDF LUT (`brdf_lut.comp`, 128², (A, B) per n·v and roughness, with brdf.glsl's GGX and
+  height-correlated Smith, so the ambient specular matches the direct BRDF). Sizes and the specular mip count are
+  `EnvironmentDesc` fields; `uniform_radiance` replaces the procedural environment (white furnace tests).
+- **Sampling:** Hammersley sequences (cosine-weighted for irradiance, 1024 samples; GGX for the LUT, 1024, and for
+  specular 256 at mip 1, ×4 per mip down to 4096, so every mip costs about the same) with filtered importance
+  sampling (Křivánek & Colbert 2008): each sample reads the environment mip matching its solid angle, so few
+  samples give smooth maps. No mip bias (the usual +1 biases the result, F-022). The helpers live in `ibl_sampling.glsl`, mirrored on the CPU by the self tests.
+- **Shading:** diffuse irradiance plus split-sum specular (prefiltered radiance × (f0 A + B)) with
+  multiple-scattering energy compensation (Fdez-Agüera 2019): single-scattering GGX loses the energy of light that
+  bounces between microfacets (1 − A − B, large on rough surfaces); the compensation adds it back tinted by the
+  average Fresnel, for a few ALU ops. Diffuse gets
+  what neither specular term reflects. No specular occlusion or horizon fading yet: objects don't occlude the
+  environment (shadows in 5.4 cover the sun only), so a smooth sphere on the floor reflects the environment's
+  ground under it rather than the floor.
+- **Binding:** the lit pipelines get a push-descriptor set (irradiance, specular, LUT; one sampler for all), pushed
+  once per `record_mesh_draws()` call, which now takes the `Environment`. Normal and mirrored pipelines share the
+  set layout, so the set stays bound across pipeline switches.
+- **Format:** the LUT is RGBA16F (A, B, 0, 1), not RG16F: `rg16f` storage images need the optional
+  `shaderStorageImageExtendedFormats` feature. 128 KiB, negligible.
+- **Cost:** generation 5.5 ms GPU on the 780M (Release and Debug alike), once at startup (not broken down per
+  pass); 2.4 ms with 256 specular samples everywhere, which biased the rough mips (F-022). Per
+  pixel: three texture fetches; scene pass 0.298 → 0.339 ms at 1280×720 (Debug, uncapped).
+
+### F-022 · 2026-12-10 · Filtered importance sampling blurs the horizon into the ground's irradiance
+- With the +1 mip bias and 512 samples, the irradiance of the ground-facing (−Y) direction came out 12% too blue
+  against a fine CPU integration of the analytic environment: grazing samples (low pdf) read very coarse mips,
+  and a cube's box-filtered coarse mips average across the horizon (a whole face's sky and ground), so sky leaks
+  into the ground. Dropping the bias for irradiance (it guards the specular against aliasing; the cosine lobe is
+  smooth) and doubling the samples to 1024 brought it to 2.2% (≤ 1% on the other faces); the test allows 3.5%.
+- The specular cube had the same problem, worse: with the +1 bias and 256 samples, the roughest mip was 37% off
+  on the ground-facing face (3–8% on the others) against a CPU evaluation of the same estimator on the analytic
+  environment (CodeRabbit asked for a check of the rough mips, PR #28). No bias: 15%; no bias and 1024 samples:
+  4.2%, at 4× the cost. Scaling the samples with the mip (256 at mip 1, ×4 per level, capped at 4096): within 1%,
+  for 5.5 ms instead of 2.4 ms GPU at startup. The test allows 2.5%.
+- If bias shows up again, cap the lod for grazing samples, or use more samples, before suspecting the shader.
