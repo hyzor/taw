@@ -118,7 +118,11 @@ VkResult Buffer::write(std::span<const std::byte> data, VkDeviceSize offset) noe
     if (!in_bounds) {
         return VK_ERROR_UNKNOWN;
     }
-    std::memcpy(mapped_.data() + offset, data.data(), data.size());
+    if (data.empty()) {
+        return VK_SUCCESS; // nothing to copy or flush; data.data() may be null
+    }
+    // memmove: the source may be a span of this buffer's own mapped memory (overlap is allowed).
+    std::memmove(mapped_.data() + offset, data.data(), data.size());
     return vmaFlushAllocation(allocator_, allocation_, offset, data.size());
 }
 

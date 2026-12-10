@@ -54,6 +54,7 @@ public:
 
     // Copies into the mapped memory and flushes it (a no-op on coherent memory). Writing outside the buffer or
     // into an unmapped buffer is a programmer error (asserts; returns VK_ERROR_UNKNOWN without writing).
+    // An empty write is a no-op; the source may overlap this buffer's mapped memory.
     [[nodiscard]] VkResult write(std::span<const std::byte> data, VkDeviceSize offset = 0) noexcept;
     // Makes GPU writes visible before reading mapped memory (a no-op on coherent memory).
     [[nodiscard]] VkResult invalidate() noexcept;

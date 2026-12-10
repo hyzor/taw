@@ -70,6 +70,11 @@ void test_gpu_memory(const GpuContext& gpu, Checker& c)
         }
         c.check(b->write(pattern, 128) == VK_SUCCESS, "upload buffer write (with flush) succeeds");
         c.check(std::ranges::equal(b->mapped().subspan(128, pattern.size()), pattern), "upload buffer write lands");
+        c.check(b->write({}, 0) == VK_SUCCESS, "empty write is a no-op");
+        const std::span<const std::byte> own = b->mapped().subspan(128, pattern.size());
+        c.check(b->write(own, 192) == VK_SUCCESS &&
+                    std::ranges::equal(b->mapped().subspan(192, pattern.size()), pattern),
+                "overlapping write from the buffer's own memory");
     }
 
     auto dynamic = Buffer::create(gpu, {.size = 4096,
