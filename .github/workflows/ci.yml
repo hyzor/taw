@@ -111,9 +111,13 @@ jobs:
     env:
       KILN_TIDY_BUILD_DIR: build/ci
     steps:
-      - name: Install toolchain
+      # SDL's configure requires X11 or Wayland development files, so this matches the build jobs' packages.
+      - name: Install toolchain and SDL build dependencies
         run: |
-          pacman -Syu --noconfirm --needed clang lld cmake ninja git shaderc python
+          pacman -Syu --noconfirm --needed \
+            base-devel clang lld cmake ninja git shaderc python \
+            libx11 libxext libxrandr libxcursor libxi libxfixes libxss libxtst libxkbcommon \
+            wayland wayland-protocols libdecor mesa alsa-lib libpulse
           clang-tidy --version | head -2
 
       - name: Check out
