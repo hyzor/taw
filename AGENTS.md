@@ -59,7 +59,8 @@ At the start of a session, read `PLAN.md` (current step and status) and skim the
      then wait for it as above.
    - **Stuck CodeRabbit check:** if GitHub times out while CodeRabbit posts its review, the `CodeRabbit` check stays
      "in progress" forever and no event fires. CodeRabbit then leaves a PR comment "Review comment publication is
-     unconfirmed" with the findings. When `CodeRabbit` is the last pending check for more than ~15 minutes, look for
+     unconfirmed" with the findings. So once `CodeRabbit` is the last pending check, restart the listener with
+     `--timeout 15m` instead of 45m; when that times out (exit status 8) with `CodeRabbit` still pending, look for
      that comment (`... --jq '.[].body' | grep -q "publication is unconfirmed"`), handle the findings it lists,
      and request a new review with `@coderabbitai review` (HANDBOOK F-020). Never leave fix commits unreviewed. To keep the commit count down, push one commit
      per review round.
