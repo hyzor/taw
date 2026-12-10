@@ -7,6 +7,10 @@ add_library(kiln STATIC
     src/platform/keyboard.cpp
     src/platform/platform.cpp
     src/platform/window.cpp
+    src/render/gpu_context.cpp
+    src/render/renderer.cpp
+    src/render/swapchain.cpp
+    src/render/vulkan.cpp
     src/scene/scene.cpp)
 add_library(kiln::kiln ALIAS kiln)
 
@@ -16,18 +20,22 @@ target_include_directories(kiln
     PUBLIC  include
     PRIVATE src ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
-target_link_libraries(kiln PUBLIC
-    SDL3::SDL3
-    Vulkan::Headers
-    volk::volk
-    GPUOpen::VulkanMemoryAllocator
-    glm::glm
-    Jolt
-    $<$<BOOL:${KILN_PROFILE}>:Tracy::TracyClient>)
+target_link_libraries(kiln
+    PUBLIC
+        SDL3::SDL3
+        Vulkan::Headers
+        volk::volk
+        GPUOpen::VulkanMemoryAllocator
+        glm::glm
+        Jolt
+        $<$<BOOL:${KILN_PROFILE}>:Tracy::TracyClient>
+    PRIVATE
+        vk-bootstrap::vk-bootstrap)
 
 target_compile_definitions(kiln PUBLIC
     GLM_FORCE_DEPTH_ZERO_TO_ONE
     GLM_FORCE_RADIANS
+    VK_NO_PROTOTYPES
     $<$<BOOL:${KILN_PROFILE}>:KILN_PROFILE>)
 
 kiln_configure_target(kiln)

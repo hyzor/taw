@@ -58,7 +58,11 @@ function(kiln_configure_target target)
             -Wshadow -Wconversion -Wsign-conversion
             -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual
             -Wcast-align -Wnull-dereference -Wdouble-promotion
-            -Wimplicit-fallthrough -Wformat=2)
+            -Wimplicit-fallthrough -Wformat=2
+            # Partial designated initializers (zeroing the rest) are the idiomatic way to fill Vulkan structs.
+            # See HANDBOOK F-008.
+            -Wno-missing-field-initializers
+            $<$<CXX_COMPILER_ID:Clang>:-Wno-missing-designated-field-initializers>)
         if(KILN_WARNINGS_AS_ERRORS)
             target_compile_options(${target} PRIVATE -Werror)
         endif()

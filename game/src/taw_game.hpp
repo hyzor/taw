@@ -4,6 +4,7 @@
 
 #include <kiln/core/action_map.hpp>
 #include <kiln/core/game_loop.hpp>
+#include <kiln/render/renderer.hpp>
 #include <kiln/scene/scene.hpp>
 
 #include <glm/vec3.hpp>
@@ -22,12 +23,13 @@ enum class Action {
 
 class TawGame {
 public:
-    TawGame();
+    explicit TawGame(kiln::Renderer& renderer);
 
     void tick(const kiln::TickContext& ctx);
     void render(const kiln::FrameContext& ctx);
 
 private:
+    kiln::Renderer& renderer_;
     kiln::ActionMap<Action> actions_;
     kiln::Scene scene_;
     kiln::Entity marble_;

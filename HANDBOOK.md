@@ -140,6 +140,40 @@ still moves for one tick. Profile builds default to debug-level logging so frame
 (`--max-fps 1` gave 24 ticks/s) and bunched input sampling before each frame; short taps were lost.
 Verified: `--max-fps 1` now holds 240 ticks/s at 2 fps.
 
+### A-016 · 2026-12-10 · vk-bootstrap for Vulkan setup
+**Decision:** Use vk-bootstrap (`v1.4.363`, matching the pinned Vulkan headers) for instance, physical-device,
+device and swapchain creation. It is linked privately into Kiln and never appears in public headers; Kiln stores
+plain Vulkan handles. Per-frame code is raw Vulkan through volk (device functions loaded per device).
+**Why:** Setup is boilerplate that a well-maintained library does well (AGENTS.md: don't reinvent the wheel);
+the per-frame path, where performance matters, stays ours.
+
+### A-017 · 2026-12-10 · Renderer frame structure
+**Decision:**
+- `GpuContext` (instance, surface, device, queues) → `Swapchain` → `Renderer` (frames in flight); heap-allocated
+  where others hold references. Validation + synchronization validation in Debug; messages counted and summarized.
+- 2 frames in flight, each with a transient command pool, fence, acquire semaphore and a 2-entry timestamp query
+  pool. "Render finished" semaphores are **per swapchain image**, since presentation may still use one after
+  its frame slot is reused.
+- The frame fence is waited right before recording (as late as possible); it is reset only after a successful
+  acquire, so an out-of-date swapchain can't deadlock the slot.
+- Swapchain: `B8G8R8A8_SRGB`, preferred present mode with FIFO fallback, rebuilt (with `oldSwapchain`) after
+  `vkDeviceWaitIdle` on resize, out-of-date or suboptimal. Resizes are rare, so the full wait is acceptable.
+- Rendering uses dynamic rendering and synchronization2 barriers. GPU frame time comes from timestamps read
+  after the slot's fence, so reading never stalls.
+- Default present mode: mailbox, frame cap at the display refresh rate (mailbox doesn't throttle).
+  `--present-mode mailbox|fifo|immediate` and `--max-fps 0` for measuring.
+
+### A-018 · 2026-12-10 · Renderer error policy
+**Decision:** Out-of-date / suboptimal swapchains are recovered by rebuilding; the rebuild stays pending until
+*every* dependent resource (swapchain, views, present semaphores) is recreated, and partial results are cleaned up.
+A failed swapchain rebuild destroys the old, already-retired swapchain so the retry starts fresh.
+Any other failure of fence wait, acquire, submit or present (device lost, out of memory) is treated as fatal:
+`Renderer::failed()` becomes true, no further frames are rendered, the game quits and `taw` exits with code 1.
+The swapchain must be 8-bit sRGB (`B8G8R8A8_SRGB` or `R8G8B8A8_SRGB`); anything else is rejected at startup.
+GPU timings are consumed with `take_gpu_time()` so each measurement is counted once.
+**Why:** CodeRabbit review on PR #3: continuing after a failed submit would present an unsignalled semaphore and
+deadlock the frame slot; a UNORM fallback would display colors too dark.
+
 ---
 
 ## Findings
@@ -192,3 +226,16 @@ Measured with `taw --run-for 3 --max-fps N` on the Radeon 780M laptop, KDE Wayla
 - Uncapped: ~800 fps, ~1.2 ms per frame, almost all of it the SDL software placeholder present; occasional
   ~50 ms stalls from that present path (compositor). Not representative of Vulkan; re-measure in Step 3.
 - Display refresh reported by SDL: 60 Hz, so the default cap is 60 fps.
+
+### F-008 · 2026-12-10 · Clang 23 warns on partial designated initializers
+`-Wextra` in clang 23 includes `-Wmissing-designated-field-initializers`, which flags the idiomatic Vulkan style
+`VkFenceCreateInfo{.sType = ..., .flags = ...}` (remaining fields zero-initialized, which is well-defined).
+Disabled (`-Wno-missing-field-initializers`, `-Wno-missing-designated-field-initializers`) in
+`cmake/KilnOptions.cmake`; all other warnings stay errors.
+
+### F-009 · 2026-12-10 · Vulkan bootstrap baseline (Radeon 780M, RADV, KDE Wayland, 1280x720)
+- Swapchain: 4 images, mailbox supported. Graphics and present share queue family 0. timestampValidBits = 64.
+- Debug + validation + sync validation, clear-only frame: GPU **~0.014 ms** per frame; CPU work ~0.8–0.9 ms per
+  frame at 60 fps (mostly validation layers); 240 ticks/s held.
+- Uncapped immediate: ~3400 fps in Debug. Zero validation errors or warnings in mailbox, FIFO and immediate.
+- Note: in zsh, `$args` isn't word-split; use `${=args}` when scripting runs with options in a variable.

@@ -2,10 +2,8 @@
 
 #include "kiln/core/log.hpp"
 
-#include <SDL3/SDL_surface.h>
 #include <SDL3/SDL_video.h>
 
-#include <algorithm>
 #include <format>
 #include <utility>
 
@@ -85,18 +83,6 @@ float Window::display_refresh_rate() const noexcept
 {
     const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window_));
     return mode != nullptr ? mode->refresh_rate : 0.0f;
-}
-
-void Window::present_placeholder(float r, float g, float b) noexcept
-{
-    SDL_Surface* surface = SDL_GetWindowSurface(window_);
-    if (surface == nullptr) {
-        return;
-    }
-    const auto to_byte = [](float v) { return static_cast<Uint8>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-    const Uint32 color = SDL_MapSurfaceRGB(surface, to_byte(r), to_byte(g), to_byte(b));
-    SDL_FillSurfaceRect(surface, nullptr, color);
-    SDL_UpdateWindowSurface(window_);
 }
 
 void Window::refresh_pixel_size() noexcept

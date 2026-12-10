@@ -48,11 +48,6 @@ public:
 
     void set_title(std::string_view title);
 
-    // TEMPORARY (Step 1-2): fills the window with a solid color through SDL's software framebuffer,
-    // because Wayland doesn't show a window until something is presented. Removed in Step 3,
-    // when the Vulkan swapchain takes over presentation (the two can't be mixed on one window).
-    void present_placeholder(float r, float g, float b) noexcept;
-
     [[nodiscard]] SDL_Window* native() const noexcept { return window_; }
     [[nodiscard]] std::uint32_t id() const noexcept { return id_; }
 

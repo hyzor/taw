@@ -35,7 +35,7 @@ The marble and the levels are generated procedurally: no textures and no hand-ma
 |---|---|
 | Language | C++23 |
 | Build | CMake + Ninja |
-| Graphics | Vulkan 1.3 (volk, VMA) |
+| Graphics | Vulkan 1.3 (volk, VMA, vk-bootstrap) |
 | Window / input | SDL3 |
 | Physics | Jolt Physics |
 | Math | GLM |
@@ -59,6 +59,8 @@ cmake --preset release
 cmake --build --preset release
 ./build/release/taw
 ```
+
+Options: `--present-mode mailbox|fifo|immediate`, `--max-fps <n>` (0 = uncapped), `--run-for <seconds>`.
 
 Presets: `debug` (validation layers, sanitizers), `release` (optimized, LTO), `profile` (release + Tracy + symbols).
 The first configure downloads the dependencies and takes a minute or two; `ccache` speeds up rebuilds if installed.

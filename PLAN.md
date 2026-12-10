@@ -144,8 +144,8 @@ Each step builds, runs and has a clear visible result before the next one starts
 - Input actions (`RollForward/Back/Left/Right`, `Reset`) mapped to keys.
 - **Done when:** a test entity moves in the fixed tick, the tick rate is stable regardless of frame rate, and frame stats are logged.
 
-### Step 3: Vulkan bootstrap · ⏳ planned
-- Instance + validation + debug messenger (Debug only); surface from SDL3.
+### Step 3: Vulkan bootstrap · 🚧 in review (awaiting manual resize test)
+- Instance + validation + debug messenger (Debug only); surface from SDL3. Setup via vk-bootstrap (HANDBOOK A-016).
 - Device selection (prefer discrete, accept integrated) with required 1.3 features; graphics/present queue.
 - Swapchain with MAILBOX/FIFO and recreation on resize or minimize; 2 frames in flight.
 - Remove `Window::present_placeholder()` (Step 1 workaround).
