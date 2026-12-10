@@ -281,7 +281,7 @@ Runs alongside the main steps, one PR per sub-step. Goal: every PR to `main` is 
 jobs run in an **`archlinux:latest` container** on `ubuntu-latest`. That matches the development machine
 (F-001) and gets current clang, CMake, Ninja, glslc and Vulkan headers from pacman. Builds use `ccache`,
 cached with `actions/cache` per compiler and preset. Each job builds one configuration into `build/ci`, and
-its FetchContent sources (`build/ci/_deps/*-src`, `*-subbuild`) are cached with a key on
+its FetchContent sources (`build/ci/_deps/*-src` with the population stamps in `build/ci/CMakeFiles/fc-stamp` and `fc-tmp`) are cached with a key on
 `cmake/KilnDependencies.cmake`. Actions are pinned to full commit SHAs, and the
 workflow gets read-only `permissions` except where a job needs more (CodeQL: `security-events: write`).
 Concurrency group per PR cancels outdated runs.

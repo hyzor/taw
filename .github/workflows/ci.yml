@@ -58,13 +58,15 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Dependency sources (FetchContent) only change when cmake/KilnDependencies.cmake changes.
+      # Dependency sources (FetchContent) only change when cmake/KilnDependencies.cmake changes. With CMP0168
+      # (CMake 4), population stamps live in CMakeFiles/fc-stamp and fc-tmp; without them the sources are recloned.
       - name: Restore dependency sources
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ env.BUILD_DIR }}/_deps/*-src
-            ${{ env.BUILD_DIR }}/_deps/*-subbuild
+            ${{ env.BUILD_DIR }}/CMakeFiles/fc-stamp
+            ${{ env.BUILD_DIR }}/CMakeFiles/fc-tmp
           key: deps-${{ matrix.cc }}-${{ matrix.preset }}-${{ hashFiles('cmake/KilnDependencies.cmake') }}
 
       - name: Restore compiler cache
