@@ -292,7 +292,8 @@ checks. Required checks are matched by job name, so renaming a job needs a rules
 - `ShaderModule::load(gpu, "tonemap.frag")` reads `<base path>/shaders/<name>.spv` (`kiln::base_path()`, SDL's
   `SDL_GetBasePath`), where `kiln_add_shaders` already writes them. Paths from SDL are UTF-8 and converted through
   `std::u8string` so they also work on Windows. New `kiln/core/file.hpp`: `read_file`, `write_file_atomic`
-  (temp file + rename).
+  (a uniquely named, exclusively created temp file + rename, so concurrent writers, e.g. Debug and Release runs
+  saving the shared pipeline cache, each publish a complete file; CodeRabbit, PR #20).
 - `GraphicsPipeline::create(gpu, cache, GraphicsPipelineDesc{...})` instead of a fluent builder: a designated-
   initializer struct with defaults (back-face culling, reverse-Z `GREATER` depth when a depth format is given, no
   blending, one interleaved vertex binding or none) reads the same at the call site and needs no builder state.
@@ -303,6 +304,8 @@ checks. Required checks are matched by job name, so renaming a job needs a rules
   the driver: drivers must validate it too, but some have crashed on corrupt caches. Without a preference
   directory the game runs with an unsaved cache.
 - Creation logs the time and cache hit/miss via `VkPipelineCreationFeedback` (core in 1.3).
+- If a swapchain recreation changes the format and the pipelines can't be rebuilt, the renderer fails (A-018 policy:
+  the game exits 1) instead of retrying the recreation every frame without presenting.
 - The renderer's `clear()` now draws the placeholder tonemap pipeline (fullscreen triangle, pushed color, slight
   vertical gradient) instead of a clear, so the pipeline path runs every frame; Step 4.4 replaces it with AgX.
 

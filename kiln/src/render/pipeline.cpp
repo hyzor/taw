@@ -33,6 +33,18 @@ bool cache_matches_device(std::span<const std::byte> data, VkPhysicalDevice phys
            std::ranges::equal(header.pipelineCacheUUID, properties.pipelineCacheUUID);
 }
 
+// Logs how long a pipeline took to create and whether the pipeline cache supplied it.
+void log_pipeline_created(std::string_view name, std::chrono::steady_clock::time_point start,
+                          const VkPipelineCreationFeedback& feedback)
+{
+    const bool valid = (feedback.flags & VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT) != 0;
+    const bool hit = (feedback.flags & VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT) != 0;
+    const std::string_view cache_result = !valid ? "cache use unknown" : hit ? "cache hit" : "cache miss";
+    log::info("Pipeline '{}': created in {:.3f} ms ({}; driver reports {:.3f} ms)", name,
+              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(),
+              cache_result, static_cast<double>(feedback.duration) / 1e6);
+}
+
 } // namespace
 
 // --- ShaderModule ------------------------------------------------------------------------------------------
@@ -195,9 +207,10 @@ std::expected<GraphicsPipeline, std::string> GraphicsPipeline::create(const GpuC
 {
     const auto start = std::chrono::steady_clock::now();
 
-    GraphicsPipeline pipeline;
+    GraphicsPipeline pipeline; // its destructor releases the layout if pipeline creation fails below
     pipeline.device_ = gpu.device();
 
+    // Layout: push constants only. Push-descriptor set layouts arrive with the HDR pass (Step 4.4).
     const VkPushConstantRange push_range{
         .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         .offset = 0,
@@ -224,6 +237,7 @@ std::expected<GraphicsPipeline, std::string> GraphicsPipeline::create(const GpuC
                                         .pName = "main"},
     };
 
+    // Vertex input: a single interleaved binding (Step 4 decision), or none for generated geometry.
     const VkVertexInputBindingDescription binding{
         .binding = 0,
         .stride = desc.vertex_layout.stride,
@@ -242,6 +256,7 @@ std::expected<GraphicsPipeline, std::string> GraphicsPipeline::create(const GpuC
         .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
         .topology = desc.topology,
     };
+    // Viewport and scissor are dynamic, so pipelines survive swapchain resizes; only their counts are fixed here.
     const VkPipelineViewportStateCreateInfo viewport{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
         .viewportCount = 1,
@@ -258,6 +273,7 @@ std::expected<GraphicsPipeline, std::string> GraphicsPipeline::create(const GpuC
         .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
         .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT,
     };
+    // Depth state only applies with a depth attachment; without one, test and write must be off.
     const bool has_depth = desc.depth_format != VK_FORMAT_UNDEFINED;
     const VkPipelineDepthStencilStateCreateInfo depth_stencil{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
@@ -268,6 +284,7 @@ std::expected<GraphicsPipeline, std::string> GraphicsPipeline::create(const GpuC
 
     constexpr VkColorComponentFlags kRgba = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                             VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    // Premultiplied alpha: shaders output color already multiplied by alpha, which blends correctly under filtering.
     const VkPipelineColorBlendAttachmentState blend_attachment{
         .blendEnable = desc.alpha_blend ? VK_TRUE : VK_FALSE,
         .srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
@@ -302,6 +319,7 @@ std::expected<GraphicsPipeline, std::string> GraphicsPipeline::create(const GpuC
         .pipelineStageCreationFeedbackCount = static_cast<std::uint32_t>(stage_feedback.size()),
         .pPipelineStageCreationFeedbacks = stage_feedback.data(),
     };
+    // Dynamic rendering: attachment formats replace a render pass object.
     const VkPipelineRenderingCreateInfo rendering{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
         .pNext = &feedback_info,
@@ -336,13 +354,7 @@ std::expected<GraphicsPipeline, std::string> GraphicsPipeline::create(const GpuC
         gpu.set_debug_name(VK_OBJECT_TYPE_PIPELINE_LAYOUT, reinterpret_cast<std::uint64_t>(pipeline.layout_),
                            desc.debug_name);
     }
-    const std::string_view cache_result =
-        (feedback.flags & VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT) == 0 ? "cache use unknown"
-        : (feedback.flags & VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT) != 0 ? "cache hit"
-                                                                                                    : "cache miss";
-    log::info("Pipeline '{}': created in {:.3f} ms ({}; driver reports {:.3f} ms)", desc.debug_name,
-              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(),
-              cache_result, static_cast<double>(feedback.duration) / 1e6);
+    log_pipeline_created(desc.debug_name, start, feedback);
     return pipeline;
 }
 

@@ -212,7 +212,9 @@ bool Renderer::recreate_swapchain()
     }
     if (swapchain_.format() != tonemap_format_) { // rare: the surface now offers a different sRGB format
         if (auto pipelines = create_pipelines(); !pipelines) {
+            // Retrying wouldn't help (missing shader, out of memory): stop, so the game exits with an error (A-018).
             log::error("{}", pipelines.error());
+            fail("Recreating pipelines for the new swapchain format", VK_ERROR_INITIALIZATION_FAILED);
             return false;
         }
     }

@@ -13,6 +13,8 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <format>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -251,7 +253,10 @@ void test_pipelines(const GpuContext& gpu, Checker& c)
 
     // A garbage cache file must be ignored, not handed to the driver.
     std::error_code ec;
-    const std::filesystem::path path = std::filesystem::temp_directory_path(ec) / "kiln-self-test-pipeline-cache.bin";
+    // A unique name, so concurrent self tests (e.g. Debug and Release) never share the file.
+    std::random_device random;
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path(ec) / std::format("kiln-self-test-pipeline-cache-{:08x}.bin", random());
     const std::vector<std::byte> garbage = make_pattern(100, 4);
     if (!c.expect(write_file_atomic(path, garbage), "garbage pipeline cache file written")) {
         return;

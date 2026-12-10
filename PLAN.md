@@ -200,6 +200,8 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
 - Done as `ShaderModule`, `PipelineCache` and `GraphicsPipeline` + `GraphicsPipelineDesc` (a designated-initializer
   struct instead of a fluent builder) in `kiln/render/pipeline.hpp` (HANDBOOK A-029). The renderer draws the
   placeholder tonemap pass every frame. Cache miss 5.7 ms → hit 0.45 ms (Debug), 3.4 ms → 0.07 ms (Release).
+  Pipeline recreation on a swapchain format change was exercised by temporarily forcing it: rebuilt cleanly, and a
+  forced failure stops the renderer (exit 1) without leaks or validation messages.
 
 #### 4.4 HDR target, depth, tonemapping, per-pass timings · ⏳ planned
 - HDR color and depth targets owned by the renderer, sized to the swapchain, recreated on resize.

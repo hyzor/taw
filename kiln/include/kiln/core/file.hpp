@@ -13,7 +13,8 @@ namespace kiln {
 
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string> read_file(const std::filesystem::path& path);
 
-// Writes to "<path>.tmp", then renames it over `path`, so readers never see a partially written file.
+// Writes to a new, uniquely named temporary file next to `path`, then renames it over `path`: readers never see a
+// partially written file, and concurrent writers each publish their own complete file (the last rename wins).
 [[nodiscard]] std::expected<void, std::string> write_file_atomic(const std::filesystem::path& path,
                                                                  std::span<const std::byte> data);
 
