@@ -280,8 +280,9 @@ Runs alongside the main steps, one PR per sub-step. Goal: every PR to `main` is 
 **Runner choice:** GitHub's Ubuntu images ship an older clang and libraries than our C++23/clang 23 toolchain, so
 jobs run in an **`archlinux:latest` container** on `ubuntu-latest`. That matches the development machine
 (F-001) and gets current clang, CMake, Ninja, glslc and Vulkan headers from pacman. Builds use `ccache`,
-cached with `actions/cache` (key: compiler version + `CMakeLists`/`cmake/` hash), and the FetchContent
-download directory (`build/_deps/*-src`) is cached the same way. Actions are pinned to full commit SHAs, and the
+cached with `actions/cache` (key: compiler version + `CMakeLists`/`cmake/` hash). Dependency sources are shared
+across presets with `FETCHCONTENT_BASE_DIR=build/_deps` (set in CI; presets otherwise download into
+`build/<preset>/_deps`), and that directory is cached with a key on `cmake/KilnDependencies.cmake`. Actions are pinned to full commit SHAs, and the
 workflow gets read-only `permissions` except where a job needs more (CodeQL: `security-events: write`).
 Concurrency group per PR cancels outdated runs.
 
@@ -314,6 +315,8 @@ Concurrency group per PR cancels outdated runs.
   use-after-move are reported by clang-tidy in CI.
 
 #### C.3 Runtime leak checks in CI (software Vulkan) · ⏳ planned
+- **Depends on Step 4.1** (PR #5: `taw --self-test` and the VMA shutdown leak report) and on `tools/verify.sh`
+  (PR #6). C.1 and C.2 have no such dependency.
 - Install Mesa's software Vulkan driver (**lavapipe**, `vulkan-swrast`), the validation layers, and a virtual
   display: `xvfb-run` with SDL's X11 driver (or SDL's offscreen video driver if it supports Vulkan surfaces;
   check at implementation time and record in HANDBOOK).
