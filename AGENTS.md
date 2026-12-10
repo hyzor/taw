@@ -37,9 +37,10 @@ At the start of a session, read `PLAN.md` (current step and status) and skim the
      `coderabbit config` CLI, which validates it against the schema.
    - **Waiting for reviews and CI without polling:** after opening or pushing to a PR, run in the background
      `gh event listen --resource <pr-url> --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1,com.github.pull_request.check_suite.status.changed.v1 --timeout 45m`
-     then check the PR once in case the event happened before listening started. It exits on the first event: a
-     review, a merge/close, or a completed check suite (each CI workflow, CodeQL and CodeRabbit report separately).
-     After each event, read `gh pr checks <n>` and the reviews, then listen again until every check has finished.
+     It exits on the first event: a review, a merge/close, or a completed check suite (each CI workflow, CodeQL and
+     CodeRabbit report separately). Events that happen before it attaches are lost, so always (re)start it first,
+     wait for its "Listening for events." status line, and only then read `gh pr checks <n>` and the reviews. Repeat
+     after each event until every check has finished.
      A clean CodeRabbit pass submits no review: it only completes the `CodeRabbit` check and edits its summary
      comment, so the check suite event is what reports it (HANDBOOK A-030). `gh event` needs GitHub CLI 2.106 or
      newer (`gh --version`); with an older `gh`, update it, or fall back to checking the PR with

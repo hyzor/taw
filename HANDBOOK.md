@@ -311,8 +311,10 @@ checks. Required checks are matched by job name, so renaming a job needs a rules
 
 ### A-030 · 2026-12-10 · Listen for check suites too, not only reviews
 **Decision:** The PR listener in AGENTS.md also subscribes to
-`com.github.pull_request.check_suite.status.changed.v1`; after each event the agent reads `gh pr checks` and the
-reviews, and listens again until every check has finished.
+`com.github.pull_request.check_suite.status.changed.v1`. After each event the agent restarts the listener, waits
+until it has attached (events before that are lost), then reads `gh pr checks` and the reviews, until every check
+has finished. `gh event` needs GitHub CLI 2.106+; with an older `gh`, the fallback now polls `gh pr checks` as well
+as `gh pr view --json reviews,state` every few minutes.
 **Why:** On PR #19 and #20 the listener (reviews + merge/close only) never reported the final state: when CodeRabbit
 finds nothing new it submits no review, it only completes its check and edits its summary comment, and CI
 completion wasn't subscribed at all. The agent then waited silently until the user merged.
