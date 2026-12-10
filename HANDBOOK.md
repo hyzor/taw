@@ -208,9 +208,13 @@ toolchain (F-001). Pinning by SHA protects against retagged actions.
 PLAN.md: clang-cl + Ninja + CMake + Vulkan SDK on Windows (one compiler front end on both systems), LF line
 endings via `.gitattributes`, verification through CTest with `.sh`/`.ps1` wrappers, Windows presets, and a
 Windows CI job.
-**Why:** the user will also work on a Windows PC. Using clang on both systems keeps warnings, C++23 support and
-sanitizer behaviour the same, so a change that is clean on one system is very likely clean on the other.
-**Exception:** LeakSanitizer doesn't exist on Windows, so a Windows verification run doesn't check for host-memory
+**Why:** the user will also work on a Windows PC. Using clang on both systems keeps warnings and C++23 support the
+same, so a change that compiles cleanly on one system is very likely to compile cleanly on the other. Runtime
+checking is *not* equivalent (below).
+**Exception (UBSan):** Linux Debug builds run ASan + UBSan; the Windows plan enables only ASan. UBSan with clang-cl
+is untested and not part of Windows verification, so undefined-behaviour coverage comes from Linux runs (X.2
+records what works on Windows).
+**Exception (LSan):** LeakSanitizer doesn't exist on Windows, so a Windows verification run doesn't check for host-memory
 leaks (GPU leaks are still checked by VMA and the validation layers). Host-leak coverage comes from Linux runs,
 and later from Linux runtime CI (Track C.3, planned). Windows build CI (X.4) and Windows runtime CI (X.5) are
 planned too; until they exist, nothing in CI covers Windows.

@@ -349,9 +349,10 @@ tooling and CI:
 
 **Toolchain on Windows (approved by the user 2026-12-10):** **clang-cl** (LLVM, same major version as on Linux) with the MSVC
 standard library and Windows SDK from Visual Studio Build Tools, plus **Ninja**, **CMake** and the **Vulkan SDK**
-(for `glslc` and the validation layers). One compiler front end on both systems gives the same warnings,
-C++23 support and sanitizer behaviour. MSVC's own compiler (`cl.exe`) is not a supported target in the first pass.
-Linking uses `lld-link`. ASan works with clang-cl, but LeakSanitizer doesn't exist on Windows: GPU leaks are still
+(for `glslc` and the validation layers). One compiler front end on both systems gives the same warnings and
+C++23 support. MSVC's own compiler (`cl.exe`) is not a supported target in the first pass.
+Linking uses `lld-link`. Runtime checking differs: ASan works with clang-cl, UBSan with clang-cl is untested (Linux
+runs provide undefined-behaviour coverage until X.2 shows it works), and LeakSanitizer doesn't exist on Windows: GPU leaks are still
 caught there (VMA leak check, validation layers), and host-memory leaks are caught on Linux and in Linux CI.
 
 #### X.1 Repository hygiene and cross-platform verification · ⏳ planned
