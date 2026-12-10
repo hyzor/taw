@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <format>
 #include <span>
@@ -154,13 +155,16 @@ void record_generation(VkCommandBuffer cmd, const Image& cube, const ImageView& 
                        const ComputePipeline& pipeline) noexcept
 {
     const std::uint32_t mips = cube.mip_levels();
+    // Source ALL_COMMANDS: the generation work waits for the start timestamp, so the GPU time covers all of it.
     barrier(cmd, cube, {.from = VK_IMAGE_LAYOUT_UNDEFINED,
                         .to = VK_IMAGE_LAYOUT_GENERAL,
+                        .src_stage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                         .dst_stage = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                         .dst_access = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT});
     if (mips > 1) {
         barrier(cmd, cube, {.from = VK_IMAGE_LAYOUT_UNDEFINED,
                             .to = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                            .src_stage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                             .dst_stage = VK_PIPELINE_STAGE_2_BLIT_BIT,
                             .dst_access = VK_ACCESS_2_TRANSFER_WRITE_BIT,
                             .base_mip = 1,
@@ -214,6 +218,13 @@ std::expected<Environment, std::string> Environment::create(const GpuContext& gp
 {
     KILN_PROFILE_ZONE();
     const auto start = std::chrono::steady_clock::now();
+    // A power of two keeps every mip exactly half its parent, so each blit is the documented 2×2 average.
+    VkPhysicalDeviceProperties properties{};
+    vkGetPhysicalDeviceProperties(gpu.physical_device(), &properties);
+    if (!std::has_single_bit(desc.size) || desc.size > properties.limits.maxImageDimensionCube) {
+        return std::unexpected(std::format("Environment size {} must be a power of two from 1 to {}", desc.size,
+                                           properties.limits.maxImageDimensionCube));
+    }
     const VkExtent2D extent{.width = desc.size, .height = desc.size};
 
     Environment environment;

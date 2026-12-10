@@ -330,9 +330,11 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
   to the left and a warm strip light front right. Generation (256², 9 mips): 0.17 ms GPU, 1.1 ms CPU including
   pipeline creation (Release, pipeline cache hit); 0.39 ms GPU in Debug. Self tests: every texel of a 16² cube
   matches the CPU environment (worst 9.4e-4 relative, fp16), mip 1 equals the 2×2 average of mip 0 (8.1e-4); the
-  skybox through the production path matches the analytic sky for four views (≤ 0.8% away from the gradient's two
-  kinks, F-021), and a view straight at the window sees it at the centre, so the faces are oriented as the
-  hardware samples them. GPU at 1280×720 (780M, Debug, uncapped): scene 0.297 ms (was 0.260; sampling the cube
+  skybox through the production path matches the analytic sky for six views whose centres sample all six faces
+  (≤ 0.8% away from the gradient's two kinks, F-021; 3% allowed, 12% within 1.2° of the horizon, all channels).
+  Hardware sampling confirms the orientation where the content allows it: a view straight at the window sees it at
+  the centre, looking down sees the ground and looking up the zenith; the uniform ground can't reveal a flip within
+  the −Y face. The graphics queue family is now chosen to support compute too (CodeRabbit, PR #27). GPU at 1280×720 (780M, Debug, uncapped): scene 0.297 ms (was 0.260; sampling the cube
   instead of the analytic gradient), tonemap 0.091 ms. Release: 0 heap allocations over 13 534 uncapped frames.
   Validation clean (including sync validation).
 

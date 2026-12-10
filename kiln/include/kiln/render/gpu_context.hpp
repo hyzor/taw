@@ -3,7 +3,7 @@
 // The Vulkan instance, window surface, physical device, logical device and queues.
 //
 // Requires Vulkan 1.3 with dynamic rendering and synchronization2, plus buffer device address and
-// VK_KHR_push_descriptor.
+// VK_KHR_push_descriptor. The graphics queue supports compute too.
 // Validation layers (including synchronization validation) are enabled on request, normally in debug builds;
 // validation messages go to kiln::log and are counted, with a summary logged at shutdown.
 // Heap-allocated (std::unique_ptr) because swapchains and renderers keep a reference to it.

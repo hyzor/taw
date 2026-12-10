@@ -651,13 +651,22 @@ than ~15 minutes.
   ambient until 5.3.
 - **New engine types:** `ComputePipeline` (+ desc), `Sampler` (+ desc), `ImageView` (extra views of mips/layers),
   `ImageDesc::array_layers` and `::cube` (cube-compatible, default view CUBE), `full_mip_count()`.
+  `UploadBatch::add_image` rejects layered images: its copy and transitions cover layer 0 only.
+- **Graphics queue supports compute:** compute work is recorded on the graphics queue, so `GpuContext` now picks
+  the first family with both graphics and compute (Vulkan guarantees one on a device with graphics) instead of
+  vk-bootstrap's first graphics family, and gets its queue directly (vk-bootstrap creates one queue per family by
+  default). Same family on all GPUs seen so far (CodeRabbit, PR #27).
+- **Size:** a power of two up to `maxImageDimensionCube`, checked before creation, so every mip is exactly half its
+  parent and each blit is the documented 2×2 average (a size of 6 would blit 3 → 1 by point sampling).
+- **Timing:** the first barriers use ALL_COMMANDS as source stage so the generation waits for the start
+  timestamp; otherwise the dispatch may start before it and the logged GPU time would be too short.
 
 ### F-021 · 2026-12-10 · Bilinear cube sampling rounds off the sky gradient's kinks
 - Comparing the skybox (cube, 256², bilinear) with the analytic environment per pixel: below 0.8% relative error
   everywhere except at the gradient's two slope discontinuities: right at the horizon (`sqrt(up)`, infinite slope:
   8%) and 14.5° below it, where the ground blend saturates (`sqrt(min(-4 up, 1))`: 2.2% on small values). It is
-  correct filtering, not a bug. The sky test skips pixels within ~1.2° of the horizon and allows 3%; the cube's
-  texels are checked exactly (2e-3) by a readback test. If the horizon line ever looks too soft, give the gradient
+  correct filtering, not a bug. The sky test allows 3%, and 12% within ~1.2° of the horizon (still on every
+  channel, so a broken channel there is caught); the cube's texels are checked exactly (2e-3) by a readback test. If the horizon line ever looks too soft, give the gradient
   a smooth (C¹) shape rather than raising the cube resolution.
 - First suspect was the strip light's thin soft edge (0.04, ~5 texels), but softening it changed nothing; the debug
   log of the worst pixels pointed at y = −0.249. Rule of thumb kept anyway: panel edges should span several cube

@@ -9,7 +9,9 @@
 
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <format>
+#include <optional>
 #include <string>
 
 namespace kiln {
@@ -137,14 +139,23 @@ std::expected<std::unique_ptr<GpuContext>, std::string> GpuContext::create(const
     context->device_ = device->device;
     volkLoadDevice(context->device_);
 
-    auto graphics_queue = device->get_queue(vkb::QueueType::graphics);
-    auto graphics_family = device->get_queue_index(vkb::QueueType::graphics);
+    // The graphics queue also records compute work (environment generation, A-038). vk-bootstrap's graphics queue is
+    // just the first family with the graphics bit, which needn't support compute; Vulkan guarantees that a device
+    // with graphics has a family supporting both. The DeviceBuilder creates one queue in every family by default.
+    std::optional<std::uint32_t> graphics_family;
+    constexpr VkQueueFlags kGraphicsCompute = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
+    for (std::uint32_t family = 0; family < device->queue_families.size(); ++family) {
+        if ((device->queue_families[family].queueFlags & kGraphicsCompute) == kGraphicsCompute) {
+            graphics_family = family;
+            break;
+        }
+    }
     auto present_queue = device->get_queue(vkb::QueueType::present);
     auto present_family = device->get_queue_index(vkb::QueueType::present);
-    if (!graphics_queue || !graphics_family || !present_queue || !present_family) {
-        return std::unexpected(std::string{"The selected GPU has no graphics or present queue"});
+    if (!graphics_family || !present_queue || !present_family) {
+        return std::unexpected(std::string{"The selected GPU has no graphics + compute or present queue"});
     }
-    context->graphics_queue_ = *graphics_queue;
+    vkGetDeviceQueue(context->device_, *graphics_family, 0, &context->graphics_queue_);
     context->graphics_family_ = *graphics_family;
     context->present_queue_ = *present_queue;
     context->present_family_ = *present_family;

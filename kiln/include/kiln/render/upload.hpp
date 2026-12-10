@@ -77,7 +77,7 @@ public:
     void add_buffer(const Buffer& dst, std::span<const std::byte> data, VkDeviceSize dst_offset = 0);
 
     // Queues an upload of `data` (tightly packed texels) into mip level 0 of `dst`, then transitions every mip level
-    // of `dst` to `final_layout`; levels above 0 have undefined contents. `final_layout` must suit `dst`'s usage
+    // of `dst` to `final_layout`; levels above 0 have undefined contents. `dst` must have a single array layer. `final_layout` must suit `dst`'s usage
     // (SHADER_READ_ONLY and READ_ONLY need SAMPLED or INPUT_ATTACHMENT, TRANSFER_SRC needs TRANSFER_SRC,
     // COLOR_ATTACHMENT needs COLOR_ATTACHMENT; GENERAL and TRANSFER_DST always work). `dst` needs VK_IMAGE_USAGE_TRANSFER_DST_BIT,
     // a color format known to texel_size() and data of exactly width * height * texel_size() bytes, and may appear

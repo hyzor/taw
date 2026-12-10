@@ -723,11 +723,13 @@ glm::vec3 sky_radiance_reference(glm::vec3 dir)
 }
 
 // Skybox vs the analytic environment. The cube (256²) is bilinearly filtered, which rounds off the sky gradient's
-// two slope discontinuities (F-021): the sqrt at the horizon (8% right at it: pixels within ~1.2° are skipped) and
-// the ground blend saturating 14.5° below it (2.2% there, on small values). Everywhere else the error is below 1%;
-// the environment test checks the cube's texels themselves to 2e-3.
+// two slope discontinuities (F-021): the sqrt at the horizon (8% right at it) and the ground blend saturating 14.5°
+// below it (2.2% there, on small values). Everywhere else the error is below 1%; the environment test checks the
+// cube's texels themselves to 2e-3. Pixels within ~1.2° of the horizon get their own, looser tolerance (still on
+// every channel) instead of loosening it for all pixels.
 constexpr float kSkyTolerance = 3e-2f;
-constexpr float kSkyHorizonBand = 0.02f; // |dir.y| below this is near the horizon
+constexpr float kSkyHorizonBand = 0.02f;     // |dir.y| below this is near the horizon
+constexpr float kSkyHorizonTolerance = 0.12f;
 
 // CPU copy of cube_direction() in cube.glsl (Vulkan's cube face table): unnormalized direction through `st` of `face`.
 glm::vec3 cube_direction_reference(std::uint32_t face, glm::vec2 st)
@@ -846,12 +848,15 @@ void test_sky(const GpuContext& gpu, Checker& c)
         float pitch;
     };
     // The sun sits 20° up along +X (yaw -90°): only "at the sun" looks straight at it. The window panel's centre
-    // (-1, 0.3, -0.25) is 76° to the left of -Z (yaw +1.326) and 16.2° up.
+    // (-1, 0.3, -0.25) is 76° to the left of -Z (yaw +1.326) and 16.2° up. The views' centres sample all six cube
+    // faces: -Z (level), +Y (looking up), +X (sun), -X (window), +Z (behind), -Y (down).
     const SunLight sun{.direction = {std::cos(0.349f), std::sin(0.349f), 0.0f}, .color = glm::vec3{50.0f}};
     constexpr std::array kViews{View{.name = "level", .yaw = 0.0f, .pitch = 0.0f},
                                 View{.name = "looking up", .yaw = 0.0f, .pitch = 1.0f},
                                 View{.name = "at the sun", .yaw = -1.5707964f, .pitch = 0.349f},
-                                View{.name = "at the window", .yaw = 1.3258f, .pitch = 0.2829f}};
+                                View{.name = "at the window", .yaw = 1.3258f, .pitch = 0.2829f},
+                                View{.name = "behind", .yaw = std::numbers::pi_v<float>, .pitch = 0.3f},
+                                View{.name = "looking down", .yaw = 0.0f, .pitch = -1.45f}};
     std::array<glm::vec3, kViews.size()> centres{};
     for (std::size_t v = 0; v < kViews.size(); ++v) {
         const Camera camera{.position = {0.0f, 1.0f, 0.0f},
@@ -876,29 +881,27 @@ void test_sky(const GpuContext& gpu, Checker& c)
 
         // Pixel centres, as the rasterizer interpolates the fullscreen triangle's uv. Relative tolerance: the sun
         // is far brighter than the sky.
-        float worst = 0.0f;
-        int skipped = 0;
+        float worst = 0.0f;         // away from the horizon
+        float worst_horizon = 0.0f; // within kSkyHorizonBand of it
         for (std::uint32_t y = 0; y < kExtent.height; ++y) {
             for (std::uint32_t x = 0; x < kExtent.width; ++x) {
                 const glm::vec2 ndc{(static_cast<float>(x) + 0.5f) / static_cast<float>(kExtent.width) * 2.0f - 1.0f,
                                     (static_cast<float>(y) + 0.5f) / static_cast<float>(kExtent.height) * 2.0f - 1.0f};
-                if (std::abs(view_direction_reference(data, ndc).y) < kSkyHorizonBand) {
-                    ++skipped;
-                    continue;
-                }
                 const glm::vec3 expected = sky_reference(data, ndc);
                 const glm::vec3 actual{pixels[(y * kExtent.width) + x]};
                 const glm::vec3 error = glm::abs(actual - expected) / glm::max(glm::abs(expected), glm::vec3{0.05f});
                 // NaN would compare false in std::max and hide a broken pixel: treat it as an infinite error.
                 const bool finite = std::isfinite(error.r) && std::isfinite(error.g) && std::isfinite(error.b);
-                worst = finite ? std::max({worst, error.r, error.g, error.b}) : std::numeric_limits<float>::infinity();
+                float& bucket =
+                    std::abs(view_direction_reference(data, ndc).y) < kSkyHorizonBand ? worst_horizon : worst;
+                bucket = finite ? std::max({bucket, error.r, error.g, error.b}) : std::numeric_limits<float>::infinity();
             }
         }
         centres[v] = glm::vec3{pixels[kPixels / 2]};
-        log::info("         {:13}: centre ({:.3f}, {:.3f}, {:.3f}), worst relative error {:.2e} ({} horizon pixels "
-                  "skipped)",
-                  kViews[v].name, centres[v].r, centres[v].g, centres[v].b, worst, skipped);
-        c.check(worst < kSkyTolerance, std::format("sky matches the CPU reference ({})", kViews[v].name));
+        log::info("         {:13}: centre ({:.3f}, {:.3f}, {:.3f}), worst relative error {:.2e} (at the horizon {:.2e})",
+                  kViews[v].name, centres[v].r, centres[v].g, centres[v].b, worst, worst_horizon);
+        c.check(worst < kSkyTolerance && worst_horizon < kSkyHorizonTolerance,
+                std::format("sky matches the CPU reference ({})", kViews[v].name));
     }
     // Horizon (0.70, 0.80, 1.00) is near white, zenith (0.10, 0.25, 0.80) deep blue: red drops, blue dominates.
     c.check(centres[1].r < centres[0].r * 0.5f && centres[1].b > centres[1].r * 4.0f,
@@ -906,6 +909,9 @@ void test_sky(const GpuContext& gpu, Checker& c)
     c.check(centres[2].r > 50.0f * 15.0f * 0.9f, "looking at the sun shows the sun disk at the centre");
     c.check(glm::all(glm::lessThan(glm::abs(centres[3] - glm::vec3{2.0f, 2.3f, 2.8f}), glm::vec3{0.01f})),
             "looking at the window shows the window panel at the centre (cube faces oriented as sampled)");
+    // Ground (0.12, 0.10, 0.09) straight down: catches a -Y face swapped with +Y (zenith blue) or a side face.
+    c.check(glm::all(glm::lessThan(glm::abs(centres[5] - glm::vec3{0.12f, 0.10f, 0.09f}), glm::vec3{0.005f})),
+            "looking down shows the ground at the centre");
 }
 
 // Environment::create() on a small cube: every mip 0 texel of every face matches the CPU environment along its
@@ -966,11 +972,11 @@ void test_environment(const GpuContext& gpu, Checker& c)
         const std::vector<std::byte> bytes = read_back(gpu, c, texels * sizeof(std::uint64_t), record);
         std::vector<glm::vec4> values;
         if (bytes.size() == texels * sizeof(std::uint64_t)) {
+            std::vector<std::uint64_t> packed(texels); // one RGBA16F texel each, R in the lowest 16 bits
+            std::memcpy(packed.data(), bytes.data(), bytes.size());
             values.reserve(texels);
-            for (std::size_t i = 0; i < texels; ++i) {
-                std::uint64_t packed = 0; // R in the lowest 16 bits (little-endian RGBA16F)
-                std::memcpy(&packed, bytes.data() + (i * sizeof(packed)), sizeof(packed));
-                values.push_back(glm::unpackHalf4x16(packed));
+            for (const std::uint64_t texel : packed) {
+                values.push_back(glm::unpackHalf4x16(texel));
             }
         }
         return values;

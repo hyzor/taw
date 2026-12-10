@@ -19,7 +19,7 @@ namespace kiln {
 class GpuContext;
 
 struct EnvironmentDesc {
-    std::uint32_t size = 256; // texels per cube face side, mip 0
+    std::uint32_t size = 256; // texels per cube face side, mip 0; a power of two up to maxImageDimensionCube
 };
 
 struct EnvironmentStats {
