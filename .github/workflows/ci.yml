@@ -67,7 +67,7 @@ jobs:
             ${{ env.BUILD_DIR }}/_deps/*-src
             ${{ env.BUILD_DIR }}/CMakeFiles/fc-stamp
             ${{ env.BUILD_DIR }}/CMakeFiles/fc-tmp
-          key: deps-${{ matrix.cc }}-${{ matrix.preset }}-${{ hashFiles('cmake/KilnDependencies.cmake') }}
+          key: deps-v2-${{ matrix.cc }}-${{ matrix.preset }}-${{ hashFiles('cmake/KilnDependencies.cmake') }}
 
       - name: Restore compiler cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
