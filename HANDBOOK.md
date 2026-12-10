@@ -196,6 +196,14 @@ VMA leak check and Vulkan validation output. AGENTS.md also documents waiting fo
 `gh event listen` and reading them with `coderabbit pullrequest`.
 **Why:** Low-level C++/Vulkan code makes leaks easy to introduce; one scripted check keeps every session honest.
 
+### A-021 · 2026-12-10 · CI: GitHub Actions in an Arch Linux container
+**Decision:** `.github/workflows/ci.yml` builds every PR to `main` and every push to `main` in an `archlinux:latest`
+container on `ubuntu-latest`, as a matrix: clang Debug, clang Release, GCC Release. Configure forces
+`KILN_WARNINGS_AS_ERRORS=ON` and `KILN_SANITIZE=ON`. ccache and FetchContent sources are cached per job. Actions
+are pinned to full commit SHAs; the workflow token is read-only; outdated PR runs are cancelled.
+**Why:** Ubuntu runner images ship an older clang than our C++23 code needs; Arch matches the development
+toolchain (F-001). Pinning by SHA protects against retagged actions.
+
 ---
 
 ## Findings
@@ -271,3 +279,25 @@ A deliberately leaked `kiln::Buffer` (heap object never deleted) was caught by e
 assertion aborts in `vmaDestroyAllocator` (exit 134) right after `GPU memory: 1 allocations (4096 bytes) still
 alive`; in Release the leak check line appears and `tools/verify.sh` fails. Because the abort happens first, LSan's
 report doesn't print in that case; the exit code still fails the run. Clean code: `tools/verify.sh` passes in ~10 s.
+
+### F-012 · 2026-12-10 · GCC builds have no LTO with lld
+With GCC 16, CMake's IPO check fails because lld can't link GCC LTO (GIMPLE) objects, so `check_ipo_supported`
+reports LTO unsupported and the build continues without it. Release builds with GCC are therefore a
+portability check, not the shipping configuration (clang + lld with LTO). GCC 16 builds Kiln and Taw with
+zero warnings.
+
+### F-013 · 2026-12-10 · ccache and precompiled headers (Jolt)
+Jolt builds with a precompiled header, and by default ccache refuses every PCH compile ("could not use precompiled
+header"): 95% of CI compile calls were uncacheable. Measured locally (release, 16 cores, fresh build directory):
+
+| Configuration | Cold | Warm (ccache) |
+|---|---|---|
+| clang, PCH, `-Xclang -fno-pch-timestamp` + `CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime` | 17 s | 5 s (100% hits) |
+| GCC, PCH, same sloppiness | 22 s | 20 s (~1% hits: GCC PCH files differ between builds) |
+| GCC, PCH disabled (`CMAKE_DISABLE_PRECOMPILE_HEADERS=ON`) | 46 s | 6 s (100% hits) |
+
+Disabling PCH everywhere would slow cold clang builds (13 s → 23 s without ccache), so CI keeps PCH for clang with
+the settings above and disables it only for the GCC job.
+In CI (warm re-run, every compile a ccache hit): Build step 3 s (clang Debug), 21 s (clang Release, LTO link),
+28 s (GCC Release); whole jobs 61–84 s, down from 2.5–5.5 min cold. Configure (~20 s) and package installation
+are now the largest parts of a job.
