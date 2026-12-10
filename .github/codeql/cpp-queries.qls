@@ -1,0 +1,16 @@
+# CodeQL query suite for Kiln and Taw: GitHub's security-and-quality suite, minus rules that only produce noise
+# here. Each exclusion has a reason; security queries are never excluded.
+- description: Kiln/Taw C++ security and quality queries
+- import: codeql-suites/cpp-security-and-quality.qls
+  from: codeql/cpp-queries
+- exclude:
+    id:
+      # Covered by the compiler (-Wall -Wextra: -Wunused-variable, -Wunused-parameter) without false positives;
+      # CodeQL flags empty parameter packs (log.hpp) and constants in third-party headers (vulkan_core.h).
+      - cpp/unused-local-variable
+      - cpp/unused-static-variable
+      # Flags usage examples in header comments, which AGENTS.md asks for.
+      - cpp/commented-out-code
+      # Key values mirror USB HID ranges (explicit start, implicit runs) and are checked against SDL with
+      # static_assert in keyboard.cpp.
+      - cpp/irregular-enum-init

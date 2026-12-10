@@ -140,13 +140,24 @@ jobs:
         with:
           name: codeql-db-cpp
 
+      # Full analysis of our code (not just the PR's diff, unlike the CodeQL action's PR mode), with the
+      # security-and-quality suite minus the noise rules listed in .github/codeql/cpp-queries.qls.
       - name: Analyze
         run: |
           CODEQL="$RUNNER_TEMP/codeql-dist/codeql/codeql"
           "$CODEQL" database unbundle codeql-db.zip --name=codeql-db --target="$RUNNER_TEMP"
-          "$CODEQL" database analyze "$RUNNER_TEMP/codeql-db" \
-            codeql/cpp-queries:codeql-suites/cpp-security-and-quality.qls \
-            --format=sarif-latest --output=results.sarif --sarif-category=/language:c-cpp
+          "$CODEQL" database analyze "$RUNNER_TEMP/codeql-db" .github/codeql/cpp-queries.qls \
+            --format=sarif-latest --output=results-all.sarif --sarif-category=/language:c-cpp
+
+      # Our code includes third-party headers (FetchContent sources under build/); alerts located there aren't
+      # ours to fix, so they are dropped before upload.
+      - name: Drop results in third-party code
+        run: |
+          jq '.runs[].results |= map(select(
+                (.locations[0].physicalLocation.artifactLocation.uri // "") | startswith("build/") | not))' \
+            results-all.sarif > results.sarif
+          echo "results: $(jq '[.runs[].results[]] | length' results-all.sarif) total," \
+               "$(jq '[.runs[].results[]] | length' results.sarif) in Kiln/Taw"
 
       - name: Upload results
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
