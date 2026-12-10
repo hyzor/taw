@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 6: Procedural meshes and materials (Track X deferred for now).
+**Current step:** Step 6.2: Material pipelines and wood (Track X deferred for now).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -382,13 +382,102 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
 **Step 5 is done when** the test scene shows correct reflections, soft shadows and smooth highlights, and startup
 IBL generation is timed.
 
-### Step 6: Procedural meshes and materials · ⏳ planned
-- Generators: bevelled box, ramp (the icosphere comes in Step 5.1).
-- Wood shader: procedural grain, per-plank variation, species colors, varnish.
-- **Glass marble shader**: analytic sphere refraction, interior swirl ribbons, Fresnel reflection/refraction,
-  absorption, and refraction of the scene through a copy of the HDR buffer. Seeded appearance.
-- **Done when:** a marble sits on a wooden plank, the wood is visible distorted through the glass, the swirl reads clearly,
-  and changing the seed changes the marble.
+### Step 6: Procedural meshes and materials · 🚧 in progress
+Goal: the game's two looks: bevelled wooden pieces with procedural grain and varnish, and a seeded glass marble that
+reflects the environment and refracts the scene behind it.
+Split into sub-steps, **one PR each**, each building, running validation-clean and showing a visible result.
+
+**Design decisions for Step 6** (recorded in HANDBOOK when implemented):
+- **Bevels as sphere-swept convex prisms:** one generator, `procgen::rounded_prism(profile, depth, radius,
+  segments)`, takes a convex 2D profile and sweeps it into a prism whose edges are quarter cylinders and whose
+  corners are sphere patches (a Minkowski sum of the shrunken prism with a sphere). `bevelled_box()` (rectangle
+  profile) and `ramp()` (right-triangle profile: a wedge) wrap it. Smooth normals across bevels, flat on faces, so
+  edges catch the light. The bevel matches Jolt's *convex radius* (rounded box / convex hull shapes, Step 8), so
+  render and collision shapes agree exactly. Bevel ~1 cm, 3 segments per quarter circle.
+- **Game materials through custom fragment shaders:** Kiln stays game-agnostic. `create_lit_pipelines()` takes the
+  fragment shader name (and a blend/depth mode), so the game builds pipelines from its own shaders with the same
+  vertex shader, pipeline layout and lighting inputs. `MeshDraw` gains a material index (into a small table of
+  pipelines held by the renderer, 0 = the default `lit.frag`) and a `vec4 params` for material-specific values
+  (push constants 96 → 112 of 128 bytes). `record_mesh_draws()` rebinds the pipeline only when it changes.
+- **Shared lighting include:** the body of `lit.frag` moves into `lighting.glsl` (`shade_surface(material, position,
+  normal)`: sun with shadow + IBL), so custom shaders compute their surface and call it; `lit.frag` becomes a thin
+  wrapper and the self tests keep covering the production code. `kiln_add_shaders()` gets an include path so game
+  shaders (`game/shaders/`) can include Kiln's.
+- **Wood** (`game/shaders/wood.frag`): growth rings from the distance to a per-plank grain axis in object space,
+  distorted by 3D value noise, plus fine fibres and pores; early/late wood colors from the species base color.
+  Per-vertex data, so it also works for the merged level mesh of Step 7 (one draw, many planks): the vertex color's
+  rgb is the species color, alpha packs the grain axis (2 bits) and a plank seed (6 bits) that offsets and tilts the
+  rings. Species: maple (track) and walnut (rails, blocks). **Varnish** as a clear-coat lobe: a second GGX lobe
+  (roughness ~0.08, F0 0.04) on top, whose Fresnel attenuates the base layer (Filament's clear-coat model), added to
+  `brdf.glsl` with a CPU mirror in the self tests.
+- **Scene color copy for refraction:** after the opaque draws and the sky, `Renderer::capture_scene_color()` ends the
+  rendering pass, copies the HDR target into a `scene_color` image (same size, recreated with the swapchain; one
+  copy per frame), and resumes rendering with load ops for the transparent draws. Transparent draws test depth
+  without writing it, with the depth target in a read-only layout, so the glass shader can also sample scene depth.
+  The copy and the glass draws are timed as a new GPU pass `transparent`.
+- **Glass marble** (`game/shaders/glass.frag`, drawn on the icosphere mesh): the shader intersects the view ray with
+  the analytic sphere (centre and radius from the model matrix), so the silhouette refraction is exact.
+  Schlick Fresnel splits reflection (prefiltered environment, roughness 0, plus the sun's GGX highlight) from
+  refraction (IOR 1.5): the ray refracts in, marches a fixed number of steps (~24) through the interior in object
+  space (so the swirl rolls with the ball), accumulates swirl ribbons and Beer–Lambert absorption, refracts out
+  (total internal reflection falls back to the internal reflection direction), and the exit ray samples the scene
+  color copy at its projected screen position. Samples off screen or whose scene depth lies in front of the marble
+  fall back to the environment cube.
+- **Swirl:** 2–4 thin ribbons, each a twisted sheet through the axis (angle ≈ θ₀ + twist · y, thickness falling off
+  towards the surface), opaque-ish colored glass with soft edges, plus a faint core. **Seeded look:** a
+  `MarbleLook` struct (game code, built from a 32-bit seed with a small hash): ribbon count, colors from curated
+  palettes, twist, thickness, glass tint and absorption. Passed in the draw's `params` (seed bits; the shader rebuilds
+  the look with the same hash, mirrored on the CPU).
+- **Glass shadow:** a glass sphere casts a lighter, tinted shadow, computed analytically instead of through the depth
+  shadow map: `FrameData` gains up to 4 *sphere occluders* (centre, radius, transmittance tint); `shade_surface()`
+  multiplies the sun by a soft transmittance where the sun ray passes through one, with a slight brightening at the
+  centre (a cheap caustic). The marble is left out of the shadow map (`MeshDraw` gets a `casts_shadow` flag).
+
+#### 6.1 Bevelled box and ramp · ✅ done (2026-12-10)
+- `procgen::rounded_prism()` (`kiln/procgen/rounded_prism.hpp`), `bevelled_box()`, `ramp()`; UVs in metres
+  (for later use), white vertex color.
+- Taw's test scene: the floor becomes bevelled planks, plus a bevelled block and a ramp.
+- **Done when:** the bevels catch the sun as thin highlights; self tests: for both generators: closed volume,
+  counter-clockwise winding, unit-length outward normals, every vertex within `radius` of the unrounded shape and
+  the bounding box equal to the requested extents, normals continuous across bevel seams. Validation clean.
+- **Result** (HANDBOOK A-041): one generator builds rings around the shrunken profile from the -Z cap to the +Z cap
+  (every vertex = core point + radius × normal), with fans for the caps; shared vertices, so the surface has no hard
+  edges. UVs: u around the outline, v along the surface between the caps (the caps reuse their rings' UVs), since a
+  smooth shared-vertex mesh can't also have per-face UVs. The ramp keeps a vertical lip at its low end
+  (`RampDesc::low_height`): rounding an acute edge pulls it back from the sharp tip (~6.7 r for a 15° slope), the lip
+  lets it meet a floor flush. Taw's floor is 24 bevelled planks (1.5 cm bevels: 110 vertices each), plus a bevelled
+  block and a ramp; the plank seams and block edges show as thin lines of light. Self tests (bevelled box, a box with
+  no flat sides, a hexagonal prism, the ramp): every vertex inside the sharp shape and at `radius` from its core, each
+  face touched, unit normals, counter-clockwise winding, closed (every welded edge shared by two triangles in opposite
+  directions), equal positions share their normal, triangle normals within two bevel steps. Validation clean.
+
+#### 6.2 Material pipelines and wood · ⏳ planned
+- Kiln: `lighting.glsl`, clear coat in `brdf.glsl`, `MeshDraw::material` / `params`, material table in the
+  renderer (`Renderer::add_material(fragment_shader, MaterialDesc)` → index), shader include path for game shaders.
+- Taw: `wood.frag`, species colors and plank packing helper (`game/src/wood.hpp`); the test scene's planks, block and
+  ramp use it (maple floor, walnut block).
+- **Done when:** grain reads as wood (rings on end faces, long streaks on the sides, no two planks alike), varnish
+  shows a sharp reflection on top of the grain; self tests: a custom material pipeline built from a test shader
+  draws through the production path, the clear-coat BRDF matches the CPU reference, `lit.frag` still matches
+  `lit_reference()`. Scene pass time logged (before/after).
+
+#### 6.3 Scene color copy and glass marble · ⏳ planned
+- Kiln: `capture_scene_color()`, `scene_color` image, read-only depth for transparent draws, transparent material
+  mode, `transparent` GPU pass.
+- Taw: `glass.frag`, `MarbleLook` (`game/src/marble/marble_look.hpp`); the spinning cube is replaced by the marble
+  (icosphere, 5 subdivisions) resting on a plank; `--marble-seed N` and a key (`N`) to step to the next seed.
+- **Done when:** the wood is visible, distorted and flipped, through the glass, the swirl reads clearly and rotates
+  with the ball, changing the seed changes the marble; self tests: over a known scene copy, a glass sphere with IOR 1
+  and no absorption or swirl passes the scene through unchanged, and with IOR 1.5 the centre pixel shows the point
+  straight behind; Fresnel at the centre ≈ 0.04. GPU cost of the copy and the glass draw logged.
+
+#### 6.4 Glass shadow · ⏳ planned
+- `FrameData` sphere occluders; transmittance term in `shade_surface()`; `MeshDraw::casts_shadow`.
+- **Done when:** the marble's shadow is lighter and tinted with the glass color, with a brighter centre; self test:
+  sun visibility behind an occluder sphere equals its transmittance at the centre and 1 outside its disk.
+
+**Step 6 is done when** a marble sits on a wooden plank, the wood is visible distorted through the glass, the swirl
+reads clearly, and changing the seed changes the marble.
 
 ### Step 7: Level generation (super simple first) · ⏳ planned
 - Level description: a grid of tiles (`Floor`, `RampUp`, `Goal`) with heights, plus a start position.

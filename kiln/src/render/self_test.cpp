@@ -6,6 +6,7 @@
 #include "kiln/core/log.hpp"
 #include "kiln/procgen/box.hpp"
 #include "kiln/procgen/icosphere.hpp"
+#include "kiln/procgen/rounded_prism.hpp"
 #include "kiln/render/camera.hpp"
 #include "kiln/render/environment.hpp"
 #include "kiln/render/gpu_context.hpp"
@@ -640,6 +641,132 @@ void test_icosphere(Checker& c)
     log::info("         {} vertices, volume {:.4f} (sphere {:.4f})", sphere.vertices.size(), volume, sphere_volume);
     c.check(glm::length(normal_sum) < 1e-4f && volume > 0.97f * sphere_volume && volume < sphere_volume,
             "the icosphere is a closed surface enclosing nearly the unit sphere's volume");
+}
+
+// A face plane of a sharp (unrounded) convex shape: dot(normal, p) <= offset inside.
+struct Plane {
+    glm::vec3 normal;
+    float offset;
+};
+
+// Checks a rounded convex mesh against the sharp shape it rounds (given by its face planes): a closed, consistently
+// wound surface (every edge, after welding equal positions, is shared by exactly two triangles in opposite
+// directions), unit outward normals, white vertices, every vertex inside the sharp shape and on the sphere of `radius`
+// around the shrunken shape (p - radius * normal lies inside it), each face touched, and smooth normals: vertices at
+// the same position share their normal, and no triangle's vertex normals differ by more than two bevel steps (a hard
+// edge would differ by a quarter turn or more), and no ring triangle interpolating u across the seam.
+void check_rounded_mesh(Checker& c, std::string_view name, const MeshData& mesh, std::span<const Plane> planes,
+                        float radius, std::uint32_t segments)
+{
+    constexpr float kTolerance = 1e-5f;
+    bool vertices_ok = !mesh.vertices.empty();
+    std::vector<float> reach(planes.size(), -std::numeric_limits<float>::infinity());
+    for (const Vertex& v : mesh.vertices) {
+        vertices_ok = vertices_ok && std::abs(glm::length(v.normal) - 1.0f) < 1e-5f && v.color == 0xffffffffu;
+        const glm::vec3 core = v.position - (radius * v.normal);
+        for (std::size_t i = 0; i < planes.size(); ++i) {
+            const float d = glm::dot(planes[i].normal, v.position);
+            reach[i] = std::max(reach[i], d);
+            vertices_ok = vertices_ok && d <= planes[i].offset + kTolerance &&
+                          glm::dot(planes[i].normal, core) <= planes[i].offset - radius + kTolerance;
+        }
+    }
+    bool touches = true;
+    for (std::size_t i = 0; i < planes.size(); ++i) {
+        touches = touches && std::abs(reach[i] - planes[i].offset) < kTolerance;
+    }
+    c.check(vertices_ok, std::format("{}: unit normals, white, inside the sharp shape at `radius` from its core", name));
+    c.check(touches, std::format("{}: touches every face of the sharp shape", name));
+
+    // Weld vertices with equal positions (the seam column repeats the first one) before checking edges.
+    // A hard edge would show up as split vertices: equal positions with different normals.
+    std::vector<std::uint32_t> weld(mesh.vertices.size());
+    bool smooth = true;
+    for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+        weld[i] = static_cast<std::uint32_t>(i);
+        for (std::size_t j = 0; j < i; ++j) {
+            if (mesh.vertices[j].position == mesh.vertices[i].position) {
+                weld[i] = weld[j];
+                smooth = smooth && mesh.vertices[j].normal == mesh.vertices[i].normal;
+                break;
+            }
+        }
+    }
+    // A quad's diagonal spans one step around the outline and one along the bevel.
+    const float max_step = (std::numbers::pi_v<float> / static_cast<float>(segments)) + 1e-3f;
+    // u runs around the outline up to the perimeter without wrapping inside a triangle (seam copies at u = perimeter).
+    float perimeter = 0.0f;
+    for (const Vertex& v : mesh.vertices) {
+        perimeter = std::max(perimeter, v.uv.x);
+    }
+    bool seam_ok = perimeter > 0.0f;
+    bool winding_ok = mesh.indices.size() % 3 == 0;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> edges;
+    for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        const std::array<const Vertex*, 3> t{&mesh.vertices[mesh.indices[i]], &mesh.vertices[mesh.indices[i + 1]],
+                                             &mesh.vertices[mesh.indices[i + 2]]};
+        const glm::vec3 geometric = glm::cross(t[1]->position - t[0]->position, t[2]->position - t[0]->position);
+        winding_ok = winding_ok && glm::dot(geometric, t[0]->normal + t[1]->normal + t[2]->normal) > 0.0f;
+        const float min_u = std::min({t[0]->uv.x, t[1]->uv.x, t[2]->uv.x});
+        const float max_u = std::max({t[0]->uv.x, t[1]->uv.x, t[2]->uv.x});
+        // Cap fans (all three vertices at one v) reuse their ring's u by design: only the rings must not wrap.
+        const bool cap = t[0]->uv.y == t[1]->uv.y && t[1]->uv.y == t[2]->uv.y;
+        seam_ok = seam_ok && min_u >= 0.0f && (cap || max_u - min_u < 0.5f * perimeter);
+        for (std::size_t k = 0; k < 3; ++k) {
+            const float cosine = std::clamp(glm::dot(t[k]->normal, t[(k + 1) % 3]->normal), -1.0f, 1.0f);
+            smooth = smooth && std::acos(cosine) <= max_step;
+            edges.emplace_back(weld[mesh.indices[i + k]], weld[mesh.indices[i + ((k + 1) % 3)]]);
+        }
+    }
+    std::ranges::sort(edges);
+    bool closed = std::ranges::adjacent_find(edges) == edges.end(); // each directed edge once
+    for (const auto& [a, b] : edges) {
+        closed = closed && a != b && std::ranges::binary_search(edges, std::pair{b, a});
+    }
+    log::info("         {}: {} vertices, {} triangles", name, mesh.vertices.size(), mesh.indices.size() / 3);
+    c.check(winding_ok, std::format("{}: triangles wind counter-clockwise seen from outside", name));
+    c.check(closed, std::format("{}: closed surface, each edge shared by two triangles in opposite directions", name));
+    c.check(seam_ok, std::format("{}: no triangle wraps u around the outline (seam copies at the poles too)", name));
+    c.check(smooth, std::format("{}: normals continuous (no hard edges: neighbours within two bevel steps)", name));
+}
+
+// procgen::rounded_prism(), bevelled_box() and ramp(): geometry against the sharp shapes they round, including a box
+// with no flat sides (depth == 2 * radius), a hexagonal prism and the ramp's orientation.
+void test_rounded_prism(Checker& c)
+{
+    log::info("Self test: procedural rounded prisms (bevelled box, ramp)");
+    const auto box_planes = [](const glm::vec3& half) {
+        return std::array<Plane, 6>{{{.normal = {1, 0, 0}, .offset = half.x}, {.normal = {-1, 0, 0}, .offset = half.x}, {.normal = {0, 1, 0}, .offset = half.y},
+                                     {.normal = {0, -1, 0}, .offset = half.y}, {.normal = {0, 0, 1}, .offset = half.z}, {.normal = {0, 0, -1}, .offset = half.z}}};
+    };
+    const glm::vec3 half{0.5f, 0.1f, 1.5f};
+    check_rounded_mesh(c, "bevelled box", procgen::bevelled_box(half, 0.02f, 3), box_planes(half), 0.02f, 3);
+    const glm::vec3 thin{0.3f, 0.2f, 0.05f};
+    check_rounded_mesh(c, "box without flat sides", procgen::bevelled_box(thin, 0.05f, 4), box_planes(thin), 0.05f, 4);
+
+    // A regular hexagon (corner arcs of 60°: two steps each with 4 segments per quarter turn), 0.4 deep.
+    std::array<glm::vec2, 6> hexagon{};
+    std::vector<Plane> hexagon_planes{{.normal = {0, 0, 1}, .offset = 0.2f}, {.normal = {0, 0, -1}, .offset = 0.2f}};
+    for (std::size_t i = 0; i < hexagon.size(); ++i) {
+        const float a = static_cast<float>(i) * std::numbers::pi_v<float> / 3.0f;
+        hexagon[i] = glm::vec2{std::cos(a), std::sin(a)};
+        const float mid = a + (std::numbers::pi_v<float> / 6.0f);
+        hexagon_planes.push_back(Plane{.normal = {std::cos(mid), std::sin(mid), 0.0f},
+                                       .offset = std::cos(std::numbers::pi_v<float> / 6.0f)});
+    }
+    check_rounded_mesh(c, "hexagonal prism", procgen::rounded_prism(hexagon, 0.4f, 0.1f, 4), hexagon_planes, 0.1f, 4);
+
+    // Ramp: 1 wide, 4 long, 0.1 lip rising 1 towards -Z. Its sharp faces: bottom, back (-Z), front lip (+Z), sides,
+    // and the slope from (y = -0.45, z = 2) to (y = 0.55, z = -2).
+    const procgen::RampDesc ramp_desc{.width = 1.0f, .length = 4.0f, .rise = 1.0f, .low_height = 0.1f, .radius = 0.02f};
+    const glm::vec3 slope = glm::normalize(glm::vec3{0.0f, 4.0f, 1.0f});
+    const std::array<Plane, 6> ramp_planes{{{.normal = {0, -1, 0}, .offset = 0.55f},
+                                            {.normal = {0, 0, -1}, .offset = 2.0f},
+                                            {.normal = {0, 0, 1}, .offset = 2.0f},
+                                            {.normal = {1, 0, 0}, .offset = 0.5f},
+                                            {.normal = {-1, 0, 0}, .offset = 0.5f},
+                                            {.normal = slope, .offset = glm::dot(slope, glm::vec3{0.0f, -0.45f, 2.0f})}}};
+    check_rounded_mesh(c, "ramp", procgen::ramp(ramp_desc), ramp_planes, ramp_desc.radius, ramp_desc.segments);
 }
 
 // MeshPool: ranges are appended, invalid or oversized meshes are rejected without being queued, and the pool's
@@ -1933,6 +2060,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_tonemap(gpu, checker);
     test_box(checker);
     test_icosphere(checker);
+    test_rounded_prism(checker);
     test_mesh_pool(gpu, checker);
     test_lit_meshes(gpu, checker);
     test_brdf(gpu, checker);

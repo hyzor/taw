@@ -3,6 +3,7 @@
 #include <kiln/core/log.hpp>
 #include <kiln/procgen/box.hpp>
 #include <kiln/procgen/icosphere.hpp>
+#include <kiln/procgen/rounded_prism.hpp>
 #include <kiln/render/scene_draws.hpp>
 #include <kiln/render/upload.hpp>
 
@@ -43,6 +44,17 @@ constexpr float kFloorTop = -0.9f; // below the spinning cube's reach (half diag
 constexpr glm::vec3 kFloorHalfExtents{6.0f, 0.1f, 6.5f}; // z from -9 to 4: past the view's bottom edge
 constexpr glm::vec3 kFloorCentre{0.0f, kFloorTop - kFloorHalfExtents.y, -2.5f};
 constexpr glm::vec3 kFloorColorSrgb{0.55f, 0.52f, 0.48f};
+// The floor is laid from bevelled planks running along Z; the bevels meet in shallow grooves that catch the light.
+constexpr int kPlankCount = 24;
+constexpr float kPlankHalfWidth = kFloorHalfExtents.x / kPlankCount;
+constexpr float kBevelRadius = 0.015f;
+// A bevelled block (left) and a ramp rising away from the camera (right), between the marble and the spheres.
+constexpr glm::vec3 kBlockHalfExtents{0.6f, 0.4f, 0.6f};
+constexpr glm::vec3 kBlockCentre{-2.8f, kFloorTop + kBlockHalfExtents.y, -1.8f};
+constexpr glm::vec3 kBlockColorSrgb{0.45f, 0.30f, 0.20f};
+constexpr kiln::procgen::RampDesc kRamp{.width = 1.2f, .length = 2.4f, .rise = 0.6f, .low_height = 0.1f,
+                                        .radius = kBevelRadius};
+constexpr glm::vec3 kRampCentre{2.8f, kFloorTop + ((kRamp.low_height + kRamp.rise) * 0.5f), -1.8f};
 // The sun's shadow map covers the floor and everything on it: the floor's half diagonal is 8.85 m.
 constexpr kiln::ShadowBounds kShadowBounds{.centre = {kFloorCentre.x, kFloorTop, kFloorCentre.z}, .radius = 9.0f};
 constexpr float kFloorRoughness = 0.8f;
@@ -81,16 +93,27 @@ std::expected<void, std::string> TawGame::load()
     if (!sphere) {
         return std::unexpected("sphere mesh: " + sphere.error());
     }
-    auto floor = renderer_.meshes().add(upload, kiln::procgen::box(kFloorHalfExtents));
-    if (!floor) {
-        return std::unexpected("floor mesh: " + floor.error());
+    auto plank = renderer_.meshes().add(
+        upload, kiln::procgen::bevelled_box({kPlankHalfWidth, kFloorHalfExtents.y, kFloorHalfExtents.z}, kBevelRadius));
+    if (!plank) {
+        return std::unexpected("plank mesh: " + plank.error());
+    }
+    auto block = renderer_.meshes().add(upload, kiln::procgen::bevelled_box(kBlockHalfExtents, 2.0f * kBevelRadius));
+    if (!block) {
+        return std::unexpected("block mesh: " + block.error());
+    }
+    auto ramp = renderer_.meshes().add(upload, kiln::procgen::ramp(kRamp));
+    if (!ramp) {
+        return std::unexpected("ramp mesh: " + ramp.error());
     }
     auto uploaded = upload.submit();
     if (!uploaded) {
         return std::unexpected("mesh upload: " + uploaded.error());
     }
-    kiln::log::info("Meshes: cube, sphere ({} vertices, {} triangles), floor; {} bytes uploaded in {:.2f} ms",
-                    sphere->vertex_count, sphere->index_count / 3, uploaded->bytes,
+    kiln::log::info("Meshes: cube, sphere ({} vertices, {} triangles), plank ({} vertices, {} triangles), block, "
+                    "ramp; {} bytes uploaded in {:.2f} ms",
+                    sphere->vertex_count, sphere->index_count / 3, plank->vertex_count, plank->index_count / 3,
+                    uploaded->bytes,
                     std::chrono::duration<double, std::milli>{uploaded->duration}.count());
 
     scene_.set_mesh_renderer(marble_, kiln::MeshRenderer{
@@ -98,12 +121,21 @@ std::expected<void, std::string> TawGame::load()
                                           .color = glm::vec4{glm::convertSRGBToLinear(kCubeColorSrgb), 1.0f},
                                           .roughness = 0.5f,
                                       });
-    const kiln::Entity floor_entity = scene_.create(kiln::Transform{.position = kFloorCentre});
-    scene_.set_mesh_renderer(floor_entity, kiln::MeshRenderer{
-                                               .mesh = *floor,
-                                               .color = glm::vec4{glm::convertSRGBToLinear(kFloorColorSrgb), 1.0f},
-                                               .roughness = kFloorRoughness,
+    const glm::vec4 floor_color{glm::convertSRGBToLinear(kFloorColorSrgb), 1.0f};
+    for (int i = 0; i < kPlankCount; ++i) {
+        const float x = -kFloorHalfExtents.x + ((2.0f * static_cast<float>(i) + 1.0f) * kPlankHalfWidth);
+        const kiln::Entity entity = scene_.create(kiln::Transform{.position = kFloorCentre + glm::vec3{x, 0.0f, 0.0f}});
+        scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = *plank, .color = floor_color,
+                                                            .roughness = kFloorRoughness});
+    }
+    const kiln::Entity block_entity = scene_.create(kiln::Transform{.position = kBlockCentre});
+    scene_.set_mesh_renderer(block_entity, kiln::MeshRenderer{
+                                               .mesh = *block,
+                                               .color = glm::vec4{glm::convertSRGBToLinear(kBlockColorSrgb), 1.0f},
+                                               .roughness = 0.4f,
                                            });
+    const kiln::Entity ramp_entity = scene_.create(kiln::Transform{.position = kRampCentre});
+    scene_.set_mesh_renderer(ramp_entity, kiln::MeshRenderer{.mesh = *ramp, .color = floor_color, .roughness = 0.4f});
     for (const SphereRow& row : kSphereRows) {
         for (int i = 0; i < kSpheresPerRow; ++i) {
             const float x = (static_cast<float>(i) - (static_cast<float>(kSpheresPerRow - 1) * 0.5f)) * kSphereSpacing;
