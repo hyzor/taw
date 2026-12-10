@@ -352,7 +352,7 @@ standard library and Windows SDK from Visual Studio Build Tools, plus **Ninja**,
 C++23 support. MSVC's own compiler (`cl.exe`) is not a supported target in the first pass.
 Linking uses `lld-link`. Runtime checking differs: ASan works with clang-cl, UBSan with clang-cl is untested (Linux
 runs provide undefined-behaviour coverage until X.2 shows it works), and LeakSanitizer doesn't exist on Windows: GPU leaks are still
-caught there (VMA leak check, validation layers), and host-memory leaks are caught on Linux and in Linux CI.
+caught there (VMA leak check, validation layers), and host-memory leaks are caught on Linux (in Linux CI too once C.3 is done; today CI only builds).
 
 #### X.1 Repository hygiene and cross-platform verification · ⏳ planned
 - `.gitattributes`: `* text=auto eol=lf` (LF working trees on both systems), binary types marked `binary`.
