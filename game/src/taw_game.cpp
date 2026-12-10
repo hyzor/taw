@@ -1,3 +1,4 @@
+#include <vector>
 #include "taw_game.hpp"
 
 #include <kiln/core/log.hpp>
@@ -8,6 +9,19 @@
 #include <cmath>
 
 namespace taw {
+// DO NOT MERGE: planted defects to prove clang-tidy reports them in CI (PLAN.md C.2 done-when).
+int planted_leak(int value);
+int planted_leak(int value)
+{
+    int* leaked = new int(value);
+    return *leaked;
+}
+std::size_t planted_use_after_move(std::vector<int> values);
+std::size_t planted_use_after_move(std::vector<int> values)
+{
+    std::vector<int> taken = std::move(values);
+    return values.size() + taken.size();
+}
 namespace {
 
 // Placeholder movement until physics exists (Step 8): metres per second while a key is held.
