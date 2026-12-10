@@ -128,5 +128,5 @@ int main(int argc, char** argv)
     kiln::run_game_loop(*window, keyboard, game, loop_config);
 
     kiln::log::info("Shutting down");
-    return 0;
+    return (*renderer)->failed() ? 1 : 0;
 }

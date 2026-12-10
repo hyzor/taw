@@ -56,7 +56,11 @@ void TawGame::tick(const kiln::TickContext& ctx)
 
 void TawGame::render(const kiln::FrameContext& ctx)
 {
-    if (const auto gpu_time = renderer_.last_gpu_time()) {
+    if (renderer_.failed()) {
+        ctx.control.request_quit();
+        return;
+    }
+    if (const auto gpu_time = renderer_.take_gpu_time()) {
         ctx.stats.record_gpu_time(std::chrono::duration<double>{*gpu_time});
     }
 

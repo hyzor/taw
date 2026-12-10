@@ -101,20 +101,37 @@ std::expected<void, std::string> Swapchain::build(Extent2D size)
     auto result = vkb::SwapchainBuilder{gpu_->physical_device(), gpu_->device(), gpu_->surface(),
                                         gpu_->graphics_family(), gpu_->present_family()}
                       .set_desired_format({VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
+                      .add_fallback_format({VK_FORMAT_R8G8B8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
                       .set_desired_present_mode(to_vk(preferred_))
                       .add_fallback_present_mode(VK_PRESENT_MODE_FIFO_KHR)
                       .set_desired_extent(size.width, size.height)
                       .set_image_usage_flags(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
                       .set_old_swapchain(swapchain_)
                       .build();
+
+    // Passing an old swapchain retires it even when creation fails, so on any failure below the old one must be
+    // destroyed and forgotten; the next attempt then starts from scratch instead of reusing a retired handle.
     if (!result) {
+        destroy();
         return std::unexpected(std::format("Creating the swapchain failed: {}", result.error().message()));
+    }
+
+    // Kiln writes linear color and relies on the hardware sRGB encode (vk-bootstrap falls back to the first
+    // advertised format when none of ours is available, which may be UNORM).
+    if (result->image_format != VK_FORMAT_B8G8R8A8_SRGB && result->image_format != VK_FORMAT_R8G8B8A8_SRGB) {
+        vkb::destroy_swapchain(*result);
+        destroy();
+        return std::unexpected(std::string{"The display surface offers no 8-bit sRGB swapchain format"});
     }
 
     auto images = result->get_images();
     auto views = result->get_image_views();
     if (!images || !views) {
+        if (views) {
+            result->destroy_image_views(*views);
+        }
         vkb::destroy_swapchain(*result);
+        destroy();
         return std::unexpected(std::string{"Getting swapchain images failed"});
     }
 

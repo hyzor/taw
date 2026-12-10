@@ -128,10 +128,12 @@ std::expected<void, std::string> Renderer::create_frame_slots()
 
 std::expected<void, std::string> Renderer::create_present_semaphores()
 {
+    // All or nothing: a partially filled list would hand null semaphores to submit/present.
     const VkSemaphoreCreateInfo info{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     render_finished_.resize(swapchain_.image_count(), VK_NULL_HANDLE);
     for (VkSemaphore& semaphore : render_finished_) {
         if (const VkResult r = vkCreateSemaphore(gpu_.device(), &info, nullptr, &semaphore); r != VK_SUCCESS) {
+            destroy_present_semaphores();
             return std::unexpected(vk_error("vkCreateSemaphore", r));
         }
     }
@@ -154,6 +156,9 @@ bool Renderer::recreate_swapchain()
         return false; // minimized; try again later
     }
 
+    // Pending until every resource is rebuilt: any failure below leaves it set, so the next frame retries.
+    swapchain_dirty_ = true;
+
     // Resizes are rare: a full wait keeps this simple and guarantees no image or semaphore is in use.
     vkDeviceWaitIdle(gpu_.device());
     if (auto rebuilt = swapchain_.recreate(size); !rebuilt) {
@@ -167,6 +172,14 @@ bool Renderer::recreate_swapchain()
     }
     swapchain_dirty_ = false;
     return true;
+}
+
+void Renderer::fail(std::string_view what, VkResult result) noexcept
+{
+    if (!failed_) {
+        log::error("Renderer stopped: {}", vk_error(what, result));
+    }
+    failed_ = true;
 }
 
 void Renderer::read_timestamps(FrameSlot& slot) noexcept
@@ -189,7 +202,7 @@ std::optional<Frame> Renderer::begin_frame()
 {
     KILN_PROFILE_ZONE();
     const Extent2D window_size = window_.pixel_size();
-    if (window_.minimized() || window_size.width == 0 || window_size.height == 0) {
+    if (failed_ || window_.minimized() || window_size.width == 0 || window_size.height == 0) {
         return std::nullopt;
     }
     const VkExtent2D extent = swapchain_.extent();
@@ -203,7 +216,12 @@ std::optional<Frame> Renderer::begin_frame()
     const VkDevice device = gpu_.device();
     {
         KILN_PROFILE_ZONE_N("Wait for frame slot");
-        vkWaitForFences(device, 1, &slot.in_flight, VK_TRUE, std::numeric_limits<std::uint64_t>::max());
+        const VkResult waited =
+            vkWaitForFences(device, 1, &slot.in_flight, VK_TRUE, std::numeric_limits<std::uint64_t>::max());
+        if (waited != VK_SUCCESS) {
+            fail("vkWaitForFences", waited);
+            return std::nullopt;
+        }
     }
     read_timestamps(slot);
 
@@ -216,7 +234,7 @@ std::optional<Frame> Renderer::begin_frame()
         return std::nullopt;
     }
     if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) {
-        log::error("{}", vk_error("vkAcquireNextImageKHR", acquired));
+        fail("vkAcquireNextImageKHR", acquired);
         return std::nullopt;
     }
     if (acquired == VK_SUBOPTIMAL_KHR) {
@@ -313,7 +331,10 @@ void Renderer::end_frame(const Frame& frame)
         .pSignalSemaphoreInfos = &signal_info,
     };
     if (const VkResult r = vkQueueSubmit2(gpu_.graphics_queue(), 1, &submit, slot.in_flight); r != VK_SUCCESS) {
-        log::error("{}", vk_error("vkQueueSubmit2", r));
+        // Nothing will signal render_finished or the slot fence: presenting or reusing the slot would hang or
+        // misuse the semaphores. Submit only fails on device loss or out-of-memory, so stop rendering.
+        fail("vkQueueSubmit2", r);
+        return;
     }
 
     const VkSwapchainKHR swapchain = swapchain_.handle();
@@ -329,7 +350,7 @@ void Renderer::end_frame(const Frame& frame)
     if (presented == VK_ERROR_OUT_OF_DATE_KHR || presented == VK_SUBOPTIMAL_KHR) {
         swapchain_dirty_ = true;
     } else if (presented != VK_SUCCESS) {
-        log::error("{}", vk_error("vkQueuePresentKHR", presented));
+        fail("vkQueuePresentKHR", presented);
     }
 
     slot_index_ = (slot_index_ + 1) % kFramesInFlight;

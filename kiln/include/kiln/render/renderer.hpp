@@ -23,6 +23,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace kiln {
@@ -58,8 +60,12 @@ public:
     // Clears the frame's swapchain image with a dynamic-rendering pass.
     void clear(const Frame& frame, const glm::vec4& color) const noexcept;
 
-    // GPU time of the most recently completed frame, in seconds (from timestamp queries); empty if unknown.
-    [[nodiscard]] std::optional<double> last_gpu_time() const noexcept { return last_gpu_time_; }
+    // GPU time of the most recently completed frame, in seconds (from timestamp queries). Each measurement is
+    // returned once; empty if there is no new one since the last call.
+    [[nodiscard]] std::optional<double> take_gpu_time() noexcept { return std::exchange(last_gpu_time_, std::nullopt); }
+
+    // True after an unrecoverable Vulkan error (device lost, out of memory); no further frames are rendered.
+    [[nodiscard]] bool failed() const noexcept { return failed_; }
 
     [[nodiscard]] const Swapchain& swapchain() const noexcept { return swapchain_; }
 
@@ -79,6 +85,7 @@ private:
     [[nodiscard]] std::expected<void, std::string> create_present_semaphores();
     void destroy_present_semaphores() noexcept;
     void read_timestamps(FrameSlot& slot) noexcept;
+    void fail(std::string_view what, VkResult result) noexcept;
     bool recreate_swapchain();
 
     GpuContext& gpu_;
@@ -89,6 +96,7 @@ private:
     std::vector<VkSemaphore> render_finished_;
     std::uint32_t slot_index_ = 0;
     bool swapchain_dirty_ = false;
+    bool failed_ = false;
     std::optional<double> last_gpu_time_;
     double timestamp_period_ns_ = 0.0;
     std::uint64_t timestamp_mask_ = 0;

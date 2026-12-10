@@ -51,6 +51,7 @@ struct FrameContext {
     std::uint64_t frame; // index of this frame since start
     Window& window;
     FrameStats& stats;   // for reporting extra measurements (e.g. GPU time)
+    LoopControl& control;
 };
 
 template <class G>
@@ -123,7 +124,8 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
                                      .frame_dt = std::chrono::duration<double>{frame_interval}.count(),
                                      .frame = frame,
                                      .window = window,
-                                     .stats = stats});
+                                     .stats = stats,
+                                     .control = control});
             ++frame;
         }
 

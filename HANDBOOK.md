@@ -163,6 +163,17 @@ the per-frame path, where performance matters, stays ours.
 - Default present mode: mailbox, frame cap at the display refresh rate (mailbox doesn't throttle).
   `--present-mode mailbox|fifo|immediate` and `--max-fps 0` for measuring.
 
+### A-018 · 2026-12-10 · Renderer error policy
+**Decision:** Out-of-date / suboptimal swapchains are recovered by rebuilding; the rebuild stays pending until
+*every* dependent resource (swapchain, views, present semaphores) is recreated, and partial results are cleaned up.
+A failed swapchain rebuild destroys the old, already-retired swapchain so the retry starts fresh.
+Any other failure of fence wait, acquire, submit or present (device lost, out of memory) is treated as fatal:
+`Renderer::failed()` becomes true, no further frames are rendered, the game quits and `taw` exits with code 1.
+The swapchain must be 8-bit sRGB (`B8G8R8A8_SRGB` or `R8G8B8A8_SRGB`); anything else is rejected at startup.
+GPU timings are consumed with `take_gpu_time()` so each measurement is counted once.
+**Why:** CodeRabbit review on PR #3: continuing after a failed submit would present an unsignalled semaphore and
+deadlock the frame slot; a UNORM fallback would display colors too dark.
+
 ---
 
 ## Findings
