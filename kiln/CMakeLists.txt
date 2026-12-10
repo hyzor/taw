@@ -1,0 +1,28 @@
+add_library(kiln STATIC
+    src/core/build_info.cpp
+    src/core/log.cpp)
+add_library(kiln::kiln ALIAS kiln)
+
+configure_file(src/kiln_config.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/kiln_config.hpp @ONLY)
+
+target_include_directories(kiln
+    PUBLIC  include
+    PRIVATE src ${CMAKE_CURRENT_BINARY_DIR}/generated)
+
+target_link_libraries(kiln PUBLIC
+    SDL3::SDL3
+    Vulkan::Headers
+    volk::volk
+    GPUOpen::VulkanMemoryAllocator
+    glm::glm
+    Jolt
+    $<$<BOOL:${KILN_PROFILE}>:Tracy::TracyClient>)
+
+target_compile_definitions(kiln PUBLIC
+    GLM_FORCE_DEPTH_ZERO_TO_ONE
+    GLM_FORCE_RADIANS)
+
+kiln_configure_target(kiln)
+
+kiln_add_shaders(kiln SOURCES
+    shaders/fullscreen.vert)
