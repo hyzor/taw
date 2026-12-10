@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Track C.1: CI build workflow, then Step 4.2: Upload path. Track X (Linux + Windows) is planned.
+**Current step:** Track C.2: static analysis (clang-tidy, CodeQL); then Track X, then Step 4.2: Upload path.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -273,7 +273,7 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
 - Fall detection → instant respawn (`R` also resets); goal trigger → "level complete" + time (log / title bar to start).
 - **Done when:** the level is playable start to finish and the controls feel immediate.
 
-### Track C: Continuous integration · ⏳ planned
+### Track C: Continuous integration · 🚧 in progress
 Runs alongside the main steps, one PR per sub-step. Goal: every PR to `main` is built, statically analyzed and
 (from C.3) leak-tested automatically, so problems surface in review instead of later.
 
@@ -286,7 +286,7 @@ its FetchContent sources (`build/ci/_deps/*-src` with the population stamps in `
 workflow gets read-only `permissions` except where a job needs more (CodeQL: `security-events: write`).
 Concurrency group per PR cancels outdated runs.
 
-#### C.1 Build workflow · 🚧 in progress
+#### C.1 Build workflow · ✅ done (2026-12-10)
 - `.github/workflows/ci.yml`, triggered on `pull_request` to `main` and `push` to `main`.
 - Job `build` with a matrix: `clang debug`, `clang release`, `gcc release` (GCC 16 keeps the code portable across
   compilers). Configure with the presets into `build/ci`, forcing `KILN_WARNINGS_AS_ERRORS=ON` and
