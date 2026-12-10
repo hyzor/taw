@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Track C.2: static analysis (clang-tidy, CodeQL); then Track X, then Step 4.2: Upload path.
+**Current step:** Track C.3: runtime leak checks in CI (software Vulkan); then C.4 (CodeQL hardening, required checks), Track X, Step 4.2: Upload path.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -296,7 +296,7 @@ Concurrency group per PR cancels outdated runs.
 - **Done when:** a PR shows green `build (clang debug)`, `build (clang release)` and `build (gcc release)`
   checks; a deliberately introduced warning turns them red; warm-cache builds finish in a few minutes.
 
-#### C.2 Static analysis: clang-tidy and CodeQL · 🚧 in progress
+#### C.2 Static analysis: clang-tidy and CodeQL · ✅ done (2026-12-10)
 - **`.clang-tidy`** at the repo root, used locally and in CI: `clang-analyzer-*` (Clang Static Analyzer: leaks,
   use-after-free, use-after-move, null dereference, uninitialized values), `bugprone-*`, `concurrency-*`,
   `misc-*`, `modernize-*`, `performance-*`, selected `cppcoreguidelines-*` (owning memory, special member
