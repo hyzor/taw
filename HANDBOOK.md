@@ -203,6 +203,22 @@ container on `ubuntu-latest`, as a matrix: clang Debug, clang Release, GCC Relea
 are pinned to full commit SHAs; the workflow token is read-only; outdated PR runs are cancelled.
 **Why:** Ubuntu runner images ship an older clang than our C++23 code needs; Arch matches the development
 toolchain (F-001). Pinning by SHA protects against retagged actions.
+### A-022 · 2026-12-10 · Development on Linux and Windows interchangeably
+**Decision:** Taw is developed on both Arch Linux and Windows, by people and agents. Planned as Track X in
+PLAN.md: clang-cl + Ninja + CMake + Vulkan SDK on Windows (one compiler front end on both systems), LF line
+endings via `.gitattributes`, verification through CTest with `.sh`/`.ps1` wrappers, Windows presets, and a
+Windows CI job.
+**Why:** the user will also work on a Windows PC. Using clang on both systems keeps warnings and C++23 support the
+same, so a change that compiles cleanly on one system is very likely to compile cleanly on the other. Runtime
+checking is *not* equivalent (below).
+**Exception (UBSan):** Linux Debug builds run ASan + UBSan; the Windows plan enables only ASan. UBSan with clang-cl
+is untested and not part of Windows verification, so undefined-behaviour coverage comes from Linux runs (X.2
+records what works on Windows).
+**Exception (LSan):** LeakSanitizer doesn't exist on Windows, so a Windows verification run doesn't check for host-memory
+leaks (GPU leaks are still checked by VMA and the validation layers). Host-leak coverage comes from Linux runs,
+and later from Linux runtime CI (Track C.3, planned). Windows build CI (X.4) and Windows runtime CI (X.5) are
+planned too; until they exist, nothing in CI covers Windows.
+**Status:** toolchain approved by the user on 2026-12-10.
 
 ---
 
