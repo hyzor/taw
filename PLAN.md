@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 2: Core game engine.
+**Current step:** Step 3: Vulkan bootstrap.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -136,10 +136,11 @@ Each step builds, runs and has a clear visible result before the next one starts
 - High-resolution clock.
 - **Done when:** an empty window opens on Wayland, resizes and closes cleanly; arrow-key states are logged.
 
-### Step 2: Core game engine · ⏳ planned
+### Step 2: Core game engine · ✅ done (2026-12-10)
 - `Application` loop: fixed 240 Hz simulation with a clamped accumulator, variable-rate render with an interpolation alpha.
-- Logging (`std::print`-based), asserts, linear frame allocator.
-- Data-oriented scene: entities as indices; `Transform`, `MeshRenderer`, `RigidBody` components in arrays.
+- Logging (`std::format`-based), asserts. (Linear frame allocator moved to Step 4, HANDBOOK A-013.)
+- Data-oriented scene: entities as indices; `Transform` (previous + current, for interpolation) in arrays.
+  Render and physics components arrive in Steps 4 and 8.
 - Input actions (`RollForward/Back/Left/Right`, `Reset`) mapped to keys.
 - **Done when:** a test entity moves in the fixed tick, the tick rate is stable regardless of frame rate, and frame stats are logged.
 
@@ -153,6 +154,7 @@ Each step builds, runs and has a clear visible result before the next one starts
 
 ### Step 4: Rendering basics · ⏳ planned
 - Buffer/image helpers on VMA; staging uploads; persistently mapped per-frame buffers.
+- Per-frame scratch allocator (`std::pmr::monotonic_buffer_resource`), HANDBOOK A-013.
 - HDR color target + depth (`D32_SFLOAT`, reverse-Z); tonemap pass to the swapchain.
 - Pipeline builder + on-disk pipeline cache.
 - `Mesh` (ranges in shared vertex/index buffers), camera uniforms, push constants.

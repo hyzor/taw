@@ -1,43 +1,59 @@
+#include "taw_game.hpp"
+
 #include <kiln/core/build_info.hpp>
+#include <kiln/core/game_loop.hpp>
 #include <kiln/core/log.hpp>
-#include <kiln/platform/events.hpp>
 #include <kiln/platform/keyboard.hpp>
 #include <kiln/platform/platform.hpp>
 #include <kiln/platform/window.hpp>
 
-#include <array>
 #include <charconv>
 #include <chrono>
+#include <cmath>
 #include <optional>
 #include <span>
 #include <string_view>
-#include <thread>
 
 namespace {
 
-using Clock = std::chrono::steady_clock;
-
 struct Options {
-    // Quit automatically after this long; used for automated runs (e.g. CI, agents).
-    std::optional<std::chrono::duration<double>> run_for;
+    std::optional<std::chrono::duration<double>> run_for; // quit automatically; for agents and CI
+    std::optional<std::uint32_t> max_fps;                 // override the frame cap; 0 = uncapped
 };
+
+template <class T>
+std::optional<T> parse_number(std::string_view text)
+{
+    T value{};
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (ec != std::errc{} || end != text.data() + text.size()) {
+        return std::nullopt;
+    }
+    return value;
+}
 
 std::optional<Options> parse_options(std::span<char*> args)
 {
+    constexpr std::string_view kUsage = "Usage: taw [--run-for <seconds>] [--max-fps <n, 0 = uncapped>]";
     Options options;
     for (std::size_t i = 1; i < args.size(); ++i) {
         const std::string_view arg = args[i];
-        if (arg == "--run-for" && i + 1 < args.size()) {
-            const std::string_view value = args[++i];
-            double seconds = 0.0;
-            const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), seconds);
-            if (ec != std::errc{} || end != value.data() + value.size() || seconds <= 0.0) {
-                kiln::log::error("Invalid --run-for value '{}'", value);
+        const bool has_value = i + 1 < args.size();
+        if (arg == "--run-for" && has_value) {
+            const auto seconds = parse_number<double>(args[++i]);
+            if (!seconds || *seconds <= 0.0) {
+                kiln::log::error("Invalid --run-for value. {}", kUsage);
                 return std::nullopt;
             }
-            options.run_for = std::chrono::duration<double>{seconds};
+            options.run_for = std::chrono::duration<double>{*seconds};
+        } else if (arg == "--max-fps" && has_value) {
+            options.max_fps = parse_number<std::uint32_t>(args[++i]);
+            if (!options.max_fps) {
+                kiln::log::error("Invalid --max-fps value. {}", kUsage);
+                return std::nullopt;
+            }
         } else {
-            kiln::log::error("Unknown argument '{}'. Usage: taw [--run-for <seconds>]", arg);
+            kiln::log::error("Unknown argument '{}'. {}", arg, kUsage);
             return std::nullopt;
         }
     }
@@ -68,45 +84,20 @@ int main(int argc, char** argv)
         return 1;
     }
 
+    // Until Vulkan presentation paces frames (Step 3), cap rendering at the display refresh rate.
+    const float refresh = window->display_refresh_rate();
+    const auto default_fps = static_cast<std::uint32_t>(refresh > 0.0f ? std::lround(refresh) : 60);
+    const kiln::LoopConfig loop_config{
+        .tick_rate = 240,
+        .max_frame_rate = options->max_fps.value_or(default_fps),
+        .run_for = options->run_for,
+    };
+    kiln::log::info("Loop: {} Hz simulation, frame cap {}", loop_config.tick_rate,
+                    loop_config.max_frame_rate > 0 ? std::to_string(loop_config.max_frame_rate) + " fps" : "off");
+
     kiln::Keyboard keyboard;
-    constexpr std::array kWatchedKeys{kiln::Key::Up, kiln::Key::Down, kiln::Key::Left, kiln::Key::Right,
-                                      kiln::Key::R};
-
-    // Temporary loop for Step 1: poll input at the planned 240 Hz tick rate.
-    // Replaced by the fixed-timestep Application loop in Step 2.
-    constexpr auto kTick = std::chrono::nanoseconds{1'000'000'000 / 240};
-    const auto start = Clock::now();
-    auto next_tick = start;
-
-    while (!window->close_requested()) {
-        kiln::pump_events(*window, keyboard);
-
-        if (keyboard.pressed(kiln::Key::Escape)) {
-            break;
-        }
-        for (const kiln::Key key : kWatchedKeys) {
-            if (keyboard.pressed(key)) {
-                kiln::log::info("Key {} pressed", kiln::key_name(key));
-            }
-            if (keyboard.released(key)) {
-                kiln::log::info("Key {} released", kiln::key_name(key));
-            }
-        }
-        if (window->consume_resized()) {
-            const kiln::Extent2D size = window->pixel_size();
-            kiln::log::info("Window resized to {}x{} pixels", size.width, size.height);
-        }
-        if (!window->minimized()) {
-            // Warm wood-like placeholder color until Vulkan presents (Step 3).
-            window->present_placeholder(0.45f, 0.30f, 0.18f);
-        }
-        if (options->run_for && Clock::now() - start >= *options->run_for) {
-            break;
-        }
-
-        next_tick += kTick;
-        std::this_thread::sleep_until(next_tick);
-    }
+    taw::TawGame game;
+    kiln::run_game_loop(*window, keyboard, game, loop_config);
 
     kiln::log::info("Shutting down");
     return 0;

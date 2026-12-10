@@ -40,6 +40,9 @@ public:
     [[nodiscard]] bool minimized() const noexcept { return minimized_; }
     [[nodiscard]] bool close_requested() const noexcept { return close_requested_; }
 
+    // Refresh rate of the display the window is on, in Hz; 0 if unknown.
+    [[nodiscard]] float display_refresh_rate() const noexcept;
+
     // Returns true once after the pixel size changed, then resets.
     [[nodiscard]] bool consume_resized() noexcept;
 

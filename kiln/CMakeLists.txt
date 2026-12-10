@@ -1,10 +1,13 @@
 add_library(kiln STATIC
+    src/core/assert.cpp
     src/core/build_info.cpp
+    src/core/frame_stats.cpp
     src/core/log.cpp
     src/platform/events.cpp
     src/platform/keyboard.cpp
     src/platform/platform.cpp
-    src/platform/window.cpp)
+    src/platform/window.cpp
+    src/scene/scene.cpp)
 add_library(kiln::kiln ALIAS kiln)
 
 configure_file(src/kiln_config.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/kiln_config.hpp @ONLY)
