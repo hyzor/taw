@@ -2,6 +2,7 @@
 
 #include "kiln/core/alloc_tracker.hpp"
 #include "kiln/core/file.hpp"
+#include "kiln/core/frame_arena.hpp"
 #include "kiln/core/log.hpp"
 #include "kiln/procgen/box.hpp"
 #include "kiln/render/camera.hpp"
@@ -10,10 +11,12 @@
 #include "kiln/render/mesh.hpp"
 #include "kiln/render/pipeline.hpp"
 #include "kiln/render/upload.hpp"
+#include "kiln/scene/scene.hpp"
 
 #include <glm/common.hpp>
 #include <glm/exponential.hpp>
 #include <glm/geometric.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/vector_relational.hpp>
 #include <glm/gtc/packing.hpp>
 #include <glm/mat3x3.hpp>
@@ -31,6 +34,9 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <memory_resource>
+#include <numbers>
+#include <optional>
 #include <random>
 #include <span>
 #include <string>
@@ -356,49 +362,63 @@ int to_srgb8(float linear)
     return static_cast<int>(std::lround(encoded * 255.0f));
 }
 
-// Records one fullscreen-triangle draw into `output` (any prior contents discarded), then copies `output` into
-// `dst` for readback. `bind(cmd)` binds the pipeline and its inputs. Mirrors the renderer's fullscreen passes
-// with an offscreen target.
-template <class Bind>
-void record_fullscreen_test(VkCommandBuffer cmd, VkBuffer dst, const Image& output, Bind&& bind)
+// Image layout transition for the offscreen tests.
+void test_barrier(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect, VkImageLayout from, VkImageLayout to,
+                  VkPipelineStageFlags2 src_stage, VkAccessFlags2 src_access, VkPipelineStageFlags2 dst_stage,
+                  VkAccessFlags2 dst_access)
+{
+    const VkImageMemoryBarrier2 image_barrier{
+        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+        .srcStageMask = src_stage,
+        .srcAccessMask = src_access,
+        .dstStageMask = dst_stage,
+        .dstAccessMask = dst_access,
+        .oldLayout = from,
+        .newLayout = to,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = image,
+        .subresourceRange = {.aspectMask = aspect, .levelCount = 1, .layerCount = 1},
+    };
+    const VkDependencyInfo dependency{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                                      .imageMemoryBarrierCount = 1,
+                                      .pImageMemoryBarriers = &image_barrier};
+    vkCmdPipelineBarrier2(cmd, &dependency);
+}
+
+// Renders into `output` (cleared to 0) and, if given, `depth` (cleared to 0, the reverse-Z far plane), then copies
+// `output` into `dst` for readback. `draw(cmd)` binds a pipeline and records its draws. Mirrors the renderer's passes
+// with offscreen targets.
+template <class Draw>
+void record_offscreen_test(VkCommandBuffer cmd, VkBuffer dst, const Image& output, const Image* depth, Draw&& draw)
 {
     const VkExtent2D extent = output.extent();
-    // Layout transitions of the output image only; inputs are the caller's.
-    const auto barrier = [&](VkImageLayout from, VkImageLayout to, VkPipelineStageFlags2 src_stage,
-                             VkAccessFlags2 src_access, VkPipelineStageFlags2 dst_stage, VkAccessFlags2 dst_access) {
-        const VkImageMemoryBarrier2 image_barrier{
-            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-            .srcStageMask = src_stage,
-            .srcAccessMask = src_access,
-            .dstStageMask = dst_stage,
-            .dstAccessMask = dst_access,
-            .oldLayout = from,
-            .newLayout = to,
-            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-            .image = output.handle(),
-            .subresourceRange = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .levelCount = 1, .layerCount = 1},
-        };
-        const VkDependencyInfo dependency{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-                                          .imageMemoryBarrierCount = 1,
-                                          .pImageMemoryBarriers = &image_barrier};
-        vkCmdPipelineBarrier2(cmd, &dependency);
-    };
-    barrier(VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE,
-            VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    test_barrier(cmd, output.handle(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    if (depth != nullptr) {
+        test_barrier(cmd, depth->handle(), VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                     VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+                     VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+    }
 
-    // Dynamic rendering; the fullscreen triangle covers the target, so no clear.
-    const VkRenderingAttachmentInfo attachment{.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-                                               .imageView = output.view(),
-                                               .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                                               .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-                                               .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
+    const VkRenderingAttachmentInfo color_attachment{.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                                                     .imageView = output.view(),
+                                                     .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                                     .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                                                     .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
+    const VkRenderingAttachmentInfo depth_attachment{.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                                                     .imageView = depth != nullptr ? depth->view() : VK_NULL_HANDLE,
+                                                     .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                                                     .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                                                     .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE};
     const VkRenderingInfo rendering{.sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
                                     .renderArea = {.extent = extent},
                                     .layerCount = 1,
                                     .colorAttachmentCount = 1,
-                                    .pColorAttachments = &attachment};
+                                    .pColorAttachments = &color_attachment,
+                                    .pDepthAttachment = depth != nullptr ? &depth_attachment : nullptr};
     vkCmdBeginRendering(cmd, &rendering);
     const VkViewport viewport{.width = static_cast<float>(extent.width),
                               .height = static_cast<float>(extent.height),
@@ -406,14 +426,13 @@ void record_fullscreen_test(VkCommandBuffer cmd, VkBuffer dst, const Image& outp
     const VkRect2D scissor{.extent = extent};
     vkCmdSetViewport(cmd, 0, 1, &viewport);
     vkCmdSetScissor(cmd, 0, 1, &scissor);
-    std::forward<Bind>(bind)(cmd);
-    vkCmdDraw(cmd, 3, 1, 0, 0);
+    std::forward<Draw>(draw)(cmd);
     vkCmdEndRendering(cmd);
 
     // Rendered texels → copy source for the readback buffer (read_back() adds the host barrier).
-    barrier(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    test_barrier(cmd, output.handle(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
     const VkBufferImageCopy region{
         .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
         .imageExtent = {.width = extent.width, .height = extent.height, .depth = 1},
@@ -495,9 +514,10 @@ void test_tonemap(const GpuContext& gpu, Checker& c)
             vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->layout(), 0, 1, &write);
             vkCmdPushConstants(cmd, pipeline->layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                                sizeof(exposure), &exposure);
+            vkCmdDraw(cmd, 3, 1, 0, 0);
         };
         const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
-            record_fullscreen_test(cmd, dst, *output, bind);
+            record_offscreen_test(cmd, dst, *output, nullptr, bind);
         };
         const std::vector<std::byte> result = read_back(gpu, c, kInputs.size() * 4, record);
         if (result.size() != kInputs.size() * 4) {
@@ -633,21 +653,27 @@ void test_camera(Checker& c)
     c.check(above.y < 0.0f && std::abs(above.x) < 1e-4f, "a point above the view axis is on the top half (+Y down)");
 }
 
-// CPU copy of sky.frag for one pixel, using the same unprojection as the shader.
-glm::vec3 sky_reference(const FrameData& frame, glm::vec2 ndc)
+// CPU copy of sky_radiance() in sky.glsl.
+glm::vec3 sky_radiance_reference(glm::vec3 dir)
 {
     constexpr glm::vec3 kZenith{0.10f, 0.25f, 0.80f};
     constexpr glm::vec3 kHorizon{0.70f, 0.80f, 1.00f};
     constexpr glm::vec3 kGround{0.12f, 0.10f, 0.09f};
+    const float up = dir.y;
+    return up >= 0.0f ? glm::mix(kHorizon, kZenith, std::sqrt(up))
+                      : glm::mix(kHorizon, kGround, std::sqrt(std::min(-up * 4.0f, 1.0f)));
+}
+
+// CPU copy of sky.frag for one pixel, using the same unprojection as the shader.
+glm::vec3 sky_reference(const FrameData& frame, glm::vec2 ndc)
+{
     constexpr float kSunCosRadius = 0.9995f;
+    constexpr float kSunDiskScale = 15.0f;
     const glm::vec4 near_point = frame.inverse_view_projection * glm::vec4{ndc, 1.0f, 1.0f};
     const glm::vec3 dir = glm::normalize(glm::vec3{near_point} / near_point.w - glm::vec3{frame.camera_position});
-    const float up = dir.y;
-    glm::vec3 sky = up >= 0.0f ? glm::mix(kHorizon, kZenith, std::sqrt(up))
-                               : glm::mix(kHorizon, kGround, std::sqrt(std::min(-up * 4.0f, 1.0f)));
     const float sun =
         glm::smoothstep(kSunCosRadius - 0.0002f, kSunCosRadius, glm::dot(dir, glm::vec3{frame.sun_direction}));
-    return sky + sun * glm::vec3{frame.sun_color};
+    return sky_radiance_reference(dir) + sun * kSunDiskScale * glm::vec3{frame.sun_color};
 }
 
 // Renders sky.frag for several cameras and compares every pixel with the CPU reference: checks that the per-frame
@@ -711,9 +737,10 @@ void test_sky(const GpuContext& gpu, Checker& c)
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->handle());
             vkCmdPushConstants(cmd, pipeline->layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                                sizeof(address), &address);
+            vkCmdDraw(cmd, 3, 1, 0, 0);
         };
         const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
-            record_fullscreen_test(cmd, dst, *output, bind);
+            record_offscreen_test(cmd, dst, *output, nullptr, bind);
         };
         const std::vector<std::byte> result = read_back(gpu, c, kPixels * sizeof(glm::vec4), record);
         if (result.size() != kPixels * sizeof(glm::vec4)) {
@@ -745,7 +772,187 @@ void test_sky(const GpuContext& gpu, Checker& c)
     // Horizon (0.70, 0.80, 1.00) is near white, zenith (0.10, 0.25, 0.80) deep blue: red drops, blue dominates.
     c.check(centres[1].r < centres[0].r * 0.5f && centres[1].b > centres[1].r * 4.0f,
             "looking up turns the centre from horizon white to zenith blue");
-    c.check(centres[2].r > 40.0f, "looking at the sun shows the sun disk at the centre");
+    c.check(centres[2].r > 50.0f * 15.0f * 0.9f, "looking at the sun shows the sun disk at the centre");
+}
+
+// CPU copy of lit.frag for one surface point.
+glm::vec3 lit_reference(const FrameData& frame, glm::vec3 albedo, glm::vec3 position, glm::vec3 normal)
+{
+    constexpr float kPi = std::numbers::pi_v<float>;
+    constexpr float kShininess = 64.0f;
+    constexpr float kSpecular = 0.04f;
+    const glm::vec3 n = glm::normalize(normal);
+    const glm::vec3 l{frame.sun_direction};
+    const glm::vec3 v = glm::normalize(glm::vec3{frame.camera_position} - position);
+    const glm::vec3 h = glm::normalize(l + v);
+    const float n_dot_l = std::max(glm::dot(n, l), 0.0f);
+    const float specular =
+        kSpecular * (kShininess + 8.0f) / (8.0f * kPi) * std::pow(std::max(glm::dot(n, h), 0.0f), kShininess);
+    const glm::vec3 direct = (albedo / kPi + specular) * glm::vec3{frame.sun_color} * n_dot_l;
+    return direct + albedo * sky_radiance_reference(n);
+}
+
+// GPU resources for test_lit_meshes(), created together so the test body stays short.
+struct LitTestResources {
+    ShaderModule vertex;
+    ShaderModule fragment;
+    MeshPool pool;
+    Buffer frame_data;
+    Image output;
+    Image depth;
+    PipelineCache cache;
+    GraphicsPipeline pipeline;
+    MeshRange box;
+};
+
+std::optional<LitTestResources> create_lit_test_resources(const GpuContext& gpu, Checker& c, VkExtent2D extent)
+{
+    constexpr VkFormat kFormat = VK_FORMAT_R32G32B32A32_SFLOAT;
+    auto vertex = ShaderModule::load(gpu, "mesh.vert");
+    auto fragment = ShaderModule::load(gpu, "lit.frag");
+    auto pool = MeshPool::create(gpu, {.max_vertices = 24, .max_indices = 36});
+    auto frame_data = Buffer::create(gpu, {.size = sizeof(FrameData),
+                                           .usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                           .memory = MemoryUsage::Dynamic,
+                                           .debug_name = "self-test frame data"});
+    auto output = Image::create(gpu, {.format = kFormat,
+                                      .extent = extent,
+                                      .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                                      .debug_name = "self-test lit output"});
+    auto depth = Image::create(gpu, {.format = VK_FORMAT_D32_SFLOAT,
+                                     .extent = extent,
+                                     .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+                                     .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
+                                     .debug_name = "self-test lit depth"});
+    auto cache = PipelineCache::create(gpu, {});
+    if (!c.expect(vertex, "mesh.vert loaded") || !c.expect(fragment, "lit.frag loaded") ||
+        !c.expect(pool, "mesh pool created") || !c.expect(frame_data, "frame data buffer created") ||
+        !c.expect(output, "lit output image created") || !c.expect(depth, "depth image created") ||
+        !c.expect(cache, "pipeline cache created")) {
+        return std::nullopt;
+    }
+    // The renderer's lit pipeline settings: reverse-Z depth (GREATER), back faces culled, CCW front faces.
+    auto pipeline = GraphicsPipeline::create(gpu, *cache,
+                                             {.vertex = vertex->handle(),
+                                              .fragment = fragment->handle(),
+                                              .vertex_layout = kVertexLayout,
+                                              .depth_format = VK_FORMAT_D32_SFLOAT,
+                                              .color_formats = std::span{&kFormat, 1},
+                                              .push_constant_size = 88,
+                                              .debug_name = "self-test lit"});
+    UploadBatch upload{gpu};
+    auto box = pool->add(upload, procgen::box(glm::vec3{1.0f}));
+    if (!c.expect(pipeline, "lit pipeline created") || !c.expect(box, "box added")) {
+        return std::nullopt;
+    }
+    auto uploaded = upload.submit();
+    if (!c.expect(uploaded, "box uploaded")) {
+        return std::nullopt;
+    }
+    return LitTestResources{.vertex = std::move(*vertex),
+                            .fragment = std::move(*fragment),
+                            .pool = std::move(*pool),
+                            .frame_data = std::move(*frame_data),
+                            .output = std::move(*output),
+                            .depth = std::move(*depth),
+                            .cache = std::move(*cache),
+                            .pipeline = std::move(*pipeline),
+                            .box = *box};
+}
+
+// Draws a near red box and then a larger green box behind it with the lit pipeline, and checks the centre pixel
+// against the CPU lighting reference for the near box's front face: back-face culling (an inside face would get
+// no direct light), reverse-Z depth testing (the far box is drawn last and must lose), and the lighting math.
+void test_lit_meshes(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: lit meshes (culling, depth, lighting)");
+    constexpr VkExtent2D kExtent{.width = 33, .height = 33};
+    constexpr std::size_t kPixels = std::size_t{kExtent.width} * kExtent.height;
+    auto resources = create_lit_test_resources(gpu, c, kExtent);
+    if (!resources) {
+        return;
+    }
+    LitTestResources& r = *resources;
+
+    // Camera on +Z looking at the origin; the sun shines from the camera's side, onto the boxes' +Z faces.
+    const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
+    const SunLight sun{.direction = {0.0f, 0.3f, 1.0f}, .color = glm::vec3{3.0f}};
+    const FrameData data = make_frame_data(camera, 1.0f, sun, 0.0f);
+    if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+        c.check(false, "frame data written");
+        return;
+    }
+    struct Push {
+        glm::mat4 model;
+        glm::vec4 color;
+        VkDeviceAddress frame_data;
+    };
+    const glm::vec3 near_albedo{0.8f, 0.1f, 0.1f};
+    const std::array draws{
+        Push{.model = glm::scale(glm::mat4{1.0f}, glm::vec3{0.5f}),
+             .color = glm::vec4{near_albedo, 1.0f},
+             .frame_data = r.frame_data.device_address()},
+        Push{.model = glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.0f, -3.0f}), glm::vec3{1.5f}),
+             .color = glm::vec4{0.1f, 0.8f, 0.1f, 1.0f},
+             .frame_data = r.frame_data.device_address()},
+    };
+    const auto draw = [&](VkCommandBuffer cmd) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.pipeline.handle());
+        r.pool.bind(cmd);
+        for (const Push& push : draws) {
+            vkCmdPushConstants(cmd, r.pipeline.layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                               0, sizeof(push), &push);
+            vkCmdDrawIndexed(cmd, r.box.index_count, 1, r.box.first_index, r.box.vertex_offset, 0);
+        }
+    };
+    const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
+        record_offscreen_test(cmd, dst, r.output, &r.depth, draw);
+    };
+    const std::vector<std::byte> result = read_back(gpu, c, kPixels * sizeof(glm::vec4), record);
+    if (result.size() != kPixels * sizeof(glm::vec4)) {
+        return;
+    }
+    std::array<glm::vec4, kPixels> pixels{};
+    std::memcpy(pixels.data(), result.data(), result.size());
+
+    // The centre pixel looks straight down -Z onto the near box's +Z face at z = 0.5.
+    const glm::vec3 centre{pixels[kPixels / 2]};
+    const glm::vec3 expected = lit_reference(data, near_albedo, {0.0f, 0.0f, 0.5f}, {0.0f, 0.0f, 1.0f});
+    const glm::vec3 corner{pixels[0]};
+    log::info("         centre ({:.4f}, {:.4f}, {:.4f}), reference ({:.4f}, {:.4f}, {:.4f})", centre.r, centre.g,
+              centre.b, expected.r, expected.g, expected.b);
+    const glm::vec3 error = glm::abs(centre - expected) / glm::max(expected, glm::vec3{0.05f});
+    c.check(glm::all(glm::lessThan(error, glm::vec3{1e-3f})),
+            "centre pixel is the near box's lit front face (culling, depth and lighting match the reference)");
+    c.check(corner == glm::vec3{0.0f}, "pixels outside both boxes keep the clear color");
+}
+
+// FrameArena: memory is reused after reset(), and allocations beyond the buffer are counted. Scene mesh renderers:
+// set_mesh_renderer() adds once per entity and replaces afterwards.
+void test_frame_arena_and_scene(Checker& c)
+{
+    log::info("Self test: frame arena, scene mesh renderers");
+    FrameArena arena{1024};
+    void* first = arena.resource()->allocate(256, 16);
+    arena.reset();
+    void* again = arena.resource()->allocate(256, 16);
+    c.check(first == again, "the arena reuses its buffer after reset()");
+    {
+        std::pmr::vector<std::byte> big{arena.resource()};
+        big.resize(4096); // larger than the buffer: comes from the heap through the counting upstream
+        c.check(arena.overflow_bytes() >= 4096, "allocations beyond the buffer are counted as overflow");
+    }
+    arena.reset(); // logs the overflow warning once
+    c.check(arena.overflow_bytes() == 0, "reset() clears the overflow count");
+
+    Scene scene;
+    const Entity a = scene.create();
+    const Entity b = scene.create();
+    scene.set_mesh_renderer(b, MeshRenderer{.mesh = {.index_count = 3}});
+    scene.set_mesh_renderer(b, MeshRenderer{.mesh = {.index_count = 6}});
+    c.check(scene.mesh_renderers().size() == 1 && scene.mesh_renderer_entities()[0] == b &&
+                scene.mesh_renderers()[0].mesh.index_count == 6 && a != b,
+            "set_mesh_renderer adds a component once and then replaces it");
 }
 
 // The tracker must see allocations, or "zero allocations per frame" would be meaningless.
@@ -769,12 +976,14 @@ bool run_render_self_test(const GpuContext& gpu)
 {
     Checker checker;
     test_heap_tracking(checker);
+    test_frame_arena_and_scene(checker);
     test_gpu_memory(gpu, checker);
     test_upload(gpu, checker);
     test_pipelines(gpu, checker);
     test_tonemap(gpu, checker);
     test_box(checker);
     test_mesh_pool(gpu, checker);
+    test_lit_meshes(gpu, checker);
     test_camera(checker);
     test_sky(gpu, checker);
     // All test resources are destroyed by now; the allocation count should be back to where it started.

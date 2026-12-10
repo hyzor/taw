@@ -12,6 +12,7 @@
 // steady-state frames for the heap allocation summary.
 
 #include "kiln/core/alloc_tracker.hpp"
+#include "kiln/core/frame_arena.hpp"
 #include "kiln/core/frame_stats.hpp"
 #include "kiln/platform/events.hpp"
 #include "kiln/platform/keyboard.hpp"
@@ -19,6 +20,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <type_traits>
@@ -33,6 +35,7 @@ struct LoopConfig {
     std::optional<std::chrono::duration<double>> run_for;  // quit automatically after this long
     // Heap allocations after this long count as steady state (caches, pools and log buffers have grown by then).
     std::chrono::duration<double> warmup{1.0};
+    std::size_t frame_arena_bytes = std::size_t{1} << 20; // per-frame scratch memory (FrameContext::arena)
 };
 
 class LoopControl {
@@ -57,6 +60,7 @@ struct FrameContext {
     std::uint64_t frame; // index of this frame since start
     Window& window;
     FrameStats& stats;   // for reporting extra measurements (e.g. GPU time)
+    FrameArena& arena;   // scratch memory for this frame only, reset before every render() call
     LoopControl& control;
 };
 
@@ -81,6 +85,7 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
 
     LoopControl control;
     FrameStats stats;
+    FrameArena arena{config.frame_arena_bytes};
     std::uint64_t tick = 0;
     std::uint64_t frame = 0;
     nanoseconds accumulator{0};
@@ -130,11 +135,13 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
 
             const auto alpha = static_cast<float>(static_cast<double>(accumulator.count()) /
                                                    static_cast<double>(tick_step.count()));
+            arena.reset();
             const FrameContext frame_context{.alpha = std::clamp(alpha, 0.0f, 1.0f),
                                              .frame_dt = std::chrono::duration<double>{frame_interval}.count(),
                                              .frame = frame,
                                              .window = window,
                                              .stats = stats,
+                                             .arena = arena,
                                              .control = control};
             if constexpr (std::is_same_v<decltype(game.render(frame_context)), bool>) {
                 drawn = game.render(frame_context);

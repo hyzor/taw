@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 4.7: Spinning lit cube (Track X deferred for now).
+**Current step:** Step 5: Lighting core (Track X deferred for now).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -152,7 +152,7 @@ Each step builds, runs and has a clear visible result before the next one starts
 - GPU timestamp queries.
 - **Done when:** the window clears to an animated color with zero validation errors, and resizing works.
 
-### Step 4: Rendering basics · 🚧 in progress
+### Step 4: Rendering basics · ✅ done (2026-12-10)
 Goal: a lit, spinning cube rendered into an HDR target, tonemapped to the swapchain, with per-pass GPU timings.
 Split into sub-steps, **one PR each**, each building, running validation-clean and showing a visible or logged result.
 
@@ -250,16 +250,21 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
   (1008 bytes uploaded in ~2 ms)`. Self tests: box geometry (outward normals, winding, extents); pool ranges, rejection
   of full-pool and out-of-range meshes, and a byte-exact readback of both buffers. Validation clean.
 
-#### 4.7 Spinning lit cube · ⏳ planned
-- Forward pipeline: vertex shader (model matrix in push constants, camera from per-frame data via BDA),
-  fragment shader with Lambert + ambient + simple specular in linear HDR; depth test (reverse-Z), back-face culling.
-- Per-frame scratch allocator (moved from 4.5): `std::pmr::monotonic_buffer_resource` over a preallocated buffer,
-  reset each frame, with a counting upstream that warns when the buffer overflows (HANDBOOK A-013). First
-  consumer: the frame's draw list.
-- `MeshRenderer` component in `kiln::Scene` (mesh range + material color); the cube entity rotates in `tick()`
-  and is drawn interpolated in `render()`.
-- **Done when:** a lit cube spins smoothly at any frame rate, depth is correct, per-pass GPU timings are logged,
-  zero validation errors, zero heap allocations per steady-state frame (allocation tracker). Step 4 is then done.
+#### 4.7 Spinning lit cube · ✅ done (2026-12-10)
+- Forward pipeline (`mesh.vert`, `lit.frag`): model matrix and color in push constants, camera and sun from the
+  per-frame data via BDA; Lambert + normalized Blinn-Phong from the sun, the sky as ambient light, linear HDR;
+  reverse-Z depth test and write, back faces culled (counter-clockwise front faces). `Renderer::draw_meshes()`.
+- Per-frame scratch allocator (moved from 4.5): `FrameArena`, a `std::pmr::monotonic_buffer_resource` over a
+  1 MiB buffer owned by the game loop, reset before every `render()` (`FrameContext::arena`), with a counting
+  upstream that warns on overflow. First consumer: the frame's draw list (`append_mesh_draws()`).
+- `MeshRenderer` component in `kiln::Scene` (mesh range + color); Taw's marble entity is a cube that spins in
+  `tick()` and is drawn interpolated in `render()`. The sun's color is now its irradiance; the sky draws the disk
+  15× brighter.
+- **Result:** the lit cube spins under the sky; Release, uncapped: 0 heap allocations over 20 759 frames. GPU at
+  1280×720 on the Radeon 780M (Debug shaders, uncapped): scene 0.151 ms (sky + cube), tonemap 0.096 ms. A GPU self
+  test renders a near box and a larger box behind it and matches the centre pixel to a CPU lighting reference; it
+  fails as expected with inverted front faces, the depth test off, or LESS instead of GREATER. Validation clean.
+  Smoothness was not judged visually here (no screenshots); interpolation uses the tested `Scene::interpolated()`.
 
 ### Step 5: Lighting core · ⏳ planned
 - PBR (GGX) shading for opaque surfaces; directional sun.
