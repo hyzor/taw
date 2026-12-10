@@ -210,6 +210,9 @@ endings via `.gitattributes`, verification through CTest with `.sh`/`.ps1` wrapp
 Windows CI job.
 **Why:** the user will also work on a Windows PC. Using clang on both systems keeps warnings, C++23 support and
 sanitizer behaviour the same, so a change that is clean on one system is very likely clean on the other.
+**Exception:** LeakSanitizer doesn't exist on Windows, so a Windows verification run doesn't check for host-memory
+leaks (GPU leaks are still checked by VMA and the validation layers). Host-leak coverage comes from Linux runs and
+Linux CI. Until Windows runtime checks exist in CI (Track X.5), CI only proves that Windows builds.
 **Status:** toolchain approved by the user on 2026-12-10.
 
 ---

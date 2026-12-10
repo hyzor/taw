@@ -359,9 +359,13 @@ caught there (VMA leak check, validation layers), and host-memory leaks are caug
   `.editorconfig` with the style from AGENTS.md (LF, UTF-8, 4 spaces, final newline).
 - Move the checks in `tools/verify.sh` into **CTest** tests registered in CMake, so verification is
   `ctest --preset <preset>` on every OS:
-  - `self-test`: `taw --self-test`, passes on exit 0.
-  - `run`: `taw --run-for 3`, passes on exit 0, with `FAIL_REGULAR_EXPRESSION` for sanitizer reports, leaked GPU
-    allocations and validation messages.
+  - `self-test` (`taw --self-test`) and `run` (`taw --run-for 3`) get **the same checks as today, both of them**:
+    exit code 0; no sanitizer reports (`ERROR: AddressSanitizer`, `ERROR: LeakSanitizer`, `runtime error:`);
+    the required clean summaries present (`GPU memory: no leaked allocations` always,
+    `Vulkan validation: no errors or warnings` in Debug).
+  - CTest ignores the exit code once `PASS_REGULAR_EXPRESSION` is set, so the tests run through a small driver,
+    `cmake/run_check.cmake` (`cmake -P`, works on every OS), which runs the program, captures its output, and
+    fails on a non-zero exit code, any forbidden pattern, or a missing required summary.
   - Tests that need a GPU and display get the CTest label `gpu`, so CI can select or skip them.
 - `tools/verify.sh` and a new `tools/verify.ps1` become thin wrappers with the same steps: configure and build
   Debug and Release, then run `ctest`.
@@ -390,8 +394,11 @@ AGENTS.md gets a "Cross-platform" section:
   `.ps1`) with the same behaviour, or are CMake scripts (`cmake -P`). Prefer `cmake -E` over shell utilities in
   CMake. No hard-coded path separators, no file names that differ only in case.
 - Line endings are LF in the repository.
-- Verification lists the commands for both shells. A change is done when it passes on the OS used, and CI shows
-  it passing on the other.
+- Verification lists the commands for both shells. A change is done when it passes verification on the OS used
+  and CI is green. Until there is runtime coverage on Windows (X.5), CI only proves that the other OS *builds*:
+  changes to rendering, platform or startup code that were made on Linux must also be run on the Windows PC (and
+  vice versa for Linux runtime checks, which CI covers in C.3) before claiming they work there; say which systems
+  a change was actually run on.
 - Toolchain: the same major LLVM version on both systems; the Toolchain section of PLAN.md records Windows
   versions too.
 
@@ -402,6 +409,13 @@ AGENTS.md gets a "Cross-platform" section:
 - Tests labelled `gpu` are skipped on Windows CI (no GPU); the Linux runtime job (C.3) covers leak checks.
 - **Done when:** `build (windows debug)` and `build (windows release)` are green on a PR, and a Windows-only
   compile error turns them red.
+
+#### X.5 Windows runtime checks in CI · ⏳ planned (investigate)
+- Run the `gpu` tests on Windows CI with a software Vulkan driver (Mesa's lavapipe builds for Windows, e.g. from
+  mesa-dist-win, pinned and checksummed) so Windows rendering and startup failures turn CI red. Windows has no
+  LeakSanitizer; these runs check exit code, ASan, the VMA leak check and validation messages.
+- If no reliable software driver works on the runners, record that in HANDBOOK and keep the manual Windows run
+  from X.3 as the rule.
 
 ### Later (not in the first pass)
 - Bloom, SSAO or baked AO, fake caustics under the marble, MSAA or TAA.
