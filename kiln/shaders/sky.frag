@@ -15,7 +15,6 @@ layout(push_constant) uniform Push {
     FrameData frame;
 } pc;
 
-const float kSunCosRadius = 0.9995; // 1.8° radius: larger than the real sun, so it reads at low resolution
 // frame.sun_color is the sun's irradiance (what lights surfaces); the disk is drawn this many times brighter so it
 // reads as a light source and AgX compresses it, without the real (~10^4) ratio of a tiny, intense disk.
 const float kSunDiskScale = 15.0;

@@ -603,3 +603,25 @@ than ~15 minutes.
 - **Camera:** the slowly orbiting camera from 4.5 (proof that the sky follows the view) made the lit cube hard to
   read, since highlights moved with both the spin and the orbit. The sky and lit self tests cover view dependence
   now, so Taw's camera keeps a fixed orientation, following the marble, with the sun behind it and to the right.
+
+### A-037 · 2026-12-10 · Physically based direct lighting; material in push constants; icosphere
+- **BRDF** (`kiln/shaders/brdf.glsl`): Cook-Torrance with GGX D, height-correlated Smith visibility (Heitz 2014,
+  folded with 1/(4 n·l n·v)), Schlick Fresnel; Lambert diffuse times (1 − metallic); F0 = mix(0.04, albedo,
+  metallic). Perceptual roughness is clamped to ≥ 0.045 (alpha ≈ 0.002 keeps D finite in fp32) and squared into
+  alpha. Chosen as the common real-time reference model (Filament, UE4), so the IBL split-sum (5.3) can match it.
+  n·v is clamped to 1e-4 rather than culled, since interpolated normals at silhouettes can face slightly away.
+- **Sun lobe width:** the sun is a directional light with the same 1.8° disk the sky draws (`kSunCosRadius`, now in
+  `sky.glsl`), and a disk can't make a highlight narrower than itself, so the sun term uses
+  alpha = max(alpha, sin(radius) = 0.0316). Simpler than a representative-point area light and enough for a
+  distant sun; it removes the sub-pixel, flickering highlight of a perfectly smooth surface under a point light.
+- **Material per draw:** `MeshDraw` and `MeshRenderer` gain `roughness` (default 0.5) and `metallic` (0), passed in
+  push constants after the color (96 bytes, within the guaranteed 128). Per-draw push constants rather than a
+  material buffer: there are few materials, and Step 6's wood and glass get their own shaders anyway.
+- **Ambient until 5.3:** diffuse only, albedo × (1 − metallic) × sky radiance along the normal. No specular ambient,
+  so smooth metals are black away from the sun's highlight; that's what IBL fixes.
+- **Icosphere** (`kiln/procgen/icosphere.hpp`, moved from Step 6): shared vertices, normal = position, CCW;
+  equirectangular UVs with seam-crossing triangles using u + 1 copies (u up to 1.5, sample with repeat) and a pole
+  copy per triangle with the average u of its neighbours. Capped at 6 subdivisions (41k vertices); the self test's
+  cap check took 0.6 s at 7 in Debug with sanitizers.
+- **Test scene:** Taw shows spheres in two rows (blue plastic, gold; roughness 0 → 1) on a floor, with the cube, until
+  levels exist. The placeholder camera moved higher and pitched further down so the cube doesn't hide the spheres.

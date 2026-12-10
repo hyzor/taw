@@ -5,6 +5,7 @@
 #include "kiln/core/frame_arena.hpp"
 #include "kiln/core/log.hpp"
 #include "kiln/procgen/box.hpp"
+#include "kiln/procgen/icosphere.hpp"
 #include "kiln/render/camera.hpp"
 #include "kiln/render/gpu_context.hpp"
 #include "kiln/render/gpu_memory.hpp"
@@ -18,6 +19,7 @@
 #include <glm/exponential.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <glm/vector_relational.hpp>
 #include <glm/gtc/packing.hpp>
 #include <glm/mat3x3.hpp>
@@ -582,6 +584,59 @@ void test_box(Checker& c)
     c.check(pack_rgba8(glm::vec4{1.0f, 0.5f, 0.0f, 1.0f}) == 0xff0080ffu, "pack_rgba8 packs R in the lowest byte");
 }
 
+// procgen::icosphere() geometry: triangle counts, unit-radius vertices with normal = position, counter-clockwise
+// winding seen from outside, a closed surface (normals sum to zero, volume close to the sphere's), and no triangle
+// interpolating u across the seam.
+void test_icosphere(Checker& c)
+{
+    log::info("Self test: procedural icosphere");
+    const MeshData base = procgen::icosphere(0);
+    c.check(base.indices.size() == 60, "subdivision 0 is the icosahedron (20 triangles)");
+    const MeshData capped = procgen::icosphere(procgen::kMaxIcosphereSubdivisions + 5);
+    c.check(capped.indices.size() == std::size_t{60} << (2U * procgen::kMaxIcosphereSubdivisions),
+            "subdivisions are capped at kMaxIcosphereSubdivisions");
+
+    const MeshData sphere = procgen::icosphere(3);
+    c.check(sphere.indices.size() == std::size_t{60} * 64, "subdivision 3 has 20 * 4^3 triangles");
+    bool vertices_ok = true;
+    for (const Vertex& v : sphere.vertices) {
+        vertices_ok = vertices_ok && std::abs(glm::length(v.position) - 1.0f) < 1e-5f &&
+                      glm::length(v.normal - v.position) < 1e-6f && v.color == 0xffffffffu;
+    }
+    c.check(vertices_ok, "vertices lie on the unit sphere with normal = position, white");
+
+    bool winding_ok = sphere.indices.size() % 3 == 0;
+    bool seam_ok = true;
+    for (std::size_t i = 0; i + 2 < sphere.indices.size(); i += 3) {
+        const Vertex& a = sphere.vertices[sphere.indices[i]];
+        const Vertex& b = sphere.vertices[sphere.indices[i + 1]];
+        const Vertex& v2 = sphere.vertices[sphere.indices[i + 2]];
+        winding_ok = winding_ok && glm::dot(glm::cross(b.position - a.position, v2.position - a.position),
+                                            a.position + b.position + v2.position) > 0.0f;
+        const float min_u = std::min({a.uv.x, b.uv.x, v2.uv.x});
+        const float max_u = std::max({a.uv.x, b.uv.x, v2.uv.x});
+        seam_ok = seam_ok && max_u - min_u < 0.5f && min_u >= 0.0f && max_u < 1.5f; // seam copies: u + 1
+    }
+    c.check(winding_ok, "icosphere triangles wind counter-clockwise seen from outside");
+    c.check(seam_ok, "no triangle spans more than half the u range (seam and poles handled)");
+
+    // Closed surface: an area-weighted sum of outward normals over a closed mesh is zero, and the enclosed volume
+    // approaches 4/3 pi (a subdivided icosahedron is slightly smaller than the sphere).
+    glm::vec3 normal_sum{0.0f};
+    float volume = 0.0f;
+    for (std::size_t i = 0; i + 2 < sphere.indices.size(); i += 3) {
+        const glm::vec3 a = sphere.vertices[sphere.indices[i]].position;
+        const glm::vec3 b = sphere.vertices[sphere.indices[i + 1]].position;
+        const glm::vec3 v2 = sphere.vertices[sphere.indices[i + 2]].position;
+        normal_sum += glm::cross(b - a, v2 - a);
+        volume += glm::dot(a, glm::cross(b, v2)) / 6.0f;
+    }
+    const float sphere_volume = 4.0f / 3.0f * std::numbers::pi_v<float>;
+    log::info("         {} vertices, volume {:.4f} (sphere {:.4f})", sphere.vertices.size(), volume, sphere_volume);
+    c.check(glm::length(normal_sum) < 1e-4f && volume > 0.97f * sphere_volume && volume < sphere_volume,
+            "the icosphere is a closed surface enclosing nearly the unit sphere's volume");
+}
+
 // MeshPool: ranges are appended, invalid or oversized meshes are rejected without being queued, and the pool's
 // buffers hold exactly the uploaded data.
 void test_mesh_pool(const GpuContext& gpu, Checker& c)
@@ -776,21 +831,51 @@ void test_sky(const GpuContext& gpu, Checker& c)
     c.check(centres[2].r > 50.0f * 15.0f * 0.9f, "looking at the sun shows the sun disk at the centre");
 }
 
-// CPU copy of lit.frag for one surface point.
-glm::vec3 lit_reference(const FrameData& frame, glm::vec3 albedo, glm::vec3 position, glm::vec3 normal)
+// Material parameters of brdf.glsl's Material.
+struct MaterialParams {
+    glm::vec3 albedo{1.0f};
+    float roughness = 0.5f;
+    float metallic = 0.0f;
+};
+
+// CPU copy of brdf_directional() in brdf.glsl.
+glm::vec3 brdf_reference(const MaterialParams& m, glm::vec3 n, glm::vec3 v, glm::vec3 l, float min_alpha)
 {
     constexpr float kPi = std::numbers::pi_v<float>;
-    constexpr float kShininess = 64.0f;
-    constexpr float kSpecular = 0.04f;
-    const glm::vec3 n = glm::normalize(normal);
-    const glm::vec3 l{frame.sun_direction};
-    const glm::vec3 v = glm::normalize(glm::vec3{frame.camera_position} - position);
+    constexpr float kDielectricF0 = 0.04f;
+    constexpr float kMinRoughness = 0.045f;
+    const float n_dot_l = glm::dot(n, l);
+    if (n_dot_l <= 0.0f) {
+        return glm::vec3{0.0f};
+    }
+    const float n_dot_v = std::max(glm::dot(n, v), 1e-4f);
     const glm::vec3 h = glm::normalize(l + v);
-    const float n_dot_l = std::max(glm::dot(n, l), 0.0f);
-    const float specular =
-        kSpecular * (kShininess + 8.0f) / (8.0f * kPi) * std::pow(std::max(glm::dot(n, h), 0.0f), kShininess);
-    const glm::vec3 direct = (albedo / kPi + specular) * glm::vec3{frame.sun_color} * n_dot_l;
-    return direct + albedo * sky_radiance_reference(n);
+    const float n_dot_h = std::max(glm::dot(n, h), 0.0f);
+    const float v_dot_h = std::max(glm::dot(v, h), 0.0f);
+
+    const float roughness = std::clamp(m.roughness, kMinRoughness, 1.0f);
+    const float alpha = std::max(roughness * roughness, min_alpha);
+    const float a2 = alpha * alpha;
+    const float d_denominator = (n_dot_h * n_dot_h * (a2 - 1.0f)) + 1.0f;
+    const float d = a2 / (kPi * d_denominator * d_denominator);
+    const float visibility = 0.5f / ((n_dot_l * std::sqrt((n_dot_v * n_dot_v * (1.0f - a2)) + a2)) +
+                                     (n_dot_v * std::sqrt((n_dot_l * n_dot_l * (1.0f - a2)) + a2)));
+    const glm::vec3 f0 = glm::mix(glm::vec3{kDielectricF0}, m.albedo, m.metallic);
+    const glm::vec3 fresnel = f0 + ((1.0f - f0) * std::pow(1.0f - v_dot_h, 5.0f));
+    const glm::vec3 diffuse = m.albedo * (1.0f - m.metallic) / kPi;
+    return (diffuse + (d * visibility * fresnel)) * n_dot_l;
+}
+
+// CPU copy of lit.frag for one surface point: sun through the BRDF (with the sun disk's minimum lobe width), plus
+// the sky as diffuse ambient.
+glm::vec3 lit_reference(const FrameData& frame, const MaterialParams& m, glm::vec3 position, glm::vec3 normal)
+{
+    constexpr float kSunSinRadius = 0.0316f; // sky.glsl
+    const glm::vec3 n = glm::normalize(normal);
+    const glm::vec3 v = glm::normalize(glm::vec3{frame.camera_position} - position);
+    const glm::vec3 direct =
+        brdf_reference(m, n, v, glm::vec3{frame.sun_direction}, kSunSinRadius) * glm::vec3{frame.sun_color};
+    return direct + (m.albedo * (1.0f - m.metallic) * sky_radiance_reference(n));
 }
 
 // GPU resources for test_lit_meshes(), created together so the test body stays short.
@@ -851,11 +936,15 @@ std::optional<LitTestResources> create_lit_test_resources(const GpuContext& gpu,
 // renderer's recording path, and returns the centre and a corner pixel. Empty on failure.
 std::optional<std::array<glm::vec3, 2>> render_lit_boxes(const GpuContext& gpu, Checker& c, LitTestResources& r,
                                                          VkExtent2D extent, const glm::mat4& near_model,
-                                                         glm::vec3 near_albedo)
+                                                         const MaterialParams& near_material)
 {
     const std::size_t pixel_count = std::size_t{extent.width} * extent.height;
     const std::array draws{
-        MeshDraw{.model = near_model, .mesh = r.box, .color = glm::vec4{near_albedo, 1.0f}},
+        MeshDraw{.model = near_model,
+                 .mesh = r.box,
+                 .color = glm::vec4{near_material.albedo, 1.0f},
+                 .roughness = near_material.roughness,
+                 .metallic = near_material.metallic},
         MeshDraw{.model = glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.0f, -3.0f}), glm::vec3{1.5f}),
                  .mesh = r.box,
                  .color = glm::vec4{0.1f, 0.8f, 0.1f, 1.0f}},
@@ -901,12 +990,12 @@ void test_lit_meshes(const GpuContext& gpu, Checker& c)
         c.check(false, "frame data written");
         return;
     }
-    const glm::vec3 near_albedo{0.8f, 0.1f, 0.1f};
+    const MaterialParams near_material{.albedo = {0.8f, 0.1f, 0.1f}, .roughness = 0.4f};
     // The centre pixel looks straight down -Z onto the near box's +Z face at z = 0.5.
-    const glm::vec3 expected = lit_reference(data, near_albedo, {0.0f, 0.0f, 0.5f}, {0.0f, 0.0f, 1.0f});
+    const glm::vec3 expected = lit_reference(data, near_material, {0.0f, 0.0f, 0.5f}, {0.0f, 0.0f, 1.0f});
     for (const bool mirrored : {false, true}) {
         const glm::mat4 near_model = glm::scale(glm::mat4{1.0f}, glm::vec3{mirrored ? -0.5f : 0.5f, 0.5f, 0.5f});
-        const auto pixels = render_lit_boxes(gpu, c, r, kExtent, near_model, near_albedo);
+        const auto pixels = render_lit_boxes(gpu, c, r, kExtent, near_model, near_material);
         if (!pixels) {
             return;
         }
@@ -918,6 +1007,73 @@ void test_lit_meshes(const GpuContext& gpu, Checker& c)
                 mirrored ? "mirrored near box: centre pixel is its lit front face"
                          : "centre pixel is the near box's lit front face (culling, depth and lighting match)");
         c.check(corner == glm::vec3{0.0f}, "pixels outside the boxes keep the clear color");
+    }
+}
+
+// The physically based BRDF (brdf.glsl through lit.frag) on the GPU against the CPU reference, for a sweep of
+// materials and geometry: the near box is turned about Y so its front face sees the camera at different angles (n·v),
+// and the sun is placed per case, including the exact mirror direction (the highlight peak, n·h = 1) for a medium
+// and a very smooth surface (the latter clamped to the sun disk's lobe width), grazing light, and light from behind.
+void test_brdf(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: physically based BRDF (GPU vs CPU reference)");
+    constexpr VkExtent2D kExtent{.width = 33, .height = 33};
+    auto resources = create_lit_test_resources(gpu, c, kExtent);
+    if (!resources) {
+        return;
+    }
+    LitTestResources& r = *resources;
+
+    struct Case {
+        std::string_view name;
+        float turn;          // radians about +Y; the front face normal is (sin, 0, cos)
+        glm::vec3 sun;       // towards the sun; zero: the mirror direction of the view about the normal
+        MaterialParams material;
+    };
+    constexpr glm::vec3 kMirror{0.0f};
+    const std::array cases{
+        Case{.name = "rough dielectric", .turn = 0.3f, .sun = {0.4f, 0.5f, 1.0f},
+             .material = {.albedo = {0.7f, 0.5f, 0.3f}, .roughness = 1.0f}},
+        Case{.name = "peak, medium", .turn = 0.5f, .sun = kMirror,
+             .material = {.albedo = {0.2f, 0.4f, 0.8f}, .roughness = 0.3f}},
+        Case{.name = "peak, smooth (sun lobe)", .turn = 0.5f, .sun = kMirror,
+             .material = {.albedo = {0.2f, 0.4f, 0.8f}, .roughness = 0.1f}},
+        Case{.name = "metal, off-peak", .turn = -0.4f, .sun = {-0.2f, 0.6f, 1.0f},
+             .material = {.albedo = {0.95f, 0.64f, 0.54f}, .roughness = 0.35f, .metallic = 1.0f}},
+        Case{.name = "grazing view", .turn = 1.3f, .sun = {0.0f, 1.0f, 0.4f},
+             .material = {.albedo = {0.5f, 0.5f, 0.5f}, .roughness = 0.6f, .metallic = 0.5f}},
+        Case{.name = "sun behind", .turn = 0.0f, .sun = {0.0f, 0.2f, -1.0f},
+             .material = {.albedo = {0.6f, 0.6f, 0.6f}, .roughness = 0.2f}},
+    };
+    const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
+    const glm::vec3 view{0.0f, 0.0f, 1.0f}; // towards the camera from the centre pixel's surface point
+    for (const Case& test : cases) {
+        const glm::vec3 normal{std::sin(test.turn), 0.0f, std::cos(test.turn)};
+        const glm::vec3 sun_direction =
+            test.sun == kMirror ? (2.0f * glm::dot(normal, view) * normal) - view : glm::normalize(test.sun);
+        const FrameData data =
+            make_frame_data(camera, 1.0f, SunLight{.direction = sun_direction, .color = glm::vec3{3.0f}}, 0.0f);
+        if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+            c.check(false, "frame data written");
+            return;
+        }
+        // Wide and thin, so the centre ray still meets the front face when it is turned far (n·v down to 0.27); the
+        // non-uniform scale also exercises the normal matrix.
+        const glm::mat4 near_model = glm::scale(glm::rotate(glm::mat4{1.0f}, test.turn, glm::vec3{0.0f, 1.0f, 0.0f}),
+                                                glm::vec3{3.0f, 3.0f, 0.5f});
+        const auto pixels = render_lit_boxes(gpu, c, r, kExtent, near_model, test.material);
+        if (!pixels) {
+            return;
+        }
+        // The centre ray (down -Z from the camera) meets the turned front face, n·p = 0.5, at z = 0.5 / cos(turn).
+        const glm::vec3 position{0.0f, 0.0f, 0.5f / std::cos(test.turn)};
+        const glm::vec3 expected = lit_reference(data, test.material, position, normal);
+        const glm::vec3 actual = (*pixels)[0];
+        log::info("         {:24}: centre ({:.4f}, {:.4f}, {:.4f}), reference ({:.4f}, {:.4f}, {:.4f})", test.name,
+                  actual.r, actual.g, actual.b, expected.r, expected.g, expected.b);
+        const glm::vec3 error = glm::abs(actual - expected) / glm::max(expected, glm::vec3{0.05f});
+        c.check(glm::all(glm::lessThan(error, glm::vec3{1e-3f})),
+                std::format("BRDF matches the CPU reference ({})", test.name));
     }
 }
 
@@ -976,8 +1132,10 @@ bool run_render_self_test(const GpuContext& gpu)
     test_pipelines(gpu, checker);
     test_tonemap(gpu, checker);
     test_box(checker);
+    test_icosphere(checker);
     test_mesh_pool(gpu, checker);
     test_lit_meshes(gpu, checker);
+    test_brdf(gpu, checker);
     test_camera(checker);
     test_sky(gpu, checker);
     // All test resources are destroyed by now; the allocation count should be back to where it started.

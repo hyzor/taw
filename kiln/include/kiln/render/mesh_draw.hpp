@@ -25,11 +25,14 @@ namespace kiln {
 
 class GpuContext;
 
-// One lit mesh draw: a pool mesh with a world transform and a color (linear albedo, times the vertex color).
+// One lit mesh draw: a pool mesh with a world transform and a material: color (linear albedo, times the vertex
+// color), perceptual roughness and metallic, both 0..1 (kiln/shaders/brdf.glsl).
 struct MeshDraw {
     glm::mat4 model{1.0f};
     MeshRange mesh;
     glm::vec4 color{1.0f};
+    float roughness = 0.5f;
+    float metallic = 0.0f;
 };
 
 struct LitPipelines {
@@ -43,7 +46,7 @@ create_lit_pipelines(const GpuContext& gpu, PipelineCache& cache, VkFormat color
                      std::string_view debug_name);
 
 // Records `draws` inside an active rendering pass: binds the pool and, per draw, the pipeline matching the model's
-// handedness, the push constants (model, color, `frame_data`) and an indexed draw.
+// handedness, the push constants (model, material, `frame_data`) and an indexed draw.
 void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const MeshPool& pool,
                        VkDeviceAddress frame_data, std::span<const MeshDraw> draws) noexcept;
 
