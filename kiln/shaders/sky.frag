@@ -1,12 +1,14 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 
-// Procedural sky: a vertical gradient by view direction plus a sun disk, in linear HDR. Drawn first in the
-// scene pass with a fullscreen triangle. The view direction comes from the per-frame camera, so the sky moves
-// with the camera (the check that camera data reaches the GPU).
+// Skybox: the environment cube (environment.glsl, generated at startup) along the view direction, plus the sun
+// disk, in linear HDR. Drawn first in the scene pass with a fullscreen triangle. The view direction comes from the
+// per-frame camera, so the sky moves with the camera.
 
 #include "frame_data.glsl"
 #include "sky.glsl"
+
+layout(set = 0, binding = 0) uniform samplerCube environment_cube;
 
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
@@ -30,7 +32,9 @@ vec3 view_direction()
 void main()
 {
     const vec3 dir = view_direction();
-    vec3 sky = sky_radiance(dir);
+    // Level 0: the cube (256² per face) is coarser than the screen, so the view always magnifies it. An explicit
+    // level also avoids derivative-based selection, which picks blurry mips in tiny test targets.
+    vec3 sky = textureLod(environment_cube, dir, 0.0).rgb;
 
     const float sun = smoothstep(kSunCosRadius - 0.0002, kSunCosRadius, dot(dir, pc.frame.sun_direction.xyz));
     sky += sun * kSunDiskScale * pc.frame.sun_color.rgb;

@@ -6,7 +6,7 @@
 //   if (auto frame = renderer.begin_frame()) {
 //       renderer.set_frame_data(*frame, make_frame_data(camera, aspect, sun, time)); // camera, sun, time
 //       renderer.begin_scene(*frame, hdr_clear_color); // renders into the HDR color + depth targets
-//       renderer.draw_sky(*frame);                     // optional procedural sky (uses the frame data)
+//       renderer.draw_sky(*frame);                     // optional skybox: environment cube + sun disk
 //       renderer.draw_meshes(*frame, draws);           // lit pool meshes (depth-tested, back faces culled)
 //       renderer.end_scene(*frame);
 //       renderer.end_frame(*frame);                    // tonemaps HDR → swapchain (AgX), presents
@@ -18,13 +18,16 @@
 // are recreated with it. Pipelines are created at startup through a pipeline cache saved to disk at shutdown.
 // Per-frame data lives in one small mapped buffer per frame in flight; shaders read it through
 // Frame::frame_data, a buffer device address passed in push constants (kiln/shaders/frame_data.glsl).
+// The lighting environment (environment.hpp) is generated once at creation.
 
 #include "kiln/platform/window.hpp"
 #include "kiln/render/camera.hpp"
+#include "kiln/render/environment.hpp"
 #include "kiln/render/gpu_memory.hpp"
 #include "kiln/render/mesh.hpp"
 #include "kiln/render/mesh_draw.hpp"
 #include "kiln/render/pipeline.hpp"
+#include "kiln/render/sky_draw.hpp"
 #include "kiln/render/swapchain.hpp"
 #include "kiln/render/vulkan.hpp"
 
@@ -51,6 +54,7 @@ struct RendererDesc {
     PresentMode present_mode = PresentMode::Mailbox;
     std::filesystem::path pipeline_cache_path; // empty: the pipeline cache isn't loaded or saved
     MeshPoolDesc mesh_pool{.max_vertices = 256 * 1024, .max_indices = 1024 * 1024}; // 9 MiB + 4 MiB
+    EnvironmentDesc environment;
 };
 
 struct Frame {
@@ -87,7 +91,8 @@ public:
     void end_scene(const Frame& frame) noexcept;
     // Writes this frame's camera, sun and time data; call once per frame before recording draws that read it.
     void set_frame_data(const Frame& frame, const FrameData& data) noexcept;
-    // Draws the procedural sky (sky.frag) over the whole target; call right after begin_scene().
+    // Draws the skybox (sky.frag: the environment cube plus the sun disk) over the whole target; call right after
+    // begin_scene().
     void draw_sky(const Frame& frame) noexcept;
     // Draws pool meshes with forward lighting (mesh.vert, lit.frag): sun from the frame data, the sky as ambient
     // light, reverse-Z depth test and write, back faces culled (mirrored models too; singular ones are skipped,
@@ -113,6 +118,7 @@ public:
     [[nodiscard]] const GpuContext& gpu() const noexcept { return gpu_; }
     // Shared vertex and index buffers for all meshes; fill at load time through an UploadBatch (mesh.hpp).
     [[nodiscard]] MeshPool& meshes() noexcept { return meshes_; }
+    [[nodiscard]] const Environment& environment() const noexcept { return environment_; }
 
 private:
     struct FrameSlot {
@@ -129,7 +135,7 @@ private:
 
     [[nodiscard]] std::expected<void, std::string> create_frame_slots();
     [[nodiscard]] std::expected<void, std::string> create_pipelines();
-    [[nodiscard]] std::expected<void, std::string> create_sky_pipeline(const ShaderModule& vertex);
+    [[nodiscard]] std::expected<void, std::string> create_sky_pipeline();
     [[nodiscard]] std::expected<void, std::string> create_lit_pipeline();
     [[nodiscard]] std::expected<void, std::string> create_targets();
     void write_timestamp(VkCommandBuffer cmd, std::uint32_t query) noexcept;
@@ -146,9 +152,10 @@ private:
     PipelineCache pipeline_cache_;
     DescriptorSetLayout tonemap_inputs_; // binding 0: the HDR image (sampled, read with texelFetch)
     GraphicsPipeline tonemap_;           // created for tonemap_format_
-    GraphicsPipeline sky_;
+    SkyPipeline sky_;
     LitPipelines lit_;
     MeshPool meshes_;
+    Environment environment_;
     VkFormat tonemap_format_ = VK_FORMAT_UNDEFINED;
     // One of each for all frames in flight: frames are serialized on the queue by the barriers in begin_frame().
     Image hdr_;

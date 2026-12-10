@@ -13,6 +13,7 @@ add_library(kiln STATIC
     src/procgen/box.cpp
     src/procgen/icosphere.cpp
     src/render/camera.cpp
+    src/render/environment.cpp
     src/render/gpu_context.cpp
     src/render/gpu_memory.cpp
     src/render/mesh.cpp
@@ -21,6 +22,7 @@ add_library(kiln STATIC
     src/render/renderer.cpp
     src/render/scene_draws.cpp
     src/render/self_test.cpp
+    src/render/sky_draw.cpp
     src/render/swapchain.cpp
     src/render/upload.cpp
     src/render/vma.cpp
@@ -62,6 +64,7 @@ target_sources(kiln INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/new_delete.cpp)
 
 kiln_add_shaders(kiln SOURCES
+    shaders/env.comp
     shaders/fullscreen.vert
     shaders/lit.frag
     shaders/mesh.vert

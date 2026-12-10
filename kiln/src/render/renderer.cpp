@@ -91,6 +91,11 @@ std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create(GpuContex
         return std::unexpected(std::move(meshes.error()));
     }
     renderer->meshes_ = std::move(*meshes);
+    auto environment = Environment::create(gpu, renderer->pipeline_cache_, desc.environment);
+    if (!environment) {
+        return std::unexpected(std::move(environment.error()));
+    }
+    renderer->environment_ = std::move(*environment);
     if (auto semaphores = renderer->create_present_semaphores(); !semaphores) {
         return std::unexpected(std::move(semaphores.error()));
     }
@@ -219,29 +224,15 @@ std::expected<void, std::string> Renderer::create_pipelines()
     }
     tonemap_ = std::move(*tonemap);
     tonemap_format_ = format;
-    return create_sky_pipeline(*vertex);
+    return create_sky_pipeline();
 }
 
-std::expected<void, std::string> Renderer::create_sky_pipeline(const ShaderModule& vertex)
+std::expected<void, std::string> Renderer::create_sky_pipeline()
 {
-    if (sky_) {
+    if (sky_.pipeline) {
         return {}; // renders into the HDR target, whose format never changes
     }
-    auto fragment = ShaderModule::load(gpu_, "sky.frag");
-    if (!fragment) {
-        return std::unexpected(std::move(fragment.error()));
-    }
-    // Background: drawn first, covers every pixel and leaves depth at the cleared far value.
-    auto sky = GraphicsPipeline::create(gpu_, pipeline_cache_,
-                                        {.vertex = vertex.handle(),
-                                         .fragment = fragment->handle(),
-                                         .cull_mode = VK_CULL_MODE_NONE,
-                                         .depth_format = kDepthFormat,
-                                         .depth_test = false,
-                                         .depth_write = false,
-                                         .color_formats = std::span{&kHdrFormat, 1},
-                                         .push_constant_size = sizeof(VkDeviceAddress), // frame data
-                                         .debug_name = "sky"});
+    auto sky = kiln::create_sky_pipeline(gpu_, pipeline_cache_, kHdrFormat, kDepthFormat, "sky");
     if (!sky) {
         return std::unexpected(std::move(sky.error()));
     }
@@ -545,10 +536,7 @@ void Renderer::draw_sky(const Frame& frame) noexcept
     if (!frame_data_written_) {
         return; // the write failed: the renderer has stopped, and the shader would read stale data
     }
-    vkCmdBindPipeline(frame.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sky_.handle());
-    vkCmdPushConstants(frame.cmd, sky_.layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                       sizeof(VkDeviceAddress), &frame.frame_data);
-    vkCmdDraw(frame.cmd, 3, 1, 0, 0);
+    record_sky(frame.cmd, sky_, environment_, frame.frame_data);
 }
 
 void Renderer::draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) noexcept

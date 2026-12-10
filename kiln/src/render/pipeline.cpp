@@ -254,6 +254,58 @@ void DescriptorSetLayout::destroy() noexcept
     }
 }
 
+// --- Sampler -----------------------------------------------------------------------------------------------
+
+std::expected<Sampler, std::string> Sampler::create(const GpuContext& gpu, const SamplerDesc& desc)
+{
+    Sampler sampler;
+    sampler.device_ = gpu.device();
+    const VkSamplerCreateInfo info{
+        .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+        .magFilter = desc.filter,
+        .minFilter = desc.filter,
+        .mipmapMode = desc.mipmap,
+        .addressModeU = desc.address,
+        .addressModeV = desc.address,
+        .addressModeW = desc.address,
+        .maxLod = VK_LOD_CLAMP_NONE,
+    };
+    if (const VkResult r = vkCreateSampler(sampler.device_, &info, nullptr, &sampler.sampler_); r != VK_SUCCESS) {
+        return std::unexpected(vk_error(std::format("Creating sampler '{}'", desc.debug_name), r));
+    }
+    gpu.set_debug_name(VK_OBJECT_TYPE_SAMPLER, reinterpret_cast<std::uint64_t>(sampler.sampler_), desc.debug_name);
+    return sampler;
+}
+
+Sampler::Sampler(Sampler&& other) noexcept
+    : device_{std::exchange(other.device_, VK_NULL_HANDLE)},
+      sampler_{std::exchange(other.sampler_, VK_NULL_HANDLE)}
+{
+}
+
+Sampler& Sampler::operator=(Sampler&& other) noexcept
+{
+    if (this != &other) {
+        destroy();
+        device_ = std::exchange(other.device_, VK_NULL_HANDLE);
+        sampler_ = std::exchange(other.sampler_, VK_NULL_HANDLE);
+    }
+    return *this;
+}
+
+Sampler::~Sampler()
+{
+    destroy();
+}
+
+void Sampler::destroy() noexcept
+{
+    if (sampler_ != VK_NULL_HANDLE) {
+        vkDestroySampler(device_, sampler_, nullptr);
+        sampler_ = VK_NULL_HANDLE;
+    }
+}
+
 // --- GraphicsPipeline --------------------------------------------------------------------------------------
 
 std::expected<GraphicsPipeline, std::string> GraphicsPipeline::create(const GpuContext& gpu,
@@ -439,6 +491,101 @@ GraphicsPipeline::~GraphicsPipeline()
 }
 
 void GraphicsPipeline::destroy() noexcept
+{
+    if (device_ == VK_NULL_HANDLE) {
+        return;
+    }
+    vkDestroyPipeline(device_, pipeline_, nullptr);
+    vkDestroyPipelineLayout(device_, layout_, nullptr);
+    device_ = VK_NULL_HANDLE;
+    pipeline_ = VK_NULL_HANDLE;
+    layout_ = VK_NULL_HANDLE;
+}
+
+// --- ComputePipeline ---------------------------------------------------------------------------------------
+
+std::expected<ComputePipeline, std::string> ComputePipeline::create(const GpuContext& gpu,
+                                                                    const PipelineCache& cache,
+                                                                    const ComputePipelineDesc& desc)
+{
+    const auto start = std::chrono::steady_clock::now();
+
+    ComputePipeline pipeline; // its destructor releases the layout if pipeline creation fails below
+    pipeline.device_ = gpu.device();
+    const VkPushConstantRange push_range{
+        .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+        .offset = 0,
+        .size = desc.push_constant_size,
+    };
+    const VkPipelineLayoutCreateInfo layout_info{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .setLayoutCount = static_cast<std::uint32_t>(desc.set_layouts.size()),
+        .pSetLayouts = desc.set_layouts.data(),
+        .pushConstantRangeCount = desc.push_constant_size > 0 ? 1u : 0u,
+        .pPushConstantRanges = &push_range,
+    };
+    if (const VkResult r = vkCreatePipelineLayout(pipeline.device_, &layout_info, nullptr, &pipeline.layout_);
+        r != VK_SUCCESS) {
+        return std::unexpected(vk_error(std::format("Creating pipeline layout '{}'", desc.debug_name), r));
+    }
+
+    VkPipelineCreationFeedback feedback{};
+    VkPipelineCreationFeedback stage_feedback{};
+    const VkPipelineCreationFeedbackCreateInfo feedback_info{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO,
+        .pPipelineCreationFeedback = &feedback,
+        .pipelineStageCreationFeedbackCount = 1,
+        .pPipelineStageCreationFeedbacks = &stage_feedback,
+    };
+    const VkComputePipelineCreateInfo info{
+        .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+        .pNext = &feedback_info,
+        .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                  .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+                  .module = desc.shader,
+                  .pName = "main"},
+        .layout = pipeline.layout_,
+    };
+    if (const VkResult r =
+            vkCreateComputePipelines(pipeline.device_, cache.handle(), 1, &info, nullptr, &pipeline.pipeline_);
+        r != VK_SUCCESS) {
+        return std::unexpected(vk_error(std::format("Creating compute pipeline '{}'", desc.debug_name), r));
+    }
+
+    if (!desc.debug_name.empty()) {
+        gpu.set_debug_name(VK_OBJECT_TYPE_PIPELINE, reinterpret_cast<std::uint64_t>(pipeline.pipeline_),
+                           desc.debug_name);
+        gpu.set_debug_name(VK_OBJECT_TYPE_PIPELINE_LAYOUT, reinterpret_cast<std::uint64_t>(pipeline.layout_),
+                           desc.debug_name);
+    }
+    log_pipeline_created(desc.debug_name, start, feedback);
+    return pipeline;
+}
+
+ComputePipeline::ComputePipeline(ComputePipeline&& other) noexcept
+    : device_{std::exchange(other.device_, VK_NULL_HANDLE)},
+      layout_{std::exchange(other.layout_, VK_NULL_HANDLE)},
+      pipeline_{std::exchange(other.pipeline_, VK_NULL_HANDLE)}
+{
+}
+
+ComputePipeline& ComputePipeline::operator=(ComputePipeline&& other) noexcept
+{
+    if (this != &other) {
+        destroy();
+        device_ = std::exchange(other.device_, VK_NULL_HANDLE);
+        layout_ = std::exchange(other.layout_, VK_NULL_HANDLE);
+        pipeline_ = std::exchange(other.pipeline_, VK_NULL_HANDLE);
+    }
+    return *this;
+}
+
+ComputePipeline::~ComputePipeline()
+{
+    destroy();
+}
+
+void ComputePipeline::destroy() noexcept
 {
     if (device_ == VK_NULL_HANDLE) {
         return;

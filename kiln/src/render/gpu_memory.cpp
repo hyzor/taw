@@ -4,7 +4,10 @@
 #include "kiln/render/gpu_context.hpp"
 #include "vma.hpp"
 
+#include <algorithm>
+#include <bit>
 #include <cstring>
+#include <format>
 #include <utility>
 
 namespace kiln {
@@ -136,15 +139,26 @@ VkResult Buffer::invalidate() noexcept
 
 // --- Image -------------------------------------------------------------------------------------------------
 
+std::uint32_t full_mip_count(VkExtent2D extent) noexcept
+{
+    return static_cast<std::uint32_t>(std::bit_width(std::max({extent.width, extent.height, 1u})));
+}
+
 std::expected<Image, std::string> Image::create(const GpuContext& gpu, const ImageDesc& desc)
 {
+    const bool cube_ok = !desc.cube || (desc.array_layers == 6 && desc.extent.width == desc.extent.height);
+    KILN_ASSERT(cube_ok, "cube images need 6 layers and a square extent");
+    if (!cube_ok) {
+        return std::unexpected(std::format("Image '{}': a cube needs 6 layers and a square extent", desc.debug_name));
+    }
     const VkImageCreateInfo image_info{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .flags = desc.cube ? VkImageCreateFlags{VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT} : VkImageCreateFlags{0},
         .imageType = VK_IMAGE_TYPE_2D,
         .format = desc.format,
         .extent = {.width = desc.extent.width, .height = desc.extent.height, .depth = 1},
         .mipLevels = desc.mip_levels,
-        .arrayLayers = 1,
+        .arrayLayers = desc.array_layers,
         .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
         .usage = desc.usage,
@@ -170,15 +184,21 @@ std::expected<Image, std::string> Image::create(const GpuContext& gpu, const Ima
     image.format_ = desc.format;
     image.extent_ = desc.extent;
     image.mip_levels_ = desc.mip_levels;
+    image.array_layers_ = desc.array_layers;
+    image.cube_ = desc.cube;
     image.aspect_ = desc.aspect;
     image.usage_ = desc.usage;
 
+    const VkImageViewType view_type = desc.cube               ? VK_IMAGE_VIEW_TYPE_CUBE
+                                      : desc.array_layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY
+                                                              : VK_IMAGE_VIEW_TYPE_2D;
     const VkImageViewCreateInfo view_info{
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         .image = image.image_,
-        .viewType = VK_IMAGE_VIEW_TYPE_2D,
+        .viewType = view_type,
         .format = desc.format,
-        .subresourceRange = {.aspectMask = desc.aspect, .levelCount = desc.mip_levels, .layerCount = 1},
+        .subresourceRange = {.aspectMask = desc.aspect, .levelCount = desc.mip_levels,
+                             .layerCount = desc.array_layers},
     };
     if (const VkResult r = vkCreateImageView(image.device_, &view_info, nullptr, &image.view_); r != VK_SUCCESS) {
         return std::unexpected(vk_error(std::format("Creating view for image '{}'", desc.debug_name), r));
@@ -202,6 +222,8 @@ Image::Image(Image&& other) noexcept
       format_{other.format_},
       extent_{other.extent_},
       mip_levels_{other.mip_levels_},
+      array_layers_{other.array_layers_},
+      cube_{other.cube_},
       aspect_{other.aspect_},
       usage_{other.usage_}
 {
@@ -219,6 +241,8 @@ Image& Image::operator=(Image&& other) noexcept
         format_ = other.format_;
         extent_ = other.extent_;
         mip_levels_ = other.mip_levels_;
+        array_layers_ = other.array_layers_;
+        cube_ = other.cube_;
         aspect_ = other.aspect_;
         usage_ = other.usage_;
     }
@@ -240,6 +264,68 @@ void Image::destroy() noexcept
         vmaDestroyImage(allocator_, image_, allocation_);
         image_ = VK_NULL_HANDLE;
         allocation_ = nullptr;
+    }
+}
+
+// --- ImageView ---------------------------------------------------------------------------------------------
+
+std::expected<ImageView, std::string> ImageView::create(const GpuContext& gpu, const Image& image,
+                                                        const ImageViewDesc& desc)
+{
+    const bool in_range = desc.mip_count > 0 && desc.layer_count > 0 && desc.base_mip < image.mip_levels() &&
+                          desc.mip_count <= image.mip_levels() - desc.base_mip &&
+                          desc.base_layer < image.array_layers() &&
+                          desc.layer_count <= image.array_layers() - desc.base_layer;
+    KILN_ASSERT(in_range, "ImageView outside the image's mip levels or layers");
+    if (!in_range) {
+        return std::unexpected(std::format("Image view '{}': outside the image's mips or layers", desc.debug_name));
+    }
+    ImageView view;
+    view.device_ = gpu.device();
+    const VkImageViewCreateInfo info{
+        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        .image = image.handle(),
+        .viewType = desc.type,
+        .format = image.format(),
+        .subresourceRange = {.aspectMask = image.aspect(),
+                             .baseMipLevel = desc.base_mip,
+                             .levelCount = desc.mip_count,
+                             .baseArrayLayer = desc.base_layer,
+                             .layerCount = desc.layer_count},
+    };
+    if (const VkResult r = vkCreateImageView(view.device_, &info, nullptr, &view.view_); r != VK_SUCCESS) {
+        return std::unexpected(vk_error(std::format("Creating image view '{}'", desc.debug_name), r));
+    }
+    gpu.set_debug_name(VK_OBJECT_TYPE_IMAGE_VIEW, reinterpret_cast<std::uint64_t>(view.view_), desc.debug_name);
+    return view;
+}
+
+ImageView::ImageView(ImageView&& other) noexcept
+    : device_{std::exchange(other.device_, VK_NULL_HANDLE)},
+      view_{std::exchange(other.view_, VK_NULL_HANDLE)}
+{
+}
+
+ImageView& ImageView::operator=(ImageView&& other) noexcept
+{
+    if (this != &other) {
+        destroy();
+        device_ = std::exchange(other.device_, VK_NULL_HANDLE);
+        view_ = std::exchange(other.view_, VK_NULL_HANDLE);
+    }
+    return *this;
+}
+
+ImageView::~ImageView()
+{
+    destroy();
+}
+
+void ImageView::destroy() noexcept
+{
+    if (view_ != VK_NULL_HANDLE) {
+        vkDestroyImageView(device_, view_, nullptr);
+        view_ = VK_NULL_HANDLE;
     }
 }
 
