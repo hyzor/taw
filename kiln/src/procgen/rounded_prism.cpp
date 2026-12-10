@@ -131,10 +131,9 @@ MeshData rounded_prism(std::span<const glm::vec2> profile, float depth, float ra
         mesh.vertices.push_back(mesh.vertices[first]);
         mesh.vertices.back().uv.x = u.back();
         std::vector<std::uint32_t> row(column_count);
-        for (std::uint32_t j = 0; j + 1 < column_count; ++j) {
-            row[j] = first + columns[j].corner;
+        for (std::uint32_t j = 0; j < column_count; ++j) {
+            row[j] = j + 1 < column_count ? first + columns[j].corner : first + corners; // last: the seam copy
         }
-        row.back() = first + corners;
         return row;
     };
     const std::vector<std::uint32_t> bottom = add_pole(-depth * 0.5f, -1.0f, 0.0f);
