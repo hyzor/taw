@@ -93,7 +93,9 @@ jobs:
           -DKILN_WARNINGS_AS_ERRORS=ON -DKILN_SANITIZE=ON ${{ matrix.extra }}
 
       - name: Build
-        run: cmake --build "$BUILD_DIR"
+        run: |
+          ccache --zero-stats  # report this run's hit rate, not the restored cache's history
+          cmake --build "$BUILD_DIR"
 
       - name: Compiler cache statistics
         if: always()

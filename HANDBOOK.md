@@ -298,3 +298,6 @@ header"): 95% of CI compile calls were uncacheable. Measured locally (release, 1
 
 Disabling PCH everywhere would slow cold clang builds (13 s → 23 s without ccache), so CI keeps PCH for clang with
 the settings above and disables it only for the GCC job.
+In CI (warm re-run, every compile a ccache hit): Build step 3 s (clang Debug), 21 s (clang Release, LTO link),
+28 s (GCC Release); whole jobs 61–84 s, down from 2.5–5.5 min cold. Configure (~20 s) and package installation
+are now the largest parts of a job.
