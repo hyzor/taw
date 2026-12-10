@@ -1,6 +1,10 @@
 add_library(kiln STATIC
     src/core/build_info.cpp
-    src/core/log.cpp)
+    src/core/log.cpp
+    src/platform/events.cpp
+    src/platform/keyboard.cpp
+    src/platform/platform.cpp
+    src/platform/window.cpp)
 add_library(kiln::kiln ALIAS kiln)
 
 configure_file(src/kiln_config.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/kiln_config.hpp @ONLY)
@@ -23,6 +27,10 @@ target_compile_definitions(kiln PUBLIC
     GLM_FORCE_RADIANS)
 
 kiln_configure_target(kiln)
+
+# Compiled into each executable that links Kiln (not the static library): it must override a libc symbol,
+# and the linker wouldn't pull an otherwise unreferenced object out of the archive.
+target_sources(kiln INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src/core/sanitizer_support.cpp)
 
 kiln_add_shaders(kiln SOURCES
     shaders/fullscreen.vert)

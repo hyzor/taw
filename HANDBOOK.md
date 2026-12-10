@@ -95,6 +95,16 @@ buffer and written with a single `fwrite`. Default level: Debug in debug builds,
 and this handbook is the append-only decision and findings log.
 **Why:** The project is largely LLM-driven; decisions and context must survive across sessions.
 
+### A-010 · 2026-12-10 · Platform layer: events-based keyboard, standard clock, automation flag
+**Decision:**
+- Keyboard edges (pressed/released per tick) come from SDL key events, not from sampling SDL's key-state array
+  (which `PLAN.md` originally said). Auto-repeat is ignored; all keys are released on focus loss.
+  Keys are physical scancodes (`kiln::Key`, values equal to SDL scancodes, checked with `static_assert`), so SDL
+  stays out of public Kiln headers.
+- No custom clock wrapper: `std::chrono::steady_clock` is high-resolution and portable.
+- `taw --run-for <seconds>` quits automatically, so agents and CI can run the game unattended.
+**Why:** Sampling misses taps shorter than a tick; events never do. Reuse the standard library over a wrapper.
+
 ---
 
 ## Findings
@@ -123,3 +133,20 @@ compile HLSL shaders with `dxc`, which fails when `dxc` isn't installed (exit 12
 SDL 3.4.22 emits a few `-Wunused-but-set-global` warnings when compiling its own `.c` files with clang 23.
 Declaring the dependency `SYSTEM` only silences warnings from its headers in our code, not its own sources.
 Harmless; our targets build warning-free.
+
+### F-005 · 2026-12-10 · LeakSanitizer false positives from SDL's runtime-loaded libraries
+SDL `dlopen()`s system libraries (Wayland, xkbcommon, GL/Vulkan drivers while probing) and `dlclose()`s some
+of them, even before shutdown. Memory referenced only from an unloaded library's static data is then reported
+as leaked from `<unknown module>`, which can't be suppressed by name. Confirmed by running with `dlclose`
+disabled: the reports disappear.
+**Fix (Debug + sanitizer builds only):** `kiln/src/core/sanitizer_support.cpp` overrides `dlclose` with a no-op
+so libraries stay loaded until exit, and suppresses one real but foreign leak: `wl_proxy_create_for_id`
+(libwayland-client proxy for a compositor-announced object that SDL never destroys, ~96 bytes, seen on KDE).
+The file is compiled into each executable via an `INTERFACE` source on `kiln`, because a static-library object
+that only overrides a libc symbol is never pulled in by the linker.
+
+### F-006 · 2026-12-10 · Wayland doesn't show a window until something is presented
+On Wayland (KDE Plasma here), a window with no attached buffer is never mapped: no window, no keyboard focus.
+**Workaround until Step 3:** `Window::present_placeholder()` fills the window through SDL's software framebuffer
+(`SDL_GetWindowSurface`). It must be removed when the Vulkan swapchain takes over (the two can't be mixed).
+X11 behaves the same way with the placeholder; both verified.

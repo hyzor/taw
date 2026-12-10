@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 1: Window and platform layer.
+**Current step:** Step 2: Core game engine.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -128,9 +128,11 @@ Each step builds, runs and has a clear visible result before the next one starts
 - Strict warnings, ASan/UBSan in Debug, LTO in Release, `lld`, `compile_commands.json` for clangd.
 - **Done when:** `cmake --preset debug && cmake --build --preset debug` produces `taw`, which prints a log line.
 
-### Step 1: Window and platform layer · ⏳ planned
+### Step 1: Window and platform layer · ✅ done (2026-12-10)
 - SDL3 init, resizable window, event pump, quit on close or Escape.
-- Keyboard state with *pressed / held / released* per tick, read from SDL's keyboard state array.
+- Keyboard state with *pressed / held / released* per tick, from key events so short taps are never missed (HANDBOOK A-010).
+- Temporary software-framebuffer placeholder so Wayland shows the window before Vulkan exists (HANDBOOK F-006); removed in Step 3.
+- `--run-for <seconds>` for unattended runs.
 - High-resolution clock.
 - **Done when:** an empty window opens on Wayland, resizes and closes cleanly; arrow-key states are logged.
 
@@ -145,6 +147,7 @@ Each step builds, runs and has a clear visible result before the next one starts
 - Instance + validation + debug messenger (Debug only); surface from SDL3.
 - Device selection (prefer discrete, accept integrated) with required 1.3 features; graphics/present queue.
 - Swapchain with MAILBOX/FIFO and recreation on resize or minimize; 2 frames in flight.
+- Remove `Window::present_placeholder()` (Step 1 workaround).
 - GPU timestamp queries.
 - **Done when:** the window clears to an animated color with zero validation errors, and resizing works.
 
