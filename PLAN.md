@@ -300,7 +300,7 @@ Concurrency group per PR cancels outdated runs.
 - **`.clang-tidy`** at the repo root, used locally and in CI: `clang-analyzer-*` (Clang Static Analyzer: leaks,
   use-after-free, use-after-move, null dereference, uninitialized values), `bugprone-*`, `concurrency-*`,
   `misc-*`, `modernize-*`, `performance-*`, selected `cppcoreguidelines-*` (owning memory, special member
-  functions, casts, member init, forwarding) and `readability-*` checks, plus `readability-identifier-naming`
+  functions, casts, member init, forwarding) and selected `readability-*` checks, plus `readability-identifier-naming`
   enforcing the AGENTS.md naming rules. Disabled checks have a one-line reason in the file. Only `kiln/` and `game/`
   are analyzed. `WarningsAsErrors: '*'`.
 - **`tools/tidy.sh`** (`--changed`, `--fix`): runs `run-clang-tidy` on our sources with the Debug compile

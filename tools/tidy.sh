@@ -29,13 +29,23 @@ fi
 # sanitizer_support.cpp overrides libc symbols on purpose and is excluded.
 filter='/(kiln|game)/src/.*\.cpp$'
 if [[ $changed -eq 1 ]]; then
-    mapfile -t files < <(git diff --name-only --diff-filter=d origin/main -- 'kiln/src/*.cpp' 'game/src/*.cpp' \
-        | grep -v sanitizer_support.cpp || true)
-    if [[ ${#files[@]} -eq 0 ]]; then
-        echo "tidy: no changed sources"
-        exit 0
+    # A failing git diff (e.g. no origin/main) must not look like "nothing changed".
+    if ! changed_files="$(git diff --name-only --diff-filter=d origin/main -- kiln game)"; then
+        echo "tidy: can't list changes against origin/main (run 'git fetch origin' or use full mode)" >&2
+        exit 2
     fi
-    filter="/($(IFS='|'; echo "${files[*]}"))$"
+    if grep -qE '\.(hpp|h|inl)$' <<<"$changed_files"; then
+        # A header can affect any translation unit; finding exactly which isn't worth it at ~8 s for a full run.
+        echo "tidy: headers changed, analyzing everything"
+    else
+        mapfile -t files < <(grep -E '^(kiln|game)/src/.*\.cpp$' <<<"$changed_files" \
+            | grep -v sanitizer_support.cpp || true)
+        if [[ ${#files[@]} -eq 0 ]]; then
+            echo "tidy: no changed sources"
+            exit 0
+        fi
+        filter="/($(IFS='|'; echo "${files[*]}"))$"
+    fi
 fi
 
 jobs="$(nproc 2>/dev/null || echo 4)"
