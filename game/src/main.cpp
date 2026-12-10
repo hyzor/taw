@@ -9,6 +9,7 @@
 #include <kiln/render/gpu_context.hpp>
 #include <kiln/render/renderer.hpp>
 #include <kiln/render/self_test.hpp>
+#include <kiln/render/gpu_memory.hpp>
 
 #include <charconv>
 #include <chrono>
@@ -110,6 +111,10 @@ int main(int argc, char** argv)
         kiln::log::error("{}", gpu.error());
         return 1;
     }
+    // DO NOT MERGE: planted GPU + host leak to prove the CI runtime job catches it (PLAN.md C.3 done-when).
+    static_cast<void>(new kiln::Buffer(std::move(*kiln::Buffer::create(
+        **gpu, {.size = 4096, .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT, .memory = kiln::MemoryUsage::Upload,
+                .debug_name = "planted leak"}))));
     if (options->self_test) {
         return kiln::run_render_self_test(**gpu) ? 0 : 1;
     }
