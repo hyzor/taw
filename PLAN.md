@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Track C.1: CI build workflow, then Step 4.2: Upload path.
+**Current step:** Track C.1: CI build workflow, then Step 4.2: Upload path. Track X (Linux + Windows) is planned.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -333,12 +333,82 @@ Concurrency group per PR cancels outdated runs.
   repository settings).
 - Update AGENTS.md (CI must be green before asking for a merge) and README (CI badge).
 
+### Track X: Cross-platform development (Linux + Windows) · ⏳ planned
+Goal: developers and agents can work on Arch Linux and Windows interchangeably. The same commands build, test
+and verify on both systems, and CI keeps both green. Runs alongside the main steps, one PR per sub-step. The
+Windows CI job (X.4) depends on Track C.1 (PR #8).
+
+**State today:** the engine code is already portable (SDL3, Vulkan through volk, `std::` only; the one
+platform-specific file, `sanitizer_support.cpp`, is guarded by `__linux__`). The gaps are in build configuration,
+tooling and CI:
+- Presets: the `clang` preset is Linux-only; there is no Windows preset.
+- `cmake/KilnOptions.cmake` uses `MSVC` to mean "the MSVC compiler", but CMake also sets `MSVC` for **clang-cl**.
+  clang-cl would get MSVC flags only: none of our clang warnings, no lld, no sanitizers.
+- `tools/verify.sh` is bash and greps logs; it doesn't run in a plain Windows shell.
+- No `.gitattributes`: a Windows checkout with `core.autocrlf=true` rewrites line endings in scripts and shaders.
+
+**Toolchain on Windows (decision for review):** **clang-cl** (LLVM, same major version as on Linux) with the MSVC
+standard library and Windows SDK from Visual Studio Build Tools, plus **Ninja**, **CMake** and the **Vulkan SDK**
+(for `glslc` and the validation layers). One compiler front end on both systems gives the same warnings,
+C++23 support and sanitizer behaviour. MSVC's own compiler (`cl.exe`) is not a supported target in the first pass.
+Linking uses `lld-link`. ASan works with clang-cl, but LeakSanitizer doesn't exist on Windows: GPU leaks are still
+caught there (VMA leak check, validation layers), and host-memory leaks are caught on Linux and in Linux CI.
+
+#### X.1 Repository hygiene and cross-platform verification · ⏳ planned
+- `.gitattributes`: `* text=auto eol=lf` (LF working trees on both systems), binary types marked `binary`.
+  `.editorconfig` with the style from AGENTS.md (LF, UTF-8, 4 spaces, final newline).
+- Move the checks in `tools/verify.sh` into **CTest** tests registered in CMake, so verification is
+  `ctest --preset <preset>` on every OS:
+  - `self-test`: `taw --self-test`, passes on exit 0.
+  - `run`: `taw --run-for 3`, passes on exit 0, with `FAIL_REGULAR_EXPRESSION` for sanitizer reports, leaked GPU
+    allocations and validation messages.
+  - Tests that need a GPU and display get the CTest label `gpu`, so CI can select or skip them.
+- `tools/verify.sh` and a new `tools/verify.ps1` become thin wrappers with the same steps: configure and build
+  Debug and Release, then run `ctest`.
+- **Done when:** `tools/verify.sh` reports the same results as today, through CTest; the planted-leak test
+  (F-011) still fails it.
+
+#### X.2 Windows build configuration · ⏳ planned
+- `CMakePresets.json`: `windows-debug`, `windows-release`, `windows-profile` configure presets (clang-cl, Ninja,
+  `condition` on `hostSystemName == Windows`), plus matching build and test presets. Linux presets unchanged.
+- `cmake/KilnOptions.cmake`: tell the **compiler** (`CMAKE_CXX_COMPILER_ID`: `Clang` vs `MSVC`) apart from its
+  **front end** (`CMAKE_CXX_COMPILER_FRONTEND_VARIANT`: `GNU` vs `MSVC`). clang-cl gets `/W4 /permissive- /utf-8`
+  plus our clang warnings (clang-cl accepts `-W...` flags), `/WX`, `lld-link`, and `-fsanitize=address` in Debug.
+  Record in HANDBOOK which sanitizers work on Windows.
+- Check that nothing outside `sanitizer_support.cpp` assumes POSIX.
+- README: Windows setup (Visual Studio Build Tools with "Desktop development with C++", LLVM, Ninja, CMake,
+  Vulkan SDK, Git, `gh`, CodeRabbit CLI; which developer shell to use) and build/run commands for both systems.
+- **Done when:** on the Windows PC, the Windows presets build Debug and Release with zero warnings, the game runs,
+  and `tools/verify.ps1` passes (self test, run, validation clean, no GPU leaks). This needs the user's Windows
+  machine; from Linux, agents can only check the build through CI (X.4).
+
+#### X.3 Conventions for working on both systems · ⏳ planned
+AGENTS.md gets a "Cross-platform" section:
+- Code: no platform APIs outside `kiln/src/platform/` (SDL covers windowing, input, user paths and timing);
+  `std::filesystem` for paths; no platform `#if` elsewhere without a HANDBOOK entry.
+- Build and tooling: everything goes through CMake presets and CTest. Project scripts come in pairs (`.sh` and
+  `.ps1`) with the same behaviour, or are CMake scripts (`cmake -P`). Prefer `cmake -E` over shell utilities in
+  CMake. No hard-coded path separators, no file names that differ only in case.
+- Line endings are LF in the repository.
+- Verification lists the commands for both shells. A change is done when it passes on the OS used, and CI shows
+  it passing on the other.
+- Toolchain: the same major LLVM version on both systems; the Toolchain section of PLAN.md records Windows
+  versions too.
+
+#### X.4 Windows CI job · ⏳ planned (after C.1)
+- Add a `windows-latest` job to `.github/workflows/ci.yml`: install a pinned LLVM version (same major version as
+  Linux) and a pinned Vulkan SDK, configure with the Windows presets, build Debug and Release. Cache compiler
+  output like the Linux jobs (ccache with clang-cl, or sccache; check which works and record it).
+- Tests labelled `gpu` are skipped on Windows CI (no GPU); the Linux runtime job (C.3) covers leak checks.
+- **Done when:** `build (windows debug)` and `build (windows release)` are green on a PR, and a Windows-only
+  compile error turns them red.
+
 ### Later (not in the first pass)
 - Bloom, SSAO or baked AO, fake caustics under the marble, MSAA or TAA.
 - On-screen HUD (timer), Dear ImGui debug panel (physics params, seeds, lighting params).
 - Seeded level generation, multiple levels, checkpoints.
 - Audio (glass rolling on wood, tied to speed), gamepad, mouse camera.
-- CI builds for Windows; macOS via MoltenVK.
+- macOS via MoltenVK (Windows is Track X).
 
 ## Toolchain (checked 2026-12-10)
 

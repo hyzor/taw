@@ -203,6 +203,13 @@ container on `ubuntu-latest`, as a matrix: clang Debug, clang Release, GCC Relea
 are pinned to full commit SHAs; the workflow token is read-only; outdated PR runs are cancelled.
 **Why:** Ubuntu runner images ship an older clang than our C++23 code needs; Arch matches the development
 toolchain (F-001). Pinning by SHA protects against retagged actions.
+### A-022 · 2026-12-10 · Development on Linux and Windows interchangeably
+**Decision:** Taw is developed on both Arch Linux and Windows, by people and agents. Planned as Track X in
+PLAN.md: clang-cl + Ninja + CMake + Vulkan SDK on Windows (one compiler front end on both systems), LF line
+endings via `.gitattributes`, verification through CTest with `.sh`/`.ps1` wrappers, Windows presets, and a
+Windows CI job.
+**Why:** the user will also work on a Windows PC. Using clang on both systems keeps warnings, C++23 support and
+sanitizer behaviour the same, so a change that is clean on one system is very likely clean on the other.
 
 ---
 
