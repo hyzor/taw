@@ -281,6 +281,11 @@ checks. Required checks are matched by job name, so renaming a job needs a rules
   dependency for a format table). Uploads are load-time only: they allocate and block, so they stay out of the frame
   loop (Step 4 decision). Measured (RADV, 780M, 264 KiB, 2 buffer copies + 1 image): ~1.2 ms Release, ~2.4 ms Debug
   with validation, including staging creation and the wait.
+- **Fail-stop when completion is unknown** (CodeRabbit, PR #19): if the fence wait fails, `submit_and_wait()` falls
+  back to `vkQueueWaitIdle`; if that fails too without device loss, it aborts. Returning would let the pool and the
+  caller's staging/readback buffers be freed while the GPU may still read them, and there is no safe way to continue.
+- `Image` now records its usage flags, so `add_image()` rejects images without TRANSFER_DST and final layouts the
+  usage doesn't allow (e.g. the default SHADER_READ_ONLY_OPTIMAL without SAMPLED) before any GPU work.
 
 ## Findings
 

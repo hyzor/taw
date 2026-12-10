@@ -7,6 +7,7 @@
 #include "kiln/render/gpu_memory.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <utility>
@@ -21,6 +22,24 @@ constexpr VkDeviceSize kStagingAlignment = 16;
 constexpr VkDeviceSize align_up(VkDeviceSize value, VkDeviceSize alignment) noexcept
 {
     return (value + alignment - 1) / alignment * alignment;
+}
+
+// The final layouts add_image() supports, each with the image usage it requires.
+constexpr bool layout_allowed(VkImageLayout layout, VkImageUsageFlags usage) noexcept
+{
+    switch (layout) {
+    case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+        return (usage & (VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT)) != 0;
+    case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+        return (usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
+    case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+    case VK_IMAGE_LAYOUT_GENERAL:
+        return true;
+    case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+        return (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) != 0;
+    default:
+        return false;
+    }
 }
 
 } // namespace
@@ -103,12 +122,6 @@ void OneShotCommands::destroy() noexcept
     if (device_ == VK_NULL_HANDLE) {
         return;
     }
-    if (submitted_) {
-        // Only reached if waiting on the fence failed (e.g. device lost): the pool may still be in use.
-        if (const VkResult r = vkQueueWaitIdle(queue_); r != VK_SUCCESS) {
-            log::error("OneShotCommands: vkQueueWaitIdle failed: {}", to_string(r));
-        }
-    }
     vkDestroyFence(device_, fence_, nullptr);
     vkDestroyCommandPool(device_, pool_, nullptr); // frees cmd_ too
     device_ = VK_NULL_HANDLE;
@@ -142,12 +155,20 @@ std::expected<void, std::string> OneShotCommands::submit_and_wait()
     }
     submitted_ = true;
 
-    if (const VkResult r = vkWaitForFences(device_, 1, &fence_, VK_TRUE, std::numeric_limits<std::uint64_t>::max());
-        r != VK_SUCCESS) {
-        return std::unexpected(vk_error("vkWaitForFences (one-shot)", r));
+    const VkResult wait = vkWaitForFences(device_, 1, &fence_, VK_TRUE, std::numeric_limits<std::uint64_t>::max());
+    if (wait == VK_SUCCESS) {
+        return {};
     }
-    submitted_ = false; // finished: the pool can be destroyed without waiting
-    return {};
+    // The submitted work may still read the pool and the caller's buffers, which are released as soon as this
+    // returns. Only return once the work is known to be finished (or the device is lost, which ends it).
+    const VkResult idle = wait == VK_ERROR_DEVICE_LOST ? wait : vkQueueWaitIdle(queue_);
+    if (idle != VK_SUCCESS && idle != VK_ERROR_DEVICE_LOST) {
+        // Fail-stop: neither releasing nor leaking-and-continuing is safe while the GPU may use freed memory.
+        log::error("OneShotCommands: vkWaitForFences failed ({}) and vkQueueWaitIdle failed ({}); aborting",
+                   to_string(wait), to_string(idle));
+        std::abort();
+    }
+    return std::unexpected(vk_error("vkWaitForFences (one-shot)", wait));
 }
 
 // --- UploadBatch -------------------------------------------------------------------------------------------
@@ -218,11 +239,12 @@ void UploadBatch::add_image(const Image& dst, std::span<const std::byte> data, V
     const std::uint32_t texel = texel_size(dst.format());
     const VkExtent2D extent = dst.extent();
     const bool valid = dst && texel != 0 && dst.aspect() == VK_IMAGE_ASPECT_COLOR_BIT &&
+                       (dst.usage() & VK_IMAGE_USAGE_TRANSFER_DST_BIT) != 0 &&
                        data.size() == VkDeviceSize{extent.width} * extent.height * texel &&
-                       final_layout != VK_IMAGE_LAYOUT_UNDEFINED &&
+                       layout_allowed(final_layout, dst.usage()) &&
                        std::ranges::none_of(images_, [&](const ImageCopy& other) { return other.dst == dst.handle(); });
-    KILN_ASSERT(valid, "UploadBatch::add_image: unsupported format/layout, data size doesn't match the image, "
-                       "or the image is already in this batch");
+    KILN_ASSERT(valid, "UploadBatch::add_image: unsupported format, usage or final layout, data size doesn't "
+                       "match the image, or the image is already in this batch");
     if (!valid) {
         invalid_ = true;
         return;

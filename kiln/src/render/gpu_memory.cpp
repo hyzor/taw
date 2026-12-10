@@ -171,6 +171,7 @@ std::expected<Image, std::string> Image::create(const GpuContext& gpu, const Ima
     image.extent_ = desc.extent;
     image.mip_levels_ = desc.mip_levels;
     image.aspect_ = desc.aspect;
+    image.usage_ = desc.usage;
 
     const VkImageViewCreateInfo view_info{
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
@@ -201,7 +202,8 @@ Image::Image(Image&& other) noexcept
       format_{other.format_},
       extent_{other.extent_},
       mip_levels_{other.mip_levels_},
-      aspect_{other.aspect_}
+      aspect_{other.aspect_},
+      usage_{other.usage_}
 {
 }
 
@@ -218,6 +220,7 @@ Image& Image::operator=(Image&& other) noexcept
         extent_ = other.extent_;
         mip_levels_ = other.mip_levels_;
         aspect_ = other.aspect_;
+        usage_ = other.usage_;
     }
     return *this;
 }
