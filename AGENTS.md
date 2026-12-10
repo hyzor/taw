@@ -26,7 +26,15 @@ At the start of a session, read `PLAN.md` (current step and status) and skim the
    (a library quirk, a driver issue, a measured performance result), add a timestamped entry.
    Never rewrite history: if a decision is reversed, add a new entry that supersedes the old one and links to it.
 5. **Verify before claiming done** (see [Verification](#verification)). Report failures honestly, with the output.
-6. **Commit** in small, focused commits with descriptive messages. Never commit `build/` or generated files.
+6. **Branch and open a pull request; never commit directly to `main`.**
+   - Create a branch per step or task from an up-to-date `main` (e.g. `step-2-core-engine`, `fix-swapchain-resize`).
+   - Make small, focused commits with descriptive messages. Never commit `build/` or generated files.
+   - Push the branch and open a PR to `main` with `gh pr create`: summarize what changed, how it was verified,
+     and any PLAN/HANDBOOK updates. The user reviews and merges; agents don't merge their own PRs.
+   - After the merge, switch back to `main` and pull before starting the next branch.
+   - **CodeRabbit** reviews every PR to `main` (config: `.coderabbit.yaml`, thorough profile). Address each of its
+     comments with a fix, or reply explaining why not; don't ignore them. Change `.coderabbit.yaml` only through the
+     `coderabbit config` CLI, which validates it against the schema.
 
 ## Code practices
 

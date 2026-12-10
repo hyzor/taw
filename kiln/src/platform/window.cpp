@@ -81,6 +81,12 @@ void Window::set_title(std::string_view title)
     SDL_SetWindowTitle(window_, text.c_str());
 }
 
+float Window::display_refresh_rate() const noexcept
+{
+    const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window_));
+    return mode != nullptr ? mode->refresh_rate : 0.0f;
+}
+
 void Window::present_placeholder(float r, float g, float b) noexcept
 {
     SDL_Surface* surface = SDL_GetWindowSurface(window_);

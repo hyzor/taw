@@ -9,10 +9,11 @@
 namespace kiln::log {
 namespace {
 
-#ifdef NDEBUG
-constexpr Level kDefaultLevel = Level::Info;
-#else
+// Debug and profile builds include debug-level output such as frame statistics.
+#if !defined(NDEBUG) || defined(KILN_PROFILE)
 constexpr Level kDefaultLevel = Level::Debug;
+#else
+constexpr Level kDefaultLevel = Level::Info;
 #endif
 
 std::atomic<Level> g_level{kDefaultLevel};

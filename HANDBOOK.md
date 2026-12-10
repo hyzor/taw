@@ -105,6 +105,41 @@ and this handbook is the append-only decision and findings log.
 - `taw --run-for <seconds>` quits automatically, so agents and CI can run the game unattended.
 **Why:** Sampling misses taps shorter than a tick; events never do. Reuse the standard library over a wrapper.
 
+### A-011 · 2026-12-10 · Pull requests instead of direct commits to main
+**Decision:** All work happens on a branch per step or task and lands on `main` through a PR reviewed and merged
+by the user (agents never merge their own PRs). Steps 0 and 1 were committed directly before this rule.
+**Why:** Gives a review point for LLM-driven changes and a clean history per step.
+
+### A-012 · 2026-12-10 · Game loop design
+**Decision:** `kiln::run_game_loop()` is a template over a `Game` concept (`tick()` + `render()`), not a virtual
+interface. Fixed 240 Hz ticks from an accumulator; events pumped right before *every* tick, never between ticks,
+so each key press is seen by exactly one tick. Accumulated time is clamped to 24 ticks (100 ms); dropped time is
+reported. Render gets `alpha` for interpolation; `kiln::Scene` keeps previous + current transforms
+(structure of arrays) and `teleport()` skips interpolation. While minimized, rendering stops and the loop sleeps
+until the next tick. Frame cap: display refresh rate until Vulkan presentation paces frames (Step 3);
+`--max-fps` overrides (0 = uncapped).
+**Why:** Zero-overhead dispatch; input latency of at most one tick plus the frame; no missed taps.
+
+### A-013 · 2026-12-10 · Deferred: per-frame linear allocator and non-transform components
+**Decision:** The frame allocator planned for Step 2 moves to Step 4, where command recording first needs scratch
+memory; it will use `std::pmr::monotonic_buffer_resource` over a preallocated buffer rather than a custom allocator.
+Mesh and rigid-body components are added in the steps that introduce them.
+**Why:** No speculative code without a consumer; reuse the standard library.
+
+### A-014 · 2026-12-10 · CodeRabbit reviews on every PR
+**Decision:** CodeRabbit reviews all PRs to `main`, with the thorough (`assertive`) profile. The config
+(`.coderabbit.yaml`) was generated and validated with the `coderabbit config` CLI (v0.9.9).
+**Why:** A second, automated reviewer for a largely LLM-written codebase with performance goals.
+
+### A-015 · 2026-12-10 · Game loop pacing revised (supersedes the pacing part of A-012)
+**Decision:** Ticks keep their own schedule independent of the frame cap: each loop iteration runs due ticks,
+renders only when a frame is due, then sleeps until the next tick *or* frame deadline, whichever is first.
+`ActionMap::axis()` uses `active()` (held, or pressed this tick), so a tap that starts and ends between two ticks
+still moves for one tick. Profile builds default to debug-level logging so frame stats are visible.
+**Why:** CodeRabbit review on PR #2: with the old pacing, a low frame cap slowed the simulation
+(`--max-fps 1` gave 24 ticks/s) and bunched input sampling before each frame; short taps were lost.
+Verified: `--max-fps 1` now holds 240 ticks/s at 2 fps.
+
 ---
 
 ## Findings
@@ -150,3 +185,10 @@ On Wayland (KDE Plasma here), a window with no attached buffer is never mapped: 
 **Workaround until Step 3:** `Window::present_placeholder()` fills the window through SDL's software framebuffer
 (`SDL_GetWindowSurface`). It must be removed when the Vulkan swapchain takes over (the two can't be mixed).
 X11 behaves the same way with the placeholder; both verified.
+
+### F-007 · 2026-12-10 · Game loop baseline (Debug + ASan, software placeholder present)
+Measured with `taw --run-for 3 --max-fps N` on the Radeon 780M laptop, KDE Wayland:
+- Simulation held **240 ticks/s** at every frame cap tested (uncapped, 30, 144, default).
+- Uncapped: ~800 fps, ~1.2 ms per frame, almost all of it the SDL software placeholder present; occasional
+  ~50 ms stalls from that present path (compositor). Not representative of Vulkan; re-measure in Step 3.
+- Display refresh reported by SDL: 60 Hz, so the default cap is 60 fps.
