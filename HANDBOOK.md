@@ -319,6 +319,28 @@ as `gh pr view --json reviews,state` every few minutes.
 finds nothing new it submits no review, it only completes its check and edits its summary comment, and CI
 completion wasn't subscribed at all. The agent then waited silently until the user merged.
 
+### A-031 · 2026-12-10 · HDR scene pass, AgX tonemap pass, per-pass GPU timings
+- **Frame API:** `begin_frame()` → `begin_scene(frame, hdr_clear)` → scene draws → `end_scene()` → `end_frame()`.
+  The scene pass renders into renderer-owned `RGBA16F` color (linear Rec.709) and `D32_SFLOAT` depth (cleared to
+  0, reverse-Z; not stored). `end_frame()` transitions HDR to SHADER_READ_ONLY and the swapchain image to
+  COLOR_ATTACHMENT in one barrier, draws the tonemap fullscreen triangle, then presents. Asserts catch a missing
+  or doubled scene pass.
+- **One HDR and one depth target for all frames in flight.** The barriers at the start of each frame wait for the
+  previous frame's tonemap reads and scene writes on the queue, so frames don't overlap on the GPU in these
+  targets. At 0.3 ms of GPU per frame that costs nothing measurable; per-slot targets later only if profiling
+  shows a stall. Targets are recreated with the swapchain (after the existing `vkDeviceWaitIdle`).
+- **Push descriptors** (`VK_KHR_push_descriptor`, now a device requirement): the tonemap pass pushes one
+  SAMPLED_IMAGE descriptor per frame; the shader uses `texelFetch` (`GL_EXT_samplerless_texture_functions`), so
+  there's no sampler object: source and destination have the same size. New `DescriptorSetLayout::create_push`
+  and `GraphicsPipelineDesc::set_layouts`.
+- **AgX** (base look) in `tonemap.frag`: Troy Sobotka's design with the polynomial fit and matrices of Benjamin
+  Wrensch's minimal implementation (iolite-engine.com blog), followed by `pow(2.2)` because the sRGB swapchain
+  re-encodes. A push-constant exposure multiplies the input. The self test runs the real pipeline offscreen
+  on 0 / 0.18 / 1 / 16 and matches a CPU copy of the same math (0, 128, 202, 254), so shader regressions show up
+  in CI (lavapipe). ACES stays a possible comparison option; not implemented.
+- **Timings:** three timestamps per frame (start, after scene, after tonemap) → `GpuFrameTimes{total, passes}`;
+  `FrameStats` logs `gpu avg X ms (scene a, tonemap b ms)`, formatting into a fixed buffer (no allocation).
+
 ## Findings
 
 ### F-001 · 2026-12-10 · Toolchain baseline

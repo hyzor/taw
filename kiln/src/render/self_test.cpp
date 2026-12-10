@@ -7,8 +7,15 @@
 #include "kiln/render/pipeline.hpp"
 #include "kiln/render/upload.hpp"
 
+#include <glm/common.hpp>
+#include <glm/exponential.hpp>
+#include <glm/gtc/packing.hpp>
+#include <glm/mat3x3.hpp>
+#include <glm/vec3.hpp>
+
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -267,6 +274,16 @@ void test_pipelines(const GpuContext& gpu, Checker& c)
         return;
     }
 
+    const VkDescriptorSetLayoutBinding binding{.binding = 0,
+                                               .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                                               .descriptorCount = 1,
+                                               .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT};
+    auto set_layout = DescriptorSetLayout::create_push(gpu, std::span{&binding, 1}, "self-test inputs");
+    if (!c.expect(set_layout, "push-descriptor set layout created")) {
+        return;
+    }
+    const VkDescriptorSetLayout set_layout_handle = set_layout->handle();
+
     constexpr VkFormat kFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
     const auto make_pipeline = [&](const PipelineCache& cache) {
         return GraphicsPipeline::create(gpu, cache,
@@ -277,6 +294,7 @@ void test_pipelines(const GpuContext& gpu, Checker& c)
                                          .color_formats = std::span{&kFormat, 1},
                                          .alpha_blend = true,
                                          .push_constant_size = 16,
+                                         .set_layouts = std::span{&set_layout_handle, 1},
                                          .debug_name = "self-test"});
     };
     {
@@ -298,6 +316,180 @@ void test_pipelines(const GpuContext& gpu, Checker& c)
     std::filesystem::remove(path, ec);
 }
 
+// CPU reference of tonemap.frag (same AgX matrices and curve; glm::mat3 is column-major like GLSL).
+glm::vec3 agx_reference(glm::vec3 color)
+{
+    const glm::mat3 inset{0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+                          0.0784335999999992, 0.878468636469772, 0.0784336,
+                          0.0792237451477643, 0.0791661274605434, 0.879142973793104};
+    const glm::mat3 outset{1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+                           -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+                           -0.0990297440797205, -0.0989611768448433, 1.15107367264116};
+    constexpr float kMinEv = -12.47393f;
+    constexpr float kMaxEv = 4.026069f;
+    color = inset * color;
+    color = glm::clamp(glm::log2(glm::max(color, glm::vec3{1e-10f})), kMinEv, kMaxEv);
+    color = (color - kMinEv) / (kMaxEv - kMinEv);
+    const glm::vec3 x2 = color * color;
+    const glm::vec3 x4 = x2 * x2;
+    color = 15.5f * x4 * x2 - 40.14f * x4 * color + 31.96f * x4 - 6.868f * x2 * color + 0.4298f * x2 +
+            0.1191f * color - 0.00232f;
+    color = outset * color;
+    return glm::pow(glm::max(color, glm::vec3{0.0f}), glm::vec3{2.2f}); // linear, for the sRGB attachment
+}
+
+// Linear → 8-bit sRGB, as the GPU encodes writes to an _SRGB attachment.
+int to_srgb8(float linear)
+{
+    linear = std::clamp(linear, 0.0f, 1.0f);
+    const float encoded = linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
+    return static_cast<int>(std::lround(encoded * 255.0f));
+}
+
+// Tonemaps known HDR values with the real tonemap pipeline into an offscreen sRGB image and compares the result
+// with the CPU reference: checks the shader, the push descriptor, the exposure push constant and sRGB output.
+void test_tonemap(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: tonemapping");
+
+    constexpr std::array kInputs{0.0f, 0.18f, 1.0f, 16.0f}; // black, middle grey, 1.0, far above 1
+    constexpr float kExposure = 1.0f;
+    constexpr VkExtent2D kExtent{.width = kInputs.size(), .height = 1};
+    constexpr VkFormat kOutputFormat = VK_FORMAT_R8G8B8A8_SRGB;
+
+    auto vertex = ShaderModule::load(gpu, "fullscreen.vert");
+    auto fragment = ShaderModule::load(gpu, "tonemap.frag");
+    const VkDescriptorSetLayoutBinding binding{.binding = 0,
+                                               .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                                               .descriptorCount = 1,
+                                               .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT};
+    auto set_layout = DescriptorSetLayout::create_push(gpu, std::span{&binding, 1}, "self-test tonemap inputs");
+    auto input = Image::create(gpu, {.format = VK_FORMAT_R16G16B16A16_SFLOAT,
+                                     .extent = kExtent,
+                                     .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                     .debug_name = "self-test tonemap input"});
+    auto output = Image::create(gpu, {.format = kOutputFormat,
+                                      .extent = kExtent,
+                                      .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                                      .debug_name = "self-test tonemap output"});
+    auto cache = PipelineCache::create(gpu, {});
+    if (!c.expect(vertex, "fullscreen.vert loaded") || !c.expect(fragment, "tonemap.frag loaded") ||
+        !c.expect(set_layout, "tonemap set layout created") || !c.expect(input, "HDR input image created") ||
+        !c.expect(output, "sRGB output image created") || !c.expect(cache, "pipeline cache created")) {
+        return;
+    }
+    const VkDescriptorSetLayout set_layout_handle = set_layout->handle();
+    auto pipeline = GraphicsPipeline::create(gpu, *cache,
+                                             {.vertex = vertex->handle(),
+                                              .fragment = fragment->handle(),
+                                              .cull_mode = VK_CULL_MODE_NONE,
+                                              .color_formats = std::span{&kOutputFormat, 1},
+                                              .push_constant_size = sizeof(float),
+                                              .set_layouts = std::span{&set_layout_handle, 1},
+                                              .debug_name = "self-test tonemap"});
+    if (!c.expect(pipeline, "tonemap pipeline created")) {
+        return;
+    }
+
+    // Grey RGBA16F texels, uploaded and left in SHADER_READ_ONLY_OPTIMAL.
+    std::array<std::uint16_t, kInputs.size() * 4> texels{};
+    for (std::size_t i = 0; i < kInputs.size(); ++i) {
+        for (std::size_t channel = 0; channel < 4; ++channel) {
+            texels[i * 4 + channel] = glm::packHalf1x16(channel == 3 ? 1.0f : kInputs[i]);
+        }
+    }
+    UploadBatch upload{gpu};
+    upload.add_image(*input, std::as_bytes(std::span{texels}));
+    auto uploaded = upload.submit();
+    if (!c.expect(uploaded, "HDR input uploaded")) {
+        return;
+    }
+
+    const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
+        const auto barrier = [&](VkImageLayout from, VkImageLayout to, VkPipelineStageFlags2 src_stage,
+                                 VkAccessFlags2 src_access, VkPipelineStageFlags2 dst_stage, VkAccessFlags2 dst_access) {
+            const VkImageMemoryBarrier2 image_barrier{
+                .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+                .srcStageMask = src_stage,
+                .srcAccessMask = src_access,
+                .dstStageMask = dst_stage,
+                .dstAccessMask = dst_access,
+                .oldLayout = from,
+                .newLayout = to,
+                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .image = output->handle(),
+                .subresourceRange = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .levelCount = 1, .layerCount = 1},
+            };
+            const VkDependencyInfo dependency{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                                              .imageMemoryBarrierCount = 1,
+                                              .pImageMemoryBarriers = &image_barrier};
+            vkCmdPipelineBarrier2(cmd, &dependency);
+        };
+        barrier(VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE,
+                VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+        const VkRenderingAttachmentInfo attachment{.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                                                   .imageView = output->view(),
+                                                   .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                                   .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+                                                   .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
+        const VkRenderingInfo rendering{.sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+                                        .renderArea = {.extent = kExtent},
+                                        .layerCount = 1,
+                                        .colorAttachmentCount = 1,
+                                        .pColorAttachments = &attachment};
+        vkCmdBeginRendering(cmd, &rendering);
+        const VkViewport viewport{.width = static_cast<float>(kExtent.width),
+                                  .height = static_cast<float>(kExtent.height),
+                                  .maxDepth = 1.0f};
+        const VkRect2D scissor{.extent = kExtent};
+        vkCmdSetViewport(cmd, 0, 1, &viewport);
+        vkCmdSetScissor(cmd, 0, 1, &scissor);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->handle());
+        const VkDescriptorImageInfo input_info{.imageView = input->view(),
+                                               .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        const VkWriteDescriptorSet write{.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                         .dstBinding = 0,
+                                         .descriptorCount = 1,
+                                         .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                                         .pImageInfo = &input_info};
+        vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->layout(), 0, 1, &write);
+        vkCmdPushConstants(cmd, pipeline->layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                           sizeof(kExposure), &kExposure);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
+        vkCmdEndRendering(cmd);
+
+        barrier(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+        const VkBufferImageCopy region{
+            .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
+            .imageExtent = {.width = kExtent.width, .height = kExtent.height, .depth = 1},
+        };
+        vkCmdCopyImageToBuffer(cmd, output->handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, 1, &region);
+    };
+    const std::vector<std::byte> result = read_back(gpu, c, kInputs.size() * 4, record);
+    if (result.size() != kInputs.size() * 4) {
+        return;
+    }
+
+    bool matches = true;
+    int previous = -1;
+    bool increasing = true;
+    for (std::size_t i = 0; i < kInputs.size(); ++i) {
+        const int expected = to_srgb8(agx_reference(glm::vec3{kInputs[i] * kExposure}).r);
+        const int actual = std::to_integer<int>(result[i * 4]);
+        log::info("         HDR {:6.2f} -> sRGB {:3} (reference {:3})", kInputs[i], actual, expected);
+        matches = matches && std::abs(actual - expected) <= 2;
+        increasing = increasing && actual > previous;
+        previous = actual;
+    }
+    c.check(matches, "tonemap output matches the CPU AgX reference (within 2/255)");
+    c.check(increasing && previous < 255, "tonemap is monotonic and compresses 16.0 below white");
+}
+
 } // namespace
 
 bool run_render_self_test(const GpuContext& gpu)
@@ -306,6 +498,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_gpu_memory(gpu, checker);
     test_upload(gpu, checker);
     test_pipelines(gpu, checker);
+    test_tonemap(gpu, checker);
     // All test resources are destroyed by now; the allocation count should be back to where it started.
     gpu.log_memory_usage();
 

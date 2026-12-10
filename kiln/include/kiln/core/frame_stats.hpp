@@ -3,8 +3,12 @@
 // Rolling frame statistics, summarized and logged at a fixed interval (default once per second).
 // Records plain numbers only: no allocations.
 
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <span>
+#include <string_view>
 
 namespace kiln {
 
@@ -19,6 +23,12 @@ public:
     void record_ticks(std::uint32_t ticks) noexcept { ticks_ += ticks; }
     void record_dropped_time(std::chrono::duration<double> dropped) noexcept { dropped_ += dropped; }
     void record_gpu_time(std::chrono::duration<double> gpu) noexcept;
+
+    // Per-pass GPU times, logged as "(scene x, tonemap y ms)". Names must outlive the stats (string literals);
+    // at most kMaxGpuPasses are kept.
+    static constexpr std::size_t kMaxGpuPasses = 4;
+    void set_gpu_pass_names(std::span<const std::string_view> names) noexcept;
+    void record_gpu_pass_times(std::span<const double> seconds) noexcept;
 
     // Logs and resets the summary if the interval has elapsed.
     void log_if_due(Clock::time_point now) noexcept;
@@ -37,6 +47,10 @@ private:
     std::uint32_t gpu_samples_ = 0;
     double gpu_sum_ = 0.0;
     double gpu_max_ = 0.0;
+    std::array<std::string_view, kMaxGpuPasses> pass_names_{};
+    std::size_t pass_count_ = 0;
+    std::uint32_t pass_samples_ = 0;
+    std::array<double, kMaxGpuPasses> pass_sums_{};
     std::chrono::duration<double> dropped_{};
 };
 

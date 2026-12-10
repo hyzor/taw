@@ -1,9 +1,13 @@
 #include "kiln/render/renderer.hpp"
 
+#include "kiln/core/assert.hpp"
 #include "kiln/core/log.hpp"
 #include "kiln/core/profile.hpp"
 #include "kiln/render/gpu_context.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <limits>
 #include <span>
 #include <utility>
@@ -11,27 +15,47 @@
 namespace kiln {
 namespace {
 
-void transition_image(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to,
-                      VkPipelineStageFlags2 src_stage, VkAccessFlags2 src_access, VkPipelineStageFlags2 dst_stage,
-                      VkAccessFlags2 dst_access) noexcept
+// Timestamps: frame start, after the scene pass, after the tonemap pass.
+constexpr std::uint32_t kTimestampCount = 3;
+
+struct Transition {
+    VkImage image = VK_NULL_HANDLE;
+    VkImageLayout from = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkImageLayout to = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkPipelineStageFlags2 src_stage = VK_PIPELINE_STAGE_2_NONE;
+    VkAccessFlags2 src_access = VK_ACCESS_2_NONE;
+    VkPipelineStageFlags2 dst_stage = VK_PIPELINE_STAGE_2_NONE;
+    VkAccessFlags2 dst_access = VK_ACCESS_2_NONE;
+    VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+};
+
+constexpr VkImageMemoryBarrier2 to_barrier(const Transition& t) noexcept
 {
-    const VkImageMemoryBarrier2 barrier{
+    return {
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-        .srcStageMask = src_stage,
-        .srcAccessMask = src_access,
-        .dstStageMask = dst_stage,
-        .dstAccessMask = dst_access,
-        .oldLayout = from,
-        .newLayout = to,
+        .srcStageMask = t.src_stage,
+        .srcAccessMask = t.src_access,
+        .dstStageMask = t.dst_stage,
+        .dstAccessMask = t.dst_access,
+        .oldLayout = t.from,
+        .newLayout = t.to,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .image = image,
-        .subresourceRange = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .levelCount = 1, .layerCount = 1},
+        .image = t.image,
+        .subresourceRange = {.aspectMask = t.aspect, .levelCount = 1, .layerCount = 1},
     };
+}
+
+// Records all transitions in one barrier command.
+template <std::size_t N>
+void transition_images(VkCommandBuffer cmd, const std::array<Transition, N>& transitions) noexcept
+{
+    std::array<VkImageMemoryBarrier2, N> barriers{};
+    std::ranges::transform(transitions, barriers.begin(), to_barrier);
     const VkDependencyInfo dependency{
         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-        .imageMemoryBarrierCount = 1,
-        .pImageMemoryBarriers = &barrier,
+        .imageMemoryBarrierCount = static_cast<std::uint32_t>(N),
+        .pImageMemoryBarriers = barriers.data(),
     };
     vkCmdPipelineBarrier2(cmd, &dependency);
 }
@@ -58,6 +82,9 @@ std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create(GpuContex
     }
     if (auto pipelines = renderer->create_pipelines(); !pipelines) {
         return std::unexpected(std::move(pipelines.error()));
+    }
+    if (auto targets = renderer->create_targets(); !targets) {
+        return std::unexpected(std::move(targets.error()));
     }
     if (auto semaphores = renderer->create_present_semaphores(); !semaphores) {
         return std::unexpected(std::move(semaphores.error()));
@@ -128,7 +155,7 @@ std::expected<void, std::string> Renderer::create_frame_slots()
             const VkQueryPoolCreateInfo query_info{
                 .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
                 .queryType = VK_QUERY_TYPE_TIMESTAMP,
-                .queryCount = 2,
+                .queryCount = kTimestampCount,
             };
             if (const VkResult r = vkCreateQueryPool(device, &query_info, nullptr, &slot.timestamps);
                 r != VK_SUCCESS) {
@@ -150,19 +177,59 @@ std::expected<void, std::string> Renderer::create_pipelines()
     if (!fragment) {
         return std::unexpected(std::move(fragment.error()));
     }
+    if (tonemap_inputs_.handle() == VK_NULL_HANDLE) {
+        const VkDescriptorSetLayoutBinding hdr_binding{
+            .binding = 0,
+            .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+            .descriptorCount = 1,
+            .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+        };
+        auto inputs = DescriptorSetLayout::create_push(gpu_, std::span{&hdr_binding, 1}, "tonemap inputs");
+        if (!inputs) {
+            return std::unexpected(std::move(inputs.error()));
+        }
+        tonemap_inputs_ = std::move(*inputs);
+    }
     const VkFormat format = swapchain_.format();
+    const VkDescriptorSetLayout set_layout = tonemap_inputs_.handle();
     auto tonemap = GraphicsPipeline::create(gpu_, pipeline_cache_,
                                             {.vertex = vertex->handle(),
                                              .fragment = fragment->handle(),
                                              .cull_mode = VK_CULL_MODE_NONE,
                                              .color_formats = std::span{&format, 1},
-                                             .push_constant_size = sizeof(glm::vec4),
+                                             .push_constant_size = sizeof(float), // exposure
+                                             .set_layouts = std::span{&set_layout, 1},
                                              .debug_name = "tonemap"});
     if (!tonemap) {
         return std::unexpected(std::move(tonemap.error()));
     }
     tonemap_ = std::move(*tonemap);
     tonemap_format_ = format;
+    return {};
+}
+
+std::expected<void, std::string> Renderer::create_targets()
+{
+    const VkExtent2D extent = swapchain_.extent();
+    auto hdr = Image::create(gpu_, {.format = kHdrFormat,
+                                    .extent = extent,
+                                    .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                    .debug_name = "HDR color"});
+    if (!hdr) {
+        return std::unexpected(std::move(hdr.error()));
+    }
+    auto depth = Image::create(gpu_, {.format = kDepthFormat,
+                                      .extent = extent,
+                                      .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+                                      .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
+                                      .debug_name = "depth"});
+    if (!depth) {
+        return std::unexpected(std::move(depth.error()));
+    }
+    // Only replace the targets once both exist: the old ones stay valid if creation fails.
+    hdr_ = std::move(*hdr);
+    depth_ = std::move(*depth);
+    log::debug("Render targets: {}x{} HDR RGBA16F + D32", extent.width, extent.height);
     return {};
 }
 
@@ -218,6 +285,10 @@ bool Renderer::recreate_swapchain()
             return false;
         }
     }
+    if (auto targets = create_targets(); !targets) {
+        log::error("{}", targets.error());
+        return false;
+    }
     swapchain_dirty_ = false;
     return true;
 }
@@ -237,14 +308,27 @@ void Renderer::read_timestamps(FrameSlot& slot) noexcept
         return;
     }
     // The slot's fence has signalled, so results are available without waiting.
-    std::array<std::uint64_t, 2> ticks{};
-    const VkResult result = vkGetQueryPoolResults(gpu_.device(), slot.timestamps, 0, 2, sizeof(ticks), ticks.data(),
-                                                  sizeof(std::uint64_t), VK_QUERY_RESULT_64_BIT);
+    std::array<std::uint64_t, kTimestampCount> ticks{};
+    const VkResult result =
+        vkGetQueryPoolResults(gpu_.device(), slot.timestamps, 0, kTimestampCount, sizeof(ticks), ticks.data(),
+                              sizeof(std::uint64_t), VK_QUERY_RESULT_64_BIT);
     if (result == VK_SUCCESS) {
-        const std::uint64_t elapsed = ((ticks[1] & timestamp_mask_) - (ticks[0] & timestamp_mask_)) & timestamp_mask_;
-        last_gpu_time_ = static_cast<double>(elapsed) * timestamp_period_ns_ * 1e-9;
+        const auto seconds = [&](std::size_t from, std::size_t to) {
+            const std::uint64_t elapsed =
+                ((ticks[to] & timestamp_mask_) - (ticks[from] & timestamp_mask_)) & timestamp_mask_;
+            return static_cast<double>(elapsed) * timestamp_period_ns_ * 1e-9;
+        };
+        last_gpu_times_ = GpuFrameTimes{.total = seconds(0, 2), .passes = {seconds(0, 1), seconds(1, 2)}};
     }
     slot.timestamps_written = false;
+}
+
+void Renderer::write_timestamp(VkCommandBuffer cmd, std::uint32_t query) noexcept
+{
+    const VkQueryPool pool = slots_[slot_index_].timestamps;
+    if (pool != VK_NULL_HANDLE) {
+        vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, pool, query);
+    }
 }
 
 std::optional<Frame> Renderer::begin_frame()
@@ -300,37 +384,116 @@ std::optional<Frame> Renderer::begin_frame()
     vkBeginCommandBuffer(slot.cmd, &begin_info);
 
     if (slot.timestamps != VK_NULL_HANDLE) {
-        vkCmdResetQueryPool(slot.cmd, slot.timestamps, 0, 2);
-        vkCmdWriteTimestamp2(slot.cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, slot.timestamps, 0);
+        vkCmdResetQueryPool(slot.cmd, slot.timestamps, 0, kTimestampCount);
+        write_timestamp(slot.cmd, 0);
+        slot.timestamps_written = true;
     }
 
-    const VkImage image = swapchain_.images()[image_index];
-    // The acquire semaphore is waited on at COLOR_ATTACHMENT_OUTPUT, so the layout change chains after it.
-    transition_image(slot.cmd, image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE,
-                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    // The HDR and depth targets are shared by all frames in flight. These barriers wait for the previous frame's
+    // use of them on the queue (scene writes, tonemap reads), then discard the old contents (UNDEFINED).
+    transition_images(slot.cmd, std::array{
+        Transition{.image = hdr_.handle(),
+                   .from = VK_IMAGE_LAYOUT_UNDEFINED,
+                   .to = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                   .src_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                   .src_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                   .dst_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                   .dst_access = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT},
+        Transition{.image = depth_.handle(),
+                   .from = VK_IMAGE_LAYOUT_UNDEFINED,
+                   .to = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                   .src_stage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                                VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                   .src_access = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                   .dst_stage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                                VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                   .dst_access = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                   .aspect = VK_IMAGE_ASPECT_DEPTH_BIT},
+    });
 
-    return Frame{
-        .cmd = slot.cmd,
-        .image = image,
-        .image_view = swapchain_.image_views()[image_index],
-        .extent = swapchain_.extent(),
-        .image_index = image_index,
-    };
+    scene_recorded_ = false;
+    return Frame{.cmd = slot.cmd, .extent = swapchain_.extent(), .image_index = image_index};
 }
 
-void Renderer::clear(const Frame& frame, const glm::vec4& color) const noexcept
+void Renderer::begin_scene(const Frame& frame, const glm::vec4& clear_color) noexcept
 {
+    KILN_ASSERT(!in_scene_ && !scene_recorded_, "begin_scene called twice in one frame");
+    const VkRenderingAttachmentInfo color{
+        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        .imageView = hdr_.view(),
+        .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+        .clearValue = {.color = {.float32 = {clear_color.r, clear_color.g, clear_color.b, clear_color.a}}},
+    };
+    const VkRenderingAttachmentInfo depth{
+        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        .imageView = depth_.view(),
+        .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+        .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, // depth isn't read after the scene pass
+        .clearValue = {.depthStencil = {.depth = 0.0f}}, // reverse-Z: 0 is the far plane
+    };
+    const VkRenderingInfo rendering{
+        .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+        .renderArea = {.extent = frame.extent},
+        .layerCount = 1,
+        .colorAttachmentCount = 1,
+        .pColorAttachments = &color,
+        .pDepthAttachment = &depth,
+    };
+    vkCmdBeginRendering(frame.cmd, &rendering);
+    const VkViewport viewport{.width = static_cast<float>(frame.extent.width),
+                              .height = static_cast<float>(frame.extent.height),
+                              .maxDepth = 1.0f};
+    const VkRect2D scissor{.extent = frame.extent};
+    vkCmdSetViewport(frame.cmd, 0, 1, &viewport);
+    vkCmdSetScissor(frame.cmd, 0, 1, &scissor);
+    in_scene_ = true;
+}
+
+void Renderer::end_scene(const Frame& frame) noexcept
+{
+    KILN_ASSERT(in_scene_, "end_scene without begin_scene");
+    vkCmdEndRendering(frame.cmd);
+    write_timestamp(frame.cmd, 1);
+    in_scene_ = false;
+    scene_recorded_ = true;
+}
+
+void Renderer::record_tonemap(const Frame& frame) noexcept
+{
+    const VkImage image = swapchain_.images()[frame.image_index];
+    // HDR: scene writes → fragment shader reads. Swapchain image: the acquire semaphore is waited on at
+    // COLOR_ATTACHMENT_OUTPUT, so its layout change chains after it.
+    transition_images(frame.cmd, std::array{
+        Transition{.image = hdr_.handle(),
+                   .from = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                   .to = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                   .src_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                   .src_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                   .dst_stage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                   .dst_access = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT},
+        Transition{.image = image,
+                   .from = VK_IMAGE_LAYOUT_UNDEFINED,
+                   .to = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                   .src_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                   .src_access = VK_ACCESS_2_NONE,
+                   .dst_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                   .dst_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT},
+    });
+
     const VkRenderingAttachmentInfo attachment{
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-        .imageView = frame.image_view,
+        .imageView = swapchain_.image_views()[frame.image_index],
         .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, // the fullscreen triangle covers every pixel
         .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
     };
     const VkRenderingInfo rendering{
         .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
-        .renderArea = {.offset = {.x = 0, .y = 0}, .extent = frame.extent},
+        .renderArea = {.extent = frame.extent},
         .layerCount = 1,
         .colorAttachmentCount = 1,
         .pColorAttachments = &attachment,
@@ -343,10 +506,22 @@ void Renderer::clear(const Frame& frame, const glm::vec4& color) const noexcept
     vkCmdSetViewport(frame.cmd, 0, 1, &viewport);
     vkCmdSetScissor(frame.cmd, 0, 1, &scissor);
     vkCmdBindPipeline(frame.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tonemap_.handle());
+
+    const VkDescriptorImageInfo hdr_info{.imageView = hdr_.view(),
+                                         .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    const VkWriteDescriptorSet write{
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .dstBinding = 0,
+        .descriptorCount = 1,
+        .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+        .pImageInfo = &hdr_info,
+    };
+    vkCmdPushDescriptorSetKHR(frame.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tonemap_.layout(), 0, 1, &write);
     vkCmdPushConstants(frame.cmd, tonemap_.layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                       sizeof(color), &color);
+                       sizeof(exposure_), &exposure_);
     vkCmdDraw(frame.cmd, 3, 1, 0, 0);
     vkCmdEndRendering(frame.cmd);
+    write_timestamp(frame.cmd, 2);
 }
 
 void Renderer::end_frame(const Frame& frame)
@@ -354,13 +529,17 @@ void Renderer::end_frame(const Frame& frame)
     KILN_PROFILE_ZONE();
     FrameSlot& slot = slots_[slot_index_];
 
-    transition_image(frame.cmd, frame.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                     VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE);
-    if (slot.timestamps != VK_NULL_HANDLE) {
-        vkCmdWriteTimestamp2(frame.cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, slot.timestamps, 1);
-        slot.timestamps_written = true;
-    }
+    KILN_ASSERT(scene_recorded_ && !in_scene_, "end_frame needs a complete begin_scene/end_scene pass");
+    record_tonemap(frame);
+    transition_images(frame.cmd, std::array{
+        Transition{.image = swapchain_.images()[frame.image_index],
+                   .from = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                   .to = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                   .src_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                   .src_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                   .dst_stage = VK_PIPELINE_STAGE_2_NONE,
+                   .dst_access = VK_ACCESS_2_NONE},
+    });
     vkEndCommandBuffer(frame.cmd);
 
     const VkSemaphore render_finished = render_finished_[frame.image_index];
