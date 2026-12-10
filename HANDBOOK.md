@@ -548,3 +548,22 @@ event fired, so the PR listener (A-030) never woke up. CodeRabbit had instead po
 publication is unconfirmed" listing the findings. A pushed fix plus `@coderabbitai review` started a fresh review that
 completed normally. AGENTS.md now says to look for that comment when `CodeRabbit` is the last pending check for more
 than ~15 minutes.
+
+### A-034 · 2026-12-10 · Mesh pool: one vertex format, shared buffers, meshes as ranges
+- **Vertex:** position, normal (vec3 each), UV (vec2), color (RGBA8 unorm, R in the lowest byte): 36 bytes,
+  interleaved, one binding. Tangents wait until normal maps need them.
+- **MeshPool:** one device-local vertex buffer and one 32-bit index buffer, sized at creation (default 256 Ki
+  vertices + 1 Mi indices = 13 MiB). `add(upload, mesh)` validates the mesh (non-empty triangle list, every index in
+  range, fits the pool), reserves a range and queues the data into the caller's `UploadBatch`, so several meshes
+  share one staging buffer and submit. Bump allocation without per-mesh free: levels are loaded as a whole, and
+  `reset()` drops everything. Indices stay relative to their mesh (`vertexOffset` in the draw), so meshes are
+  position-independent in the pool. Capacity is capped at `INT32_MAX` vertices because `vertexOffset` is signed.
+- **Why shared buffers:** binding once per frame and drawing ranges is what static-geometry merging and
+  indirect/multi-draw need later (PLAN performance strategy); per-mesh buffers would mean per-draw binds and many
+  small allocations.
+- **Ownership:** the `Renderer` owns the pool (it will bind it for mesh draws, starting in 4.7); games fill it at load time through
+  `renderer.meshes()` and `renderer.gpu()`. Pool buffers also allow TRANSFER_SRC, for readback in self tests and a
+  later compaction.
+- **Winding:** generators emit counter-clockwise front faces seen from outside (checked by the self test). Whether
+  the pipeline's `VK_FRONT_FACE_COUNTER_CLOCKWISE` matches after the projection's Y flip is verified in 4.7, when
+  the first mesh is drawn.

@@ -148,6 +148,10 @@ int main(int argc, char** argv)
 
     kiln::Keyboard keyboard;
     taw::TawGame game{**renderer};
+    if (auto loaded = game.load(); !loaded) {
+        kiln::log::error("Loading failed: {}", loaded.error());
+        return 1;
+    }
     kiln::run_game_loop(*window, keyboard, game, loop_config);
 
     kiln::log::info("Shutting down");

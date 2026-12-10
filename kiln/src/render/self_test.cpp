@@ -3,15 +3,18 @@
 #include "kiln/core/alloc_tracker.hpp"
 #include "kiln/core/file.hpp"
 #include "kiln/core/log.hpp"
+#include "kiln/procgen/box.hpp"
 #include "kiln/render/camera.hpp"
 #include "kiln/render/gpu_context.hpp"
 #include "kiln/render/gpu_memory.hpp"
+#include "kiln/render/mesh.hpp"
 #include "kiln/render/pipeline.hpp"
 #include "kiln/render/upload.hpp"
 
 #include <glm/common.hpp>
 #include <glm/exponential.hpp>
 #include <glm/geometric.hpp>
+#include <glm/vector_relational.hpp>
 #include <glm/gtc/packing.hpp>
 #include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
@@ -25,6 +28,7 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <random>
@@ -529,6 +533,85 @@ void test_tonemap(const GpuContext& gpu, Checker& c)
     }
 }
 
+// procgen::box() geometry: counts, outward unit normals, counter-clockwise winding seen from outside, extents.
+void test_box(Checker& c)
+{
+    log::info("Self test: procedural box");
+    const glm::vec3 half{1.0f, 2.0f, 3.0f};
+    const MeshData box = procgen::box(half);
+    c.check(box.vertices.size() == 24 && box.indices.size() == 36, "box has 24 vertices and 36 indices");
+    bool normals_ok = true;
+    bool corners_ok = true;
+    for (const Vertex& v : box.vertices) {
+        normals_ok = normals_ok && std::abs(glm::length(v.normal) - 1.0f) < 1e-6f &&
+                     glm::dot(v.position, v.normal) > 0.0f;
+        corners_ok = corners_ok && glm::all(glm::lessThan(glm::abs(glm::abs(v.position) - half), glm::vec3{1e-6f}));
+    }
+    bool winding_ok = box.indices.size() % 3 == 0;
+    for (std::size_t i = 0; winding_ok && i + 2 < box.indices.size(); i += 3) {
+        const Vertex& a = box.vertices[box.indices[i]];
+        const Vertex& b = box.vertices[box.indices[i + 1]];
+        const Vertex& v2 = box.vertices[box.indices[i + 2]];
+        // Counter-clockwise seen from outside: the triangle's geometric normal points along the vertex normal.
+        winding_ok = glm::dot(glm::cross(b.position - a.position, v2.position - a.position), a.normal) > 0.0f;
+    }
+    c.check(normals_ok, "box normals are unit length and point outwards");
+    c.check(corners_ok, "box corners lie at the half extents");
+    c.check(winding_ok, "box triangles wind counter-clockwise seen from outside");
+    c.check(pack_rgba8(glm::vec4{1.0f, 0.5f, 0.0f, 1.0f}) == 0xff0080ffu, "pack_rgba8 packs R in the lowest byte");
+}
+
+// MeshPool: ranges are appended, invalid or oversized meshes are rejected without being queued, and the pool's
+// buffers hold exactly the uploaded data.
+void test_mesh_pool(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: mesh pool");
+    auto pool = MeshPool::create(gpu, {.max_vertices = 30, .max_indices = 60});
+    if (!c.expect(pool, "mesh pool created")) {
+        return;
+    }
+    const MeshData box = procgen::box(glm::vec3{0.5f});
+    const MeshData triangle{.vertices = {Vertex{}, Vertex{}, Vertex{}}, .indices = {0, 1, 2}};
+    const MeshData broken{.vertices = {Vertex{}, Vertex{}, Vertex{}}, .indices = {0, 1, 3}};
+
+    UploadBatch upload{gpu};
+    auto box_range = pool->add(upload, box);
+    auto triangle_range = pool->add(upload, triangle);
+    if (!c.expect(box_range, "box added") || !c.expect(triangle_range, "triangle added")) {
+        return;
+    }
+    c.check(box_range->first_index == 0 && box_range->vertex_offset == 0 && box_range->index_count == 36,
+            "first mesh starts at 0");
+    c.check(triangle_range->first_index == 36 && triangle_range->vertex_offset == 24 &&
+                triangle_range->index_count == 3,
+            "second mesh follows the first");
+    c.check(!pool->add(upload, box), "a mesh that doesn't fit is rejected");
+    c.check(!pool->add(upload, broken), "a mesh with an out-of-range index is rejected");
+    c.check(pool->vertex_count() == 27 && pool->index_count() == 39, "rejected meshes reserve nothing");
+    auto uploaded = upload.submit();
+    if (!c.expect(uploaded, "meshes uploaded")) {
+        return;
+    }
+
+    // Read back both buffers' used parts and compare with the source data, concatenated.
+    std::vector<std::byte> expected_vertices(std::from_range, std::as_bytes(std::span{box.vertices}));
+    std::ranges::copy(std::as_bytes(std::span{triangle.vertices}), std::back_inserter(expected_vertices));
+    std::vector<std::byte> expected_indices(std::from_range, std::as_bytes(std::span{box.indices}));
+    std::ranges::copy(std::as_bytes(std::span{triangle.indices}), std::back_inserter(expected_indices));
+    const auto copy_from = [](const Buffer& src, VkDeviceSize size) {
+        return [&src, size](VkCommandBuffer cmd, VkBuffer dst) {
+            const VkBufferCopy region{.size = size};
+            vkCmdCopyBuffer(cmd, src.handle(), dst, 1, &region);
+        };
+    };
+    const auto vertices = read_back(gpu, c, expected_vertices.size(),
+                                    copy_from(pool->vertex_buffer(), expected_vertices.size()));
+    const auto indices =
+        read_back(gpu, c, expected_indices.size(), copy_from(pool->index_buffer(), expected_indices.size()));
+    c.check(vertices == expected_vertices, "vertex buffer holds both meshes' vertices");
+    c.check(indices == expected_indices, "index buffer holds both meshes' indices");
+}
+
 // Projection and view conventions (camera.hpp), on the CPU: reverse-Z depth, Vulkan's +Y-down clip space.
 void test_camera(Checker& c)
 {
@@ -690,6 +773,8 @@ bool run_render_self_test(const GpuContext& gpu)
     test_upload(gpu, checker);
     test_pipelines(gpu, checker);
     test_tonemap(gpu, checker);
+    test_box(checker);
+    test_mesh_pool(gpu, checker);
     test_camera(checker);
     test_sky(gpu, checker);
     // All test resources are destroyed by now; the allocation count should be back to where it started.
