@@ -47,7 +47,7 @@ At the start of a session, read `PLAN.md` (current step and status) and skim the
      says so in a PR comment ("Reviews paused"). This is not a usage limit (`coderabbit usage` shows the quota).
      The listener above doesn't fire on comments, so check for the pause yourself: after every push to a PR,
      and whenever the listener times out, look for it with
-     `gh api repos/<owner>/<repo>/issues/<n>/comments --jq '.[].body' | grep -q "Reviews paused"`.
+     `gh api --paginate repos/<owner>/<repo>/issues/<n>/comments --jq '.[].body' | grep -q "Reviews paused"`.
      If the PR is paused, keep the pause: comment `@coderabbitai review` to get one review of the new commits,
      then wait for it as above. Never leave fix commits unreviewed. To keep the commit count down, push one commit
      per review round.
