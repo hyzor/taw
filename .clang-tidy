@@ -1,0 +1,92 @@
+# clang-tidy configuration for Kiln and Taw (PLAN.md Track C.2). Used locally (tools/tidy.sh) and in CI.
+# Every disabled check has a one-line reason. Findings are errors; accept one deliberately with
+# `// NOLINT(check-name): reason` on the line.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-signed-bitwise,
+  clang-analyzer-*,
+  -clang-analyzer-optin.performance.Padding,
+  concurrency-*,
+  cppcoreguidelines-no-malloc,
+  cppcoreguidelines-owning-memory,
+  cppcoreguidelines-pro-type-cstyle-cast,
+  cppcoreguidelines-pro-type-member-init,
+  cppcoreguidelines-slicing,
+  cppcoreguidelines-special-member-functions,
+  cppcoreguidelines-virtual-class-destructor,
+  cppcoreguidelines-missing-std-forward,
+  cppcoreguidelines-rvalue-reference-param-not-moved,
+  cppcoreguidelines-prefer-member-initializer,
+  misc-*,
+  -misc-non-private-member-variables-in-classes,
+  -misc-no-recursion,
+  -misc-include-cleaner,
+  -misc-const-correctness,
+  -misc-misplaced-const,
+  modernize-*,
+  -modernize-use-trailing-return-type,
+  performance-*,
+  -performance-enum-size,
+  readability-container-size-empty,
+  readability-const-return-type,
+  readability-duplicate-include,
+  readability-identifier-naming,
+  readability-inconsistent-declaration-parameter-name,
+  readability-make-member-function-const,
+  readability-misleading-indentation,
+  readability-redundant-*,
+  readability-simplify-boolean-expr,
+  readability-static-accessed-through-instance
+
+# Reasons for the disabled checks above:
+#   bugprone-easily-swappable-parameters: flags most (x, y)-style signatures; designated initializers cover it.
+#   bugprone-signed-bitwise: Vulkan/SDL flag bits are C enums, so every flags OR is signed by language rules;
+#     -Wconversion/-Wsign-conversion already catch the risky conversions.
+#   clang-analyzer-optin.performance.Padding: struct layout is chosen for readability unless measured.
+#   misc-non-private-member-variables-in-classes: plain data structs with public members are our style.
+#   misc-no-recursion: recursion is fine where it is clearer (e.g. tree walks).
+#   misc-include-cleaner: misreports umbrella headers (volk.h, SDL3/SDL.h, glm) we include on purpose.
+#   misc-const-correctness: style churn on locals; `const` by default is a review rule, not a hard error.
+#   misc-misplaced-const: flags `const VkDevice` etc.; a const *handle* is exactly what we mean.
+#   modernize-use-trailing-return-type: we use leading return types.
+#   performance-enum-size: enum base types are chosen deliberately, not minimized by default.
+
+WarningsAsErrors: '*'
+# Only our own code; third-party code (FetchContent, system headers) is never analyzed.
+HeaderFilterRegex: '.*/(kiln|game)/.*'
+ExcludeHeaderFilterRegex: '.*/_deps/.*'
+FormatStyle: none
+
+CheckOptions:
+  # Naming conventions from AGENTS.md.
+  readability-identifier-naming.NamespaceCase: lower_case
+  readability-identifier-naming.ClassCase: CamelCase
+  readability-identifier-naming.StructCase: CamelCase
+  readability-identifier-naming.EnumCase: CamelCase
+  readability-identifier-naming.EnumConstantCase: CamelCase
+  readability-identifier-naming.TypeAliasCase: CamelCase
+  readability-identifier-naming.TemplateParameterCase: CamelCase
+  readability-identifier-naming.ConceptCase: CamelCase
+  readability-identifier-naming.FunctionCase: lower_case
+  readability-identifier-naming.MethodCase: lower_case
+  readability-identifier-naming.VariableCase: lower_case
+  readability-identifier-naming.ParameterCase: lower_case
+  readability-identifier-naming.MemberCase: lower_case
+  readability-identifier-naming.PrivateMemberCase: lower_case
+  readability-identifier-naming.PrivateMemberSuffix: _
+  readability-identifier-naming.ProtectedMemberCase: lower_case
+  readability-identifier-naming.ProtectedMemberSuffix: _
+  readability-identifier-naming.ConstexprVariableCase: CamelCase
+  readability-identifier-naming.ConstexprVariablePrefix: k
+  readability-identifier-naming.GlobalConstantCase: CamelCase
+  readability-identifier-naming.GlobalConstantPrefix: k
+  readability-identifier-naming.StaticConstantCase: CamelCase
+  readability-identifier-naming.StaticConstantPrefix: k
+  readability-identifier-naming.GlobalVariableCase: lower_case
+  readability-identifier-naming.GlobalVariablePrefix: g_
+  readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
+  cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor: true
+  cppcoreguidelines-special-member-functions.AllowMissingMoveFunctionsWhenCopyIsDeleted: true
+  performance-unnecessary-value-param.AllowedTypes: 'std::function'

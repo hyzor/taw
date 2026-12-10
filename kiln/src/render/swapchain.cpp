@@ -100,8 +100,10 @@ std::expected<void, std::string> Swapchain::build(Extent2D size)
 {
     auto result = vkb::SwapchainBuilder{gpu_->physical_device(), gpu_->device(), gpu_->surface(),
                                         gpu_->graphics_family(), gpu_->present_family()}
-                      .set_desired_format({VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
-                      .add_fallback_format({VK_FORMAT_R8G8B8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
+                      .set_desired_format({.format = VK_FORMAT_B8G8R8A8_SRGB,
+                                           .colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
+                      .add_fallback_format({.format = VK_FORMAT_R8G8B8A8_SRGB,
+                                            .colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
                       .set_desired_present_mode(to_vk(preferred_))
                       .add_fallback_present_mode(VK_PRESENT_MODE_FIFO_KHR)
                       .set_desired_extent(size.width, size.height)

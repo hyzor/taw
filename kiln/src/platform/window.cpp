@@ -90,7 +90,7 @@ void Window::refresh_pixel_size() noexcept
     int width = 0;
     int height = 0;
     SDL_GetWindowSizeInPixels(window_, &width, &height);
-    const Extent2D size{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
+    const Extent2D size{.width = static_cast<std::uint32_t>(width), .height = static_cast<std::uint32_t>(height)};
     if (size != pixel_size_) {
         pixel_size_ = size;
         resized_ = true;

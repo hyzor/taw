@@ -77,7 +77,7 @@ private:
     }
 
     template <class Predicate>
-    [[nodiscard]] bool any_key(Action action, Predicate&& predicate) const noexcept
+    [[nodiscard]] bool any_key(Action action, const Predicate& predicate) const noexcept
     {
         for (const Key key : bindings_[index(action)]) {
             if (key != Key::Unknown && predicate(key)) {

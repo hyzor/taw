@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds Debug and Release and runs the automated checks every change must pass before a PR (see AGENTS.md):
 #   - zero warnings in our code (warnings are errors, so a warning fails the build)
+#   - no clang-tidy findings (tools/tidy.sh, .clang-tidy)
 #   - self tests pass on the GPU (Debug and Release)
 #   - Debug runs exit cleanly: no AddressSanitizer/LeakSanitizer reports (host memory),
 #     "GPU memory: no leaked allocations" (VMA), and zero Vulkan validation errors or warnings
@@ -59,6 +60,14 @@ for preset in debug release; do
         grep -E "error|warning:" "$logs/build-$preset.log" "$logs/configure-$preset.log" | grep -v "_deps/" | head -40
     fi
 done
+
+echo "== Static analysis"
+if tools/tidy.sh >"$logs/tidy.log" 2>&1; then
+    pass "clang-tidy: no findings"
+else
+    fail "clang-tidy findings (full log: $logs/tidy.log)"
+    grep -E "(error|warning): " "$logs/tidy.log" | head -40
+fi
 
 echo "== Run"
 check_run "debug self-test" ./build/debug/taw --self-test

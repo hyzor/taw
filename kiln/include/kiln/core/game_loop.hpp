@@ -118,7 +118,7 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
                 }
             }
 
-            const float alpha = static_cast<float>(static_cast<double>(accumulator.count()) /
+            const auto alpha = static_cast<float>(static_cast<double>(accumulator.count()) /
                                                    static_cast<double>(tick_step.count()));
             game.render(FrameContext{.alpha = std::clamp(alpha, 0.0f, 1.0f),
                                      .frame_dt = std::chrono::duration<double>{frame_interval}.count(),

@@ -1,0 +1,72 @@
+# GitHub CodeQL analysis for C/C++ (PLAN.md Track C.2): security and code-quality queries. Results appear in the
+# repository's Security tab and as pull request annotations.
+#
+# CodeQL extracts every file the compiler builds, and path filters don't apply to compiled languages. To analyze
+# only Kiln and Taw, dependencies are built first without CodeQL, then only our targets are rebuilt under it.
+
+name: CodeQL
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * 1" # weekly, Monday 04:17 UTC: picks up new queries without code changes
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: CodeQL (c-cpp)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container: archlinux:latest
+    permissions:
+      contents: read
+      security-events: write # upload results
+    env:
+      BUILD_DIR: build/codeql
+    steps:
+      - name: Install toolchain and SDL build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel clang lld cmake ninja git shaderc python \
+            libx11 libxext libxrandr libxcursor libxi libxfixes libxss libxtst libxkbcommon \
+            wayland wayland-protocols libdecor mesa alsa-lib libpulse
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Debug preset without sanitizers: fastest build, and sanitizer instrumentation adds nothing to CodeQL.
+      - name: Configure
+        run: cmake --preset debug -B "$BUILD_DIR" -DKILN_SANITIZE=OFF
+
+      - name: Build dependencies (not analyzed)
+        run: cmake --build "$BUILD_DIR"
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: c-cpp
+          build-mode: manual
+          queries: security-and-quality
+
+      # Remove only our object files so the traced build recompiles Kiln and Taw and nothing else. ccache is off
+      # here: a cache hit skips the compiler, and CodeQL would see nothing.
+      - name: Build Kiln and Taw (analyzed)
+        env:
+          CCACHE_DISABLE: "1"
+        run: |
+          rm -rf "$BUILD_DIR/kiln/CMakeFiles/kiln.dir" "$BUILD_DIR/game/CMakeFiles/taw.dir"
+          cmake --build "$BUILD_DIR"
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: /language:c-cpp

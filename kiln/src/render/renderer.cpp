@@ -56,9 +56,9 @@ std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create(GpuContex
 }
 
 Renderer::Renderer(GpuContext& gpu, Window& window, Swapchain swapchain) noexcept
-    : gpu_{gpu}, window_{window}, swapchain_{std::move(swapchain)}
+    : gpu_{gpu}, window_{window}, swapchain_{std::move(swapchain)},
+      timestamp_period_ns_{static_cast<double>(gpu.timestamp_period())}
 {
-    timestamp_period_ns_ = static_cast<double>(gpu.timestamp_period());
     const std::uint32_t bits = gpu.timestamp_valid_bits();
     timestamp_mask_ = bits >= 64 ? ~0ull : (bits == 0 ? 0ull : (1ull << bits) - 1ull);
 }
@@ -177,7 +177,8 @@ bool Renderer::recreate_swapchain()
 void Renderer::fail(std::string_view what, VkResult result) noexcept
 {
     if (!failed_) {
-        log::error("Renderer stopped: {}", vk_error(what, result));
+        // Same text as vk_error(), without building a std::string (which could throw in this noexcept function).
+        log::error("Renderer stopped: {} failed: {}", what, to_string(result));
     }
     failed_ = true;
 }
@@ -206,10 +207,9 @@ std::optional<Frame> Renderer::begin_frame()
         return std::nullopt;
     }
     const VkExtent2D extent = swapchain_.extent();
-    if (swapchain_dirty_ || window_size.width != extent.width || window_size.height != extent.height) {
-        if (!recreate_swapchain()) {
-            return std::nullopt;
-        }
+    const bool size_changed = window_size.width != extent.width || window_size.height != extent.height;
+    if ((swapchain_dirty_ || size_changed) && !recreate_swapchain()) {
+        return std::nullopt;
     }
 
     FrameSlot& slot = slots_[slot_index_];
@@ -283,7 +283,7 @@ void Renderer::clear(const Frame& frame, const glm::vec4& color) const noexcept
     };
     const VkRenderingInfo rendering{
         .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
-        .renderArea = {.offset = {0, 0}, .extent = frame.extent},
+        .renderArea = {.offset = {.x = 0, .y = 0}, .extent = frame.extent},
         .layerCount = 1,
         .colorAttachmentCount = 1,
         .pColorAttachments = &attachment,

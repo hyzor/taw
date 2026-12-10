@@ -21,7 +21,9 @@ namespace detail {
 void vwrite(Level level, std::string_view fmt, std::format_args args) noexcept;
 }
 
+// std::make_format_args needs lvalues, so write() deliberately doesn't forward its arguments.
 template <class... Args>
+// NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward)
 void write(Level lvl, std::format_string<Args...> fmt, Args&&... args) noexcept
 {
     if (lvl < level()) {

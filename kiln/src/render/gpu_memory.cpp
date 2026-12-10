@@ -142,7 +142,7 @@ std::expected<Image, std::string> Image::create(const GpuContext& gpu, const Ima
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .imageType = VK_IMAGE_TYPE_2D,
         .format = desc.format,
-        .extent = {desc.extent.width, desc.extent.height, 1},
+        .extent = {.width = desc.extent.width, .height = desc.extent.height, .depth = 1},
         .mipLevels = desc.mip_levels,
         .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT,

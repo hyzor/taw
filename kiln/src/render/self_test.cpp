@@ -58,7 +58,7 @@ void test_gpu_memory(const GpuContext& gpu, Checker& c)
         c.check(b->device_address() != 0, "device-local buffer has a device address");
     }
 
-    auto upload = Buffer::create(gpu, {.size = 64 * 1024,
+    auto upload = Buffer::create(gpu, {.size = VkDeviceSize{64} * 1024,
                                        .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                                        .memory = MemoryUsage::Upload,
                                        .debug_name = "self-test upload"});
@@ -96,7 +96,7 @@ void test_gpu_memory(const GpuContext& gpu, Checker& c)
     }
 
     auto color = Image::create(gpu, {.format = VK_FORMAT_R16G16B16A16_SFLOAT,
-                                     .extent = {256, 256},
+                                     .extent = {.width = 256, .height = 256},
                                      .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                                      .debug_name = "self-test HDR color"});
     if (Image* img = c.expect(color, "HDR color image (256x256 RGBA16F) created")) {
@@ -104,7 +104,7 @@ void test_gpu_memory(const GpuContext& gpu, Checker& c)
     }
 
     auto depth = Image::create(gpu, {.format = VK_FORMAT_D32_SFLOAT,
-                                     .extent = {256, 256},
+                                     .extent = {.width = 256, .height = 256},
                                      .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
                                      .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
                                      .debug_name = "self-test depth"});
