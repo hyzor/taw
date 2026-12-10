@@ -281,6 +281,22 @@ void record_environment(VkCommandBuffer cmd, const Image& cube, const ImageView&
                         .mip_count = mips});
 }
 
+// Mirrors specular.comp's push constants.
+struct SpecularPush {
+    float roughness = 0.0f;
+    std::uint32_t samples = 0;
+};
+
+// GGX samples per texel of specular mip `mip` (>= 1): 256, times 4 per level down to 4096. Each mip has a quarter of
+// its parent's texels, so every mip costs about the same, and the rough, wide lobes (which read coarse, horizon-
+// straddling environment mips) get enough samples to stay unbiased (HANDBOOK F-022).
+constexpr std::uint32_t specular_samples(std::uint32_t mip) noexcept
+{
+    constexpr std::uint32_t kBase = 256;
+    constexpr std::uint32_t kMax = 4096;
+    return mip >= 4 ? kMax : std::min(kBase << (2 * (mip - 1)), kMax);
+}
+
 // The image-based lighting passes and the views they write through.
 struct IblPasses {
     GenerationPass irradiance;
@@ -314,9 +330,10 @@ void record_ibl(VkCommandBuffer cmd, const Environment& environment, const IblPa
     const auto specular_mips = static_cast<std::uint32_t>(passes.specular_views.size());
     for (std::uint32_t mip = 0; mip < specular_mips; ++mip) {
         push_pass_images(cmd, passes.specular.pipeline, passes.specular_views[mip].handle(), &source);
-        const float roughness = static_cast<float>(mip) / static_cast<float>(specular_mips - 1);
-        vkCmdPushConstants(cmd, passes.specular.pipeline.layout(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(roughness),
-                           &roughness);
+        const SpecularPush push{.roughness = static_cast<float>(mip) / static_cast<float>(specular_mips - 1),
+                                .samples = mip == 0 ? 0 : specular_samples(mip)};
+        vkCmdPushConstants(cmd, passes.specular.pipeline.layout(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push),
+                           &push);
         const std::uint32_t groups = group_count(std::max(environment.specular().extent().width >> mip, 1u));
         vkCmdDispatch(cmd, groups, groups, kCubeFaces);
     }
@@ -367,15 +384,15 @@ std::expected<void, std::string> validate(const GpuContext& gpu, const Environme
     return {};
 }
 
-// A cube or 2D map, RGBA16F, written by compute and read by shaders (and by the self tests' readbacks), plus
-// `extra_usage`.
+// A cube or 2D map, RGBA16F, written by compute and read by shaders. Transfers: the environment's mips are built by
+// blits; the self tests read every map back and overwrite some with known values.
 std::expected<Image, std::string> create_map(const GpuContext& gpu, std::uint32_t size, std::uint32_t mips, bool cube,
-                                             VkImageUsageFlags extra_usage, std::string_view debug_name)
+                                             std::string_view debug_name)
 {
     return Image::create(gpu, {.format = Environment::kFormat,
                                .extent = {.width = size, .height = size},
                                .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
-                                        VK_IMAGE_USAGE_TRANSFER_SRC_BIT | extra_usage,
+                                        VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                                .mip_levels = mips,
                                .array_layers = cube ? kCubeFaces : 1,
                                .cube = cube,
@@ -405,12 +422,11 @@ std::expected<Environment, std::string> Environment::create(const GpuContext& gp
     }
 
     Environment environment;
-    // The environment's mips are built by blits, from mip to mip: it is a transfer destination too.
     auto cube = create_map(gpu, desc.size, full_mip_count({.width = desc.size, .height = desc.size}), true,
-                           VK_IMAGE_USAGE_TRANSFER_DST_BIT, "environment cube");
-    auto irradiance = create_map(gpu, desc.irradiance_size, 1, true, 0, "irradiance cube");
-    auto specular = create_map(gpu, desc.specular_size, desc.specular_mips, true, 0, "specular cube");
-    auto brdf_lut = create_map(gpu, desc.brdf_lut_size, 1, false, 0, "BRDF LUT");
+                           "environment cube");
+    auto irradiance = create_map(gpu, desc.irradiance_size, 1, true, "irradiance cube");
+    auto specular = create_map(gpu, desc.specular_size, desc.specular_mips, true, "specular cube");
+    auto brdf_lut = create_map(gpu, desc.brdf_lut_size, 1, false, "BRDF LUT");
     auto sampler = Sampler::create(gpu, {.debug_name = "environment sampler"});
     for (auto* failed : {&cube, &irradiance, &specular, &brdf_lut}) {
         if (!*failed) {
@@ -430,7 +446,7 @@ std::expected<Environment, std::string> Environment::create(const GpuContext& gp
     auto environment_view = face_view(gpu, environment.cube_, 0, "environment cube mip 0 (storage)");
     auto environment_pass = create_pass(gpu, cache, "env.comp", false, sizeof(EnvironmentPush), "environment");
     auto irradiance_pass = create_pass(gpu, cache, "irradiance.comp", true, 0, "irradiance");
-    auto specular_pass = create_pass(gpu, cache, "specular.comp", true, sizeof(float), "specular");
+    auto specular_pass = create_pass(gpu, cache, "specular.comp", true, sizeof(SpecularPush), "specular");
     auto lut_pass = create_pass(gpu, cache, "brdf_lut.comp", false, 0, "BRDF LUT");
     auto irradiance_view = face_view(gpu, environment.irradiance_, 0, "irradiance cube (storage)");
     if (!environment_view) {

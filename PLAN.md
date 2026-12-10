@@ -355,9 +355,10 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
   blur and dim, metals keep their color in the shade. Self tests: white furnace (irradiance and every specular
   mip equal the uniform radiance, worst 4.9e-4), LUT texel for texel against the CPU integration (4.9e-4,
   A + B ≤ 1, ≥ 0.9995 when smooth), irradiance of the procedural environment against a fine CPU integration
-  (≤ 2.2%, F-022), and the lit and BRDF tests now include the IBL terms under a uniform environment (≤ 1e-4).
-  Generation: IBL 2.4 ms GPU (Release and Debug alike), 10 ms CPU for environment + IBL including pipeline
-  creation (Release). Scene pass 0.298 → 0.339 ms (780M, Debug, uncapped). Release: 0 heap allocations in the
+  (≤ 2.2%, F-022), the roughest specular mip against the same GGX estimator on the CPU (≤ 1%, F-022), the lit
+  and BRDF tests now include the IBL terms under a uniform environment (≤ 1e-4), and per-mip colors check that
+  roughness selects the specular mip (lod 2 and 2.5). Generation: IBL 5.5 ms GPU (Release and Debug alike),
+  13 ms CPU for environment + IBL including pipeline creation (Release). Scene pass 0.298 → 0.339 ms (780M, Debug, uncapped). Release: 0 heap allocations in the
   frame loop. Validation clean.
 
 #### 5.4 Sun shadow map with PCF · ⏳ planned

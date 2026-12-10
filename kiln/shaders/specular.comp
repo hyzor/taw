@@ -4,7 +4,8 @@
 // Specular image-based lighting, the first half of the split-sum approximation (Karis 2013; HANDBOOK A-039): the
 // environment convolved with the GGX lobe of one roughness, assuming n = v = r, weighted by n·l. One dispatch per
 // mip of the specular cube, mip m holding roughness m / (mips - 1). Roughness 0 is the environment itself, read at
-// the mip with this cube's resolution. Filtered importance sampling as in irradiance.comp. Runs once at startup.
+// the mip with this cube's resolution. Filtered importance sampling as in irradiance.comp, without a mip bias
+// (HANDBOOK F-022). Runs once at startup.
 
 #include "brdf.glsl"
 #include "cube.glsl"
@@ -17,9 +18,8 @@ layout(set = 0, binding = 1) uniform samplerCube environment_cube;
 
 layout(push_constant) uniform Push {
     float roughness; // perceptual, of this mip
+    uint samples;    // GGX samples per texel: more for rougher (wider, smaller) mips
 } pc;
-
-const uint kSamples = 256;
 
 void main()
 {
@@ -41,12 +41,12 @@ void main()
         const mat3 frame = tangent_frame(n);
         vec3 sum = vec3(0.0);
         float weight = 0.0;
-        for (uint i = 0; i < kSamples; ++i) {
-            const vec3 h = sample_ggx(hammersley(i, kSamples), alpha);
+        for (uint i = 0; i < pc.samples; ++i) {
+            const vec3 h = sample_ggx(hammersley(i, pc.samples), alpha);
             const vec3 l = 2.0 * h.z * h - vec3(0.0, 0.0, 1.0); // reflect v = n = +Z about h
             if (l.z > 0.0) {
                 // With n = v, the pdf of l is D(h) (n·h) / (4 v·h) = D(h) / 4.
-                const float lod = sample_lod(d_ggx(h.z, alpha) * 0.25, kSamples, environment_size, 1.0);
+                const float lod = sample_lod(d_ggx(h.z, alpha) * 0.25, pc.samples, environment_size, 0.0);
                 sum += textureLod(environment_cube, frame * l, lod).rgb * l.z;
                 weight += l.z;
             }

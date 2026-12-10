@@ -53,13 +53,13 @@ public:
     // RGBA16F cube, full mip chain (mip n is the 2×2 box average of mip n - 1); usage SAMPLED | STORAGE |
     // TRANSFER_SRC | TRANSFER_DST.
     [[nodiscard]] const Image& cube() const noexcept { return cube_; }
-    // RGBA16F cubes; usage SAMPLED | STORAGE | TRANSFER_SRC. Irradiance holds E / pi (one mip): a Lambert surface
+    // RGBA16F cubes; usage SAMPLED | STORAGE | TRANSFER_SRC | TRANSFER_DST. Irradiance holds E / pi (one mip): a Lambert surface
     // reflects albedo times it. Specular mip m holds the environment convolved with GGX of perceptual roughness
     // m / (mips - 1), weighted by n·l, assuming n = v = r.
     [[nodiscard]] const Image& irradiance() const noexcept { return irradiance_; }
     [[nodiscard]] const Image& specular() const noexcept { return specular_; }
     // RGBA16F 2D, (A, B, 0, 1): the specular BRDF's hemispherical integral is f0 * A + B, at x = n·v and
-    // y = perceptual roughness (texel centres); usage SAMPLED | STORAGE | TRANSFER_SRC.
+    // y = perceptual roughness (texel centres); usage SAMPLED | STORAGE | TRANSFER_SRC | TRANSFER_DST.
     [[nodiscard]] const Image& brdf_lut() const noexcept { return brdf_lut_; }
     // Trilinear, clamp to edge (cube sampling is seamless in Vulkan); for all four maps.
     [[nodiscard]] VkSampler sampler() const noexcept { return sampler_.handle(); }
