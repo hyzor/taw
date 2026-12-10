@@ -16,6 +16,9 @@
 namespace kiln {
 namespace {
 
+// Larger files are ignored, not read: a real cache for Kiln's few pipelines is a few hundred KiB at most.
+constexpr std::size_t kMaxPipelineCacheSize = std::size_t{64} << 20;
+
 // True if `data` starts with a cache header written by this GPU and driver. Drivers check this too, but some have
 // crashed on foreign or corrupt caches, and the check is cheap.
 bool cache_matches_device(std::span<const std::byte> data, VkPhysicalDevice physical_device) noexcept
@@ -120,7 +123,7 @@ std::expected<PipelineCache, std::string> PipelineCache::create(const GpuContext
         std::error_code ec;
         if (!std::filesystem::exists(path, ec)) {
             log::info("Pipeline cache: none yet at '{}'; starting empty", path.string());
-        } else if (auto data = read_file(path); !data) {
+        } else if (auto data = read_file(path, kMaxPipelineCacheSize); !data) {
             log::warn("Pipeline cache: {}; starting empty", data.error());
         } else if (!cache_matches_device(*data, gpu.physical_device())) {
             log::info("Pipeline cache: '{}' is invalid or from another GPU or driver; starting empty", path.string());

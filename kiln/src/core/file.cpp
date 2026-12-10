@@ -6,6 +6,7 @@
 #include <ios>
 #include <random>
 #include <system_error>
+#include <utility>
 
 namespace kiln {
 namespace {
@@ -22,7 +23,7 @@ std::filesystem::path unique_temp_path(const std::filesystem::path& path)
 
 } // namespace
 
-std::expected<std::vector<std::byte>, std::string> read_file(const std::filesystem::path& path)
+std::expected<std::vector<std::byte>, std::string> read_file(const std::filesystem::path& path, std::size_t max_size)
 {
     // Size from the open stream, so it belongs to the file actually being read.
     std::ifstream file{path, std::ios::binary | std::ios::ate};
@@ -32,6 +33,9 @@ std::expected<std::vector<std::byte>, std::string> read_file(const std::filesyst
     const std::streamoff size = file.tellg();
     if (size < 0 || !file.seekg(0)) {
         return std::unexpected(std::format("Reading the size of '{}' failed", path.string()));
+    }
+    if (std::cmp_greater(size, max_size)) { // checked before allocating
+        return std::unexpected(std::format("'{}' is too large ({} bytes, limit {})", path.string(), size, max_size));
     }
     std::vector<std::byte> data(static_cast<std::size_t>(size));
     if (!file.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()))) {
@@ -51,8 +55,11 @@ std::expected<void, std::string> write_file_atomic(const std::filesystem::path& 
             return std::unexpected(std::format("Creating '{}' failed", temp.string()));
         }
         const auto* bytes = reinterpret_cast<const char*>(data.data());
-        if (!file.write(bytes, static_cast<std::streamsize>(data.size())) || !file.flush()) {
-            file.close();
+        // close() flushes; only a successfully closed file may be published.
+        bool written = static_cast<bool>(file.write(bytes, static_cast<std::streamsize>(data.size())));
+        file.close();
+        written = written && !file.fail();
+        if (!written) {
             std::error_code ignored;
             std::filesystem::remove(temp, ignored);
             return std::unexpected(std::format("Writing '{}' failed", temp.string()));
