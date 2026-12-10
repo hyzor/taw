@@ -188,6 +188,13 @@ deadlock the frame slot; a UNORM fallback would display colors too dark.
 - `taw --self-test` runs render self tests on the real GPU and exits 0/1; later sub-steps add checks to it.
 **Why:** VMA is the standard allocator; intents keep call sites simple and portable across discrete, integrated
 and ReBAR systems. A self-test mode gives agents a quick, scriptable verification on real hardware.
+### A-020 · 2026-12-10 · Memory-safety rules and `tools/verify.sh`
+**Decision:** AGENTS.md gains a "Memory safety and leaks" section (single-owner RAII, paired create/destroy,
+destruction order, what detects which leak) and `tools/verify.sh`, which must pass before every PR: Debug + Release
+builds, GPU self test (Debug and Release) and a short Debug game run, checking exit codes, sanitizer reports, the
+VMA leak check and Vulkan validation output. AGENTS.md also documents waiting for PR reviews with
+`gh event listen` and reading them with `coderabbit pullrequest`.
+**Why:** Low-level C++/Vulkan code makes leaks easy to introduce; one scripted check keeps every session honest.
 
 ---
 
@@ -259,3 +266,8 @@ Disabled (`-Wno-missing-field-initializers`, `-Wno-missing-designated-field-init
 RADV reports two heaps: heap 0 host (~2.4 GiB budget) and heap 1 device-local (~4.7 GiB budget, carved from system
 RAM). `Dynamic` buffers (host-visible, prefer device-local) land in the device-local heap, as intended for
 per-frame data on UMA/ReBAR systems.
+### F-011 · 2026-12-10 · Leak detectors verified with a planted leak
+A deliberately leaked `kiln::Buffer` (heap object never deleted) was caught by every layer: in Debug, VMA's own
+assertion aborts in `vmaDestroyAllocator` (exit 134) right after `GPU memory: 1 allocations (4096 bytes) still
+alive`; in Release the leak check line appears and `tools/verify.sh` fails. Because the abort happens first, LSan's
+report doesn't print in that case; the exit code still fails the run. Clean code: `tools/verify.sh` passes in ~10 s.
