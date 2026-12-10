@@ -242,6 +242,15 @@ validation and sync validation on. Logs are uploaded as `runtime-logs` when a ch
 **Why:** catches host and GPU leaks, undestroyed Vulkan objects and validation errors on every PR, without a GPU.
 lavapipe isn't the real driver, so GPU-specific bugs and performance still need local runs on hardware.
 
+### A-026 · 2026-12-10 · CodeQL split into read-only build and analyze jobs; full analysis
+**Decision:** `codeql.yml` has two jobs. `codeql-build` (`contents: read` only) runs the PR's build and creates the
+CodeQL database with the CodeQL CLI from a pinned, SHA-256-verified bundle (cached), then uploads it as an artifact.
+`codeql-analyze` (`security-events: write`) runs no repository code: it analyzes the database with
+`.github/codeql/cpp-queries.qls` (security-and-quality minus four noise rules, each with a reason), drops results
+located in third-party headers under `build/`, and uploads the SARIF. The check name stays `CodeQL (c-cpp)`.
+**Why:** PR build code never holds a token that can write code-scanning results (CodeRabbit, PR #11), a C.4
+prerequisite. Using the CLI directly also means every run analyzes all of our code (F-016).
+
 ---
 
 ## Findings
@@ -365,3 +374,12 @@ CI confirmation (2026-12-10): a throwaway draft PR (#15) with the same planted l
 - Planted-leak test (throwaway PR #16, run 48470209450): the job fails (6 checks), with
   `GPU memory: 1 allocations (4096 bytes) still alive at shutdown` in both runs; as in F-011, VMA's assertion aborts
   before LSan prints.
+
+### F-016 · 2026-12-10 · The CodeQL action only reported alerts on the PR's diff
+GitHub's CodeQL action runs diff-informed analysis on pull requests (log: "created diff range extension pack"), so
+all earlier runs reported 0 results: they only looked at changed lines. The first full analysis (CLI, PR #17)
+found 443 alerts: 434 in third-party headers (395 `cpp/unused-static-variable` in Vulkan-Headers) and 9 in our code.
+3 were valid (`cpp/loop-variable-changed`, argument parsing modified a `for` counter; rewritten with a cursor); 6 were
+false positives for our code (`unused-local-variable` on empty parameter packs in `log.hpp`, `commented-out-code` on
+a usage example, `irregular-enum-init` on the HID-mirroring `Key` enum) and those rules are excluded. After the fix:
+13 results in total, all in third-party headers and dropped; 0 in Kiln/Taw; 176 rules. Both jobs take ~6 min together.

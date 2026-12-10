@@ -167,7 +167,9 @@ tools/tidy.sh                                               # clang-tidy: no fin
   `// NOLINT(check-name)` or `// NOLINTNEXTLINE(check-name)` and a reason on the line above. Disabling a check in
   `.clang-tidy` needs a one-line reason in that file.
 - **CI** runs on every PR: builds (clang Debug/Release, GCC Release), clang-tidy and CodeQL. All must be green.
-  CodeQL alerts show on the PR and in the Security tab; fix them or dismiss them with a reason.
+  CodeQL alerts show on the PR and in the Security tab; fix them or dismiss them with a reason. CodeQL analyzes
+  all of Kiln and Taw on every run (not just the diff), so a new alert anywhere needs attention. Excluding a rule
+  goes in `.github/codeql/cpp-queries.qls` with a one-line reason; never exclude a security query.
 - Rendering changes: run the Debug build and confirm zero Vulkan validation messages.
 - Performance-sensitive changes: compare frame stats against the previous numbers.
 - If something can't be verified (e.g. no display available), say so explicitly.
