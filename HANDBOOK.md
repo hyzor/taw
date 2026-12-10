@@ -288,6 +288,27 @@ checks. Required checks are matched by job name, so renaming a job needs a rules
 - `Image` now records its usage flags, so `add_image()` rejects images without TRANSFER_DST and final layouts the
   usage doesn't allow (e.g. the default SHADER_READ_ONLY_OPTIMAL without SAMPLED) before any GPU work.
 
+### A-029 · 2026-12-10 · Shaders, pipelines and the pipeline cache
+- `ShaderModule::load(gpu, "tonemap.frag")` reads `<base path>/shaders/<name>.spv` (`kiln::base_path()`, SDL's
+  `SDL_GetBasePath`), where `kiln_add_shaders` already writes them. Paths from SDL are UTF-8 and converted through
+  `std::u8string` so they also work on Windows. New `kiln/core/file.hpp`: `read_file`, `write_file_atomic`
+  (a uniquely named, exclusively created temp file + rename, so concurrent writers, e.g. Debug and Release runs
+  saving the shared pipeline cache, each publish a complete file; CodeRabbit, PR #20).
+- `GraphicsPipeline::create(gpu, cache, GraphicsPipelineDesc{...})` instead of a fluent builder: a designated-
+  initializer struct with defaults (back-face culling, reverse-Z `GREATER` depth when a depth format is given, no
+  blending, one interleaved vertex binding or none) reads the same at the call site and needs no builder state.
+  Viewport and scissor are dynamic; one push-constant range for the vertex and fragment stages. Descriptor set
+  layouts (push descriptors) come with Step 4.4.
+- `PipelineCache` lives in the renderer, loaded from `kiln::pref_path("Taw")/pipeline_cache.bin` at startup and
+  saved atomically at shutdown. The file's header (vendor, device, pipeline cache UUID) is checked before it reaches
+  the driver: drivers must validate it too, but some have crashed on corrupt caches. Without a preference
+  directory the game runs with an unsaved cache.
+- Creation logs the time and cache hit/miss via `VkPipelineCreationFeedback` (core in 1.3).
+- If a swapchain recreation changes the format and the pipelines can't be rebuilt, the renderer fails (A-018 policy:
+  the game exits 1) instead of retrying the recreation every frame without presenting.
+- The renderer's `clear()` now draws the placeholder tonemap pipeline (fullscreen triangle, pushed color, slight
+  vertical gradient) instead of a clear, so the pipeline path runs every frame; Step 4.4 replaces it with AgX.
+
 ## Findings
 
 ### F-001 · 2026-12-10 · Toolchain baseline
@@ -424,3 +445,10 @@ The first upload self test wrote a whole buffer, then patched a sub-range in the
 copy to win. Synchronization validation reported `WRITE_AFTER_WRITE hazard` on `vkCmdCopyBuffer`: transfer commands
 in one command buffer may execute in any order without a barrier between them. `UploadBatch` now rejects overlapping
 regions of the same buffer (and the same image twice) in one batch as a programmer error instead of inserting barriers.
+
+### F-018 · 2026-12-10 · Pipeline cache timings and Debug/Release misses (RADV, Radeon 780M)
+- Tonemap pipeline: first ever creation 5.7 ms (Debug) / 3.4 ms (Release); from our cache 0.45 ms / 0.07 ms.
+  Without our cache, but after RADV's own on-disk shader cache has seen the shaders, a miss costs ~0.45 ms (Debug),
+  so our cache matters most on drivers without a built-in disk cache and for the first run after a driver update.
+- Debug and Release share the cache file, but miss each other's entries: Debug shaders are compiled with `-g`, so
+  their SPIR-V differs. Each build re-adds its pipelines on its first run; harmless.

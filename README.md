@@ -66,6 +66,9 @@ cmake --build --preset release
 Options: `--present-mode mailbox|fifo|immediate`, `--max-fps <n>` (0 = uncapped), `--run-for <seconds>`,
 `--self-test` (run GPU self tests and exit with 0 on success).
 
+Compiled shaders are loaded from `shaders/` next to the executable. The pipeline cache is kept in the per-user data
+directory (`~/.local/share/Taw/pipeline_cache.bin` on Linux, `%APPDATA%\Taw\` on Windows); deleting it is safe.
+
 Presets: `debug` (validation layers, sanitizers), `release` (optimized, LTO), `profile` (release + Tracy + symbols).
 The first configure downloads the dependencies and takes a minute or two; `ccache` speeds up rebuilds if installed.
 
