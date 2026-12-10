@@ -561,7 +561,7 @@ than ~15 minutes.
 - **Why shared buffers:** binding once per frame and drawing ranges is what static-geometry merging and
   indirect/multi-draw need later (PLAN performance strategy); per-mesh buffers would mean per-draw binds and many
   small allocations.
-- **Ownership:** the `Renderer` owns the pool (it binds it for draws); games fill it at load time through
+- **Ownership:** the `Renderer` owns the pool (it will bind it for mesh draws, starting in 4.7); games fill it at load time through
   `renderer.meshes()` and `renderer.gpu()`. Pool buffers also allow TRANSFER_SRC, for readback in self tests and a
   later compaction.
 - **Winding:** generators emit counter-clockwise front faces seen from outside (checked by the self test). Whether
