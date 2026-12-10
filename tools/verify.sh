@@ -41,6 +41,8 @@ check_run() {
     shift 2
     "$binary" "$@" >"$log" 2>&1
     local status=$?
+    # Which device the run used (the real GPU locally, lavapipe in CI).
+    grep -m1 -oE "GPU: [^(]+\([^)]*\)" "$log" | sed "s/^/  info $name: /" || true
     [[ $status -eq 0 ]] && pass "$name: exit code 0" || fail "$name: exit code $status (see output below)"
     if grep -qE "ERROR: (AddressSanitizer|LeakSanitizer)|runtime error:" "$log"; then
         fail "$name: sanitizer report"
