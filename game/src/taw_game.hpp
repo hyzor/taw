@@ -27,7 +27,7 @@ public:
     explicit TawGame(kiln::Renderer& renderer);
 
     void tick(const kiln::TickContext& ctx);
-    void render(const kiln::FrameContext& ctx);
+    bool render(const kiln::FrameContext& ctx); // false when no frame was drawn
 
 private:
     kiln::Renderer& renderer_;

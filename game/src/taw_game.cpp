@@ -55,11 +55,11 @@ void TawGame::tick(const kiln::TickContext& ctx)
     }
 }
 
-void TawGame::render(const kiln::FrameContext& ctx)
+bool TawGame::render(const kiln::FrameContext& ctx)
 {
     if (renderer_.failed()) {
         ctx.control.request_quit();
-        return;
+        return false;
     }
     if (const auto gpu = renderer_.take_gpu_times()) {
         ctx.stats.set_gpu_pass_names(kiln::Renderer::kGpuPassNames); // two string_views: cheap per frame
@@ -70,7 +70,7 @@ void TawGame::render(const kiln::FrameContext& ctx)
     time_ += ctx.frame_dt; // before begin_frame(): a skipped frame's time still counts
     auto frame = renderer_.begin_frame();
     if (!frame) {
-        return;
+        return false;
     }
 
     const float yaw = previous_camera_yaw_ + (camera_yaw_ - previous_camera_yaw_) * ctx.alpha;
@@ -84,6 +84,7 @@ void TawGame::render(const kiln::FrameContext& ctx)
     renderer_.draw_sky(*frame);
     renderer_.end_scene(*frame);
     renderer_.end_frame(*frame);
+    return true;
 }
 
 } // namespace taw

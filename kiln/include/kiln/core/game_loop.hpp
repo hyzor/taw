@@ -7,7 +7,9 @@
 // simulation as early as possible and every key press is seen by exactly one tick. Rendering receives an interpolation factor
 // (alpha) between the previous and current tick so motion is smooth at any frame rate.
 //
-// The game is any type with tick() and render() members (see the Game concept): no virtual calls.
+// The game is any type with tick() and render() members (see the Game concept): no virtual calls. render() may
+// return bool, false when it drew nothing (e.g. the swapchain was being recreated); only drawn frames count as
+// steady-state frames for the heap allocation summary.
 
 #include "kiln/core/alloc_tracker.hpp"
 #include "kiln/core/frame_stats.hpp"
@@ -19,6 +21,7 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <type_traits>
 #include <thread>
 
 namespace kiln {
@@ -114,6 +117,7 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
         const bool capped = frame_period.count() > 0;
         const bool render = !window.minimized() && (!capped || iteration_start >= next_render);
         nanoseconds frame_interval{0};
+        bool drawn = false;
         if (render) {
             frame_interval = iteration_start - previous_render;
             previous_render = iteration_start;
@@ -126,12 +130,18 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
 
             const auto alpha = static_cast<float>(static_cast<double>(accumulator.count()) /
                                                    static_cast<double>(tick_step.count()));
-            game.render(FrameContext{.alpha = std::clamp(alpha, 0.0f, 1.0f),
-                                     .frame_dt = std::chrono::duration<double>{frame_interval}.count(),
-                                     .frame = frame,
-                                     .window = window,
-                                     .stats = stats,
-                                     .control = control});
+            const FrameContext frame_context{.alpha = std::clamp(alpha, 0.0f, 1.0f),
+                                             .frame_dt = std::chrono::duration<double>{frame_interval}.count(),
+                                             .frame = frame,
+                                             .window = window,
+                                             .stats = stats,
+                                             .control = control};
+            if constexpr (std::is_same_v<decltype(game.render(frame_context)), bool>) {
+                drawn = game.render(frame_context);
+            } else {
+                game.render(frame_context);
+                drawn = true;
+            }
             ++frame;
         }
 
@@ -140,12 +150,16 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
         if (render) {
             stats.record_frame(frame_interval, busy);
             busy = nanoseconds{0};
-            if (steady) {
+            if (steady && drawn) {
                 stats.record_steady_frame();
             }
         }
+        // The iteration's allocations go into the interval that is about to be reported; the report's own
+        // allocations (if any) count towards the next one.
+        const std::uint64_t allocations_after_work = heap_allocation_count();
+        stats.record_allocations(allocations_after_work - allocations_before, steady);
         stats.log_if_due(work_end);
-        stats.record_allocations(heap_allocation_count() - allocations_before, steady);
+        stats.record_allocations(heap_allocation_count() - allocations_after_work, steady);
 
         if (config.run_for && work_end - start >= *config.run_for) {
             break;
