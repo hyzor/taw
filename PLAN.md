@@ -310,7 +310,7 @@ Concurrency group per PR cancels outdated runs.
 - CI workflow `codeql.yml`: GitHub CodeQL for C/C++ (`security-and-quality` query suite, manual build mode using
   the release preset), on PRs, pushes to `main` and weekly. Free for public repos; results appear in the
   Security tab and as PR annotations.
-- AGENTS.md: run `tools/tidy.sh` before PRs; `tools/verify.sh` calls it.
+- AGENTS.md: run `tools/tidy.sh` before PRs; `tools/verify.sh` calls it (needs PR #6, which adds `verify.sh`; merge order #5 → #6 → #7 puts it in place before C.2 starts).
 - **Done when:** both jobs are green on `main`; a planted leak (`new` without `delete`) and a planted
   use-after-move are reported by clang-tidy in CI.
 
