@@ -166,7 +166,13 @@ tools/tidy.sh                                               # clang-tidy: no fin
   diff: auto-fixes don't follow our formatting). Accept a finding only deliberately, with
   `// NOLINT(check-name)` or `// NOLINTNEXTLINE(check-name)` and a reason on the line above. Disabling a check in
   `.clang-tidy` needs a one-line reason in that file.
-- **CI** runs on every PR: builds (clang Debug/Release, GCC Release), clang-tidy, runtime checks (lavapipe) and CodeQL. All must be green.
+- **CI** runs on every PR: builds (clang Debug/Release, GCC Release), clang-tidy, runtime checks (lavapipe) and
+  CodeQL. All must be green before asking the user to merge; `main`'s ruleset blocks merging otherwise. Required
+  checks: `build (clang debug)`, `build (clang release)`, `build (gcc release)`, `clang-tidy`,
+  `runtime (lavapipe, sanitizers)`, `CodeQL build (c-cpp)`, `CodeQL (c-cpp)` and `CodeQL` (code scanning's
+  verdict). CodeRabbit isn't required. GitHub matches required checks by job name: a PR that renames, removes or
+  adds a CI job must say so in its description and ask the user to update the ruleset, or merges block on a
+  check that never reports.
   CodeQL analyzes all of Kiln and Taw on every run, not just the diff, as compiled by the Debug preset without
   sanitizers or profiling: code only built in Release, with `KILN_SANITIZE` or with `KILN_PROFILE` isn't analyzed
   (A-026). The PR shows annotations only for alerts on changed lines; for all results, open the PR's code
