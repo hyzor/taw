@@ -15,8 +15,8 @@
 namespace kiln {
 namespace {
 
-// Timestamps: frame start, after the scene pass, after the tonemap pass.
-constexpr std::uint32_t kTimestampCount = 3;
+// Timestamps: frame start, after the shadow pass, after the scene pass, after the tonemap pass.
+constexpr std::uint32_t kTimestampCount = 4;
 
 struct Transition {
     VkImage image = VK_NULL_HANDLE;
@@ -96,6 +96,11 @@ std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create(GpuContex
         return std::unexpected(std::move(environment.error()));
     }
     renderer->environment_ = std::move(*environment);
+    auto shadow_map = ShadowMap::create(gpu, renderer->pipeline_cache_, desc.shadow_map);
+    if (!shadow_map) {
+        return std::unexpected(std::move(shadow_map.error()));
+    }
+    renderer->shadow_map_ = std::move(*shadow_map);
     if (auto semaphores = renderer->create_present_semaphores(); !semaphores) {
         return std::unexpected(std::move(semaphores.error()));
     }
@@ -367,7 +372,8 @@ void Renderer::read_timestamps(FrameSlot& slot) noexcept
                 ((ticks[to] & timestamp_mask_) - (ticks[from] & timestamp_mask_)) & timestamp_mask_;
             return static_cast<double>(elapsed) * timestamp_period_ns_ * 1e-9;
         };
-        last_gpu_times_ = GpuFrameTimes{.total = seconds(0, 2), .passes = {seconds(0, 1), seconds(1, 2)}};
+        last_gpu_times_ =
+            GpuFrameTimes{.total = seconds(0, 3), .passes = {seconds(0, 1), seconds(1, 2), seconds(2, 3)}};
     }
     slot.timestamps_written = false;
 }
@@ -463,6 +469,7 @@ std::optional<Frame> Renderer::begin_frame()
     });
 
     scene_recorded_ = false;
+    shadows_recorded_ = false;
     frame_data_written_ = false;
     return Frame{.cmd = slot.cmd,
                  .extent = swapchain_.extent(),
@@ -470,9 +477,24 @@ std::optional<Frame> Renderer::begin_frame()
                  .frame_data = slot.frame_data.device_address()};
 }
 
+void Renderer::draw_shadows(const Frame& frame, std::span<const MeshDraw> draws) noexcept
+{
+    KILN_ASSERT(!in_scene_ && !scene_recorded_ && !shadows_recorded_, "draw_shadows must come once, before begin_scene");
+    KILN_ASSERT(frame_data_written_ || failed_, "draw_shadows before set_frame_data");
+    if (!frame_data_written_) {
+        return; // the write failed: the renderer has stopped, and the shader would read stale data
+    }
+    record_shadow_pass(frame.cmd, shadow_map_, meshes_, frame.frame_data, draws);
+    write_timestamp(frame.cmd, 1);
+    shadows_recorded_ = true;
+}
+
 void Renderer::begin_scene(const Frame& frame, const glm::vec4& clear_color) noexcept
 {
     KILN_ASSERT(!in_scene_ && !scene_recorded_, "begin_scene called twice in one frame");
+    if (!shadows_recorded_) {
+        write_timestamp(frame.cmd, 1); // no shadow pass this frame: it takes no time
+    }
     const VkRenderingAttachmentInfo color{
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
         .imageView = hdr_.view(),
@@ -511,7 +533,7 @@ void Renderer::end_scene(const Frame& frame) noexcept
 {
     KILN_ASSERT(in_scene_, "end_scene without begin_scene");
     vkCmdEndRendering(frame.cmd);
-    write_timestamp(frame.cmd, 1);
+    write_timestamp(frame.cmd, 2);
     in_scene_ = false;
     scene_recorded_ = true;
 }
@@ -546,7 +568,7 @@ void Renderer::draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) 
     if (draws.empty() || !frame_data_written_) {
         return;
     }
-    record_mesh_draws(frame.cmd, lit_, meshes_, environment_, frame.frame_data, draws);
+    record_mesh_draws(frame.cmd, lit_, meshes_, environment_, shadow_map_, frame.frame_data, draws);
 }
 
 void Renderer::record_tonemap(const Frame& frame) noexcept
@@ -608,7 +630,7 @@ void Renderer::record_tonemap(const Frame& frame) noexcept
                        sizeof(exposure_), &exposure_);
     vkCmdDraw(frame.cmd, 3, 1, 0, 0);
     vkCmdEndRendering(frame.cmd);
-    write_timestamp(frame.cmd, 2);
+    write_timestamp(frame.cmd, 3);
 }
 
 void Renderer::end_frame(const Frame& frame)

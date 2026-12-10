@@ -7,7 +7,9 @@
 // `mirrored` with clockwise ones for models with a negative determinant (a reflection reverses the screen-space
 // winding, so the normal pipeline would cull the outside faces). Draws whose model matrix is (nearly) singular, e.g. a
 // scale interpolating through zero, are skipped: their normal matrix is undefined and they cover no area anyway.
-// Ambient light comes from the environment's image-based lighting maps (environment.hpp), pushed once per call.
+// Ambient light comes from the environment's image-based lighting maps (environment.hpp) and the sun is shadowed
+// through the shadow map (shadow.hpp), all pushed once per call. The shadow map itself is drawn with the depth-only
+// shadow pipeline below, from the same draw list.
 
 #include "kiln/render/mesh.hpp"
 #include "kiln/render/mesh_range.hpp"
@@ -26,6 +28,7 @@ namespace kiln {
 
 class Environment;
 class GpuContext;
+class ShadowMap;
 
 // One lit mesh draw: a pool mesh with a world transform and a material: color (linear albedo, times the vertex
 // color), perceptual roughness and metallic, both 0..1 (kiln/shaders/brdf.glsl).
@@ -48,11 +51,23 @@ struct LitPipelines {
 create_lit_pipelines(const GpuContext& gpu, PipelineCache& cache, VkFormat color_format, VkFormat depth_format,
                      std::string_view debug_name);
 
-// Records `draws` inside an active rendering pass: binds the pool, pushes the environment's lighting maps (which
-// must be in SHADER_READ_ONLY_OPTIMAL layout) and, per draw, binds the pipeline matching the model's handedness,
-// the push constants (model, material, `frame_data`) and an indexed draw.
+// Records `draws` inside an active rendering pass: binds the pool, pushes the environment's lighting maps and the
+// shadow map (all in SHADER_READ_ONLY_OPTIMAL layout) and, per draw, binds the pipeline matching the model's
+// handedness, the push constants (model, material, `frame_data`) and an indexed draw.
 void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const MeshPool& pool,
-                       const Environment& environment, VkDeviceAddress frame_data,
+                       const Environment& environment, const ShadowMap& shadow_map, VkDeviceAddress frame_data,
                        std::span<const MeshDraw> draws) noexcept;
+
+// Depth-only pipeline for the sun shadow map (shadow.vert, no fragment shader): reverse-Z depth test and write,
+// slope-scaled depth bias, no culling (meshes are closed, and either handedness then works with one pipeline).
+[[nodiscard]] std::expected<GraphicsPipeline, std::string> create_shadow_pipeline(const GpuContext& gpu,
+                                                                                PipelineCache& cache,
+                                                                                VkFormat depth_format,
+                                                                                std::string_view debug_name);
+
+// Records `draws` into the shadow map inside an active depth-only rendering pass: binds the pool and the pipeline,
+// then per draw the push constants and an indexed draw. Singular models are skipped, as in record_mesh_draws().
+void record_shadow_draws(VkCommandBuffer cmd, const GraphicsPipeline& pipeline, const MeshPool& pool,
+                         VkDeviceAddress frame_data, std::span<const MeshDraw> draws) noexcept;
 
 } // namespace kiln

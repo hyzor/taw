@@ -13,6 +13,7 @@
 #include "kiln/render/mesh.hpp"
 #include "kiln/render/mesh_draw.hpp"
 #include "kiln/render/pipeline.hpp"
+#include "kiln/render/shadow.hpp"
 #include "kiln/render/sky_draw.hpp"
 #include "kiln/render/upload.hpp"
 #include "kiln/scene/scene.hpp"
@@ -1178,6 +1179,7 @@ glm::vec3 ibl_reference(const MaterialParams& m, glm::vec3 n, glm::vec3 v, glm::
 // renderer's LUT size.
 constexpr glm::vec3 kLitAmbient{0.25f, 0.5f, 0.375f};
 constexpr std::uint32_t kLitLutSize = 128;
+constexpr std::uint32_t kLitShadowMapSize = 64;
 
 // CPU copy of lit.frag for one surface point: sun through the BRDF (with the sun disk's minimum lobe width), plus
 // image-based ambient light from the lit tests' uniform environment; `radiance` overrides the specular cube's value.
@@ -1389,6 +1391,7 @@ struct LitTestResources {
     Image depth;
     PipelineCache cache;
     Environment environment;
+    ShadowMap shadow_map; // cleared (no shadows) unless a test draws into it
     LitPipelines pipelines;
     MeshRange box;
 };
@@ -1426,6 +1429,10 @@ std::optional<LitTestResources> create_lit_test_resources(const GpuContext& gpu,
     if (!c.expect(environment, "uniform environment generated")) {
         return std::nullopt;
     }
+    auto shadow_map = ShadowMap::create(gpu, *cache, {.size = kLitShadowMapSize});
+    if (!c.expect(shadow_map, "shadow map created")) {
+        return std::nullopt;
+    }
     // The renderer's pipelines (mesh_draw.hpp), with this test's color format.
     auto pipelines = create_lit_pipelines(gpu, *cache, kFormat, VK_FORMAT_D32_SFLOAT, "self-test lit");
     UploadBatch upload{gpu};
@@ -1443,15 +1450,17 @@ std::optional<LitTestResources> create_lit_test_resources(const GpuContext& gpu,
                             .depth = std::move(*depth),
                             .cache = std::move(*cache),
                             .environment = std::move(*environment),
+                            .shadow_map = std::move(*shadow_map),
                             .pipelines = std::move(*pipelines),
                             .box = *box};
 }
 
-// Renders a near red box (model `near_model`) and then a larger green box behind it through record_mesh_draws(), the
-// renderer's recording path, and returns the centre and a corner pixel. Empty on failure.
-std::optional<std::array<glm::vec3, 2>> render_lit_boxes(const GpuContext& gpu, Checker& c, LitTestResources& r,
-                                                         VkExtent2D extent, const glm::mat4& near_model,
-                                                         const MaterialParams& near_material)
+// Renders a near red box (model `near_model`) and then a larger green box (z from -4.5 to -1.5, x and y within
+// ±1.5) behind it through record_mesh_draws(), the renderer's recording path, after drawing them into the shadow map
+// with record_shadow_pass() if `shadows`. Returns every pixel, row after row; empty on failure.
+std::vector<glm::vec4> render_lit_box_pixels(const GpuContext& gpu, Checker& c, LitTestResources& r, VkExtent2D extent,
+                                             const glm::mat4& near_model, const MaterialParams& near_material,
+                                             bool shadows)
 {
     const std::size_t pixel_count = std::size_t{extent.width} * extent.height;
     const std::array draws{
@@ -1469,18 +1478,33 @@ std::optional<std::array<glm::vec3, 2>> render_lit_boxes(const GpuContext& gpu, 
                  .color = glm::vec4{0.0f, 0.0f, 1.0f, 1.0f}},
     };
     const auto draw = [&](VkCommandBuffer cmd) {
-        record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.frame_data.device_address(), draws);
+        record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.shadow_map, r.frame_data.device_address(), draws);
     };
     const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
+        if (shadows) {
+            record_shadow_pass(cmd, r.shadow_map, r.pool, r.frame_data.device_address(), draws);
+        }
         record_offscreen_test(cmd, dst, r.output, &r.depth, draw);
     };
     const std::vector<std::byte> result = read_back(gpu, c, pixel_count * sizeof(glm::vec4), record);
-    if (result.size() != pixel_count * sizeof(glm::vec4)) {
+    std::vector<glm::vec4> pixels;
+    if (result.size() == pixel_count * sizeof(glm::vec4)) {
+        pixels.resize(pixel_count);
+        std::memcpy(pixels.data(), result.data(), result.size());
+    }
+    return pixels;
+}
+
+// render_lit_box_pixels() without shadows: the centre and a corner pixel. Empty on failure.
+std::optional<std::array<glm::vec3, 2>> render_lit_boxes(const GpuContext& gpu, Checker& c, LitTestResources& r,
+                                                         VkExtent2D extent, const glm::mat4& near_model,
+                                                         const MaterialParams& near_material)
+{
+    const std::vector<glm::vec4> pixels = render_lit_box_pixels(gpu, c, r, extent, near_model, near_material, false);
+    if (pixels.empty()) {
         return std::nullopt;
     }
-    std::vector<glm::vec4> pixels(pixel_count);
-    std::memcpy(pixels.data(), result.data(), result.size());
-    return std::array{glm::vec3{pixels[pixel_count / 2]}, glm::vec3{pixels[0]}};
+    return std::array{glm::vec3{pixels[pixels.size() / 2]}, glm::vec3{pixels[0]}};
 }
 
 // Checks the centre pixel of render_lit_boxes() against the CPU lighting reference for the near box's front face:
@@ -1694,6 +1718,165 @@ void test_specular_mips(const GpuContext& gpu, Checker& c)
     }
 }
 
+// The sun's shadow map (HANDBOOK A-040), through the production recording paths (record_shadow_pass(),
+// record_mesh_draws()):
+// - Depths: a box with its top at y = 0.5 under a sun straight overhead, bounds radius 2 around the origin, writes
+//   depth 0.5 + 0.5 × 0.5 / 2 = 0.625 (reverse-Z: nearer the sun is greater) where it covers the map, and the
+//   clear value 0 elsewhere.
+// - PCF: the near box shadows the far box's front face under a sun 45° to the right. Seen from the camera, a pixel
+//   in the umbra gets ambient light only (visibility 0), a pixel well outside gets the full sun (1, which also
+//   rules out acne on the 45° receiver), and a pixel on the shadow's top edge something in between.
+void test_shadows(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: sun shadow map (depths, PCF)");
+    constexpr VkExtent2D kExtent{.width = 33, .height = 33};
+    auto resources = create_lit_test_resources(gpu, c, kExtent);
+    if (!resources) {
+        return;
+    }
+    LitTestResources& r = *resources;
+    const Image& map = r.shadow_map.image();
+    const std::uint32_t side = map.extent().width;
+
+    // --- Depths -------------------------------------------------------------------------------------------------
+    {
+        const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
+        const FrameData data = make_frame_data(camera, 1.0f, SunLight{.direction = {0.0f, 1.0f, 0.0f}}, 0.0f,
+                                               ShadowBounds{.centre = glm::vec3{0.0f}, .radius = 2.0f});
+        if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+            c.check(false, "frame data written");
+            return;
+        }
+        const std::array draws{MeshDraw{.model = glm::scale(glm::mat4{1.0f}, glm::vec3{0.5f}), .mesh = r.box}};
+        const auto transition = [&](VkCommandBuffer cmd, VkImageLayout from, VkImageLayout to,
+                                    VkPipelineStageFlags2 src_stage, VkAccessFlags2 src_access,
+                                    VkPipelineStageFlags2 dst_stage, VkAccessFlags2 dst_access) {
+            const VkImageMemoryBarrier2 image_barrier{
+                .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+                .srcStageMask = src_stage,
+                .srcAccessMask = src_access,
+                .dstStageMask = dst_stage,
+                .dstAccessMask = dst_access,
+                .oldLayout = from,
+                .newLayout = to,
+                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .image = map.handle(),
+                .subresourceRange = {.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT, .levelCount = 1, .layerCount = 1},
+            };
+            const VkDependencyInfo dependency{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                                              .imageMemoryBarrierCount = 1,
+                                              .pImageMemoryBarriers = &image_barrier};
+            vkCmdPipelineBarrier2(cmd, &dependency);
+        };
+        const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
+            record_shadow_pass(cmd, r.shadow_map, r.pool, r.frame_data.device_address(), draws);
+            transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                       VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_COPY_BIT,
+                       VK_ACCESS_2_TRANSFER_READ_BIT);
+            const VkBufferImageCopy region{
+                .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT, .layerCount = 1},
+                .imageExtent = {.width = side, .height = side, .depth = 1},
+            };
+            vkCmdCopyImageToBuffer(cmd, map.handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, 1, &region);
+            transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                       VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                       VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        };
+        const std::size_t texels = std::size_t{side} * side;
+        const std::vector<std::byte> bytes = read_back(gpu, c, texels * sizeof(float), record);
+        if (bytes.size() != texels * sizeof(float)) {
+            c.check(false, std::format("shadow map read back with {} bytes, expected {}", bytes.size(),
+                                       texels * sizeof(float)));
+            return;
+        }
+        std::vector<float> depths(texels);
+        std::memcpy(depths.data(), bytes.data(), bytes.size());
+        // The box covers clip space ±0.25 on both axes: texel centres strictly inside get its top, those clearly
+        // outside the clear value; the one-texel ring on the edge is left out (rasterization rules decide it).
+        constexpr float kTop = 0.625f;
+        const float inner = 0.375f * static_cast<float>(side);
+        const float outer = 0.625f * static_cast<float>(side);
+        float worst_top = 0.0f;
+        float worst_clear = 0.0f;
+        int covered = 0;
+        for (std::uint32_t y = 0; y < side; ++y) {
+            for (std::uint32_t x = 0; x < side; ++x) {
+                const glm::vec2 centre = glm::vec2{x, y} + 0.5f;
+                const float depth = depths[(std::size_t{y} * side) + x];
+                const bool in_x = centre.x > inner + 1.0f && centre.x < outer - 1.0f;
+                const bool in_y = centre.y > inner + 1.0f && centre.y < outer - 1.0f;
+                const bool out = centre.x < inner - 1.0f || centre.x > outer + 1.0f || centre.y < inner - 1.0f ||
+                                 centre.y > outer + 1.0f;
+                if (in_x && in_y) {
+                    worst_top = std::isfinite(depth) ? std::max(worst_top, std::abs(depth - kTop))
+                                                     : std::numeric_limits<float>::infinity();
+                    ++covered;
+                } else if (out) {
+                    worst_clear = std::isfinite(depth) ? std::max(worst_clear, std::abs(depth))
+                                                       : std::numeric_limits<float>::infinity();
+                }
+            }
+        }
+        log::info("         depths: {} texels under the box, worst error {:.2e} (top {}), outside {:.2e} (clear 0)",
+                  covered, worst_top, kTop, worst_clear);
+        c.check(covered > 0 && worst_top < 1e-5f, "shadow map holds the box top's reverse-Z depth under the box");
+        c.check(worst_clear == 0.0f, "shadow map keeps the clear depth (0) outside the box");
+    }
+
+    // --- PCF ----------------------------------------------------------------------------------------------------
+    const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
+    const glm::vec3 sun_direction = glm::normalize(glm::vec3{1.0f, 0.0f, 1.0f});
+    const SunLight sun{.direction = sun_direction, .color = glm::vec3{3.0f}};
+    const FrameData data =
+        make_frame_data(camera, 1.0f, sun, 0.0f, ShadowBounds{.centre = {0.0f, 0.0f, -1.0f}, .radius = 2.5f});
+    if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+        c.check(false, "frame data written");
+        return;
+    }
+    const MaterialParams near_material{.albedo = {0.8f, 0.1f, 0.1f}, .roughness = 0.4f};
+    const std::vector<glm::vec4> pixels = render_lit_box_pixels(
+        gpu, c, r, kExtent, glm::scale(glm::mat4{1.0f}, glm::vec3{0.5f}), near_material, true);
+    if (pixels.size() != std::size_t{kExtent.width} * kExtent.height) {
+        c.check(false, "lit pixels read back");
+        return;
+    }
+    // The far box's front face (z = -1.5, 6.5 in front of the camera) behind a pixel centre.
+    const float tan_half_fov = std::tan(camera.vertical_fov * 0.5f);
+    const auto far_point = [&](std::uint32_t px, std::uint32_t py) {
+        const glm::vec2 ndc = ((glm::vec2{px, py} + 0.5f) / static_cast<float>(kExtent.width) * 2.0f) - 1.0f;
+        return glm::vec3{ndc.x * 6.5f * tan_half_fov, -ndc.y * 6.5f * tan_half_fov, -1.5f};
+    };
+    // The near box (x, y, z within ±0.5) shadows x from -1.5 to -0.5, y within ±0.5 on the far face; left of the
+    // near box's silhouette (x < -0.72 there) the shadow is visible.
+    const MaterialParams far_material{.albedo = {0.1f, 0.8f, 0.1f}};
+    FrameData no_sun = data;
+    no_sun.sun_color = glm::vec4{0.0f};
+    struct Probe {
+        std::string_view name;
+        std::uint32_t x;
+        std::uint32_t y;
+    };
+    constexpr std::array kProbes{Probe{.name = "umbra", .x = 12, .y = 16}, Probe{.name = "edge", .x = 12, .y = 14},
+                                 Probe{.name = "lit", .x = 12, .y = 10}};
+    std::array<float, kProbes.size()> visibility{};
+    for (std::size_t i = 0; i < kProbes.size(); ++i) {
+        const Probe& probe = kProbes[i];
+        const glm::vec3 position = far_point(probe.x, probe.y);
+        const glm::vec3 full = lit_reference(data, far_material, position, {0.0f, 0.0f, 1.0f});
+        const glm::vec3 ambient = lit_reference(no_sun, far_material, position, {0.0f, 0.0f, 1.0f});
+        const glm::vec3 actual{pixels[(std::size_t{probe.y} * kExtent.width) + probe.x]};
+        // Green carries the most sunlight: visibility = (actual - ambient) / (full - ambient).
+        visibility[i] = (actual.g - ambient.g) / (full.g - ambient.g);
+        log::info("         {:5} at ({:+.2f}, {:+.2f}): ({:.4f}, {:.4f}, {:.4f}); ambient only {:.4f}, full sun {:.4f}: "
+                  "visibility {:.3f}",
+                  probe.name, position.x, position.y, actual.r, actual.g, actual.b, ambient.g, full.g, visibility[i]);
+    }
+    c.check(std::abs(visibility[0]) < 1e-3f, "PCF: a point in the umbra gets no sunlight");
+    c.check(visibility[1] > 0.05f && visibility[1] < 0.95f, "PCF: a point on the shadow edge is partly lit");
+    c.check(std::abs(visibility[2] - 1.0f) < 1e-3f, "PCF: a point outside the shadow gets all of it (no acne)");
+}
+
 // FrameArena: memory is reused after reset(), and allocations beyond the buffer are counted. Scene mesh renderers:
 // set_mesh_renderer() adds once per entity and replaces afterwards.
 void test_frame_arena_and_scene(Checker& c)
@@ -1754,6 +1937,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_lit_meshes(gpu, checker);
     test_brdf(gpu, checker);
     test_specular_mips(gpu, checker);
+    test_shadows(gpu, checker);
     test_camera(checker);
     test_sky(gpu, checker);
     test_environment(gpu, checker);

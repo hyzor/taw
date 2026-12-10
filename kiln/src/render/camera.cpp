@@ -4,6 +4,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/matrix.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 namespace kiln {
@@ -34,7 +35,32 @@ glm::mat4 projection_matrix(const Camera& camera, float aspect) noexcept
     return m;
 }
 
-FrameData make_frame_data(const Camera& camera, float aspect, const SunLight& sun, float time_seconds) noexcept
+glm::mat4 sun_shadow_matrix(glm::vec3 sun_direction, const ShadowBounds& bounds) noexcept
+{
+    if (bounds.radius <= 0.0f) {
+        return glm::mat4{1.0f};
+    }
+    // Light basis: z towards the sun, x and y across; any up hint not parallel to the sun will do.
+    const glm::vec3 z = sun_direction;
+    const glm::vec3 hint = std::abs(z.y) < 0.99f ? glm::vec3{0.0f, 1.0f, 0.0f} : glm::vec3{0.0f, 0.0f, 1.0f};
+    const glm::vec3 x = glm::normalize(glm::cross(hint, z));
+    const glm::vec3 y = glm::cross(z, x);
+    const float inverse_radius = 1.0f / bounds.radius;
+    // Rows: clip.x = x·(p - c) / r, clip.y = y·(p - c) / r, depth = 0.5 + 0.5 z·(p - c) / r, w = 1.
+    glm::mat4 m{1.0f};
+    for (int i = 0; i < 3; ++i) {
+        m[i][0] = x[i] * inverse_radius;
+        m[i][1] = y[i] * inverse_radius;
+        m[i][2] = 0.5f * z[i] * inverse_radius;
+    }
+    m[3][0] = -glm::dot(x, bounds.centre) * inverse_radius;
+    m[3][1] = -glm::dot(y, bounds.centre) * inverse_radius;
+    m[3][2] = 0.5f - (0.5f * glm::dot(z, bounds.centre) * inverse_radius);
+    return m;
+}
+
+FrameData make_frame_data(const Camera& camera, float aspect, const SunLight& sun, float time_seconds,
+                          const ShadowBounds& shadow) noexcept
 {
     FrameData data;
     data.view = view_matrix(camera);
@@ -45,6 +71,8 @@ FrameData make_frame_data(const Camera& camera, float aspect, const SunLight& su
     data.sun_direction = glm::vec4{glm::normalize(sun.direction), 0.0f};
     data.sun_color = glm::vec4{sun.color, 0.0f};
     data.time = glm::vec4{time_seconds, 0.0f, 0.0f, 0.0f};
+    data.sun_view_projection = sun_shadow_matrix(glm::vec3{data.sun_direction}, shadow);
+    data.shadow = glm::vec4{std::max(shadow.radius, 0.0f), 0.0f, 0.0f, 0.0f};
     return data;
 }
 

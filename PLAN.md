@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 5: Lighting core (Track X deferred for now).
+**Current step:** Step 6: Procedural meshes and materials (Track X deferred for now).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -270,7 +270,7 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
   test off, LESS instead of GREATER, or a mirrored model drawn with the normal pipeline. Validation clean. The spin
   was confirmed smooth by eye by the user (default run).
 
-### Step 5: Lighting core · 🚧 in progress
+### Step 5: Lighting core · ✅ done (2026-12-10)
 Goal: physically based lighting for opaque surfaces: GGX from the sun, image-based lighting from a procedural
 environment, and a soft sun shadow.
 Split into sub-steps, **one PR each**, each building, running validation-clean and showing a visible or logged result.
@@ -361,13 +361,23 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
   13 ms CPU for environment + IBL including pipeline creation (Release). Scene pass 0.298 → 0.339 ms (780M, Debug, uncapped). Release: 0 heap allocations in the
   frame loop. Validation clean.
 
-#### 5.4 Sun shadow map with PCF · ⏳ planned
+#### 5.4 Sun shadow map with PCF · ✅ done (2026-12-10)
 - Shadow pass before the scene pass: depth-only pipeline (`shadow.vert`, no fragment shader) drawing the same draw
   list; light-space matrix in `FrameData`; `shadow` GPU timing.
 - `lit.frag`: PCF lookup on the sun term only (IBL is unshadowed: no ambient occlusion yet).
 - **Done when:** the spheres and the cube cast soft-edged shadows on the floor without acne or visible peter-panning;
   self test: a depth-only draw of a known quad into the shadow map gives the expected depths and the PCF lookup
   returns 0, 1 and a partial value at a shadow edge. Shadow pass time logged; validation (including sync) clean.
+- **Result** (HANDBOOK A-040): `ShadowMap` (`kiln/render/shadow.hpp`: D32 2048², comparison sampler, depth-only
+  pipeline) and `record_shadow_pass()`, shared by the renderer and the self tests; `Renderer::draw_shadows()` runs
+  before `begin_scene()` with the same draw list. Shadow bounds come with the frame data (`make_frame_data(...,
+  ShadowBounds)`, matrix from `sun_shadow_matrix()`) instead of a `set_shadow_bounds()` call. Slope-scaled bias
+  (−1 constant, −2 slope) plus a 0.75–1.5 texel normal offset; 4×4 bilinear PCF taps. Taw's bounds cover the
+  floor (radius 9 m, 8.8 mm texels): the cube and spheres cast soft shadows that meet the spheres at the contact
+  point, no acne seen. Self tests: depths of a box drawn into the map (exact to 6e-8, clear elsewhere) and, through
+  the lit path, visibility 0 in the umbra, 0.46 on the edge and 1.000 in the open (on a receiver at 45° to the
+  sun). GPU (780M, Debug, uncapped): shadow 0.12 ms, scene 0.339 → 0.385 ms. Release: 0 heap allocations in the
+  frame loop. Validation, including sync validation, clean.
 
 **Step 5 is done when** the test scene shows correct reflections, soft shadows and smooth highlights, and startup
 IBL generation is timed.

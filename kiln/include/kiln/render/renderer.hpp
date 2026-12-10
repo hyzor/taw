@@ -4,7 +4,8 @@
 // the HDR scene target, tonemapping and per-pass GPU timing.
 //
 //   if (auto frame = renderer.begin_frame()) {
-//       renderer.set_frame_data(*frame, make_frame_data(camera, aspect, sun, time)); // camera, sun, time
+//       renderer.set_frame_data(*frame, make_frame_data(camera, aspect, sun, time, shadow_bounds));
+//       renderer.draw_shadows(*frame, draws);          // sun shadow map (when the frame data has shadow bounds)
 //       renderer.begin_scene(*frame, hdr_clear_color); // renders into the HDR color + depth targets
 //       renderer.draw_sky(*frame);                     // optional skybox: environment cube + sun disk
 //       renderer.draw_meshes(*frame, draws);           // lit pool meshes (depth-tested, back faces culled)
@@ -18,7 +19,8 @@
 // are recreated with it. Pipelines are created at startup through a pipeline cache saved to disk at shutdown.
 // Per-frame data lives in one small mapped buffer per frame in flight; shaders read it through
 // Frame::frame_data, a buffer device address passed in push constants (kiln/shaders/frame_data.glsl).
-// The lighting environment (environment.hpp) is generated once at creation.
+// The lighting environment (environment.hpp) is generated once at creation; the sun's shadow map (shadow.hpp) is
+// one map shared by all frames in flight, like the HDR and depth targets.
 
 #include "kiln/platform/window.hpp"
 #include "kiln/render/camera.hpp"
@@ -27,6 +29,7 @@
 #include "kiln/render/mesh.hpp"
 #include "kiln/render/mesh_draw.hpp"
 #include "kiln/render/pipeline.hpp"
+#include "kiln/render/shadow.hpp"
 #include "kiln/render/sky_draw.hpp"
 #include "kiln/render/swapchain.hpp"
 #include "kiln/render/vulkan.hpp"
@@ -55,6 +58,7 @@ struct RendererDesc {
     std::filesystem::path pipeline_cache_path; // empty: the pipeline cache isn't loaded or saved
     MeshPoolDesc mesh_pool{.max_vertices = 256 * 1024, .max_indices = 1024 * 1024}; // 9 MiB + 4 MiB
     EnvironmentDesc environment;
+    ShadowMapDesc shadow_map;
 };
 
 struct Frame {
@@ -67,7 +71,7 @@ struct Frame {
 // GPU time of one frame, in seconds: the whole frame and each pass (named by Renderer::kGpuPassNames).
 struct GpuFrameTimes {
     double total = 0.0;
-    std::array<double, 2> passes{};
+    std::array<double, 3> passes{};
 };
 
 class Renderer {
@@ -75,7 +79,7 @@ public:
     static constexpr std::uint32_t kFramesInFlight = 2;
     static constexpr VkFormat kHdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
     static constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
-    static constexpr std::array<std::string_view, 2> kGpuPassNames{"scene", "tonemap"};
+    static constexpr std::array<std::string_view, 3> kGpuPassNames{"shadow", "scene", "tonemap"};
 
     [[nodiscard]] static std::expected<std::unique_ptr<Renderer>, std::string> create(GpuContext& gpu, Window& window,
                                                                                       const RendererDesc& desc);
@@ -91,12 +95,17 @@ public:
     void end_scene(const Frame& frame) noexcept;
     // Writes this frame's camera, sun and time data; call once per frame before recording draws that read it.
     void set_frame_data(const Frame& frame, const FrameData& data) noexcept;
+    // Draws the sun's shadow map from `draws` (usually the same list as draw_meshes()), seen from the sun through
+    // the frame data's shadow matrix. Call after set_frame_data() and before begin_scene(), in every frame whose
+    // frame data has shadow bounds (otherwise lit.frag reads an older map); without bounds, skip it.
+    void draw_shadows(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
     // Draws the skybox (sky.frag: the environment cube plus the sun disk) over the whole target; call right after
     // begin_scene().
     void draw_sky(const Frame& frame) noexcept;
-    // Draws pool meshes with forward lighting (mesh.vert, lit.frag): sun from the frame data, image-based ambient
-    // light from the environment, reverse-Z depth test and write, back faces culled (mirrored models too; singular ones are skipped,
-    // see mesh_draw.hpp). Call between begin_scene() and end_scene().
+    // Draws pool meshes with forward lighting (mesh.vert, lit.frag): the sun from the frame data, shadowed through
+    // the shadow map; image-based ambient light from the environment; reverse-Z depth test and write, back faces
+    // culled (mirrored models too; singular ones are skipped, see mesh_draw.hpp). Call between begin_scene() and
+    // end_scene().
     void draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
     // Tonemaps the HDR target into the swapchain image, submits and presents.
     void end_frame(const Frame& frame);
@@ -156,6 +165,7 @@ private:
     LitPipelines lit_;
     MeshPool meshes_;
     Environment environment_;
+    ShadowMap shadow_map_;
     VkFormat tonemap_format_ = VK_FORMAT_UNDEFINED;
     // One of each for all frames in flight: frames are serialized on the queue by the barriers in begin_frame().
     Image hdr_;
@@ -163,6 +173,7 @@ private:
     float exposure_ = 1.0f;
     bool in_scene_ = false;
     bool scene_recorded_ = false;
+    bool shadows_recorded_ = false;
     bool frame_data_written_ = false;
     std::array<FrameSlot, kFramesInFlight> slots_{};
     // One per swapchain image: presentation may still be reading a semaphore after its frame slot is reused.

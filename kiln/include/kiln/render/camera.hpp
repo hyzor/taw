@@ -1,6 +1,6 @@
 #pragma once
 
-// Perspective camera and the per-frame data the GPU reads (camera matrices, sun, time).
+// Perspective camera and the per-frame data the GPU reads (camera matrices, sun and its shadow matrix, time).
 //
 // Conventions: right-handed world, +Y up. A camera looks along its local -Z with +Y up; `orientation` rotates
 // that frame into the world. Projections are reverse-Z with an infinite far plane (the near plane maps to
@@ -40,15 +40,29 @@ struct FrameData {
     glm::vec4 sun_direction{0.0f, 1.0f, 0.0f, 0.0f}; // xyz: unit vector towards the sun; w unused
     glm::vec4 sun_color{0.0f}; // rgb: linear radiance scale; w unused
     glm::vec4 time{0.0f};      // x: seconds since start; yzw reserved
+    glm::mat4 sun_view_projection{1.0f}; // world → sun shadow map clip space (sun_shadow_matrix())
+    glm::vec4 shadow{0.0f};              // x: shadow bounds radius, 0 = no sun shadows; yzw reserved
 };
-static_assert(sizeof(FrameData) == 4 * 64 + 4 * 16, "FrameData must match frame_data.glsl");
+static_assert(sizeof(FrameData) == 5 * 64 + 5 * 16, "FrameData must match frame_data.glsl");
 
 struct SunLight {
     glm::vec3 direction{0.0f, 1.0f, 0.0f}; // towards the sun; normalized by make_frame_data()
     glm::vec3 color{1.0f};
 };
 
-[[nodiscard]] FrameData make_frame_data(const Camera& camera, float aspect, const SunLight& sun,
-                                        float time_seconds) noexcept;
+// The sphere the sun's shadow map covers (HANDBOOK A-040): every shadow caster and receiver must be inside it, and
+// the smaller it is, the sharper the shadows. Radius 0: no sun shadows.
+struct ShadowBounds {
+    glm::vec3 centre{0.0f};
+    float radius = 0.0f;
+};
+
+// Orthographic sun view of `bounds`, in Vulkan clip space with reverse-Z: x and y in [-1, 1] across the sphere,
+// depth 1 on the sun's side of it and 0 on the far side (nearer the sun is greater, like the main view). Shadow map
+// texture coordinates are clip.xy * 0.5 + 0.5. `sun_direction` (towards the sun) must be a unit vector.
+[[nodiscard]] glm::mat4 sun_shadow_matrix(glm::vec3 sun_direction, const ShadowBounds& bounds) noexcept;
+
+[[nodiscard]] FrameData make_frame_data(const Camera& camera, float aspect, const SunLight& sun, float time_seconds,
+                                        const ShadowBounds& shadow = {}) noexcept;
 
 } // namespace kiln
