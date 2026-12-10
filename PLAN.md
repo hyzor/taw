@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Track C.4: CodeQL hardening, then required checks; then Track X, Step 4.2: Upload path.
+**Current step:** Track X: cross-platform development (X.1 first); then Step 4.2: Upload path.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -273,7 +273,7 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
 - Fall detection → instant respawn (`R` also resets); goal trigger → "level complete" + time (log / title bar to start).
 - **Done when:** the level is playable start to finish and the controls feel immediate.
 
-### Track C: Continuous integration · 🚧 in progress
+### Track C: Continuous integration · ✅ done (2026-12-10)
 Runs alongside the main steps, one PR per sub-step. Goal: every PR to `main` is built, statically analyzed and
 (from C.3) leak-tested automatically, so problems surface in review instead of later.
 
@@ -326,7 +326,7 @@ Concurrency group per PR cancels outdated runs.
 - Upload the logs as an artifact on failure.
 - **Done when:** the job is green; the planted-leak test from F-011 turns it red in CI.
 
-#### C.4 Branch protection · ⏳ planned
+#### C.4 Branch protection · ✅ done (2026-12-10, A-027)
 - ✅ **Prerequisite: harden the CodeQL workflow** (done 2026-12-10, A-026) before its results can gate merges. One job ran the PR's own
   build (CMake configure, compilers, any build-time code) with a token that has `security-events: write`, so build
   code in a PR could upload or overwrite code-scanning results (raised by CodeRabbit on PR #11). Split it:
@@ -338,9 +338,9 @@ Concurrency group per PR cancels outdated runs.
     `github/codeql-action/upload-sarif` (pinned).
   - **Done when:** both jobs are green on a PR, the build job's token has no write scopes (check the job's
     "GITHUB_TOKEN Permissions" log section), and results still appear in code scanning.
-- Ask the user to make the CI checks required on `main` (GitHub settings; the user does this, agents don't change
-  repository settings).
-- Update AGENTS.md (CI must be green before asking for a merge) and README (CI badge).
+- ✅ The user made the CI checks required on `main` with a repository ruleset (agents don't change repository
+  settings): all CI and CodeQL checks, CodeRabbit excluded; no force pushes or branch deletion.
+- ✅ AGENTS.md lists the required checks and the rule for renaming them; README has CI badges.
 
 ### Track X: Cross-platform development (Linux + Windows) · ⏳ planned
 Goal: developers and agents can work on Arch Linux and Windows interchangeably. The same commands build, test

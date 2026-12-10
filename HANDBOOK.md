@@ -256,6 +256,16 @@ branches (`profile.hpp`, `log.cpp`) and `NDEBUG` (Release-only) branches such as
 these are small and mostly debug or tooling paths; a second database per configuration would cover them if that
 ever changes. GitHub annotates PRs only for alerts on changed lines; the full list is under code scanning alerts.
 
+### A-027 · 2026-12-10 · Required checks on `main`
+**Decision:** a repository ruleset on the default branch (set up by the user) requires every CI and CodeQL check:
+the three builds, `clang-tidy`, `runtime (lavapipe, sanitizers)`, `CodeQL build (c-cpp)`, `CodeQL (c-cpp)` and
+`CodeQL` (code scanning's verdict on new alerts). It also blocks force pushes and deleting `main`. CodeRabbit is
+not required: its reviews pause after many commits (A-024), and its comments are handled by the review rules.
+Branches don't have to be up to date with `main` before merging (not strict), to avoid rebase churn; agents rebase
+when a PR conflicts.
+**Why:** completes Track C: no change reaches `main` without passing builds, static analysis and runtime leak
+checks. Required checks are matched by job name, so renaming a job needs a ruleset update (AGENTS.md).
+
 ---
 
 ## Findings

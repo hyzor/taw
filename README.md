@@ -1,5 +1,8 @@
 # Taw
 
+[![CI](https://github.com/hyzor/taw/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hyzor/taw/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/hyzor/taw/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/hyzor/taw/actions/workflows/codeql.yml)
+
 A desktop marble game: roll a glass marble through wooden courses.
 
 Taw runs on **Kiln**, its own small game and rendering engine built on Vulkan.
