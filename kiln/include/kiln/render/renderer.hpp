@@ -23,6 +23,7 @@
 #include "kiln/render/camera.hpp"
 #include "kiln/render/gpu_memory.hpp"
 #include "kiln/render/mesh.hpp"
+#include "kiln/render/mesh_draw.hpp"
 #include "kiln/render/pipeline.hpp"
 #include "kiln/render/swapchain.hpp"
 #include "kiln/render/vulkan.hpp"
@@ -59,13 +60,6 @@ struct Frame {
     VkDeviceAddress frame_data = 0; // this frame's FrameData (valid in shaders after set_frame_data())
 };
 
-// One lit mesh draw: a pool mesh with a world transform and a color (linear albedo, times the vertex color).
-struct MeshDraw {
-    glm::mat4 model{1.0f};
-    MeshRange mesh;
-    glm::vec4 color{1.0f};
-};
-
 // GPU time of one frame, in seconds: the whole frame and each pass (named by Renderer::kGpuPassNames).
 struct GpuFrameTimes {
     double total = 0.0;
@@ -96,7 +90,8 @@ public:
     // Draws the procedural sky (sky.frag) over the whole target; call right after begin_scene().
     void draw_sky(const Frame& frame) noexcept;
     // Draws pool meshes with forward lighting (mesh.vert, lit.frag): sun from the frame data, the sky as ambient
-    // light, reverse-Z depth test and write, back faces culled. Call between begin_scene() and end_scene().
+    // light, reverse-Z depth test and write, back faces culled (mirrored models too; singular ones are skipped,
+    // see mesh_draw.hpp). Call between begin_scene() and end_scene().
     void draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
     // Tonemaps the HDR target into the swapchain image, submits and presents.
     void end_frame(const Frame& frame);
@@ -152,7 +147,7 @@ private:
     DescriptorSetLayout tonemap_inputs_; // binding 0: the HDR image (sampled, read with texelFetch)
     GraphicsPipeline tonemap_;           // created for tonemap_format_
     GraphicsPipeline sky_;
-    GraphicsPipeline lit_;
+    LitPipelines lit_;
     MeshPool meshes_;
     VkFormat tonemap_format_ = VK_FORMAT_UNDEFINED;
     // One of each for all frames in flight: frames are serialized on the queue by the barriers in begin_frame().

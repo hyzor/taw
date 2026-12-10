@@ -60,14 +60,6 @@ void transition_images(VkCommandBuffer cmd, const std::array<Transition, N>& tra
     vkCmdPipelineBarrier2(cmd, &dependency);
 }
 
-// Per-draw push constants of the lit pipeline; mirrors kiln/shaders/mesh_push.glsl (std430).
-struct MeshPushConstants {
-    glm::mat4 model;
-    glm::vec4 color;
-    VkDeviceAddress frame_data;
-};
-static_assert(sizeof(MeshPushConstants) == 88, "MeshPushConstants must match mesh_push.glsl");
-
 } // namespace
 
 std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create(GpuContext& gpu, Window& window,
@@ -259,27 +251,10 @@ std::expected<void, std::string> Renderer::create_sky_pipeline(const ShaderModul
 
 std::expected<void, std::string> Renderer::create_lit_pipeline()
 {
-    if (lit_) {
+    if (lit_.normal) {
         return {}; // renders into the HDR and depth targets, whose formats never change
     }
-    auto vertex = ShaderModule::load(gpu_, "mesh.vert");
-    if (!vertex) {
-        return std::unexpected(std::move(vertex.error()));
-    }
-    auto fragment = ShaderModule::load(gpu_, "lit.frag");
-    if (!fragment) {
-        return std::unexpected(std::move(fragment.error()));
-    }
-    // Defaults: reverse-Z depth test and write (GREATER), back faces culled, counter-clockwise front faces
-    // (procgen winding; the projection's Y flip keeps it, see HANDBOOK A-035).
-    auto lit = GraphicsPipeline::create(gpu_, pipeline_cache_,
-                                        {.vertex = vertex->handle(),
-                                         .fragment = fragment->handle(),
-                                         .vertex_layout = kVertexLayout,
-                                         .depth_format = kDepthFormat,
-                                         .color_formats = std::span{&kHdrFormat, 1},
-                                         .push_constant_size = sizeof(MeshPushConstants),
-                                         .debug_name = "lit"});
+    auto lit = create_lit_pipelines(gpu_, pipeline_cache_, kHdrFormat, kDepthFormat, "lit");
     if (!lit) {
         return std::unexpected(std::move(lit.error()));
     }
@@ -583,14 +558,7 @@ void Renderer::draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) 
     if (draws.empty() || !frame_data_written_) {
         return;
     }
-    vkCmdBindPipeline(frame.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, lit_.handle());
-    meshes_.bind(frame.cmd);
-    for (const MeshDraw& draw : draws) {
-        const MeshPushConstants push{.model = draw.model, .color = draw.color, .frame_data = frame.frame_data};
-        vkCmdPushConstants(frame.cmd, lit_.layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                           sizeof(push), &push);
-        vkCmdDrawIndexed(frame.cmd, draw.mesh.index_count, 1, draw.mesh.first_index, draw.mesh.vertex_offset, 0);
-    }
+    record_mesh_draws(frame.cmd, lit_, meshes_, frame.frame_data, draws);
 }
 
 void Renderer::record_tonemap(const Frame& frame) noexcept

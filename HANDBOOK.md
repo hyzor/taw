@@ -587,3 +587,19 @@ than ~15 minutes.
   list building iterates only drawable entities. `MeshRange` moved to its own header so `scene.hpp` doesn't include
   Vulkan. `append_mesh_draws(scene, alpha, draws)` builds `MeshDraw`s (model matrix from the interpolated
   transform) into a `std::pmr::vector` on the frame arena.
+
+### A-036 · 2026-12-10 · Mirrored and singular mesh draws; shared draw recording; fixed placeholder camera
+- **Mirrored models:** a model matrix with a negative determinant (e.g. scale −1 on one axis) reverses the
+  screen-space winding, so the counter-clockwise pipeline would cull its outside faces. `create_lit_pipelines()`
+  builds a second pipeline with clockwise front faces, and `record_mesh_draws()` picks one per draw by the sign of
+  `determinant(mat3(model))`, rebinding only when it changes. Chosen over dynamic front-face state because it keeps
+  every other pipeline's dynamic state unchanged; it costs one extra pipeline at startup.
+- **Singular models:** draws with |determinant| < 1e-12 (an axis scaled to zero, e.g. while interpolating a scale
+  through 0) are skipped: they cover no area, and the shader's inverse normal matrix would be undefined.
+- **Shared recording:** pipelines and draw recording live in `kiln/render/mesh_draw.hpp`, used by
+  `Renderer::draw_meshes()` and by the lit self test, so the test exercises the production path (CodeRabbit, PR #25).
+- **Draw list growth:** `append_mesh_draws()` grows the list geometrically; an exact reserve per call would
+  reallocate on every append, and the arena only reclaims memory at the next reset.
+- **Camera:** the slowly orbiting camera from 4.5 (proof that the sky follows the view) made the lit cube hard to
+  read, since highlights moved with both the spin and the orbit. The sky and lit self tests cover view dependence
+  now, so Taw's camera keeps a fixed orientation, following the marble, with the sun behind it and to the right.

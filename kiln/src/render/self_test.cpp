@@ -9,6 +9,7 @@
 #include "kiln/render/gpu_context.hpp"
 #include "kiln/render/gpu_memory.hpp"
 #include "kiln/render/mesh.hpp"
+#include "kiln/render/mesh_draw.hpp"
 #include "kiln/render/pipeline.hpp"
 #include "kiln/render/upload.hpp"
 #include "kiln/scene/scene.hpp"
@@ -794,22 +795,18 @@ glm::vec3 lit_reference(const FrameData& frame, glm::vec3 albedo, glm::vec3 posi
 
 // GPU resources for test_lit_meshes(), created together so the test body stays short.
 struct LitTestResources {
-    ShaderModule vertex;
-    ShaderModule fragment;
     MeshPool pool;
     Buffer frame_data;
     Image output;
     Image depth;
     PipelineCache cache;
-    GraphicsPipeline pipeline;
+    LitPipelines pipelines;
     MeshRange box;
 };
 
 std::optional<LitTestResources> create_lit_test_resources(const GpuContext& gpu, Checker& c, VkExtent2D extent)
 {
     constexpr VkFormat kFormat = VK_FORMAT_R32G32B32A32_SFLOAT;
-    auto vertex = ShaderModule::load(gpu, "mesh.vert");
-    auto fragment = ShaderModule::load(gpu, "lit.frag");
     auto pool = MeshPool::create(gpu, {.max_vertices = 24, .max_indices = 36});
     auto frame_data = Buffer::create(gpu, {.size = sizeof(FrameData),
                                            .usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
@@ -825,49 +822,71 @@ std::optional<LitTestResources> create_lit_test_resources(const GpuContext& gpu,
                                      .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
                                      .debug_name = "self-test lit depth"});
     auto cache = PipelineCache::create(gpu, {});
-    if (!c.expect(vertex, "mesh.vert loaded") || !c.expect(fragment, "lit.frag loaded") ||
-        !c.expect(pool, "mesh pool created") || !c.expect(frame_data, "frame data buffer created") ||
+    if (!c.expect(pool, "mesh pool created") || !c.expect(frame_data, "frame data buffer created") ||
         !c.expect(output, "lit output image created") || !c.expect(depth, "depth image created") ||
         !c.expect(cache, "pipeline cache created")) {
         return std::nullopt;
     }
-    // The renderer's lit pipeline settings: reverse-Z depth (GREATER), back faces culled, CCW front faces.
-    auto pipeline = GraphicsPipeline::create(gpu, *cache,
-                                             {.vertex = vertex->handle(),
-                                              .fragment = fragment->handle(),
-                                              .vertex_layout = kVertexLayout,
-                                              .depth_format = VK_FORMAT_D32_SFLOAT,
-                                              .color_formats = std::span{&kFormat, 1},
-                                              .push_constant_size = 88,
-                                              .debug_name = "self-test lit"});
+    // The renderer's pipelines (mesh_draw.hpp), with this test's color format.
+    auto pipelines = create_lit_pipelines(gpu, *cache, kFormat, VK_FORMAT_D32_SFLOAT, "self-test lit");
     UploadBatch upload{gpu};
     auto box = pool->add(upload, procgen::box(glm::vec3{1.0f}));
-    if (!c.expect(pipeline, "lit pipeline created") || !c.expect(box, "box added")) {
+    if (!c.expect(pipelines, "lit pipelines created") || !c.expect(box, "box added")) {
         return std::nullopt;
     }
     auto uploaded = upload.submit();
     if (!c.expect(uploaded, "box uploaded")) {
         return std::nullopt;
     }
-    return LitTestResources{.vertex = std::move(*vertex),
-                            .fragment = std::move(*fragment),
-                            .pool = std::move(*pool),
+    return LitTestResources{.pool = std::move(*pool),
                             .frame_data = std::move(*frame_data),
                             .output = std::move(*output),
                             .depth = std::move(*depth),
                             .cache = std::move(*cache),
-                            .pipeline = std::move(*pipeline),
+                            .pipelines = std::move(*pipelines),
                             .box = *box};
 }
 
-// Draws a near red box and then a larger green box behind it with the lit pipeline, and checks the centre pixel
-// against the CPU lighting reference for the near box's front face: back-face culling (an inside face would get
-// no direct light), reverse-Z depth testing (the far box is drawn last and must lose), and the lighting math.
+// Renders a near red box (model `near_model`) and then a larger green box behind it through record_mesh_draws(), the
+// renderer's recording path, and returns the centre and a corner pixel. Empty on failure.
+std::optional<std::array<glm::vec3, 2>> render_lit_boxes(const GpuContext& gpu, Checker& c, LitTestResources& r,
+                                                         VkExtent2D extent, const glm::mat4& near_model,
+                                                         glm::vec3 near_albedo)
+{
+    const std::size_t pixel_count = std::size_t{extent.width} * extent.height;
+    const std::array draws{
+        MeshDraw{.model = near_model, .mesh = r.box, .color = glm::vec4{near_albedo, 1.0f}},
+        MeshDraw{.model = glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.0f, -3.0f}), glm::vec3{1.5f}),
+                 .mesh = r.box,
+                 .color = glm::vec4{0.1f, 0.8f, 0.1f, 1.0f}},
+        // Collapsed (zero X scale): must be skipped, its normal matrix is undefined.
+        MeshDraw{.model = glm::scale(glm::mat4{1.0f}, glm::vec3{0.0f, 2.0f, 2.0f}),
+                 .mesh = r.box,
+                 .color = glm::vec4{0.0f, 0.0f, 1.0f, 1.0f}},
+    };
+    const auto draw = [&](VkCommandBuffer cmd) {
+        record_mesh_draws(cmd, r.pipelines, r.pool, r.frame_data.device_address(), draws);
+    };
+    const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
+        record_offscreen_test(cmd, dst, r.output, &r.depth, draw);
+    };
+    const std::vector<std::byte> result = read_back(gpu, c, pixel_count * sizeof(glm::vec4), record);
+    if (result.size() != pixel_count * sizeof(glm::vec4)) {
+        return std::nullopt;
+    }
+    std::vector<glm::vec4> pixels(pixel_count);
+    std::memcpy(pixels.data(), result.data(), result.size());
+    return std::array{glm::vec3{pixels[pixel_count / 2]}, glm::vec3{pixels[0]}};
+}
+
+// Checks the centre pixel of render_lit_boxes() against the CPU lighting reference for the near box's front face:
+// back-face culling (an inside face would get no direct light), reverse-Z depth testing (the far box is drawn after
+// the near one and must lose), and the lighting math. Runs with a normal and a mirrored (negative X scale) near box:
+// the mirrored one must render identically, through the clockwise-front-face pipeline.
 void test_lit_meshes(const GpuContext& gpu, Checker& c)
 {
-    log::info("Self test: lit meshes (culling, depth, lighting)");
+    log::info("Self test: lit meshes (culling, depth, lighting, mirrored models)");
     constexpr VkExtent2D kExtent{.width = 33, .height = 33};
-    constexpr std::size_t kPixels = std::size_t{kExtent.width} * kExtent.height;
     auto resources = create_lit_test_resources(gpu, c, kExtent);
     if (!resources) {
         return;
@@ -882,49 +901,24 @@ void test_lit_meshes(const GpuContext& gpu, Checker& c)
         c.check(false, "frame data written");
         return;
     }
-    struct Push {
-        glm::mat4 model;
-        glm::vec4 color;
-        VkDeviceAddress frame_data;
-    };
     const glm::vec3 near_albedo{0.8f, 0.1f, 0.1f};
-    const std::array draws{
-        Push{.model = glm::scale(glm::mat4{1.0f}, glm::vec3{0.5f}),
-             .color = glm::vec4{near_albedo, 1.0f},
-             .frame_data = r.frame_data.device_address()},
-        Push{.model = glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.0f, -3.0f}), glm::vec3{1.5f}),
-             .color = glm::vec4{0.1f, 0.8f, 0.1f, 1.0f},
-             .frame_data = r.frame_data.device_address()},
-    };
-    const auto draw = [&](VkCommandBuffer cmd) {
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.pipeline.handle());
-        r.pool.bind(cmd);
-        for (const Push& push : draws) {
-            vkCmdPushConstants(cmd, r.pipeline.layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                               0, sizeof(push), &push);
-            vkCmdDrawIndexed(cmd, r.box.index_count, 1, r.box.first_index, r.box.vertex_offset, 0);
-        }
-    };
-    const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
-        record_offscreen_test(cmd, dst, r.output, &r.depth, draw);
-    };
-    const std::vector<std::byte> result = read_back(gpu, c, kPixels * sizeof(glm::vec4), record);
-    if (result.size() != kPixels * sizeof(glm::vec4)) {
-        return;
-    }
-    std::array<glm::vec4, kPixels> pixels{};
-    std::memcpy(pixels.data(), result.data(), result.size());
-
     // The centre pixel looks straight down -Z onto the near box's +Z face at z = 0.5.
-    const glm::vec3 centre{pixels[kPixels / 2]};
     const glm::vec3 expected = lit_reference(data, near_albedo, {0.0f, 0.0f, 0.5f}, {0.0f, 0.0f, 1.0f});
-    const glm::vec3 corner{pixels[0]};
-    log::info("         centre ({:.4f}, {:.4f}, {:.4f}), reference ({:.4f}, {:.4f}, {:.4f})", centre.r, centre.g,
-              centre.b, expected.r, expected.g, expected.b);
-    const glm::vec3 error = glm::abs(centre - expected) / glm::max(expected, glm::vec3{0.05f});
-    c.check(glm::all(glm::lessThan(error, glm::vec3{1e-3f})),
-            "centre pixel is the near box's lit front face (culling, depth and lighting match the reference)");
-    c.check(corner == glm::vec3{0.0f}, "pixels outside both boxes keep the clear color");
+    for (const bool mirrored : {false, true}) {
+        const glm::mat4 near_model = glm::scale(glm::mat4{1.0f}, glm::vec3{mirrored ? -0.5f : 0.5f, 0.5f, 0.5f});
+        const auto pixels = render_lit_boxes(gpu, c, r, kExtent, near_model, near_albedo);
+        if (!pixels) {
+            return;
+        }
+        const auto [centre, corner] = *pixels;
+        log::info("         {:8}: centre ({:.4f}, {:.4f}, {:.4f}), reference ({:.4f}, {:.4f}, {:.4f})",
+                  mirrored ? "mirrored" : "normal", centre.r, centre.g, centre.b, expected.r, expected.g, expected.b);
+        const glm::vec3 error = glm::abs(centre - expected) / glm::max(expected, glm::vec3{0.05f});
+        c.check(glm::all(glm::lessThan(error, glm::vec3{1e-3f})),
+                mirrored ? "mirrored near box: centre pixel is its lit front face"
+                         : "centre pixel is the near box's lit front face (culling, depth and lighting match)");
+        c.check(corner == glm::vec3{0.0f}, "pixels outside the boxes keep the clear color");
+    }
 }
 
 // FrameArena: memory is reused after reset(), and allocations beyond the buffer are counted. Scene mesh renderers:

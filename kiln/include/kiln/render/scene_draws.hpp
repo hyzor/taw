@@ -2,7 +2,7 @@
 
 // Builds the frame's mesh draw list from a scene: every entity with a MeshRenderer, at its interpolated transform.
 
-#include "kiln/render/renderer.hpp"
+#include "kiln/render/mesh_draw.hpp"
 #include "kiln/scene/scene.hpp"
 
 #include <memory_resource>

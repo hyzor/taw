@@ -2,6 +2,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <cstddef>
 
 namespace kiln {
@@ -16,7 +17,11 @@ void append_mesh_draws(const Scene& scene, float alpha, std::pmr::vector<MeshDra
 {
     const auto entities = scene.mesh_renderer_entities();
     const auto renderers = scene.mesh_renderers();
-    draws.reserve(draws.size() + renderers.size());
+    // Geometric growth: an exact reserve per call would reallocate on every append, and the arena only reclaims
+    // the old storage at the next frame.
+    if (const std::size_t needed = draws.size() + renderers.size(); needed > draws.capacity()) {
+        draws.reserve(std::max(needed, draws.capacity() * 2));
+    }
     for (std::size_t i = 0; i < renderers.size(); ++i) {
         draws.push_back(MeshDraw{.model = model_matrix(scene.interpolated(entities[i], alpha)),
                                  .mesh = renderers[i].mesh,

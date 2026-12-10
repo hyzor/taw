@@ -42,10 +42,6 @@ private:
     kiln::Entity marble_;
     kiln::MeshRange cube_mesh_; // placeholder geometry, drawn from Step 4.7
     glm::vec3 spawn_position_{0.0f};
-    // Placeholder camera until there is geometry (Step 4.7): follows the marble and turns slowly, so the sky
-    // shows that camera data reaches the GPU. Yaw is simulated per tick and interpolated per frame.
-    float camera_yaw_ = 0.0f;
-    float previous_camera_yaw_ = 0.0f;
     double time_ = 0.0; // seconds of rendered time, for shaders
 };
 

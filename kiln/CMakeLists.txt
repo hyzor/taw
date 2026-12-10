@@ -15,6 +15,7 @@ add_library(kiln STATIC
     src/render/gpu_context.cpp
     src/render/gpu_memory.cpp
     src/render/mesh.cpp
+    src/render/mesh_draw.cpp
     src/render/pipeline.cpp
     src/render/renderer.cpp
     src/render/scene_draws.cpp

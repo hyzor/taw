@@ -258,13 +258,17 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
   1 MiB buffer owned by the game loop, reset before every `render()` (`FrameContext::arena`), with a counting
   upstream that warns on overflow. First consumer: the frame's draw list (`append_mesh_draws()`).
 - `MeshRenderer` component in `kiln::Scene` (mesh range + color); Taw's marble entity is a cube that spins in
-  `tick()` and is drawn interpolated in `render()`. The sun's color is now its irradiance; the sky draws the disk
-  15× brighter.
+  `tick()` and is drawn interpolated in `render()`. The camera no longer orbits (fixed orientation, following the
+  marble), so the only motion is the cube's spin. The sun's color is now its irradiance; the sky draws the disk 15×
+  brighter.
+- Mirrored models (negative determinant) draw through a clockwise-front-face pipeline; singular ones are skipped.
+  The renderer and the self test share the recording code (`kiln/render/mesh_draw.hpp`).
 - **Result:** the lit cube spins under the sky; Release, uncapped: 0 heap allocations over 20 759 frames. GPU at
   1280×720 on the Radeon 780M (Debug shaders, uncapped): scene 0.151 ms (sky + cube), tonemap 0.096 ms. A GPU self
-  test renders a near box and a larger box behind it and matches the centre pixel to a CPU lighting reference; it
-  fails as expected with inverted front faces, the depth test off, or LESS instead of GREATER. Validation clean.
-  Smoothness was not judged visually here (no screenshots); interpolation uses the tested `Scene::interpolated()`.
+  test renders a near box (normal and mirrored) and a larger box behind it through the renderer's recording code and
+  matches the centre pixel to a CPU lighting reference; it fails as expected with inverted front faces, the depth
+  test off, LESS instead of GREATER, or a mirrored model drawn with the normal pipeline. Validation clean. The spin
+  was confirmed smooth by eye by the user (default run).
 
 ### Step 5: Lighting core · ⏳ planned
 - PBR (GGX) shading for opaque surfaces; directional sun.
