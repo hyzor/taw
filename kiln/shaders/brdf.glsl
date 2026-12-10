@@ -1,0 +1,62 @@
+// Physically based BRDF for opaque surfaces (HANDBOOK A-037): Cook-Torrance specular with the GGX (Trowbridge-Reitz)
+// distribution, height-correlated Smith visibility and Schlick Fresnel, plus Lambert diffuse. Metallic/roughness
+// parameterization: perceptual roughness is squared into GGX alpha; dielectrics reflect 4% at normal incidence.
+// Mirrored on the CPU by the self tests (brdf_reference() in self_test.cpp): keep both in sync.
+
+const float kPi = 3.14159265;
+const float kDielectricF0 = 0.04;
+// Perceptual roughness floor: alpha = 0.045² ≈ 0.002 keeps D's peak (1 / (pi alpha²)) finite in fp32.
+const float kMinRoughness = 0.045;
+
+// GGX normal distribution function.
+float d_ggx(float n_dot_h, float alpha)
+{
+    const float a2 = alpha * alpha;
+    const float d = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0;
+    return a2 / (kPi * d * d);
+}
+
+// Height-correlated Smith masking-shadowing, folded with the 1 / (4 n·l n·v) of the microfacet BRDF (Heitz 2014).
+float v_smith_ggx_correlated(float n_dot_v, float n_dot_l, float alpha)
+{
+    const float a2 = alpha * alpha;
+    const float view = n_dot_l * sqrt(n_dot_v * n_dot_v * (1.0 - a2) + a2);
+    const float light = n_dot_v * sqrt(n_dot_l * n_dot_l * (1.0 - a2) + a2);
+    return 0.5 / (view + light);
+}
+
+vec3 f_schlick(vec3 f0, float v_dot_h)
+{
+    const float f = pow(1.0 - v_dot_h, 5.0);
+    return f0 + (1.0 - f0) * f;
+}
+
+struct Material {
+    vec3 albedo;     // linear base color
+    float roughness; // perceptual, 0..1
+    float metallic;  // 0..1
+};
+
+// Reflected radiance per unit irradiance from a directional light (the BRDF times n·l), for unit vectors n, v, l.
+// `min_alpha` widens the specular lobe for lights with an angular size (a sun disk can't make a highlight narrower
+// than itself); pass 0 for none.
+vec3 brdf_directional(Material m, vec3 n, vec3 v, vec3 l, float min_alpha)
+{
+    const float n_dot_l = dot(n, l);
+    if (n_dot_l <= 0.0) {
+        return vec3(0.0);
+    }
+    // n·v can be slightly negative for visible pixels (interpolated normals at silhouettes); clamp, don't cut.
+    const float n_dot_v = max(dot(n, v), 1e-4);
+    const vec3 h = normalize(l + v);
+    const float n_dot_h = max(dot(n, h), 0.0);
+    const float v_dot_h = max(dot(v, h), 0.0);
+
+    const float roughness = clamp(m.roughness, kMinRoughness, 1.0);
+    const float alpha = max(roughness * roughness, min_alpha);
+    const vec3 f0 = mix(vec3(kDielectricF0), m.albedo, m.metallic);
+    const vec3 specular =
+        d_ggx(n_dot_h, alpha) * v_smith_ggx_correlated(n_dot_v, n_dot_l, alpha) * f_schlick(f0, v_dot_h);
+    const vec3 diffuse = m.albedo * (1.0 - m.metallic) / kPi;
+    return (diffuse + specular) * n_dot_l;
+}

@@ -25,7 +25,9 @@ void append_mesh_draws(const Scene& scene, float alpha, std::pmr::vector<MeshDra
     for (std::size_t i = 0; i < renderers.size(); ++i) {
         draws.push_back(MeshDraw{.model = model_matrix(scene.interpolated(entities[i], alpha)),
                                  .mesh = renderers[i].mesh,
-                                 .color = renderers[i].color});
+                                 .color = renderers[i].color,
+                                 .roughness = renderers[i].roughness,
+                                 .metallic = renderers[i].metallic});
     }
 }
 

@@ -270,16 +270,84 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
   test off, LESS instead of GREATER, or a mirrored model drawn with the normal pipeline. Validation clean. The spin
   was confirmed smooth by eye by the user (default run).
 
-### Step 5: Lighting core · ⏳ planned
-- PBR (GGX) shading for opaque surfaces; directional sun.
-- Procedural environment → cubemap → prefiltered specular mips + irradiance + BRDF LUT (compute shaders, once at startup).
-- Sun shadow map with PCF.
-- Skybox drawn from the environment cubemap.
-- **Done when:** a test scene (spheres with varying roughness on a floor) shows correct reflections, soft shadows and
-  smooth highlights; startup IBL generation is timed.
+### Step 5: Lighting core · 🚧 in progress
+Goal: physically based lighting for opaque surfaces: GGX from the sun, image-based lighting from a procedural
+environment, and a soft sun shadow.
+Split into sub-steps, **one PR each**, each building, running validation-clean and showing a visible or logged result.
+
+**Design decisions for Step 5** (recorded in HANDBOOK when implemented):
+- **BRDF:** Cook-Torrance with GGX distribution, height-correlated Smith visibility and Schlick Fresnel; Lambert
+  diffuse. Metallic/roughness parameters (perceptual roughness, squared for alpha), F0 = 0.04 for dielectrics.
+  The same functions live in one shader include (`brdf.glsl`) and are mirrored on the CPU by the self tests.
+- **Material per draw in push constants:** `MeshDraw`/`MeshRenderer` gain `roughness` and `metallic`; push constants
+  stay within the guaranteed 128 bytes (model 64 + color 16 + frame address 8 + material 8 = 96).
+- **The sun is not in the environment map:** it is the analytic directional light (and casts the shadow), so it
+  isn't counted twice. The environment is the sky gradient plus a few soft bright "workshop" panels that give
+  glossy surfaces something to reflect; the skybox adds the sun disk analytically, as `sky.frag` does now.
+- **IBL generated on the GPU once at startup** with compute shaders, in one one-shot submission, timed with
+  timestamps and logged: environment cube 256² RGBA16F with a mip chain (for filtered importance sampling);
+  prefiltered specular cube 128² RGBA16F, 6 mips, roughness = mip / 5; irradiance cube 32² RGBA16F; split-sum
+  BRDF LUT 128² RG16F (Karis 2013). Regenerated only if the environment changes (not per frame).
+- **Binding:** lit shaders get the IBL images and the shadow map through one push-descriptor set (combined image
+  samplers), as the tonemap pass does; no descriptor pools.
+- **Shadow:** one orthographic cascade fitted to a bounding sphere given by the game (`set_shadow_bounds()`; the
+  level is small), D32 2048², reverse-Z like the main view, slope-scaled depth bias plus a normal offset, PCF with a
+  comparison sampler (hardware 2×2 per tap, a 4×4 tap grid). New GPU pass `shadow` in the frame stats. The glass
+  marble's lighter, tinted shadow comes with the glass shader (Step 6).
+- **Icosphere moves here from Step 6:** the test scene needs spheres.
+
+#### 5.1 PBR direct lighting, icosphere, test scene · ✅ done (2026-12-10)
+- `procgen::icosphere(subdivisions)` (`kiln/procgen/icosphere.hpp`): shared vertices, smooth normals, UVs, CCW.
+- `brdf.glsl` (GGX, Smith, Schlick); `lit.frag` uses it for the sun. Ambient stays the sky-based approximation
+  (diffuse only) until 5.3. Material (roughness, metallic) in `MeshDraw`, `MeshRenderer` and push constants.
+- Taw shows a **lighting test scene** until levels exist (Step 7): a floor box, two rows of spheres (dielectric and
+  metal) with roughness 0 → 1, and the spinning cube as the marble placeholder.
+- **Done when:** highlights shrink and sharpen as roughness falls, metals take their albedo as specular color;
+  self tests: icosphere geometry (unit radius, outward normals, winding), and the BRDF evaluated on the GPU for a
+  few (n·l, n·v, roughness, metallic) points matches a CPU reference. Validation clean, zero frame-loop allocations.
+- **Result** (HANDBOOK A-037): `brdf.glsl` + `lit.frag`; the sun's highlight is never narrower than its 1.8° disk
+  (GGX alpha ≥ 0.0316), so roughness 0 shows a small round highlight instead of a sub-pixel spark.
+  `procgen::icosphere()` (capped at 6 subdivisions; UV seam and poles handled). Taw's test scene: blue plastic row
+  in front, gold row behind, roughness 0 → 1 left to right; the camera moved higher and further back (camera-space
+  offset (0, 1.1, 6.7), pitch −0.47) so the whole cube sits below the spheres on screen (CodeRabbit, PR #26). Smooth metals look black away from the highlight, as expected
+  until 5.3 (no specular ambient). Self tests: icosphere geometry (winding, unit radius, closed volume, seam), and a
+  sweep of six BRDF cases (rough, highlight peak with and without the sun-lobe clamp, metal, n·v = 0.27, sun behind)
+  through the renderer's recording path matches the CPU reference within 1e-4 relative. Release: 0 heap
+  allocations over 15 325 uncapped frames. GPU at 1280×720 (780M, Debug, uncapped): scene 0.260 ms (was 0.151 with
+  sky + cube; now ~62k triangles), tonemap 0.092 ms. Validation clean.
+
+#### 5.2 Compute pipelines, cubemaps, environment and skybox · ⏳ planned
+- `ComputePipeline` (+ desc) in `pipeline.hpp`; `Image` gains array layers / cube compatibility and per-mip views
+  for storage writes; RAII `Sampler`.
+- `env.comp`: renders the procedural environment (sky gradient + workshop panels, no sun) into the environment
+  cube, then its mip chain (blits). One-shot at renderer creation, GPU time logged.
+- Skybox: `sky.frag` samples the cube instead of computing the gradient, plus the analytic sun disk.
+- **Done when:** the skybox looks like the old sky plus the panels; self test: cube texels match a CPU reference of
+  the environment function per face (checks face orientation), and mips average their parents.
+
+#### 5.3 Image-based lighting · ⏳ planned
+- Compute shaders: irradiance convolution, GGX prefiltered specular (importance sampling with filtered sampling from
+  the environment mips), BRDF LUT. Generated after the environment, same submission; total time logged.
+- `lit.frag`: diffuse irradiance + split-sum specular (with multi-scatter energy compensation if cheap), replacing the
+  sky ambient.
+- **Done when:** smooth spheres mirror the panels and the sky, rough ones show a blurred, dimmer reflection, and
+  metals don't go black in the shade; self tests: BRDF LUT at sample points vs a CPU reference, a white furnace test
+  (uniform environment → irradiance and prefiltered texels equal the environment, LUT scale + bias ≤ 1).
+  Startup IBL generation time logged (Debug and Release).
+
+#### 5.4 Sun shadow map with PCF · ⏳ planned
+- Shadow pass before the scene pass: depth-only pipeline (`shadow.vert`, no fragment shader) drawing the same draw
+  list; light-space matrix in `FrameData`; `shadow` GPU timing.
+- `lit.frag`: PCF lookup on the sun term only (IBL is unshadowed: no ambient occlusion yet).
+- **Done when:** the spheres and the cube cast soft-edged shadows on the floor without acne or visible peter-panning;
+  self test: a depth-only draw of a known quad into the shadow map gives the expected depths and the PCF lookup
+  returns 0, 1 and a partial value at a shadow edge. Shadow pass time logged; validation (including sync) clean.
+
+**Step 5 is done when** the test scene shows correct reflections, soft shadows and smooth highlights, and startup
+IBL generation is timed.
 
 ### Step 6: Procedural meshes and materials · ⏳ planned
-- Generators: **icosphere**, bevelled box, ramp.
+- Generators: bevelled box, ramp (the icosphere comes in Step 5.1).
 - Wood shader: procedural grain, per-plank variation, species colors, varnish.
 - **Glass marble shader**: analytic sphere refraction, interior swirl ribbons, Fresnel reflection/refraction,
   absorption, and refraction of the scene through a copy of the HDR buffer. Seeded appearance.

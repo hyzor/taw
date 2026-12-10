@@ -39,6 +39,8 @@ struct Transform {
 struct MeshRenderer {
     MeshRange mesh;
     glm::vec4 color{1.0f}; // linear RGB albedo, multiplied with the vertex color; alpha unused for now
+    float roughness = 0.5f; // perceptual, 0..1
+    float metallic = 0.0f;  // 0..1
 };
 
 class Scene {

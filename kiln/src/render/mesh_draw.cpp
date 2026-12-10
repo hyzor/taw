@@ -4,6 +4,7 @@
 #include <glm/matrix.hpp>
 
 #include <cmath>
+#include <cstddef>
 #include <format>
 #include <utility>
 
@@ -14,9 +15,12 @@ namespace {
 struct MeshPushConstants {
     glm::mat4 model;
     glm::vec4 color;
+    float roughness;
+    float metallic;
     VkDeviceAddress frame_data;
 };
-static_assert(sizeof(MeshPushConstants) == 88, "MeshPushConstants must match mesh_push.glsl");
+static_assert(sizeof(MeshPushConstants) == 96, "MeshPushConstants must match mesh_push.glsl");
+static_assert(offsetof(MeshPushConstants, frame_data) == 88, "std430 offset of mesh_push.glsl's frame reference");
 
 // Below this |determinant| the model collapses (at least) one axis: nothing visible, and no normal matrix.
 constexpr float kMinDeterminant = 1e-12f;
@@ -78,7 +82,11 @@ void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const
             bound = &pipeline;
         }
         // Both pipelines share the push-constant range and shaders, so their layouts are compatible.
-        const MeshPushConstants push{.model = draw.model, .color = draw.color, .frame_data = frame_data};
+        const MeshPushConstants push{.model = draw.model,
+                                     .color = draw.color,
+                                     .roughness = draw.roughness,
+                                     .metallic = draw.metallic,
+                                     .frame_data = frame_data};
         vkCmdPushConstants(cmd, pipeline.layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                            sizeof(push), &push);
         vkCmdDrawIndexed(cmd, draw.mesh.index_count, 1, draw.mesh.first_index, draw.mesh.vertex_offset, 0);

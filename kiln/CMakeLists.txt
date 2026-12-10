@@ -11,6 +11,7 @@ add_library(kiln STATIC
     src/platform/platform.cpp
     src/platform/window.cpp
     src/procgen/box.cpp
+    src/procgen/icosphere.cpp
     src/render/camera.cpp
     src/render/gpu_context.cpp
     src/render/gpu_memory.cpp

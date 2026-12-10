@@ -2,12 +2,15 @@
 
 #include <kiln/core/log.hpp>
 #include <kiln/procgen/box.hpp>
+#include <kiln/procgen/icosphere.hpp>
 #include <kiln/render/scene_draws.hpp>
 #include <kiln/render/upload.hpp>
 
 #include <glm/gtc/color_space.hpp>
 
+#include <array>
 #include <chrono>
+#include <cstdint>
 #include <memory_resource>
 #include <vector>
 
@@ -16,9 +19,12 @@ namespace {
 
 // Placeholder movement until physics exists (Step 8): metres per second while a key is held.
 constexpr float kTestMoveSpeed = 2.0f;
-// Placeholder camera until there is a level: fixed orientation, following the marble from behind and above.
-constexpr float kCameraPitch = -0.12f;               // radians: slightly down, so the horizon sits above the centre
-constexpr glm::vec3 kCameraOffset{0.0f, 1.0f, 4.0f}; // from the marble, in world space (the camera looks along -Z)
+// Placeholder camera until there is a level: fixed orientation, following the marble from behind and above, high
+// enough that the marble sits below the test spheres on screen instead of in front of them.
+// The offset is in camera space (rotated by the camera's orientation): the marble sits 9° below the view centre,
+// leaving the spinning cube's full extent inside the 60° view. In world space the camera is ~4 m up, ~5.5 m behind.
+constexpr float kCameraPitch = -0.47f;               // radians, looking down
+constexpr glm::vec3 kCameraOffset{0.0f, 1.1f, 6.7f}; // from the marble, in camera space (the camera looks along -Z)
 // Fixed in the world: high, behind the camera and to its right, so the faces turning towards the camera are lit.
 // Color = irradiance on a surface facing the sun.
 constexpr kiln::SunLight kSun{.direction = {0.5f, 0.6f, 0.6f}, .color = glm::vec3{1.0f, 0.9f, 0.75f} * 3.0f};
@@ -26,6 +32,27 @@ constexpr kiln::SunLight kSun{.direction = {0.5f, 0.6f, 0.6f}, .color = glm::vec
 constexpr float kCubeSpinRate = 1.2f; // radians per second
 constexpr glm::vec3 kCubeSpinAxis{0.3f, 1.0f, 0.2f}; // normalized where used
 constexpr glm::vec3 kCubeColorSrgb{0.85f, 0.35f, 0.20f};
+
+// Lighting test scene until levels exist (Step 7): a floor and two rows of spheres, dielectric in front and metal
+// behind, roughness rising from 0 (left) to 1 (right).
+constexpr std::uint32_t kSphereSubdivisions = 4; // 5120 triangles: smooth silhouettes at this distance
+constexpr int kSpheresPerRow = 6;
+constexpr float kSphereRadius = 0.6f;
+constexpr float kSphereSpacing = 1.5f; // between centres in a row
+constexpr float kFloorTop = -0.9f; // below the spinning cube's reach (half diagonal 0.87)
+constexpr glm::vec3 kFloorHalfExtents{6.0f, 0.1f, 6.5f}; // z from -9 to 4: past the view's bottom edge
+constexpr glm::vec3 kFloorCentre{0.0f, kFloorTop - kFloorHalfExtents.y, -2.5f};
+constexpr glm::vec3 kFloorColorSrgb{0.55f, 0.52f, 0.48f};
+constexpr float kFloorRoughness = 0.8f;
+struct SphereRow {
+    float z;
+    glm::vec3 albedo; // linear
+    float metallic;
+};
+constexpr std::array kSphereRows{
+    SphereRow{.z = -5.0f, .albedo = {0.02f, 0.10f, 0.50f}, .metallic = 0.0f}, // blue plastic (sRGB ~0.15, 0.35, 0.75)
+    SphereRow{.z = -7.4f, .albedo = {1.00f, 0.71f, 0.29f}, .metallic = 1.0f}, // gold (linear F0)
+};
 
 } // namespace
 
@@ -48,18 +75,48 @@ std::expected<void, std::string> TawGame::load()
     if (!cube) {
         return std::unexpected("cube mesh: " + cube.error());
     }
+    auto sphere = renderer_.meshes().add(upload, kiln::procgen::icosphere(kSphereSubdivisions));
+    if (!sphere) {
+        return std::unexpected("sphere mesh: " + sphere.error());
+    }
+    auto floor = renderer_.meshes().add(upload, kiln::procgen::box(kFloorHalfExtents));
+    if (!floor) {
+        return std::unexpected("floor mesh: " + floor.error());
+    }
     auto uploaded = upload.submit();
     if (!uploaded) {
         return std::unexpected("mesh upload: " + uploaded.error());
     }
-    cube_mesh_ = *cube;
+    kiln::log::info("Meshes: cube, sphere ({} vertices, {} triangles), floor; {} bytes uploaded in {:.2f} ms",
+                    sphere->vertex_count, sphere->index_count / 3, uploaded->bytes,
+                    std::chrono::duration<double, std::milli>{uploaded->duration}.count());
+
     scene_.set_mesh_renderer(marble_, kiln::MeshRenderer{
-                                          .mesh = cube_mesh_,
+                                          .mesh = *cube,
                                           .color = glm::vec4{glm::convertSRGBToLinear(kCubeColorSrgb), 1.0f},
+                                          .roughness = 0.5f,
                                       });
-    kiln::log::info("Mesh 'cube': {} vertices at offset {}, {} indices from {} ({} bytes uploaded in {:.2f} ms)",
-                    cube_mesh_.vertex_count, cube_mesh_.vertex_offset, cube_mesh_.index_count, cube_mesh_.first_index,
-                    uploaded->bytes, std::chrono::duration<double, std::milli>{uploaded->duration}.count());
+    const kiln::Entity floor_entity = scene_.create(kiln::Transform{.position = kFloorCentre});
+    scene_.set_mesh_renderer(floor_entity, kiln::MeshRenderer{
+                                               .mesh = *floor,
+                                               .color = glm::vec4{glm::convertSRGBToLinear(kFloorColorSrgb), 1.0f},
+                                               .roughness = kFloorRoughness,
+                                           });
+    for (const SphereRow& row : kSphereRows) {
+        for (int i = 0; i < kSpheresPerRow; ++i) {
+            const float x = (static_cast<float>(i) - (static_cast<float>(kSpheresPerRow - 1) * 0.5f)) * kSphereSpacing;
+            const kiln::Entity entity = scene_.create(kiln::Transform{
+                .position = {x, kFloorTop + kSphereRadius, row.z},
+                .scale = glm::vec3{kSphereRadius},
+            });
+            scene_.set_mesh_renderer(entity, kiln::MeshRenderer{
+                                                 .mesh = *sphere,
+                                                 .color = glm::vec4{row.albedo, 1.0f},
+                                                 .roughness = static_cast<float>(i) / static_cast<float>(kSpheresPerRow - 1),
+                                                 .metallic = row.metallic,
+                                             });
+        }
+    }
     return {};
 }
 

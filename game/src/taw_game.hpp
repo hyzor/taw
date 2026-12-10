@@ -29,7 +29,7 @@ class TawGame {
 public:
     explicit TawGame(kiln::Renderer& renderer);
 
-    // Generates and uploads the game's meshes. Call once before the loop starts.
+    // Generates and uploads the game's meshes and builds the lighting test scene. Call once before the loop starts.
     [[nodiscard]] std::expected<void, std::string> load();
 
     void tick(const kiln::TickContext& ctx);
@@ -40,7 +40,6 @@ private:
     kiln::ActionMap<Action> actions_;
     kiln::Scene scene_;
     kiln::Entity marble_;
-    kiln::MeshRange cube_mesh_; // placeholder geometry, drawn from Step 4.7
     glm::vec3 spawn_position_{0.0f};
     double time_ = 0.0; // seconds of rendered time, for shaders
 };
