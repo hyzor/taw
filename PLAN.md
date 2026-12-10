@@ -211,8 +211,15 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
 - Per-frame scratch allocator: `std::pmr::monotonic_buffer_resource` over a preallocated buffer, reset each frame,
   with a counting upstream that warns when the buffer overflows (HANDBOOK A-013). First consumer: the frame's
   draw list.
+- **Heap allocation tracking** for the whole frame loop, not just the arena: Kiln replaces the global
+  `operator new`/`operator delete` with counting versions (compiled into the executable like `sanitizer_support.cpp`).
+  Frame stats report heap allocations per frame and warn when a steady-state frame allocates. Enabled in profile
+  builds and in debug builds without sanitizers (ASan provides its own `operator new`); a `KILN_TRACK_ALLOCATIONS`
+  CMake option controls it. Covers all C++ allocations (containers, strings, `std::function`, ...); allocations made
+  by C libraries and drivers through `malloc` are out of scope.
 - **Done when:** the camera matrices reach the GPU (verified by a fullscreen gradient that depends on the view
-  direction); zero allocations in the steady-state frame (checked with the overflow counter); validation clean.
+  direction); the allocation tracker reports **zero heap allocations per steady-state frame** (after warm-up);
+  validation clean.
 
 #### 4.6 Meshes · ⏳ planned
 - Vertex format: position, normal, UV, packed color (interleaved, 36 bytes or less).
@@ -227,7 +234,7 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
 - `MeshRenderer` component in `kiln::Scene` (mesh range + material color); the cube entity rotates in `tick()`
   and is drawn interpolated in `render()`.
 - **Done when:** a lit cube spins smoothly at any frame rate, depth is correct, per-pass GPU timings are logged,
-  zero validation errors, zero steady-state allocations. Step 4 is then done.
+  zero validation errors, zero heap allocations per steady-state frame (allocation tracker). Step 4 is then done.
 
 ### Step 5: Lighting core · ⏳ planned
 - PBR (GGX) shading for opaque surfaces; directional sun.
