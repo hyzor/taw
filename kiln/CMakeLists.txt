@@ -8,8 +8,11 @@ add_library(kiln STATIC
     src/platform/platform.cpp
     src/platform/window.cpp
     src/render/gpu_context.cpp
+    src/render/gpu_memory.cpp
     src/render/renderer.cpp
+    src/render/self_test.cpp
     src/render/swapchain.cpp
+    src/render/vma.cpp
     src/render/vulkan.cpp
     src/scene/scene.cpp)
 add_library(kiln::kiln ALIAS kiln)

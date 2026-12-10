@@ -8,6 +8,7 @@
 #include <kiln/platform/window.hpp>
 #include <kiln/render/gpu_context.hpp>
 #include <kiln/render/renderer.hpp>
+#include <kiln/render/self_test.hpp>
 
 #include <charconv>
 #include <chrono>
@@ -22,6 +23,7 @@ struct Options {
     std::optional<std::chrono::duration<double>> run_for; // quit automatically; for agents and CI
     std::optional<std::uint32_t> max_fps;                 // override the frame cap; 0 = uncapped
     kiln::PresentMode present_mode = kiln::PresentMode::Mailbox;
+    bool self_test = false; // run GPU self tests and exit
 };
 
 template <class T>
@@ -38,7 +40,8 @@ std::optional<T> parse_number(std::string_view text)
 std::optional<Options> parse_options(std::span<char*> args)
 {
     constexpr std::string_view kUsage =
-        "Usage: taw [--run-for <seconds>] [--max-fps <n, 0 = uncapped>] [--present-mode mailbox|fifo|immediate]";
+        "Usage: taw [--run-for <seconds>] [--max-fps <n, 0 = uncapped>] [--present-mode mailbox|fifo|immediate] "
+        "[--self-test]";
     Options options;
     for (std::size_t i = 1; i < args.size(); ++i) {
         const std::string_view arg = args[i];
@@ -56,6 +59,8 @@ std::optional<Options> parse_options(std::span<char*> args)
                 kiln::log::error("Invalid --max-fps value. {}", kUsage);
                 return std::nullopt;
             }
+        } else if (arg == "--self-test") {
+            options.self_test = true;
         } else if (arg == "--present-mode" && has_value) {
             const std::string_view mode = args[++i];
             if (mode == "mailbox") {
@@ -105,11 +110,17 @@ int main(int argc, char** argv)
         kiln::log::error("{}", gpu.error());
         return 1;
     }
+    if (options->self_test) {
+        return kiln::run_render_self_test(**gpu) ? 0 : 1;
+    }
+
     auto renderer = kiln::Renderer::create(**gpu, *window, {.present_mode = options->present_mode});
     if (!renderer) {
         kiln::log::error("{}", renderer.error());
         return 1;
     }
+
+    (*gpu)->log_memory_usage();
 
     // Mailbox and immediate presentation don't throttle rendering, so cap it at the display refresh rate by
     // default (--max-fps 0 to measure uncapped). Ticks keep their own 240 Hz schedule either way.

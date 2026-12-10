@@ -41,6 +41,7 @@ public:
     [[nodiscard]] VkSurfaceKHR surface() const noexcept { return surface_; }
     [[nodiscard]] VkPhysicalDevice physical_device() const noexcept { return physical_device_; }
     [[nodiscard]] VkDevice device() const noexcept { return device_; }
+    [[nodiscard]] VmaAllocator allocator() const noexcept { return allocator_; }
 
     [[nodiscard]] VkQueue graphics_queue() const noexcept { return graphics_queue_; }
     [[nodiscard]] std::uint32_t graphics_family() const noexcept { return graphics_family_; }
@@ -51,6 +52,12 @@ public:
     [[nodiscard]] float timestamp_period() const noexcept { return timestamp_period_; }
     [[nodiscard]] std::uint32_t timestamp_valid_bits() const noexcept { return timestamp_valid_bits_; }
 
+    // Names a Vulkan object for validation messages and tools like RenderDoc. No-op without debug utils.
+    void set_debug_name(VkObjectType type, std::uint64_t handle, std::string_view name) const;
+
+    // Logs GPU memory usage and budget per memory heap, plus the number of live allocations.
+    void log_memory_usage() const;
+
 private:
     GpuContext() = default;
 
@@ -59,6 +66,8 @@ private:
     VkSurfaceKHR surface_ = VK_NULL_HANDLE;
     VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
     VkDevice device_ = VK_NULL_HANDLE;
+    VmaAllocator allocator_ = nullptr;
+    bool debug_utils_ = false;
     VkQueue graphics_queue_ = VK_NULL_HANDLE;
     VkQueue present_queue_ = VK_NULL_HANDLE;
     std::uint32_t graphics_family_ = 0;

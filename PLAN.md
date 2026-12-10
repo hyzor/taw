@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 4.1: GPU memory with VMA.
+**Current step:** Step 4.2: Upload path.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -174,10 +174,11 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
 - **Pipeline cache** saved to the user's preference directory (`SDL_GetPrefPath`); drivers validate cache headers,
   so a stale or foreign cache is simply ignored.
 
-#### 4.1 GPU memory with VMA · ⏳ planned
+#### 4.1 GPU memory with VMA · ✅ done (2026-12-10)
 - Create the `VmaAllocator` in `GpuContext` (Vulkan 1.3, volk function pointers, BDA flag).
 - RAII `Buffer` (handle, allocation, size, optional persistent mapping, device address) and `Image`
   (handle, allocation, view, format, extent) types with creation helpers in `kiln/render/`.
+- `taw --self-test` mode runs these checks on the GPU and exits 0/1 (HANDBOOK A-019).
 - **Done when:** test buffers (device-local, host-visible mapped) and a test image are created and destroyed;
   VMA statistics are logged at startup; validation clean; VMA reports no leaked allocations at shutdown.
 

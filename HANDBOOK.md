@@ -174,6 +174,21 @@ GPU timings are consumed with `take_gpu_time()` so each measurement is counted o
 **Why:** CodeRabbit review on PR #3: continuing after a failed submit would present an unsignalled semaphore and
 deadlock the frame slot; a UNORM fallback would display colors too dark.
 
+### A-019 · 2026-12-10 · GPU memory: VMA through volk, intent-based buffers, self-test mode
+**Decision:**
+- One `VmaAllocator` in `GpuContext`, created with `VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT` and function
+  pointers imported from volk (`vmaImportVulkanFunctionsFromVolk`). The VMA implementation is compiled in one file
+  (`kiln/src/render/vma.cpp`); public headers only forward-declare VMA handles.
+- `kiln::Buffer` / `kiln::Image`: move-only RAII. Callers choose a memory *intent*
+  (`GpuOnly`, `Upload`, `Dynamic`, `Readback`) and VMA picks the memory type; mapped intents are persistently
+  mapped. Buffers with `SHADER_DEVICE_ADDRESS` usage expose `device_address()`. Render-target images get dedicated
+  memory. Images are 2D with a default view for now (cube maps come with Step 5).
+- Debug names (`VK_EXT_debug_utils` + VMA allocation names) when validation is on.
+- `GpuContext` logs per-heap usage/budget and reports leaked allocations at shutdown.
+- `taw --self-test` runs render self tests on the real GPU and exits 0/1; later sub-steps add checks to it.
+**Why:** VMA is the standard allocator; intents keep call sites simple and portable across discrete, integrated
+and ReBAR systems. A self-test mode gives agents a quick, scriptable verification on real hardware.
+
 ---
 
 ## Findings
@@ -239,3 +254,8 @@ Disabled (`-Wno-missing-field-initializers`, `-Wno-missing-designated-field-init
   frame at 60 fps (mostly validation layers); 240 ticks/s held.
 - Uncapped immediate: ~3400 fps in Debug. Zero validation errors or warnings in mailbox, FIFO and immediate.
 - Note: in zsh, `$args` isn't word-split; use `${=args}` when scripting runs with options in a variable.
+
+### F-010 · 2026-12-10 · Memory heaps on the Radeon 780M (UMA)
+RADV reports two heaps: heap 0 host (~2.4 GiB budget) and heap 1 device-local (~4.7 GiB budget, carved from system
+RAM). `Dynamic` buffers (host-visible, prefer device-local) land in the device-local heap, as intended for
+per-frame data on UMA/ReBAR systems.
