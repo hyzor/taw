@@ -131,6 +131,15 @@ Mesh and rigid-body components are added in the steps that introduce them.
 (`.coderabbit.yaml`) was generated and validated with the `coderabbit config` CLI (v0.9.9).
 **Why:** A second, automated reviewer for a largely LLM-written codebase with performance goals.
 
+### A-015 · 2026-12-10 · Game loop pacing revised (supersedes the pacing part of A-012)
+**Decision:** Ticks keep their own schedule independent of the frame cap: each loop iteration runs due ticks,
+renders only when a frame is due, then sleeps until the next tick *or* frame deadline, whichever is first.
+`ActionMap::axis()` uses `active()` (held, or pressed this tick), so a tap that starts and ends between two ticks
+still moves for one tick. Profile builds default to debug-level logging so frame stats are visible.
+**Why:** CodeRabbit review on PR #2: with the old pacing, a low frame cap slowed the simulation
+(`--max-fps 1` gave 24 ticks/s) and bunched input sampling before each frame; short taps were lost.
+Verified: `--max-fps 1` now holds 240 ticks/s at 2 fps.
+
 ---
 
 ## Findings

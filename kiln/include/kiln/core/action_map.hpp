@@ -57,10 +57,17 @@ public:
         return !held(keyboard, action) && any_key(action, [&](Key key) { return keyboard.released(key); });
     }
 
-    // -1, 0 or +1 from a pair of opposing actions; both held cancel out.
+    // True while held, and also on the tick a key was pressed. A tap that starts and ends between two ticks
+    // is no longer held when the tick runs, but still counts as active for that one tick.
+    [[nodiscard]] bool active(const Keyboard& keyboard, Action action) const noexcept
+    {
+        return held(keyboard, action) || pressed(keyboard, action);
+    }
+
+    // -1, 0 or +1 from a pair of opposing actions (see active()); both active cancel out.
     [[nodiscard]] float axis(const Keyboard& keyboard, Action negative, Action positive) const noexcept
     {
-        return (held(keyboard, positive) ? 1.0f : 0.0f) - (held(keyboard, negative) ? 1.0f : 0.0f);
+        return (active(keyboard, positive) ? 1.0f : 0.0f) - (active(keyboard, negative) ? 1.0f : 0.0f);
     }
 
 private:

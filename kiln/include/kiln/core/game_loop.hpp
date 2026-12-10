@@ -2,9 +2,9 @@
 
 // The main loop: fixed-rate simulation ticks, variable-rate rendering.
 //
-// Each frame, the elapsed real time is added to an accumulator and consumed in fixed ticks.
-// OS events are pumped right before every tick, so input reaches the simulation as early as possible
-// and every key press is seen by exactly one tick. Rendering receives an interpolation factor
+// Elapsed real time is added to an accumulator and consumed in fixed ticks, which keep their own schedule
+// independent of the frame rate. OS events are pumped right before every tick, so input reaches the
+// simulation as early as possible and every key press is seen by exactly one tick. Rendering receives an interpolation factor
 // (alpha) between the previous and current tick so motion is smooth at any frame rate.
 //
 // The game is any type with tick() and render() members (see the Game concept): no virtual calls.
@@ -76,31 +76,46 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
     std::uint64_t tick = 0;
     std::uint64_t frame = 0;
     nanoseconds accumulator{0};
+    nanoseconds busy{0}; // CPU time spent since the last rendered frame, excluding sleeps
 
     const Clock::time_point start = Clock::now();
-    Clock::time_point previous_frame = start;
+    Clock::time_point previous_iteration = start;
+    Clock::time_point previous_render = start;
+    Clock::time_point next_render = start;
 
+    // Each iteration runs the ticks that are due, renders if a frame is due, then sleeps until the next tick
+    // or frame deadline, whichever comes first. Ticks keep their own schedule, so a low frame cap neither
+    // slows the simulation nor delays input; the accumulator clamp only absorbs real stalls.
     while (!control.quit_requested() && !window.close_requested()) {
-        const Clock::time_point frame_start = Clock::now();
-        const nanoseconds frame_interval = frame_start - previous_frame;
-        previous_frame = frame_start;
-
-        accumulator += frame_interval;
+        const Clock::time_point iteration_start = Clock::now();
+        accumulator += iteration_start - previous_iteration;
+        previous_iteration = iteration_start;
         if (accumulator > max_accumulated) {
             stats.record_dropped_time(accumulator - max_accumulated);
             accumulator = max_accumulated;
         }
 
-        std::uint32_t ticks_this_frame = 0;
         while (accumulator >= tick_step && !control.quit_requested()) {
             pump_events(window, keyboard);
             game.tick(TickContext{.keyboard = keyboard, .dt = tick_seconds, .tick = tick, .control = control});
             accumulator -= tick_step;
             ++tick;
-            ++ticks_this_frame;
+            stats.record_ticks(1);
         }
 
-        if (!window.minimized()) {
+        const bool capped = frame_period.count() > 0;
+        const bool render = !window.minimized() && (!capped || iteration_start >= next_render);
+        nanoseconds frame_interval{0};
+        if (render) {
+            frame_interval = iteration_start - previous_render;
+            previous_render = iteration_start;
+            if (capped) {
+                next_render += frame_period;
+                if (next_render <= iteration_start) { // fell behind: don't render a burst to catch up
+                    next_render = iteration_start + frame_period;
+                }
+            }
+
             const float alpha = static_cast<float>(static_cast<double>(accumulator.count()) /
                                                    static_cast<double>(tick_step.count()));
             game.render(FrameContext{.alpha = std::clamp(alpha, 0.0f, 1.0f),
@@ -111,20 +126,26 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
         }
 
         const Clock::time_point work_end = Clock::now();
-        stats.record_ticks(ticks_this_frame);
-        stats.record_frame(frame_interval, work_end - frame_start);
+        busy += work_end - iteration_start;
+        if (render) {
+            stats.record_frame(frame_interval, busy);
+            busy = nanoseconds{0};
+        }
         stats.log_if_due(work_end);
 
         if (config.run_for && work_end - start >= *config.run_for) {
             break;
         }
 
-        // Pacing: while minimized, wake for the next tick only; otherwise honour the frame cap, if any.
-        if (window.minimized()) {
-            std::this_thread::sleep_until(frame_start + (tick_step - accumulator));
-        } else if (frame_period.count() > 0) {
-            std::this_thread::sleep_until(frame_start + frame_period);
+        // Uncapped and visible: go straight to the next frame. Otherwise sleep until the next deadline.
+        if (!window.minimized() && !capped) {
+            continue;
         }
+        Clock::time_point wake = iteration_start + (tick_step - accumulator);
+        if (!window.minimized()) {
+            wake = std::min(wake, next_render);
+        }
+        std::this_thread::sleep_until(wake);
     }
 }
 

@@ -36,7 +36,9 @@ public:
     explicit Scene(std::size_t capacity = 1024);
 
     // Creates an entity whose previous and current transform are both `transform`.
-    [[nodiscard]] Entity create(const Transform& transform = {});
+    // Taken by value: callers may pass a transform stored in this scene (cloning), which growing
+    // the arrays would otherwise invalidate.
+    [[nodiscard]] Entity create(Transform transform = {});
 
     [[nodiscard]] std::size_t size() const noexcept { return current_.size(); }
 

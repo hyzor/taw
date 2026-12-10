@@ -27,7 +27,8 @@ target_link_libraries(kiln PUBLIC
 
 target_compile_definitions(kiln PUBLIC
     GLM_FORCE_DEPTH_ZERO_TO_ONE
-    GLM_FORCE_RADIANS)
+    GLM_FORCE_RADIANS
+    $<$<BOOL:${KILN_PROFILE}>:KILN_PROFILE>)
 
 kiln_configure_target(kiln)
 

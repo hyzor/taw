@@ -14,7 +14,7 @@ Scene::Scene(std::size_t capacity)
     previous_.reserve(capacity);
 }
 
-Entity Scene::create(const Transform& transform)
+Entity Scene::create(Transform transform)
 {
     const Entity entity{static_cast<std::uint32_t>(current_.size())};
     current_.push_back(transform);
