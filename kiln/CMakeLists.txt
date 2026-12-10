@@ -1,4 +1,5 @@
 add_library(kiln STATIC
+    src/core/alloc_tracker.cpp
     src/core/assert.cpp
     src/core/build_info.cpp
     src/core/file.cpp
@@ -8,6 +9,7 @@ add_library(kiln STATIC
     src/platform/keyboard.cpp
     src/platform/platform.cpp
     src/platform/window.cpp
+    src/render/camera.cpp
     src/render/gpu_context.cpp
     src/render/gpu_memory.cpp
     src/render/pipeline.cpp
@@ -42,14 +44,18 @@ target_compile_definitions(kiln PUBLIC
     GLM_FORCE_DEPTH_ZERO_TO_ONE
     GLM_FORCE_RADIANS
     VK_NO_PROTOTYPES
-    $<$<BOOL:${KILN_PROFILE}>:KILN_PROFILE>)
+    $<$<BOOL:${KILN_PROFILE}>:KILN_PROFILE>
+    $<$<AND:$<BOOL:${KILN_TRACK_ALLOCATIONS}>,$<NOT:$<AND:$<CONFIG:Debug>,$<BOOL:${KILN_SANITIZE}>>>>:KILN_TRACK_ALLOCATIONS>)
 
 kiln_configure_target(kiln)
 
 # Compiled into each executable that links Kiln (not the static library): it must override a libc symbol,
 # and the linker wouldn't pull an otherwise unreferenced object out of the archive.
-target_sources(kiln INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src/core/sanitizer_support.cpp)
+target_sources(kiln INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/sanitizer_support.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/new_delete.cpp)
 
 kiln_add_shaders(kiln SOURCES
     shaders/fullscreen.vert
+    shaders/sky.frag
     shaders/tonemap.frag)

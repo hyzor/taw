@@ -151,6 +151,15 @@ std::expected<void, std::string> Renderer::create_frame_slots()
             return std::unexpected(vk_error("vkCreateSemaphore", r));
         }
 
+        auto frame_data = Buffer::create(gpu_, {.size = sizeof(FrameData),
+                                                .usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                                .memory = MemoryUsage::Dynamic,
+                                                .debug_name = "frame data"});
+        if (!frame_data) {
+            return std::unexpected(std::move(frame_data.error()));
+        }
+        slot.frame_data = std::move(*frame_data);
+
         if (timestamp_mask_ != 0) {
             const VkQueryPoolCreateInfo query_info{
                 .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
@@ -205,6 +214,33 @@ std::expected<void, std::string> Renderer::create_pipelines()
     }
     tonemap_ = std::move(*tonemap);
     tonemap_format_ = format;
+    return create_sky_pipeline(*vertex);
+}
+
+std::expected<void, std::string> Renderer::create_sky_pipeline(const ShaderModule& vertex)
+{
+    if (sky_) {
+        return {}; // renders into the HDR target, whose format never changes
+    }
+    auto fragment = ShaderModule::load(gpu_, "sky.frag");
+    if (!fragment) {
+        return std::unexpected(std::move(fragment.error()));
+    }
+    // Background: drawn first, covers every pixel and leaves depth at the cleared far value.
+    auto sky = GraphicsPipeline::create(gpu_, pipeline_cache_,
+                                        {.vertex = vertex.handle(),
+                                         .fragment = fragment->handle(),
+                                         .cull_mode = VK_CULL_MODE_NONE,
+                                         .depth_format = kDepthFormat,
+                                         .depth_test = false,
+                                         .depth_write = false,
+                                         .color_formats = std::span{&kHdrFormat, 1},
+                                         .push_constant_size = sizeof(VkDeviceAddress), // frame data
+                                         .debug_name = "sky"});
+    if (!sky) {
+        return std::unexpected(std::move(sky.error()));
+    }
+    sky_ = std::move(*sky);
     return {};
 }
 
@@ -418,7 +454,11 @@ std::optional<Frame> Renderer::begin_frame()
     });
 
     scene_recorded_ = false;
-    return Frame{.cmd = slot.cmd, .extent = swapchain_.extent(), .image_index = image_index};
+    frame_data_written_ = false;
+    return Frame{.cmd = slot.cmd,
+                 .extent = swapchain_.extent(),
+                 .image_index = image_index,
+                 .frame_data = slot.frame_data.device_address()};
 }
 
 void Renderer::begin_scene(const Frame& frame, const glm::vec4& clear_color) noexcept
@@ -465,6 +505,32 @@ void Renderer::end_scene(const Frame& frame) noexcept
     write_timestamp(frame.cmd, 1);
     in_scene_ = false;
     scene_recorded_ = true;
+}
+
+void Renderer::set_frame_data([[maybe_unused]] const Frame& frame, const FrameData& data) noexcept
+{
+    FrameSlot& slot = slots_[slot_index_];
+    KILN_ASSERT(frame.cmd == slot.cmd, "set_frame_data with a frame that isn't the current one");
+    // begin_frame() waited for this slot's fence, so the GPU no longer reads the buffer; the submit in
+    // end_frame() makes the host write visible to the GPU.
+    if (const VkResult r = slot.frame_data.write(std::as_bytes(std::span{&data, 1})); r != VK_SUCCESS) {
+        fail("frame data write", r);
+        return;
+    }
+    frame_data_written_ = true;
+}
+
+void Renderer::draw_sky(const Frame& frame) noexcept
+{
+    KILN_ASSERT(in_scene_, "draw_sky outside begin_scene/end_scene");
+    KILN_ASSERT(frame_data_written_ || failed_, "draw_sky before set_frame_data");
+    if (!frame_data_written_) {
+        return; // the write failed: the renderer has stopped, and the shader would read stale data
+    }
+    vkCmdBindPipeline(frame.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sky_.handle());
+    vkCmdPushConstants(frame.cmd, sky_.layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                       sizeof(VkDeviceAddress), &frame.frame_data);
+    vkCmdDraw(frame.cmd, 3, 1, 0, 0);
 }
 
 void Renderer::record_tonemap(const Frame& frame) noexcept

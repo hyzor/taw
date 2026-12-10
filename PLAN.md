@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 4.5: Per-frame data, camera, frame allocator (Track X deferred for now).
+**Current step:** Step 4.6: Meshes (Track X deferred for now).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -217,22 +217,26 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
   scene 0.12 ms, tonemap 0.21 ms. Resizes to 800x600 and 1600x900 rebuilt the targets cleanly (forced in a
   temporary test patch); minimize was handled, restore not exercised.
 
-#### 4.5 Per-frame data, camera, frame allocator · ⏳ planned
-- Per-frame persistently mapped uniform buffer per frame in flight; address passed by push constant (BDA).
-  Contents: view/projection matrices, camera position, time, sun direction/color.
-- `Camera`: position/orientation, vertical FOV, reverse-Z infinite projection, aspect from the swapchain.
-- Per-frame scratch allocator: `std::pmr::monotonic_buffer_resource` over a preallocated buffer, reset each frame,
-  with a counting upstream that warns when the buffer overflows (HANDBOOK A-013). First consumer: the frame's
-  draw list.
-- **Heap allocation tracking** for the whole frame loop, not just the arena: Kiln replaces the global
-  `operator new`/`operator delete` with counting versions (compiled into the executable like `sanitizer_support.cpp`).
-  Frame stats report heap allocations per frame and warn when a steady-state frame allocates. Enabled in profile
-  builds and in debug builds without sanitizers (ASan provides its own `operator new`); a `KILN_TRACK_ALLOCATIONS`
-  CMake option controls it. Covers all C++ allocations (containers, strings, `std::function`, ...); allocations made
-  by C libraries and drivers through `malloc` are out of scope.
-- **Done when:** the camera matrices reach the GPU (verified by a fullscreen gradient that depends on the view
-  direction); the allocation tracker reports **zero heap allocations per steady-state frame** (after warm-up);
-  validation clean.
+#### 4.5 Per-frame data, camera, allocation tracking · ✅ done (2026-12-10)
+- Per-frame persistently mapped buffer per frame in flight (`Dynamic` memory), `FrameData`: view, projection,
+  view-projection and its inverse, camera position, sun direction/color, time. Shaders read it through a buffer
+  device address in push constants (`kiln/shaders/frame_data.glsl`, `GL_EXT_buffer_reference`).
+  API: `Renderer::set_frame_data(frame, make_frame_data(camera, aspect, sun, time))`, `Frame::frame_data`.
+- `Camera` (`kiln/render/camera.hpp`): position, orientation, vertical FOV, near plane; reverse-Z infinite
+  projection in Vulkan clip space (Y flipped in the matrix); `yaw_pitch_orientation()`.
+- `Renderer::draw_sky()`: procedural sky (`sky.frag`, gradient by view direction + sun disk), the scene's background.
+  Taw shows it from a slowly turning camera that follows the marble.
+- **Heap allocation tracking:** counting global `operator new`/`delete` (`kiln/src/core/new_delete.cpp`, compiled
+  into the executable), `KILN_TRACK_ALLOCATIONS` option (on; off automatically in Debug with sanitizers). Frame
+  stats report allocations per second and warn on steady-state allocations (after 1 s warm-up); a summary at exit
+  feeds `tools/verify.sh`, which now also runs the Release game and requires zero.
+- The per-frame scratch allocator moved to 4.7, where its first consumer (the draw list) appears (HANDBOOK A-033).
+- **Result:** the frame loop makes **0 tracked C++ heap allocations** (C libraries and drivers calling `malloc`
+  aren't counted; 21 000+ uncapped frames in 5 s, Release; also 0 during
+  warm-up). A resize allocates 16 times per swapchain rebuild, reported as a warning. Self tests: camera
+  conventions on the CPU, and the sky rendered on the GPU for three cameras matches a CPU reference within 1e-3
+  (frame data reaches the shader through its address; the sky follows the view). Scene pass with the sky
+  0.14 ms at 1280×720 on the Radeon 780M (was 0.11 ms with only the clear). Validation clean, including resize.
 
 #### 4.6 Meshes · ⏳ planned
 - Vertex format: position, normal, UV, packed color (interleaved, 36 bytes or less).
@@ -244,6 +248,9 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
 #### 4.7 Spinning lit cube · ⏳ planned
 - Forward pipeline: vertex shader (model matrix in push constants, camera from per-frame data via BDA),
   fragment shader with Lambert + ambient + simple specular in linear HDR; depth test (reverse-Z), back-face culling.
+- Per-frame scratch allocator (moved from 4.5): `std::pmr::monotonic_buffer_resource` over a preallocated buffer,
+  reset each frame, with a counting upstream that warns when the buffer overflows (HANDBOOK A-013). First
+  consumer: the frame's draw list.
 - `MeshRenderer` component in `kiln::Scene` (mesh range + material color); the cube entity rotates in `tick()`
   and is drawn interpolated in `render()`.
 - **Done when:** a lit cube spins smoothly at any frame rate, depth is correct, per-pass GPU timings are logged,

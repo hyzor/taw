@@ -4,6 +4,7 @@
 
 #include <kiln/core/action_map.hpp>
 #include <kiln/core/game_loop.hpp>
+#include <kiln/render/camera.hpp>
 #include <kiln/render/renderer.hpp>
 #include <kiln/scene/scene.hpp>
 
@@ -26,7 +27,7 @@ public:
     explicit TawGame(kiln::Renderer& renderer);
 
     void tick(const kiln::TickContext& ctx);
-    void render(const kiln::FrameContext& ctx);
+    bool render(const kiln::FrameContext& ctx); // false when no frame was drawn
 
 private:
     kiln::Renderer& renderer_;
@@ -34,6 +35,11 @@ private:
     kiln::Scene scene_;
     kiln::Entity marble_;
     glm::vec3 spawn_position_{0.0f};
+    // Placeholder camera until there is geometry (Step 4.7): follows the marble and turns slowly, so the sky
+    // shows that camera data reaches the GPU. Yaw is simulated per tick and interpolated per frame.
+    float camera_yaw_ = 0.0f;
+    float previous_camera_yaw_ = 0.0f;
+    double time_ = 0.0; // seconds of rendered time, for shaders
 };
 
 } // namespace taw

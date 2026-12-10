@@ -4,7 +4,9 @@
 // the HDR scene target, tonemapping and per-pass GPU timing.
 //
 //   if (auto frame = renderer.begin_frame()) {
+//       renderer.set_frame_data(*frame, make_frame_data(camera, aspect, sun, time)); // camera, sun, time
 //       renderer.begin_scene(*frame, hdr_clear_color); // renders into the HDR color + depth targets
+//       renderer.draw_sky(*frame);                     // optional procedural sky (uses the frame data)
 //       ...                                            // record scene draws into frame->cmd
 //       renderer.end_scene(*frame);
 //       renderer.end_frame(*frame);                    // tonemaps HDR → swapchain (AgX), presents
@@ -14,8 +16,11 @@
 // nothing when there is nothing to draw into (minimized window, swapchain being recreated).
 // The HDR (RGBA16F, linear Rec.709) and depth (D32, reverse-Z: cleared to 0) targets match the swapchain size and
 // are recreated with it. Pipelines are created at startup through a pipeline cache saved to disk at shutdown.
+// Per-frame data lives in one small mapped buffer per frame in flight; shaders read it through
+// Frame::frame_data, a buffer device address passed in push constants (kiln/shaders/frame_data.glsl).
 
 #include "kiln/platform/window.hpp"
+#include "kiln/render/camera.hpp"
 #include "kiln/render/gpu_memory.hpp"
 #include "kiln/render/pipeline.hpp"
 #include "kiln/render/swapchain.hpp"
@@ -47,6 +52,7 @@ struct Frame {
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     VkExtent2D extent{};           // of the HDR target and the swapchain image
     std::uint32_t image_index = 0; // swapchain image, written by end_frame()
+    VkDeviceAddress frame_data = 0; // this frame's FrameData (valid in shaders after set_frame_data())
 };
 
 // GPU time of one frame, in seconds: the whole frame and each pass (named by Renderer::kGpuPassNames).
@@ -74,6 +80,10 @@ public:
     // with viewport and scissor set to the full target. Call exactly once per frame, then end_scene().
     void begin_scene(const Frame& frame, const glm::vec4& clear_color) noexcept;
     void end_scene(const Frame& frame) noexcept;
+    // Writes this frame's camera, sun and time data; call once per frame before recording draws that read it.
+    void set_frame_data(const Frame& frame, const FrameData& data) noexcept;
+    // Draws the procedural sky (sky.frag) over the whole target; call right after begin_scene().
+    void draw_sky(const Frame& frame) noexcept;
     // Tonemaps the HDR target into the swapchain image, submits and presents.
     void end_frame(const Frame& frame);
 
@@ -100,12 +110,14 @@ private:
         VkSemaphore image_acquired = VK_NULL_HANDLE;  // signalled when the acquired image is ready
         VkQueryPool timestamps = VK_NULL_HANDLE;      // kTimestampCount queries: frame start, after each pass
         bool timestamps_written = false;
+        Buffer frame_data;                            // FrameData, mapped; written only after in_flight signals
     };
 
     Renderer(GpuContext& gpu, Window& window, Swapchain swapchain) noexcept;
 
     [[nodiscard]] std::expected<void, std::string> create_frame_slots();
     [[nodiscard]] std::expected<void, std::string> create_pipelines();
+    [[nodiscard]] std::expected<void, std::string> create_sky_pipeline(const ShaderModule& vertex);
     [[nodiscard]] std::expected<void, std::string> create_targets();
     void write_timestamp(VkCommandBuffer cmd, std::uint32_t query) noexcept;
     void record_tonemap(const Frame& frame) noexcept;
@@ -121,6 +133,7 @@ private:
     PipelineCache pipeline_cache_;
     DescriptorSetLayout tonemap_inputs_; // binding 0: the HDR image (sampled, read with texelFetch)
     GraphicsPipeline tonemap_;           // created for tonemap_format_
+    GraphicsPipeline sky_;
     VkFormat tonemap_format_ = VK_FORMAT_UNDEFINED;
     // One of each for all frames in flight: frames are serialized on the queue by the barriers in begin_frame().
     Image hdr_;
@@ -128,6 +141,7 @@ private:
     float exposure_ = 1.0f;
     bool in_scene_ = false;
     bool scene_recorded_ = false;
+    bool frame_data_written_ = false;
     std::array<FrameSlot, kFramesInFlight> slots_{};
     // One per swapchain image: presentation may still be reading a semaphore after its frame slot is reused.
     std::vector<VkSemaphore> render_finished_;

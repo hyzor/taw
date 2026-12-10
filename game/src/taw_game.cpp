@@ -2,19 +2,16 @@
 
 #include <kiln/core/log.hpp>
 
-#include <glm/gtc/color_space.hpp>
-
-#include <algorithm>
-#include <cmath>
-
 namespace taw {
 namespace {
 
 // Placeholder movement until physics exists (Step 8): metres per second while a key is held.
 constexpr float kTestMoveSpeed = 2.0f;
-constexpr float kColorRange = 5.0f; // metres from spawn mapped onto the clear color (until there is geometry)
-// Scales the clear color into HDR (red ≈ 1.4 at spawn, up to ≈ 3.6), so the AgX tonemap visibly compresses it.
-constexpr float kClearIntensity = 8.0f;
+constexpr float kCameraTurnRate = 0.2f;     // radians per second
+constexpr float kCameraPitch = -0.12f;      // radians: slightly down, so the horizon sits above the centre
+constexpr glm::vec3 kCameraOffset{0.0f, 1.0f, 4.0f}; // behind and above the marble, before yaw
+// Low in the sky ahead at yaw 0, so the turning camera sweeps across it; bright enough for AgX to compress.
+constexpr kiln::SunLight kSun{.direction = {0.3f, 0.25f, -1.0f}, .color = glm::vec3{1.0f, 0.9f, 0.75f} * 40.0f};
 
 } // namespace
 
@@ -33,6 +30,8 @@ TawGame::TawGame(kiln::Renderer& renderer) : renderer_{renderer}
 void TawGame::tick(const kiln::TickContext& ctx)
 {
     scene_.begin_tick();
+    previous_camera_yaw_ = camera_yaw_;
+    camera_yaw_ += kCameraTurnRate * static_cast<float>(ctx.dt);
 
     if (actions_.pressed(ctx.keyboard, Action::Quit)) {
         ctx.control.request_quit();
@@ -56,11 +55,11 @@ void TawGame::tick(const kiln::TickContext& ctx)
     }
 }
 
-void TawGame::render(const kiln::FrameContext& ctx)
+bool TawGame::render(const kiln::FrameContext& ctx)
 {
     if (renderer_.failed()) {
         ctx.control.request_quit();
-        return;
+        return false;
     }
     if (const auto gpu = renderer_.take_gpu_times()) {
         ctx.stats.set_gpu_pass_names(kiln::Renderer::kGpuPassNames); // two string_views: cheap per frame
@@ -68,19 +67,24 @@ void TawGame::render(const kiln::FrameContext& ctx)
         ctx.stats.record_gpu_pass_times(gpu->passes);
     }
 
+    time_ += ctx.frame_dt; // before begin_frame(): a skipped frame's time still counts
     auto frame = renderer_.begin_frame();
     if (!frame) {
-        return;
+        return false;
     }
 
-    // Until there is geometry, the interpolated test position shifts the clear color, which makes smooth,
-    // frame-rate independent motion visible. The hue is authored in sRGB and converted to linear HDR.
-    const glm::vec3 position = scene_.interpolated(marble_, ctx.alpha).position - spawn_position_;
-    const auto shade = [](float v) { return std::clamp(v / kColorRange, -1.0f, 1.0f) * 0.25f; };
-    const glm::vec3 srgb{0.45f + shade(position.x), 0.30f, 0.18f + shade(-position.z)};
-    renderer_.begin_scene(*frame, glm::vec4{glm::convertSRGBToLinear(srgb) * kClearIntensity, 1.0f});
+    const float yaw = previous_camera_yaw_ + (camera_yaw_ - previous_camera_yaw_) * ctx.alpha;
+    const glm::quat orientation = kiln::yaw_pitch_orientation(yaw, kCameraPitch);
+    const glm::vec3 marble = scene_.interpolated(marble_, ctx.alpha).position;
+    const kiln::Camera camera{.position = marble + orientation * kCameraOffset, .orientation = orientation};
+    const float aspect = static_cast<float>(frame->extent.width) / static_cast<float>(frame->extent.height);
+    renderer_.set_frame_data(*frame, kiln::make_frame_data(camera, aspect, kSun, static_cast<float>(time_)));
+
+    renderer_.begin_scene(*frame, glm::vec4{0.0f, 0.0f, 0.0f, 1.0f}); // fully covered by the sky
+    renderer_.draw_sky(*frame);
     renderer_.end_scene(*frame);
     renderer_.end_frame(*frame);
+    return !renderer_.failed(); // a failed submit drew nothing
 }
 
 } // namespace taw

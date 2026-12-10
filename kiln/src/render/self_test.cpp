@@ -1,7 +1,9 @@
 #include "kiln/render/self_test.hpp"
 
+#include "kiln/core/alloc_tracker.hpp"
 #include "kiln/core/file.hpp"
 #include "kiln/core/log.hpp"
+#include "kiln/render/camera.hpp"
 #include "kiln/render/gpu_context.hpp"
 #include "kiln/render/gpu_memory.hpp"
 #include "kiln/render/pipeline.hpp"
@@ -9,6 +11,7 @@
 
 #include <glm/common.hpp>
 #include <glm/exponential.hpp>
+#include <glm/geometric.hpp>
 #include <glm/gtc/packing.hpp>
 #include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
@@ -18,9 +21,12 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <limits>
+#include <memory>
 #include <random>
 #include <span>
 #include <string>
@@ -346,13 +352,14 @@ int to_srgb8(float linear)
     return static_cast<int>(std::lround(encoded * 255.0f));
 }
 
-// Records one tonemap draw from `input` (SHADER_READ_ONLY) into `output` (any prior contents discarded), then copies
-// `output` into `dst` for readback. Mirrors Renderer::record_tonemap with an offscreen target.
-void record_tonemap_test(VkCommandBuffer cmd, VkBuffer dst, const GraphicsPipeline& pipeline, const Image& input,
-                         const Image& output, float exposure)
+// Records one fullscreen-triangle draw into `output` (any prior contents discarded), then copies `output` into
+// `dst` for readback. `bind(cmd)` binds the pipeline and its inputs. Mirrors the renderer's fullscreen passes
+// with an offscreen target.
+template <class Bind>
+void record_fullscreen_test(VkCommandBuffer cmd, VkBuffer dst, const Image& output, Bind&& bind)
 {
     const VkExtent2D extent = output.extent();
-    // Layout transitions of the output image only; the input was left in SHADER_READ_ONLY by its upload.
+    // Layout transitions of the output image only; inputs are the caller's.
     const auto barrier = [&](VkImageLayout from, VkImageLayout to, VkPipelineStageFlags2 src_stage,
                              VkAccessFlags2 src_access, VkPipelineStageFlags2 dst_stage, VkAccessFlags2 dst_access) {
         const VkImageMemoryBarrier2 image_barrier{
@@ -377,7 +384,7 @@ void record_tonemap_test(VkCommandBuffer cmd, VkBuffer dst, const GraphicsPipeli
             VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
             VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
 
-    // Dynamic rendering into the 8-bit sRGB target; the fullscreen triangle covers it, so no clear.
+    // Dynamic rendering; the fullscreen triangle covers the target, so no clear.
     const VkRenderingAttachmentInfo attachment{.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
                                                .imageView = output.view(),
                                                .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -395,17 +402,7 @@ void record_tonemap_test(VkCommandBuffer cmd, VkBuffer dst, const GraphicsPipeli
     const VkRect2D scissor{.extent = extent};
     vkCmdSetViewport(cmd, 0, 1, &viewport);
     vkCmdSetScissor(cmd, 0, 1, &scissor);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.handle());
-    const VkDescriptorImageInfo input_info{.imageView = input.view(),
-                                           .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-    const VkWriteDescriptorSet write{.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                                     .dstBinding = 0,
-                                     .descriptorCount = 1,
-                                     .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-                                     .pImageInfo = &input_info};
-    vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 0, 1, &write);
-    vkCmdPushConstants(cmd, pipeline.layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                       sizeof(exposure), &exposure);
+    std::forward<Bind>(bind)(cmd);
     vkCmdDraw(cmd, 3, 1, 0, 0);
     vkCmdEndRendering(cmd);
 
@@ -481,8 +478,22 @@ void test_tonemap(const GpuContext& gpu, Checker& c)
     // Exposure 1 is the baseline; 0.5 must give different, still matching results, proving exposure is applied.
     std::array<int, kInputs.size()> baseline{};
     for (const float exposure : {1.0f, 0.5f}) {
+        // Same bindings as Renderer::record_tonemap; the input was left in SHADER_READ_ONLY by its upload.
+        const auto bind = [&](VkCommandBuffer cmd) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->handle());
+            const VkDescriptorImageInfo input_info{.imageView = input->view(),
+                                                   .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            const VkWriteDescriptorSet write{.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                             .dstBinding = 0,
+                                             .descriptorCount = 1,
+                                             .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                                             .pImageInfo = &input_info};
+            vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->layout(), 0, 1, &write);
+            vkCmdPushConstants(cmd, pipeline->layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                               sizeof(exposure), &exposure);
+        };
         const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
-            record_tonemap_test(cmd, dst, *pipeline, *input, *output, exposure);
+            record_fullscreen_test(cmd, dst, *output, bind);
         };
         const std::vector<std::byte> result = read_back(gpu, c, kInputs.size() * 4, record);
         if (result.size() != kInputs.size() * 4) {
@@ -518,15 +529,169 @@ void test_tonemap(const GpuContext& gpu, Checker& c)
     }
 }
 
+// Projection and view conventions (camera.hpp), on the CPU: reverse-Z depth, Vulkan's +Y-down clip space.
+void test_camera(Checker& c)
+{
+    log::info("Self test: camera");
+    const Camera camera{.position = {1.0f, 2.0f, 3.0f}, .orientation = yaw_pitch_orientation(0.5f, 0.0f)};
+    const glm::mat4 view_projection = projection_matrix(camera, 16.0f / 9.0f) * view_matrix(camera);
+    const glm::vec3 forward = camera.orientation * glm::vec3{0.0f, 0.0f, -1.0f};
+    const glm::vec3 up = camera.orientation * glm::vec3{0.0f, 1.0f, 0.0f};
+    const auto project = [&](glm::vec3 world) {
+        const glm::vec4 clip = view_projection * glm::vec4{world, 1.0f};
+        return glm::vec3{clip} / clip.w;
+    };
+    const glm::vec3 near_point = project(camera.position + forward * camera.near_plane);
+    const glm::vec3 far_point = project(camera.position + forward * 1.0e4f);
+    const glm::vec3 above = project(camera.position + forward * 10.0f + up);
+    c.check(std::abs(near_point.z - 1.0f) < 1e-4f && std::abs(near_point.x) < 1e-4f && std::abs(near_point.y) < 1e-4f,
+            "a point on the near plane straight ahead projects to the centre at depth 1");
+    c.check(far_point.z > 0.0f && far_point.z < 1e-4f, "a distant point projects to depth near 0 (reverse-Z)");
+    c.check(above.y < 0.0f && std::abs(above.x) < 1e-4f, "a point above the view axis is on the top half (+Y down)");
+}
+
+// CPU copy of sky.frag for one pixel, using the same unprojection as the shader.
+glm::vec3 sky_reference(const FrameData& frame, glm::vec2 ndc)
+{
+    constexpr glm::vec3 kZenith{0.10f, 0.25f, 0.80f};
+    constexpr glm::vec3 kHorizon{0.70f, 0.80f, 1.00f};
+    constexpr glm::vec3 kGround{0.12f, 0.10f, 0.09f};
+    constexpr float kSunCosRadius = 0.9995f;
+    const glm::vec4 near_point = frame.inverse_view_projection * glm::vec4{ndc, 1.0f, 1.0f};
+    const glm::vec3 dir = glm::normalize(glm::vec3{near_point} / near_point.w - glm::vec3{frame.camera_position});
+    const float up = dir.y;
+    glm::vec3 sky = up >= 0.0f ? glm::mix(kHorizon, kZenith, std::sqrt(up))
+                               : glm::mix(kHorizon, kGround, std::sqrt(std::min(-up * 4.0f, 1.0f)));
+    const float sun =
+        glm::smoothstep(kSunCosRadius - 0.0002f, kSunCosRadius, glm::dot(dir, glm::vec3{frame.sun_direction}));
+    return sky + sun * glm::vec3{frame.sun_color};
+}
+
+// Renders sky.frag for several cameras and compares every pixel with the CPU reference: checks that the per-frame
+// data reaches the shader through its buffer device address and that the sky follows the view direction.
+void test_sky(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: per-frame data and sky");
+    constexpr VkExtent2D kExtent{.width = 9, .height = 9}; // odd: the centre pixel looks exactly along the view axis
+    constexpr VkFormat kFormat = VK_FORMAT_R32G32B32A32_SFLOAT;
+    constexpr std::size_t kPixels = std::size_t{kExtent.width} * kExtent.height;
+
+    auto vertex = ShaderModule::load(gpu, "fullscreen.vert");
+    auto fragment = ShaderModule::load(gpu, "sky.frag");
+    auto frame_data = Buffer::create(gpu, {.size = sizeof(FrameData),
+                                           .usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                           .memory = MemoryUsage::Dynamic,
+                                           .debug_name = "self-test frame data"});
+    auto output = Image::create(gpu, {.format = kFormat,
+                                      .extent = kExtent,
+                                      .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                                      .debug_name = "self-test sky output"});
+    auto cache = PipelineCache::create(gpu, {});
+    if (!c.expect(vertex, "fullscreen.vert loaded") || !c.expect(fragment, "sky.frag loaded") ||
+        !c.expect(frame_data, "frame data buffer created") || !c.expect(output, "sky output image created") ||
+        !c.expect(cache, "pipeline cache created")) {
+        return;
+    }
+    c.check(frame_data->device_address() != 0, "frame data buffer has a device address");
+    auto pipeline = GraphicsPipeline::create(gpu, *cache,
+                                             {.vertex = vertex->handle(),
+                                              .fragment = fragment->handle(),
+                                              .cull_mode = VK_CULL_MODE_NONE,
+                                              .color_formats = std::span{&kFormat, 1},
+                                              .push_constant_size = sizeof(VkDeviceAddress),
+                                              .debug_name = "self-test sky"});
+    if (!c.expect(pipeline, "sky pipeline created")) {
+        return;
+    }
+
+    struct View {
+        std::string_view name;
+        float yaw;
+        float pitch;
+    };
+    // The sun sits 20° up along +X (yaw -90°): only the last view looks straight at it.
+    const SunLight sun{.direction = {std::cos(0.349f), std::sin(0.349f), 0.0f}, .color = glm::vec3{50.0f}};
+    constexpr std::array kViews{View{.name = "level", .yaw = 0.0f, .pitch = 0.0f},
+                                View{.name = "looking up", .yaw = 0.0f, .pitch = 1.0f},
+                                View{.name = "at the sun", .yaw = -1.5707964f, .pitch = 0.349f}};
+    std::array<glm::vec3, kViews.size()> centres{};
+    for (std::size_t v = 0; v < kViews.size(); ++v) {
+        const Camera camera{.position = {0.0f, 1.0f, 0.0f},
+                            .orientation = yaw_pitch_orientation(kViews[v].yaw, kViews[v].pitch)};
+        const FrameData data = make_frame_data(camera, 1.0f, sun, 0.0f);
+        if (frame_data->write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+            c.check(false, "frame data written");
+            return;
+        }
+        const VkDeviceAddress address = frame_data->device_address();
+        const auto bind = [&](VkCommandBuffer cmd) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->handle());
+            vkCmdPushConstants(cmd, pipeline->layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                               sizeof(address), &address);
+        };
+        const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
+            record_fullscreen_test(cmd, dst, *output, bind);
+        };
+        const std::vector<std::byte> result = read_back(gpu, c, kPixels * sizeof(glm::vec4), record);
+        if (result.size() != kPixels * sizeof(glm::vec4)) {
+            return;
+        }
+        std::array<glm::vec4, kPixels> pixels{};
+        std::memcpy(pixels.data(), result.data(), result.size());
+
+        // Pixel centres, as the rasterizer interpolates the fullscreen triangle's uv. Relative tolerance: the sun
+        // is far brighter than the sky.
+        float worst = 0.0f;
+        for (std::uint32_t y = 0; y < kExtent.height; ++y) {
+            for (std::uint32_t x = 0; x < kExtent.width; ++x) {
+                const glm::vec2 ndc{(static_cast<float>(x) + 0.5f) / static_cast<float>(kExtent.width) * 2.0f - 1.0f,
+                                    (static_cast<float>(y) + 0.5f) / static_cast<float>(kExtent.height) * 2.0f - 1.0f};
+                const glm::vec3 expected = sky_reference(data, ndc);
+                const glm::vec3 actual{pixels[(y * kExtent.width) + x]};
+                const glm::vec3 error = glm::abs(actual - expected) / glm::max(glm::abs(expected), glm::vec3{0.05f});
+                // NaN would compare false in std::max and hide a broken pixel: treat it as an infinite error.
+                const bool finite = std::isfinite(error.r) && std::isfinite(error.g) && std::isfinite(error.b);
+                worst = finite ? std::max({worst, error.r, error.g, error.b}) : std::numeric_limits<float>::infinity();
+            }
+        }
+        centres[v] = glm::vec3{pixels[kPixels / 2]};
+        log::info("         {:10}: centre ({:.3f}, {:.3f}, {:.3f}), worst relative error {:.2e}", kViews[v].name,
+                  centres[v].r, centres[v].g, centres[v].b, worst);
+        c.check(worst < 1e-3f, std::format("sky matches the CPU reference ({})", kViews[v].name));
+    }
+    // Horizon (0.70, 0.80, 1.00) is near white, zenith (0.10, 0.25, 0.80) deep blue: red drops, blue dominates.
+    c.check(centres[1].r < centres[0].r * 0.5f && centres[1].b > centres[1].r * 4.0f,
+            "looking up turns the centre from horizon white to zenith blue");
+    c.check(centres[2].r > 40.0f, "looking at the sun shows the sun disk at the centre");
+}
+
+// The tracker must see allocations, or "zero allocations per frame" would be meaningless.
+void test_heap_tracking(Checker& c)
+{
+    log::info("Self test: heap allocation tracking ({})", heap_tracking_enabled() ? "on" : "off in this build");
+    if (!heap_tracking_enabled()) {
+        return;
+    }
+    const std::uint64_t before = heap_allocation_count();
+    {
+        auto values = std::make_unique<std::vector<int>>(1000); // two allocations: the vector and its storage
+        c.check(values->size() == 1000, "test allocation succeeded");
+    }
+    c.check(heap_allocation_count() - before >= 2, "operator new calls are counted");
+}
+
 } // namespace
 
 bool run_render_self_test(const GpuContext& gpu)
 {
     Checker checker;
+    test_heap_tracking(checker);
     test_gpu_memory(gpu, checker);
     test_upload(gpu, checker);
     test_pipelines(gpu, checker);
     test_tonemap(gpu, checker);
+    test_camera(checker);
+    test_sky(gpu, checker);
     // All test resources are destroyed by now; the allocation count should be back to where it started.
     gpu.log_memory_usage();
 

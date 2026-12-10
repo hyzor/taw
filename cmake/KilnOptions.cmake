@@ -4,6 +4,9 @@ option(KILN_PROFILE "Enable Tracy profiling" OFF)
 option(KILN_SANITIZE "Enable AddressSanitizer + UndefinedBehaviorSanitizer (Debug only)" ON)
 option(KILN_WARNINGS_AS_ERRORS "Treat compiler warnings as errors in Kiln/Taw code" ON)
 option(KILN_NATIVE_ARCH "Optimize for the build machine's CPU (not for distributed builds)" OFF)
+# Counts every C++ heap allocation to catch allocations in the frame loop (HANDBOOK A-032). Not in sanitizer
+# builds: ASan provides its own operator new.
+option(KILN_TRACK_ALLOCATIONS "Count heap allocations (all builds except Debug with sanitizers)" ON)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)

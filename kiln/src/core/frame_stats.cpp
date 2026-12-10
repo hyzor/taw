@@ -1,5 +1,6 @@
 #include "kiln/core/frame_stats.hpp"
 
+#include "kiln/core/alloc_tracker.hpp"
 #include "kiln/core/log.hpp"
 
 #include <algorithm>
@@ -44,6 +45,27 @@ void FrameStats::record_gpu_pass_times(std::span<const double> seconds) noexcept
     }
 }
 
+void FrameStats::record_allocations(std::uint64_t count, bool steady) noexcept
+{
+    allocations_ += count;
+    if (steady) {
+        steady_allocations_ += count;
+        total_steady_allocations_ += count;
+    } else {
+        total_warmup_allocations_ += count;
+    }
+}
+
+void FrameStats::log_summary() const noexcept
+{
+    if (!heap_tracking_enabled()) {
+        log::info("Heap allocations: not tracked in this build");
+        return;
+    }
+    log::info("Heap allocations in the frame loop: {} in steady state over {} frames ({} during warm-up)",
+              total_steady_allocations_, total_steady_frames_, total_warmup_allocations_);
+}
+
 void FrameStats::log_if_due(Clock::time_point now) noexcept
 {
     const std::chrono::duration<double> elapsed = now - window_start_;
@@ -83,11 +105,27 @@ void FrameStats::log_if_due(Clock::time_point now) noexcept
     }
     const std::string_view pass_text{passes.data(), length};
 
+    // Allocations in this interval, or "n/a" when this build doesn't count them (sanitizer builds).
+    std::array<char, 24> allocation_digits{};
+    std::string_view allocation_text = "n/a";
+    if (heap_tracking_enabled()) {
+        const auto [end, ec] = std::to_chars(allocation_digits.data(),
+                                             allocation_digits.data() + allocation_digits.size(), allocations_);
+        if (ec == std::errc{}) {
+            allocation_text = {allocation_digits.data(), end};
+        }
+    }
+
     log::debug("Frame stats: {:.1f} fps | frame avg {:.2f} ms, max {:.2f} ms | work avg {:.3f} ms, max {:.3f} ms | "
-               "gpu avg {:.3f} ms{}, max {:.3f} ms | {:.0f} ticks/s{}",
+               "gpu avg {:.3f} ms{}, max {:.3f} ms | {:.0f} ticks/s | heap allocs {}{}",
                frames_ / seconds, frame_sum_ / frames * 1e3, frame_max_ * 1e3, work_sum_ / frames * 1e3,
                work_max_ * 1e3, gpu_sum_ / gpu_samples * 1e3, pass_text, gpu_max_ * 1e3, ticks_ / seconds,
-               dropped_.count() > 0.0 ? " | simulation fell behind" : "");
+               allocation_text, dropped_.count() > 0.0 ? " | simulation fell behind" : "");
+    if (steady_allocations_ > 0) {
+        // Expected only on rare events (resize recreating the swapchain); anything else is a regression.
+        log::warn("Frame loop: {} heap allocation(s) in steady-state frames in the last {:.1f} s",
+                  steady_allocations_, seconds);
+    }
     if (dropped_.count() > 0.0) {
         log::warn("Simulation dropped {:.1f} ms to catch up", dropped_.count() * 1e3);
     }
@@ -107,6 +145,8 @@ void FrameStats::reset(Clock::time_point now) noexcept
     gpu_sum_ = 0.0;
     gpu_max_ = 0.0;
     pass_samples_ = 0;
+    allocations_ = 0;
+    steady_allocations_ = 0;
     pass_sums_.fill(0.0);
     dropped_ = {};
 }
