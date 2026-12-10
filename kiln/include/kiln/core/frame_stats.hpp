@@ -18,6 +18,7 @@ public:
     void record_frame(std::chrono::duration<double> interval, std::chrono::duration<double> work) noexcept;
     void record_ticks(std::uint32_t ticks) noexcept { ticks_ += ticks; }
     void record_dropped_time(std::chrono::duration<double> dropped) noexcept { dropped_ += dropped; }
+    void record_gpu_time(std::chrono::duration<double> gpu) noexcept;
 
     // Logs and resets the summary if the interval has elapsed.
     void log_if_due(Clock::time_point now) noexcept;
@@ -33,6 +34,9 @@ private:
     double frame_max_ = 0.0;
     double work_sum_ = 0.0;
     double work_max_ = 0.0;
+    std::uint32_t gpu_samples_ = 0;
+    double gpu_sum_ = 0.0;
+    double gpu_max_ = 0.0;
     std::chrono::duration<double> dropped_{};
 };
 

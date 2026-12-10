@@ -20,6 +20,15 @@ FetchContent_Declare(volk
     GIT_SHALLOW    TRUE
     SYSTEM)
 
+# --- vk-bootstrap: instance/device/swapchain setup (tag matches the Vulkan headers) ---------
+set(VK_BOOTSTRAP_TEST OFF CACHE BOOL "" FORCE)
+set(VK_BOOTSTRAP_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(vk_bootstrap
+    GIT_REPOSITORY https://github.com/charles-lunarg/vk-bootstrap.git
+    GIT_TAG        v1.4.363
+    GIT_SHALLOW    TRUE
+    SYSTEM)
+
 # --- Vulkan Memory Allocator ------------------------------------------------------
 FetchContent_Declare(VulkanMemoryAllocator
     GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
@@ -74,7 +83,7 @@ FetchContent_Declare(JoltPhysics
     SOURCE_SUBDIR  Build
     SYSTEM)
 
-set(KILN_DEPENDENCIES VulkanHeaders volk VulkanMemoryAllocator SDL3 glm JoltPhysics)
+set(KILN_DEPENDENCIES VulkanHeaders volk vk_bootstrap VulkanMemoryAllocator SDL3 glm JoltPhysics)
 
 # --- Tracy (profile builds only) ---------------------------------------------------
 if(KILN_PROFILE)

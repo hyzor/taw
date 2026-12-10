@@ -6,6 +6,8 @@
 #include <kiln/platform/keyboard.hpp>
 #include <kiln/platform/platform.hpp>
 #include <kiln/platform/window.hpp>
+#include <kiln/render/gpu_context.hpp>
+#include <kiln/render/renderer.hpp>
 
 #include <charconv>
 #include <chrono>
@@ -19,6 +21,7 @@ namespace {
 struct Options {
     std::optional<std::chrono::duration<double>> run_for; // quit automatically; for agents and CI
     std::optional<std::uint32_t> max_fps;                 // override the frame cap; 0 = uncapped
+    kiln::PresentMode present_mode = kiln::PresentMode::Mailbox;
 };
 
 template <class T>
@@ -34,7 +37,8 @@ std::optional<T> parse_number(std::string_view text)
 
 std::optional<Options> parse_options(std::span<char*> args)
 {
-    constexpr std::string_view kUsage = "Usage: taw [--run-for <seconds>] [--max-fps <n, 0 = uncapped>]";
+    constexpr std::string_view kUsage =
+        "Usage: taw [--run-for <seconds>] [--max-fps <n, 0 = uncapped>] [--present-mode mailbox|fifo|immediate]";
     Options options;
     for (std::size_t i = 1; i < args.size(); ++i) {
         const std::string_view arg = args[i];
@@ -50,6 +54,18 @@ std::optional<Options> parse_options(std::span<char*> args)
             options.max_fps = parse_number<std::uint32_t>(args[++i]);
             if (!options.max_fps) {
                 kiln::log::error("Invalid --max-fps value. {}", kUsage);
+                return std::nullopt;
+            }
+        } else if (arg == "--present-mode" && has_value) {
+            const std::string_view mode = args[++i];
+            if (mode == "mailbox") {
+                options.present_mode = kiln::PresentMode::Mailbox;
+            } else if (mode == "fifo") {
+                options.present_mode = kiln::PresentMode::Fifo;
+            } else if (mode == "immediate") {
+                options.present_mode = kiln::PresentMode::Immediate;
+            } else {
+                kiln::log::error("Invalid --present-mode value. {}", kUsage);
                 return std::nullopt;
             }
         } else {
@@ -84,7 +100,19 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    // Until Vulkan presentation paces frames (Step 3), cap rendering at the display refresh rate.
+    auto gpu = kiln::GpuContext::create(*window, {.app_name = "Taw"});
+    if (!gpu) {
+        kiln::log::error("{}", gpu.error());
+        return 1;
+    }
+    auto renderer = kiln::Renderer::create(**gpu, *window, {.present_mode = options->present_mode});
+    if (!renderer) {
+        kiln::log::error("{}", renderer.error());
+        return 1;
+    }
+
+    // Mailbox and immediate presentation don't throttle rendering, so cap it at the display refresh rate by
+    // default (--max-fps 0 to measure uncapped). Ticks keep their own 240 Hz schedule either way.
     const float refresh = window->display_refresh_rate();
     const auto default_fps = static_cast<std::uint32_t>(refresh > 0.0f ? std::lround(refresh) : 60);
     const kiln::LoopConfig loop_config{
@@ -96,7 +124,7 @@ int main(int argc, char** argv)
                     loop_config.max_frame_rate > 0 ? std::to_string(loop_config.max_frame_rate) + " fps" : "off");
 
     kiln::Keyboard keyboard;
-    taw::TawGame game;
+    taw::TawGame game{**renderer};
     kiln::run_game_loop(*window, keyboard, game, loop_config);
 
     kiln::log::info("Shutting down");

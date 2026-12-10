@@ -2,6 +2,8 @@
 
 #include <kiln/core/log.hpp>
 
+#include <glm/gtc/color_space.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -10,11 +12,11 @@ namespace {
 
 // Placeholder movement until physics exists (Step 8): metres per second while a key is held.
 constexpr float kTestMoveSpeed = 2.0f;
-constexpr float kPlaceholderColorRange = 5.0f; // metres from spawn mapped onto the placeholder color
+constexpr float kColorRange = 5.0f; // metres from spawn mapped onto the clear color (until there is geometry)
 
 } // namespace
 
-TawGame::TawGame()
+TawGame::TawGame(kiln::Renderer& renderer) : renderer_{renderer}
 {
     actions_.bind(Action::RollForward, kiln::Key::Up);
     actions_.bind(Action::RollBack, kiln::Key::Down);
@@ -54,11 +56,22 @@ void TawGame::tick(const kiln::TickContext& ctx)
 
 void TawGame::render(const kiln::FrameContext& ctx)
 {
-    // Placeholder "rendering" until Vulkan (Step 3): the interpolated position shifts the window color,
-    // which makes smooth, frame-rate independent motion visible.
+    if (const auto gpu_time = renderer_.last_gpu_time()) {
+        ctx.stats.record_gpu_time(std::chrono::duration<double>{*gpu_time});
+    }
+
+    auto frame = renderer_.begin_frame();
+    if (!frame) {
+        return;
+    }
+
+    // Until there is geometry (Step 4), the interpolated test position shifts the clear color, which makes
+    // smooth, frame-rate independent motion visible. Colors are authored in sRGB; the swapchain is sRGB.
     const glm::vec3 position = scene_.interpolated(marble_, ctx.alpha).position - spawn_position_;
-    const auto shade = [](float v) { return std::clamp(v / kPlaceholderColorRange, -1.0f, 1.0f) * 0.25f; };
-    ctx.window.present_placeholder(0.45f + shade(position.x), 0.30f, 0.18f + shade(-position.z));
+    const auto shade = [](float v) { return std::clamp(v / kColorRange, -1.0f, 1.0f) * 0.25f; };
+    const glm::vec3 srgb{0.45f + shade(position.x), 0.30f, 0.18f + shade(-position.z)};
+    renderer_.clear(*frame, glm::vec4{glm::convertSRGBToLinear(srgb), 1.0f});
+    renderer_.end_frame(*frame);
 }
 
 } // namespace taw
