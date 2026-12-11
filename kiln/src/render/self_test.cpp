@@ -6,6 +6,7 @@
 #include "kiln/core/log.hpp"
 #include "kiln/procgen/box.hpp"
 #include "kiln/procgen/icosphere.hpp"
+#include "kiln/procgen/mesh_merge.hpp"
 #include "kiln/procgen/rounded_prism.hpp"
 #include "kiln/render/camera.hpp"
 #include "kiln/render/environment.hpp"
@@ -626,6 +627,60 @@ void test_rounded_prism(Checker& c)
                                             {.normal = {-1, 0, 0}, .offset = 0.5f},
                                             {.normal = slope, .offset = glm::dot(slope, glm::vec3{0.0f, -0.45f, 2.0f})}}};
     check_rounded_mesh(c, "ramp", procgen::ramp(ramp_desc), ramp_planes, ramp_desc.radius, ramp_desc.segments);
+}
+
+// procgen::append(): vertices transformed, normals by the inverse transpose (still outward and unit length under a
+// non-uniform scale), indices offset past the existing vertices, and counter-clockwise winding kept under a mirroring
+// transform.
+void test_mesh_merge(Checker& c)
+{
+    log::info("Self test: merging meshes");
+    const glm::vec3 half{1.0f, 2.0f, 3.0f};
+    const MeshData box = procgen::box(half);
+    const auto check_merge = [&](std::string_view name, const glm::mat4& transform) {
+        MeshData merged = procgen::box(half); // already holds one untransformed box
+        procgen::append(merged, box, transform);
+        const auto n = static_cast<std::uint32_t>(box.vertices.size());
+        c.check(merged.vertices.size() == 2 * box.vertices.size() && merged.indices.size() == 2 * box.indices.size(),
+                std::format("{}: vertex and index counts add up", name));
+        const bool offset_ok = std::ranges::all_of(std::span{merged.indices}.subspan(box.indices.size()),
+                                                   [&](std::uint32_t i) { return i >= n && i < 2 * n; });
+        c.check(offset_ok, std::format("{}: appended indices point at the appended vertices", name));
+        const glm::vec3 centre{transform * glm::vec4{0.0f, 0.0f, 0.0f, 1.0f}};
+        bool positions_ok = true;
+        bool normals_ok = true;
+        for (std::uint32_t i = 0; i < n; ++i) {
+            const Vertex& v = merged.vertices[n + i];
+            const glm::vec3 expected{transform * glm::vec4{box.vertices[i].position, 1.0f}};
+            positions_ok = positions_ok && glm::length(v.position - expected) < 1e-5f && v.uv == box.vertices[i].uv &&
+                           v.color == box.vertices[i].color;
+            // Outward: a box's faces all point away from its (transformed) centre.
+            normals_ok = normals_ok && std::abs(glm::length(v.normal) - 1.0f) < 1e-5f &&
+                         glm::dot(v.position - centre, v.normal) > 0.0f;
+        }
+        // The transformed normal is perpendicular to the transformed face: check against two of the face's edges.
+        for (std::size_t t = box.indices.size(); normals_ok && t + 2 < merged.indices.size(); t += 3) {
+            const Vertex& a = merged.vertices[merged.indices[t]];
+            const Vertex& b = merged.vertices[merged.indices[t + 1]];
+            const Vertex& d = merged.vertices[merged.indices[t + 2]];
+            normals_ok = std::abs(glm::dot(glm::normalize(b.position - a.position), a.normal)) < 1e-4f &&
+                         std::abs(glm::dot(glm::normalize(d.position - a.position), a.normal)) < 1e-4f;
+        }
+        bool winding_ok = true;
+        for (std::size_t t = box.indices.size(); winding_ok && t + 2 < merged.indices.size(); t += 3) {
+            const Vertex& a = merged.vertices[merged.indices[t]];
+            const Vertex& b = merged.vertices[merged.indices[t + 1]];
+            const Vertex& d = merged.vertices[merged.indices[t + 2]];
+            winding_ok = glm::dot(glm::cross(b.position - a.position, d.position - a.position), a.normal) > 0.0f;
+        }
+        c.check(positions_ok, std::format("{}: positions are transformed, UVs and colors kept", name));
+        c.check(normals_ok, std::format("{}: normals are unit length, outward and perpendicular to the faces", name));
+        c.check(winding_ok, std::format("{}: triangles wind counter-clockwise seen from outside", name));
+    };
+    const glm::mat4 moved = glm::translate(glm::mat4{1.0f}, glm::vec3{5.0f, -1.0f, 2.0f});
+    const glm::mat4 turned = glm::rotate(moved, 0.7f, glm::normalize(glm::vec3{1.0f, 2.0f, 0.5f}));
+    check_merge("rotated, translated, non-uniformly scaled", glm::scale(turned, glm::vec3{2.0f, 0.5f, 1.5f}));
+    check_merge("mirrored", glm::scale(turned, glm::vec3{-1.0f, 1.0f, 1.0f}));
 }
 
 // MeshPool: ranges are appended, invalid or oversized meshes are rejected without being queued, and the pool's
@@ -2564,6 +2619,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_box(checker);
     test_icosphere(checker);
     test_rounded_prism(checker);
+    test_mesh_merge(checker);
     test_mesh_pool(gpu, checker);
     test_lit_meshes(gpu, checker);
     test_brdf(gpu, checker);

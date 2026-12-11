@@ -12,6 +12,7 @@ add_library(kiln STATIC
     src/platform/window.cpp
     src/procgen/box.cpp
     src/procgen/icosphere.cpp
+    src/procgen/mesh_merge.cpp
     src/procgen/rounded_prism.cpp
     src/render/camera.cpp
     src/render/environment.cpp

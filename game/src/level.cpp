@@ -1,0 +1,552 @@
+#include "level.hpp"
+
+#include "wood.hpp"
+
+#include <kiln/core/file.hpp>
+#include <kiln/platform/platform.hpp>
+#include <kiln/procgen/mesh_merge.hpp>
+
+#include <glm/common.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/mat4x4.hpp>
+
+// toml++ is configured by the taw target: no exceptions (TOML_EXCEPTIONS=0), so parse errors come back as values.
+#include <toml++/toml.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <format>
+#include <initializer_list>
+#include <limits>
+#include <numbers>
+#include <span>
+#include <utility>
+
+namespace taw {
+namespace {
+
+// Largest level file read; levels are a few kilobytes.
+constexpr std::size_t kMaxLevelFileSize = std::size_t{1} << 20;
+// Coordinates and sizes are limited to a sane range, so a typo (an extra zero) fails instead of building a giant mesh.
+constexpr double kMaxCoordinate = 1000.0;
+constexpr double kMaxSize = 200.0;
+
+// Wood pieces (HANDBOOK A-041, G-006): bevel radii, plank sizes.
+constexpr float kPlankBevel = 0.015f;
+constexpr float kBlockBevel = 0.03f;
+constexpr float kTargetPlankWidth = 0.5f; // planks across a platform are as close to this as fits evenly
+constexpr float kMaxPlankLength = 3.0f;   // longer platforms are laid from several planks per row, joints staggered
+constexpr int kStaggerThirds = 3;         // rows shift their joints by 0, 2 or 1 thirds of a plank (repeating)
+constexpr std::array<int, kStaggerThirds> kRowShiftThirds{0, 2, 1};
+// The goal pad: a thin, dark walnut square on the surface (no collision: the marble rolls over its 6 mm).
+constexpr glm::vec3 kGoalPadHalfExtents{0.75f, 0.003f, 0.75f};
+constexpr float kGoalPadBevel = 0.0025f;
+
+// ---- Parsing ------------------------------------------------------------------------------------------------------
+
+class Parser {
+public:
+    explicit Parser(std::string_view source) : source_{source} {}
+
+    [[nodiscard]] std::string error_at(const toml::source_region& where, std::string_view message) const
+    {
+        return std::format("{}:{}:{}: {}", source_, where.begin.line, where.begin.column, message);
+    }
+
+    // Fails on any key of `table` not in `allowed`.
+    [[nodiscard]] std::expected<void, std::string> check_keys(const toml::table& table,
+                                                              std::initializer_list<std::string_view> allowed,
+                                                              std::string_view what) const
+    {
+        for (const auto& [key, node] : table) {
+            if (std::ranges::find(allowed, key.str()) == allowed.end()) {
+                std::string list;
+                for (const std::string_view name : allowed) {
+                    list += list.empty() ? "" : ", ";
+                    list += name;
+                }
+                return std::unexpected(error_at(
+                    key.source(), std::format("unknown key '{}' in {} (expected: {})", key.str(), what, list)));
+            }
+        }
+        return {};
+    }
+
+    [[nodiscard]] std::expected<const toml::node*, std::string> require(const toml::table& table, std::string_view key,
+                                                                       std::string_view what) const
+    {
+        const toml::node* node = table.get(key);
+        if (node == nullptr) {
+            return std::unexpected(error_at(table.source(), std::format("{} is missing '{}'", what, key)));
+        }
+        return node;
+    }
+
+    [[nodiscard]] std::expected<float, std::string> number(const toml::node& node, std::string_view key, double min,
+                                                          double max) const
+    {
+        const std::optional<double> value = node.is_number() ? node.value<double>() : std::nullopt;
+        if (!value) {
+            return std::unexpected(error_at(node.source(), std::format("'{}' must be a number", key)));
+        }
+        if (!std::isfinite(*value) || *value < min || *value > max) {
+            return std::unexpected(
+                error_at(node.source(), std::format("'{}' = {} is out of range ({} to {})", key, *value, min, max)));
+        }
+        return static_cast<float>(*value);
+    }
+
+    [[nodiscard]] std::expected<float, std::string> number(const toml::table& table, std::string_view key,
+                                                          std::string_view what, double min, double max) const
+    {
+        auto node = require(table, key, what);
+        if (!node) {
+            return std::unexpected(std::move(node.error()));
+        }
+        return number(**node, key, min, max);
+    }
+
+    // [x, y, z], each in min..max.
+    [[nodiscard]] std::expected<glm::vec3, std::string> vec3(const toml::table& table, std::string_view key,
+                                                            std::string_view what, double min, double max) const
+    {
+        auto node = require(table, key, what);
+        if (!node) {
+            return std::unexpected(std::move(node.error()));
+        }
+        const toml::array* array = (*node)->as_array();
+        if (array == nullptr || array->size() != 3) {
+            return std::unexpected(error_at((*node)->source(), std::format("'{}' must be an array [x, y, z]", key)));
+        }
+        glm::vec3 out{0.0f};
+        for (std::size_t i = 0; i < 3; ++i) {
+            auto value = number(*array->get(i), key, min, max);
+            if (!value) {
+                return std::unexpected(std::move(value.error()));
+            }
+            out[static_cast<glm::length_t>(i)] = *value;
+        }
+        return out;
+    }
+
+    [[nodiscard]] std::expected<const toml::table*, std::string> table(const toml::table& root,
+                                                                      std::string_view key) const
+    {
+        auto node = require(root, key, "the level");
+        if (!node) {
+            return std::unexpected(std::move(node.error()));
+        }
+        const toml::table* table = (*node)->as_table();
+        if (table == nullptr) {
+            return std::unexpected(error_at((*node)->source(), std::format("'{}' must be a table ([{}])", key, key)));
+        }
+        return table;
+    }
+
+    // An optional array of tables ([[key]]); calls `parse(table)` for each.
+    template <class Parse>
+    [[nodiscard]] std::expected<void, std::string> each(const toml::table& root, std::string_view key,
+                                                        const Parse& parse) const
+    {
+        const toml::node* node = root.get(key);
+        if (node == nullptr) {
+            return {};
+        }
+        const toml::array* array = node->as_array();
+        if (array == nullptr || !array->is_array_of_tables()) {
+            return std::unexpected(
+                error_at(node->source(), std::format("'{}' must be written as [[{}]] tables", key, key)));
+        }
+        for (const toml::node& element : *array) {
+            if (auto parsed = parse(*element.as_table()); !parsed) {
+                return parsed;
+            }
+        }
+        return {};
+    }
+
+private:
+    std::string_view source_;
+};
+
+std::expected<Direction, std::string> parse_direction(const Parser& p, const toml::table& table)
+{
+    const toml::node* node = table.get("direction");
+    if (node == nullptr) {
+        return Direction::Forward;
+    }
+    const std::optional<std::string_view> text = node->value<std::string_view>();
+    constexpr std::array<std::pair<std::string_view, Direction>, 4> kNames{{{"forward", Direction::Forward},
+                                                                           {"back", Direction::Back},
+                                                                           {"left", Direction::Left},
+                                                                           {"right", Direction::Right}}};
+    for (const auto& [name, direction] : kNames) {
+        if (text == name) {
+            return direction;
+        }
+    }
+    return std::unexpected(
+        p.error_at(node->source(), R"('direction' must be "forward", "back", "left" or "right")"));
+}
+
+// Each piece type: its keys, validated ranges and conversion. Minimum sizes keep the bevelled generators' preconditions
+// (sizes of at least twice the bevel radius) with margin.
+std::expected<Platform, std::string> parse_platform(const Parser& p, const toml::table& t)
+{
+    constexpr std::string_view kWhat = "a [[platform]]";
+    if (auto ok = p.check_keys(t, {"position", "size"}, kWhat); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
+    if (!position) {
+        return std::unexpected(std::move(position.error()));
+    }
+    auto size = p.vec3(t, "size", kWhat, 0.05, kMaxSize);
+    if (!size) {
+        return std::unexpected(std::move(size.error()));
+    }
+    if (size->x < 0.2f || size->z < 0.2f) {
+        return std::unexpected(p.error_at(t.source(), "a platform must be at least 0.2 m wide and long"));
+    }
+    return Platform{.position = *position, .size = *size};
+}
+
+std::expected<Ramp, std::string> parse_ramp(const Parser& p, const toml::table& t)
+{
+    constexpr std::string_view kWhat = "a [[ramp]]";
+    if (auto ok = p.check_keys(t, {"position", "width", "length", "rise", "thickness", "direction"}, kWhat); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    Ramp ramp;
+    auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
+    auto width = p.number(t, "width", kWhat, 0.2, kMaxSize);
+    auto length = p.number(t, "length", kWhat, 0.2, kMaxSize);
+    if (!position || !width || !length) {
+        return std::unexpected(!position ? position.error() : !width ? width.error() : length.error());
+    }
+    // Up to a 2:1 slope (63°): steeper isn't a ramp, and keeps the rounded high edge well formed.
+    auto rise = p.number(t, "rise", kWhat, 0.01, 2.0 * static_cast<double>(*length));
+    if (!rise) {
+        return std::unexpected(std::move(rise.error()));
+    }
+    if (const toml::node* thickness = t.get("thickness"); thickness != nullptr) {
+        auto value = p.number(*thickness, "thickness", 0.05, kMaxSize);
+        if (!value) {
+            return std::unexpected(std::move(value.error()));
+        }
+        ramp.thickness = *value;
+    }
+    auto direction = parse_direction(p, t);
+    if (!direction) {
+        return std::unexpected(std::move(direction.error()));
+    }
+    ramp.position = *position;
+    ramp.width = *width;
+    ramp.length = *length;
+    ramp.rise = *rise;
+    ramp.direction = *direction;
+    return ramp;
+}
+
+std::expected<Block, std::string> parse_block(const Parser& p, const toml::table& t)
+{
+    constexpr std::string_view kWhat = "a [[block]]";
+    if (auto ok = p.check_keys(t, {"position", "size"}, kWhat); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
+    if (!position) {
+        return std::unexpected(std::move(position.error()));
+    }
+    auto size = p.vec3(t, "size", kWhat, 0.1, kMaxSize);
+    if (!size) {
+        return std::unexpected(std::move(size.error()));
+    }
+    return Block{.position = *position, .size = *size};
+}
+
+// [start] / [goal]: a table with only a position.
+std::expected<glm::vec3, std::string> parse_point(const Parser& p, const toml::table& root, std::string_view key)
+{
+    auto table = p.table(root, key);
+    if (!table) {
+        return std::unexpected(std::move(table.error()));
+    }
+    const std::string what = std::format("[{}]", key);
+    if (auto ok = p.check_keys(**table, {"position"}, what); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    return p.vec3(**table, "position", what, -kMaxCoordinate, kMaxCoordinate);
+}
+
+// ---- Building -----------------------------------------------------------------------------------------------------
+
+float yaw(Direction direction)
+{
+    constexpr float kQuarter = std::numbers::pi_v<float> / 2.0f;
+    switch (direction) {
+    case Direction::Forward: return 0.0f;
+    case Direction::Back: return 2.0f * kQuarter;
+    case Direction::Left: return kQuarter;   // turns -Z towards -X
+    case Direction::Right: return -kQuarter; // turns -Z towards +X
+    }
+    return 0.0f;
+}
+
+Bounds vertex_bounds(std::span<const kiln::Vertex> vertices)
+{
+    Bounds b = kEmptyBounds;
+    for (const kiln::Vertex& v : vertices) {
+        b.min = glm::min(b.min, v.position);
+        b.max = glm::max(b.max, v.position);
+    }
+    return b;
+}
+
+class Builder {
+public:
+    // Appends one wooden piece; each gets the next plank seed (wood.hpp), so merged pieces don't share a grain.
+    void add(kiln::MeshData piece, WoodSpecies species, GrainAxis axis, const glm::mat4& transform)
+    {
+        paint_wood(piece, species, axis, next_seed_++);
+        kiln::procgen::append(geometry_.mesh, piece, transform);
+    }
+
+    // Starts a collision shape; the pieces added until the next begin_shape()/finish() are its render pieces.
+    void begin_shape(const CollisionShape& shape)
+    {
+        close_shape();
+        geometry_.shapes.push_back(shape);
+        shape_first_vertex_ = geometry_.mesh.vertices.size();
+        open_ = true;
+    }
+
+    void end_shape() { close_shape(); }
+
+    [[nodiscard]] LevelGeometry finish(const Level& level)
+    {
+        close_shape();
+        geometry_.bounds = vertex_bounds(geometry_.mesh.vertices);
+        geometry_.kill_height = level.kill_height.value_or(geometry_.bounds.min.y - kKillDepth);
+        return std::move(geometry_);
+    }
+
+private:
+    void close_shape()
+    {
+        if (open_) {
+            geometry_.piece_bounds.push_back(
+                vertex_bounds(std::span{geometry_.mesh.vertices}.subspan(shape_first_vertex_)));
+            open_ = false;
+        }
+    }
+
+    LevelGeometry geometry_;
+    std::uint32_t next_seed_ = 0;
+    std::size_t shape_first_vertex_ = 0;
+    bool open_ = false;
+};
+
+// A platform: maple planks along its longer horizontal side, `kTargetPlankWidth` wide, rows of planks no longer than
+// kMaxPlankLength with staggered joints (like the test scene's floor), meeting in shallow bevel grooves.
+void build_platform(Builder& b, const Platform& platform)
+{
+    const glm::vec3 half = platform.size * 0.5f;
+    const glm::vec3 centre = platform.position - glm::vec3{0.0f, half.y, 0.0f};
+    b.begin_shape({.kind = CollisionShape::Kind::Box, .centre = centre, .half_extents = half,
+                   .convex_radius = kPlankBevel});
+
+    const bool along_z = platform.size.z >= platform.size.x;
+    const float length = along_z ? platform.size.z : platform.size.x;
+    const float across = along_z ? platform.size.x : platform.size.z;
+    const int rows = std::max(1, static_cast<int>(std::lround(across / kTargetPlankWidth)));
+    const float row_width = across / static_cast<float>(rows);
+    const int pieces = std::max(1, static_cast<int>(std::ceil(length / kMaxPlankLength)));
+    const float plank_length = length / static_cast<float>(pieces);
+    const GrainAxis axis = along_z ? GrainAxis::Z : GrainAxis::X;
+
+    for (int row = 0; row < rows; ++row) {
+        const float offset_across = (-across * 0.5f) + ((static_cast<float>(row) + 0.5f) * row_width);
+        // Cut positions along the row, from -length/2: shifted by a multiple of a third of a plank when the row has
+        // several planks, so neighbouring rows never share a joint.
+        const int shift = pieces > 1 ? kRowShiftThirds[static_cast<std::size_t>(row) % kRowShiftThirds.size()] : 0;
+        float from = 0.0f;
+        float to = shift > 0 ? plank_length * static_cast<float>(shift) / kStaggerThirds : plank_length;
+        while (from < length - 1e-4f) {
+            to = std::min(to, length);
+            const float piece_length = to - from;
+            const float offset_along = (-length * 0.5f) + from + (piece_length * 0.5f);
+            const glm::vec3 piece_half = along_z ? glm::vec3{row_width * 0.5f, half.y, piece_length * 0.5f}
+                                                 : glm::vec3{piece_length * 0.5f, half.y, row_width * 0.5f};
+            const glm::vec3 offset = along_z ? glm::vec3{offset_across, 0.0f, offset_along}
+                                             : glm::vec3{offset_along, 0.0f, offset_across};
+            b.add(kiln::procgen::bevelled_box(piece_half, kPlankBevel), WoodSpecies::Maple, axis,
+                  glm::translate(glm::mat4{1.0f}, centre + offset));
+            from = to;
+            to = from + plank_length;
+        }
+    }
+}
+
+// A ramp: planks running up the slope, side by side across its width, like a platform's rows. One collision ramp.
+void build_ramp(Builder& b, const Ramp& ramp)
+{
+    const kiln::procgen::RampDesc desc{.width = ramp.width,
+                                       .length = ramp.length,
+                                       .rise = ramp.rise,
+                                       .low_height = ramp.thickness,
+                                       .radius = kPlankBevel};
+    const glm::quat rotation = glm::angleAxis(yaw(ramp.direction), glm::vec3{0.0f, 1.0f, 0.0f});
+    // procgen::ramp() is centred on its sharp box; its low edge's top centre is at (0, low_height - h/2, length/2).
+    const float height = ramp.thickness + ramp.rise;
+    const glm::vec3 centre =
+        ramp.position - (rotation * glm::vec3{0.0f, ramp.thickness - (height * 0.5f), ramp.length * 0.5f});
+    b.begin_shape({.kind = CollisionShape::Kind::Ramp, .centre = centre, .rotation = rotation, .ramp = desc,
+                   .convex_radius = kPlankBevel});
+
+    const bool along_z = ramp.direction == Direction::Forward || ramp.direction == Direction::Back;
+    const int rows = std::max(1, static_cast<int>(std::lround(ramp.width / kTargetPlankWidth)));
+    kiln::procgen::RampDesc plank = desc;
+    plank.width = ramp.width / static_cast<float>(rows);
+    const glm::mat4 to_level = glm::translate(glm::mat4{1.0f}, centre) * glm::mat4_cast(rotation);
+    for (int row = 0; row < rows; ++row) {
+        const float x = (-ramp.width * 0.5f) + ((static_cast<float>(row) + 0.5f) * plank.width);
+        b.add(kiln::procgen::ramp(plank), WoodSpecies::Maple, along_z ? GrainAxis::Z : GrainAxis::X,
+              to_level * glm::translate(glm::mat4{1.0f}, glm::vec3{x, 0.0f, 0.0f}));
+    }
+}
+
+void build_block(Builder& b, const Block& block)
+{
+    const glm::vec3 half = block.size * 0.5f;
+    const glm::vec3 centre = block.position + glm::vec3{0.0f, half.y, 0.0f};
+    b.begin_shape({.kind = CollisionShape::Kind::Box, .centre = centre, .half_extents = half,
+                   .convex_radius = kBlockBevel});
+    b.add(kiln::procgen::bevelled_box(half, kBlockBevel), WoodSpecies::Walnut, GrainAxis::X,
+          glm::translate(glm::mat4{1.0f}, centre));
+}
+
+} // namespace
+
+std::expected<Level, std::string> parse_level(std::string_view text, std::string_view source)
+{
+    const Parser p{source};
+    toml::parse_result parsed = toml::parse(text, source);
+    if (!parsed) {
+        return std::unexpected(p.error_at(parsed.error().source(), parsed.error().description()));
+    }
+    const toml::table& root = parsed.table();
+    if (auto ok = p.check_keys(root, {"name", "kill_height", "start", "goal", "platform", "ramp", "block"},
+                               "the level");
+        !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+
+    Level level;
+    if (const toml::node* name = root.get("name"); name != nullptr) {
+        const std::optional<std::string_view> value = name->value<std::string_view>();
+        if (!value) {
+            return std::unexpected(p.error_at(name->source(), "'name' must be a string"));
+        }
+        level.name = *value;
+    }
+    if (const toml::node* kill = root.get("kill_height"); kill != nullptr) {
+        auto value = p.number(*kill, "kill_height", -kMaxCoordinate, kMaxCoordinate);
+        if (!value) {
+            return std::unexpected(std::move(value.error()));
+        }
+        level.kill_height = *value;
+    }
+    auto start = parse_point(p, root, "start");
+    if (!start) {
+        return std::unexpected(std::move(start.error()));
+    }
+    auto goal = parse_point(p, root, "goal");
+    if (!goal) {
+        return std::unexpected(std::move(goal.error()));
+    }
+    level.start = *start;
+    level.goal = *goal;
+
+    auto platforms = p.each(root, "platform", [&](const toml::table& t) -> std::expected<void, std::string> {
+        auto platform = parse_platform(p, t);
+        if (!platform) {
+            return std::unexpected(std::move(platform.error()));
+        }
+        level.platforms.push_back(*platform);
+        return {};
+    });
+    if (!platforms) {
+        return std::unexpected(std::move(platforms.error()));
+    }
+    auto ramps = p.each(root, "ramp", [&](const toml::table& t) -> std::expected<void, std::string> {
+        auto ramp = parse_ramp(p, t);
+        if (!ramp) {
+            return std::unexpected(std::move(ramp.error()));
+        }
+        level.ramps.push_back(*ramp);
+        return {};
+    });
+    if (!ramps) {
+        return std::unexpected(std::move(ramps.error()));
+    }
+    auto blocks = p.each(root, "block", [&](const toml::table& t) -> std::expected<void, std::string> {
+        auto block = parse_block(p, t);
+        if (!block) {
+            return std::unexpected(std::move(block.error()));
+        }
+        level.blocks.push_back(*block);
+        return {};
+    });
+    if (!blocks) {
+        return std::unexpected(std::move(blocks.error()));
+    }
+    if (level.platforms.empty()) {
+        return std::unexpected(std::format("{}: the level needs at least one [[platform]]", source));
+    }
+    return level;
+}
+
+std::expected<Level, std::string> load_level(const std::filesystem::path& path)
+{
+    auto bytes = kiln::read_file(path, kMaxLevelFileSize);
+    if (!bytes) {
+        return std::unexpected(std::move(bytes.error()));
+    }
+    // Viewing the file's bytes as characters is the intended use of reinterpret_cast here.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    const std::string text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    return parse_level(text, path.string());
+}
+
+std::expected<std::filesystem::path, std::string> levels_directory()
+{
+    auto base = kiln::base_path();
+    if (!base) {
+        return std::unexpected(std::move(base.error()));
+    }
+    return *base / "levels";
+}
+
+LevelGeometry build_level(const Level& level)
+{
+    Builder b;
+    for (const Platform& platform : level.platforms) {
+        build_platform(b, platform);
+    }
+    for (const Ramp& ramp : level.ramps) {
+        build_ramp(b, ramp);
+    }
+    for (const Block& block : level.blocks) {
+        build_block(b, block);
+    }
+    b.end_shape();
+    b.add(kiln::procgen::bevelled_box(kGoalPadHalfExtents, kGoalPadBevel), WoodSpecies::Walnut, GrainAxis::X,
+          glm::translate(glm::mat4{1.0f}, level.goal + glm::vec3{0.0f, kGoalPadHalfExtents.y, 0.0f}));
+    return b.finish(level);
+}
+
+} // namespace taw

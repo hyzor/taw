@@ -70,8 +70,14 @@ cmake --build --preset release
 ```
 
 Options: `--present-mode mailbox|fifo|immediate`, `--max-fps <n>` (0 = uncapped), `--run-for <seconds>`,
-`--marble-seed <n>` (the marble's look, 0 to 16777215; default 1), `--self-test` (run Kiln's and Taw's GPU self
-tests and exit with 0 on success).
+`--marble-seed <n>` (the marble's look, 0 to 16777215; default 1), `--level <file.toml>` (load a level file; default
+`levels/level1.toml` next to the executable), `--test-scene` (the lighting test scene instead of a level),
+`--self-test` (run Kiln's and Taw's GPU self tests and exit with 0 on success).
+
+Levels are data: `game/levels/*.toml` lists a level's platforms, ramps and blocks, its start and goal (the format is
+described in `game/levels/level1.toml` and HANDBOOK G-008). The build copies them next to the executable; to try an
+edit without rebuilding, run `taw --level game/levels/level1.toml`. A broken file stops the game with the file, line
+and key at fault.
 
 Compiled shaders are loaded from `shaders/` next to the executable. The pipeline cache is kept in the per-user data
 directory (`~/.local/share/Taw/pipeline_cache.bin` on Linux, `%APPDATA%\Taw\` on Windows); deleting it is safe.
