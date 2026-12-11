@@ -53,7 +53,8 @@ float sun_visibility(vec3 position, vec3 n, vec3 l)
 // Sunlight reaching `position` past the frame's sun occluders (transparent spheres, HANDBOOK A-044), per channel; 1
 // where none is in the way. For each sphere (radius R, index n, centre at distance d towards the sun and ρ off the sun
 // ray through `position`):
-//   - direct light passes outside its disc (ρ > R), with a penumbra as wide as the sun disc at distance d;
+//   - direct light passes outside its disc (ρ > R), its edge blurred by the sun disc at distance d (or the occluder's
+//     softness) exactly as the refracted rings are;
 //   - refracted light is traced exactly, not paraxially: kLensSamples rings of sunlight across the disc (impact
 //     parameter b) are followed in, across and out of the sphere to where they cross the receiver's plane, and each
 //     ring's light (transmitted (1 - F)² with exact Fresnel, times the tint over its chord and the sun transmittance
@@ -126,17 +127,27 @@ vec3 sun_occlusion(vec3 position, vec3 l)
         const vec3 lateral = d * l - to_centre; // from the sun axis through the centre to the receiver
         const float rho = length(lateral);
         const float blur = max(kSunSinRadius * d, pc.frame.occluder_lens[i].x * radius); // edges' half width
-        const float direct = smoothstep(radius - blur, radius + blur, rho);
+        // Direct light: 1 minus the disc's coverage, blurred like the refracted rings (the same rings, unbent), so with
+        // n = 1 and clear glass the two add up to exactly 1 across the rim.
+        float covered = 0.0;
         vec3 refracted = vec3(0.0);
-        if (rho < 3.0 * radius) { // refracted light landing further out is negligible
+        if (rho < 3.0 * radius) { // the disc's blur and refracted light further out are negligible
             const vec3 outward = rho > 1e-6 * radius ? lateral / rho : normalize(cross(l, vec3(1.0)));
             const float rho_r = rho / radius; // in radii from here on
-            const float blur_r = blur / radius;
+            // Gaussian width of a disc of radius `blur` seen across its edge: half its radius.
+            const float blur_r = 0.5 * blur / radius;
             const float d_r = d / radius;
             const float step_b = 1.0 / float(kLensSamples);
             float previous = 0.0; // landing of the previous ring (the axis for the first)
+            const float straight_width = max(blur_r, 0.75 * step_b);
             for (int k = 0; k < kLensSamples; ++k) {
                 const float b = (float(k) + 0.5) * step_b;
+                const float straight_offset = rho_r - b;
+                if (abs(straight_offset) <= 4.0 * straight_width) {
+                    covered += b * step_b / (straight_width * straight_width) *
+                               exp(-straight_offset * straight_offset / (2.0 * straight_width * straight_width)) *
+                               bessel_i0_scaled(rho_r * b / (straight_width * straight_width));
+                }
                 const float landing = sphere_landing(b, glass.a, d_r);
                 const float spacing = abs(landing - previous);
                 previous = landing;
@@ -162,7 +173,10 @@ vec3 sun_occlusion(vec3 position, vec3 l)
                 refracted += transmitted * density;
             }
         }
-        light *= direct + refracted;
+        // Near the axis the rings' sum overshoots the disc's coverage of 1 (sampling); dividing both by it keeps clear
+        // glass at exactly 1.
+        const float overshoot = max(covered, 1.0);
+        light *= (1.0 - covered / overshoot) + refracted / overshoot;
     }
     return light;
 }

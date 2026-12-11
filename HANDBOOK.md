@@ -952,3 +952,11 @@ the marble uses softness 0. Only receivers within 3 R of the axis trace (48 ring
 the half-tinted pattern carried to the far side; GPU/CPU compared except where a ring enters within two texels of
 the pattern's edge (the map filters it).
 
+
+**Review fix (2026-12-11):** CodeRabbit found that clear glass of index 1 with softness darkened its rim (~0.5 of the
+sun at ρ = R): the direct light's smoothstep and the refracted rings' Gaussians didn't blur alike. The direct light is
+now 1 minus the disc's coverage, summed from the same rings unbent, so the two are complementary. Two findings came
+with it: the Gaussian width of a disc of radius r seen across its edge is r/2, not r (the old edge was twice as soft
+as the sun makes it); and with that width the 48 rings' sum overshoots 1 near the axis by up to 1.5% (sampling), so
+both terms are divided by the coverage where it exceeds 1. Clear glass now passes 1 within 2e-4, a tint is exact
+within 0.1%. New self test: IOR 1, clear, softness 0.25 passes all the sun, the rim included.

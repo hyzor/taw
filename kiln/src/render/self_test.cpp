@@ -1278,18 +1278,25 @@ glm::vec3 sun_occlusion_reference(const FrameData& frame, glm::vec3 position, gl
         const glm::vec3 lateral = (d * l) - to_centre;
         const float rho = glm::length(lateral);
         const float blur = std::max(kSunSinRadius * d, frame.occluder_lens[i].x * radius);
-        const float direct = glm::smoothstep(radius - blur, radius + blur, rho);
+        float covered = 0.0f;
         glm::vec3 refracted{0.0f};
         if (rho < 3.0f * radius) {
             const glm::vec3 outward =
                 rho > 1e-6f * radius ? lateral / rho : glm::normalize(glm::cross(l, glm::vec3{1.0f}));
             const float rho_r = rho / radius;
-            const float blur_r = blur / radius;
+            const float blur_r = 0.5f * blur / radius;
             const float d_r = d / radius;
             const float step_b = 1.0f / static_cast<float>(kLensSamples);
             float previous = 0.0f;
+            const float straight_width = std::max(blur_r, 0.75f * step_b);
             for (int k = 0; k < kLensSamples; ++k) {
                 const float b = (static_cast<float>(k) + 0.5f) * step_b;
+                const float straight_offset = rho_r - b;
+                if (std::abs(straight_offset) <= 4.0f * straight_width) {
+                    covered += b * step_b / (straight_width * straight_width) *
+                               std::exp(-straight_offset * straight_offset / (2.0f * straight_width * straight_width)) *
+                               bessel_i0_scaled_reference(rho_r * b / (straight_width * straight_width));
+                }
                 const float landing = sphere_landing_reference(b, glass.a, d_r);
                 const float spacing = std::abs(landing - previous);
                 previous = landing;
@@ -1316,7 +1323,8 @@ glm::vec3 sun_occlusion_reference(const FrameData& frame, glm::vec3 position, gl
                 refracted += transmitted * density;
             }
         }
-        light *= direct + refracted;
+        const float overshoot = std::max(covered, 1.0f);
+        light *= (1.0f - (covered / overshoot)) + (refracted / overshoot);
     }
     return light;
 }
@@ -2265,7 +2273,7 @@ void test_sun_occluders(const GpuContext& gpu, Checker& c)
         const glm::vec3 lateral = (d * l) - to_centre;
         const float rho = glm::length(lateral);
         const glm::vec3 outward = rho > 1e-6f ? lateral / rho : glm::normalize(glm::cross(l, glm::vec3{1.0f}));
-        const float blur = kSunSinRadius * d / kRadius;
+        const float blur = 0.5f * kSunSinRadius * d / kRadius; // the rings' Gaussian width
         float previous = 0.0f;
         for (int k = 0; k < kLensSamples; ++k) {
             const float b = (static_cast<float>(k) + 0.5f) / static_cast<float>(kLensSamples);
@@ -2290,6 +2298,7 @@ void test_sun_occluders(const GpuContext& gpu, Checker& c)
         glm::vec3 centre{0.0f};    // sun visibility at the sphere's axis
         float ring = 0.0f;         // brightest visibility 0.6..0.85 R off the axis
         float outside = 0.0f;      // worst darkening (1 - visibility) beyond 1.15 R
+        float worst_unchanged = 0.0f; // worst |visibility - 1| anywhere on the face
         glm::vec3 left{0.0f};      // sun visibility two pixels left and right of the axis
         glm::vec3 right{0.0f};
     };
@@ -2351,6 +2360,7 @@ void test_sun_occluders(const GpuContext& gpu, Checker& c)
                 } else if (rho > 1.15f * kRadius) {
                     result.outside = std::max(result.outside, max_component(1.0f - visibility));
                 }
+                result.worst_unchanged = std::max(result.worst_unchanged, max_component(glm::abs(visibility - 1.0f)));
             }
         }
         return result;
@@ -2372,6 +2382,19 @@ void test_sun_occluders(const GpuContext& gpu, Checker& c)
         c.check(glm::all(glm::lessThan(glm::abs(result->centre - tint), glm::vec3{1e-2f})),
                 "IOR 1 occluder: the sun behind its centre is its tint (light passes straight)");
         c.check(result->outside < 1e-3f, "IOR 1 occluder: full sun outside its disc");
+    }
+    {
+        // Clear glass of the surrounding medium's index, with soft edges: the light passes unchanged everywhere,
+        // the rim included (direct and transmitted light blur alike).
+        const auto result =
+            run(SunOccluder{.centre = centre, .radius = kRadius, .ior = 1.0f, .softness = 0.25f});
+        if (!result) {
+            return;
+        }
+        log::info("         IOR 1, clear, soft: worst GPU/CPU difference {:.2e}; worst |visibility - 1| {:.2e}",
+                  result->worst_error, result->worst_unchanged);
+        c.check(result->worst_error < 2e-3f, "IOR 1 soft occluder: lit pixels match sun_occlusion_reference()");
+        c.check(result->worst_unchanged < 1e-2f, "IOR 1 soft occluder: clear glass passes all the sun, rim included");
     }
     {
         const auto result = run(SunOccluder{.centre = centre, .radius = kRadius, .ior = 1.5f});
