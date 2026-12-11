@@ -171,7 +171,7 @@ int main(int argc, char** argv)
                     loop_config.max_frame_rate > 0 ? std::to_string(loop_config.max_frame_rate) + " fps" : "off");
 
     kiln::Keyboard keyboard;
-    taw::TawGame game{**renderer, options->game};
+    taw::TawGame game{**renderer, *window, options->game};
     if (auto loaded = game.load(); !loaded) {
         kiln::log::error("Loading failed: {}", loaded.error());
         return 1;

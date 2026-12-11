@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 9: Gameplay, 9.2 goal, timer, falls and a real course (Track X deferred for now).
+**Current step:** Step 9 done. Next: to be chosen, Track X or items from "Later".
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -795,7 +795,7 @@ comes to rest, and falls off open edges into a respawn. Split into two sub-steps
   rolling resistance is now near real, with a release brake on flat ground and a top speed for the push (G-013).
   The user's final playtest: fine.
 
-### Step 9: Gameplay · 🚧 in progress
+### Step 9: Gameplay · ✅ done (2026-12-11)
 Goal: level 1 is a short course you play start to finish: camera-relative controls that feel immediate, a smooth
 follow camera, a goal that ends the run with a time, and edges narrow enough that falling off is a real risk.
 Split into two sub-steps, **one PR each** (like Steps 7 and 8).
@@ -844,7 +844,7 @@ Split into two sub-steps, **one PR each** (like Steps 7 and 8).
   (from 4 m/s to 0.5 m/s in 0.56 s instead of 0.81 s), camera stiffness 10/s horizontally and 4/s vertically (trailing
   1.2 m at 6 m/s). The user's playtest: feels good, no changes.
 
-#### 9.2 Goal, timer, falls and a real course · ⏳ planned
+#### 9.2 Goal, timer, falls and a real course · ✅ done (2026-12-11)
 - **Files:** `game/src/run.{hpp,cpp}` (new: run states, timer, falls), `game/src/taw_game.{hpp,cpp}` (goal check,
   title bar), `game/src/main.cpp` (pass the window), `game/levels/level1.toml` (redesigned course),
   `game/src/self_test.cpp` (run state transitions; goal detection; level 1 still loads and its start settles).
@@ -854,6 +854,10 @@ Split into two sub-steps, **one PR each** (like Steps 7 and 8).
 - **Done when:** level 1 is playable start to finish, falling off is a real risk, the time and falls show in the
   title bar and are logged on finishing, `R` restarts the run, `tools/verify.sh` passes. Manual check by the user:
   a full run, a fall, a restart.
+- **Result** (HANDBOOK G-015, F-032): as planned. Level 1 is 35 m: two 1.2 m bridges, a landing that jogs 4 m right
+  round a block, a ramp down to the goal. The title bar's live timer costs one SDL-internal title copy per change
+  (F-032), accepted until the HUD. The user's playtest: "a good start"; difficulty tuning and more levels come later
+  (seeded level generation, multiple levels and a HUD are in "Later").
 
 ### Track C: Continuous integration · ✅ done (2026-12-10)
 Runs alongside the main steps, one PR per sub-step. Goal: every PR to `main` is built, statically analyzed and

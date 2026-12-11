@@ -3,6 +3,7 @@
 // A desktop window that Vulkan can render into. Owns the underlying SDL window.
 // Window state (size, minimized, close requested) is updated by pump_events().
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <string>
@@ -46,7 +47,10 @@ public:
     // Returns true once after the pixel size changed, then resets.
     [[nodiscard]] bool consume_resized() noexcept;
 
-    void set_title(std::string_view title);
+    // Sets the title bar text (cut to kMaxTitleLength bytes, never inside a UTF-8 character). No heap allocation of
+    // ours, so a game can show live values in it; SDL keeps its own copy (one malloc per call, HANDBOOK F-032).
+    void set_title(std::string_view title) noexcept;
+    static constexpr std::size_t kMaxTitleLength = 255;
 
     [[nodiscard]] SDL_Window* native() const noexcept { return window_; }
     [[nodiscard]] std::uint32_t id() const noexcept { return id_; }
