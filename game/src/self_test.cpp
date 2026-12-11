@@ -23,12 +23,14 @@
 #include <glm/vec4.hpp>
 #include <glm/vector_relational.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -206,8 +208,9 @@ std::optional<GlassTestResources> create_glass_test_resources(const kiln::GpuCon
 std::vector<glm::vec4> render_glass(const kiln::GpuContext& gpu, Checker& c, GlassTestResources& r, float backdrop,
                                     std::optional<glm::vec4> glass_params)
 {
-    const glm::mat4 backdrop_model = glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.0f, kBackdropZ - 0.5f}),
-                                                glm::vec3{6.0f, 6.0f, 0.5f});
+    const glm::mat4 backdrop_model =
+        glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.0f, kBackdropZ - 0.5f}),
+                   glm::vec3{6.0f, 6.0f, 0.5f});
     const std::array draws{
         kiln::MeshDraw{.model = glm::mat4{1.0f},
                        .mesh = r.sphere,
@@ -303,7 +306,8 @@ void test_glass(const kiln::GpuContext& gpu, Checker& c)
 
     float worst = 0.0f;
     for (std::size_t i = 0; i < kPixelCount; ++i) {
-        worst = std::max(worst, glm::length(glm::vec3{invisible[i]} - glm::vec3{backdrop[i]}));
+        const float error = glm::length(glm::vec3{invisible[i]} - glm::vec3{backdrop[i]});
+        worst = std::isfinite(error) ? std::max(worst, error) : std::numeric_limits<float>::infinity(); // NaN fails
     }
     kiln::log::info("         IOR 1, clear: worst pixel difference from the backdrop alone {:.2e}", worst);
     c.check(worst < 1e-4f, "glass with IOR 1 and no look passes the scene through unchanged");

@@ -171,7 +171,9 @@ void main()
             const vec3 outward = normalize(mat3(pc.model) * q + 1e-6);
             const vec3 light = textureLod(irradiance_cube, outward, 0.0).rgb +
                                sun * ((0.5 + 0.5 * dot(outward, l)) / kPi);
-            for (uint ribbon = 0u; ribbon < look.ribbons; ++ribbon) {
+            // Only where vanes reach: outside, `width` turns negative and smoothstep's edges would be reversed
+            // (undefined in GLSL).
+            for (uint ribbon = 0u; extent > 0.0 && ribbon < look.ribbons; ++ribbon) {
                 const float sheet = look.angle + float(ribbon) * kPi / float(look.ribbons) + look.twist * q.y;
                 const float distance_to_sheet = r * abs(sin(phi - sheet));
                 const float vane = (1.0 - smoothstep(0.5 * width, width, distance_to_sheet)) * extent;
