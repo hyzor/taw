@@ -81,6 +81,21 @@ read as painted plastic rather than glass.
 **Cost:** `transparent` pass 0.225 ms, of which the copy (with its barriers and the rendering restart) 0.135 ms and
 the glass draw ~0.09 ms (Debug, 1280×720, uncapped, Radeon 780M, GPU clock not pinned).
 
+### G-008 · 2026-12-11 · Levels are data files of pieces, with open edges (supersedes G-005's level part)
+**Decision:** A level is a hand-editable TOML file (`game/levels/level1.toml`) listing pieces: `[[platform]]`
+(maple planks, placed by the centre of its top face), `[[ramp]]` (maple planks up the slope, placed by the centre of
+its low edge, rising towards `direction`), `[[block]]` (a walnut box, placed by the centre of its bottom face), plus
+`[start]`, `[goal]` and an optional `kill_height`. The game loads it at start-up (`--level <path>` picks another
+file). Edges are open, with no rails: the marble can roll off and fall, and falling below the kill height means
+respawning at the start (Step 8). The first level: a start platform, a ramp up 1 m over 4 m, an upper platform with
+a walnut block, the goal.
+**Why:** The user wants to tune levels by editing a file ("raise this platform"), without a rebuild; pieces with
+explicit sizes map directly to that, where G-005's tile grid would need a tile size and height steps to be worked
+out first. Falling off is part of the challenge. A seeded generator can come later as something that *outputs*
+pieces, and rails as a piece type.
+**Errors:** unknown keys, missing keys, wrong types and out-of-range values fail the load with
+`file:line:column: message`, so a typo never silently does nothing.
+
 ---
 
 ## Architecture and tooling decisions
@@ -978,3 +993,37 @@ lighting.glsl and the CPU mirror:
   the ring's light weighted exp(κ cos φ), κ = ρ r / w² (the Bessel argument); for κ < 32, `ring_transmittance()`
   averages 8 lookups around the ring with those weights, beyond it one (the pattern stays sharp). Self test: both
   sides of the axis converge (0.9514 and 0.9519).
+
+### A-045 · 2026-12-11 · toml++ for level files
+**Decision:** Level files are TOML, parsed with toml++ v3.5.1 (header-only, MIT), fetched like the other
+dependencies (`SYSTEM`, pinned tag; its tests and examples only build as the top-level project). Only
+`game/src/level.cpp` includes it. The `taw` target defines `TOML_EXCEPTIONS=0` (parse errors come back as a
+`toml::parse_result`, matching our no-exceptions rule) and `TOML_ENABLE_FORMATTERS=0` (we never write TOML).
+**Why:** Levels are edited by hand, so the format needs comments and readable nesting: TOML has both and maps
+directly onto arrays of pieces (`[[platform]]`). JSON has no comments; a custom format would be a parser to write,
+test and document. toml++ reports the line and column of every key and value, which the loader uses for its
+error messages (G-008).
+**Rejected:** nlohmann/json and glaze (JSON: no comments), our own line format (reinventing a parser).
+
+### A-046 · 2026-12-11 · Level geometry: one merged mesh, collision shapes from the same numbers
+**Decision:** `taw::build_level()` generates every piece with the bevelled generators (A-041), paints it for
+wood.frag (`paint_wood()`: species, grain axis and a plank seed per vertex, each piece the next seed) and merges it
+into one `MeshData` in level space with Kiln's new `procgen::append(dst, src, transform)` (positions by the matrix,
+normals by its inverse transpose, winding flipped for mirroring transforms). The level is one entity and one draw.
+Next to the mesh it returns one `CollisionShape` per platform, ramp and block (box or ramp, centre, rotation, sharp
+extents, convex radius = bevel), plus each shape's rendered vertex bounds, which the self test compares with the
+sharp shape. A platform's planks (0.5 m wide, rows of planks up to 3 m long with joints staggered by thirds, as on
+the test floor) and a ramp's planks are several render pieces but one collision shape. The goal is a 6 mm walnut
+pad on the surface with no collision (a placeholder look; Step 9 makes it a trigger).
+Plank cuts are whole thirds of a plank (the last one ends exactly at the platform's end), so float residue can't
+leave a sliver thinner than the bevel. The loader caps a level at 1000 planks and blocks, counted before any
+geometry is generated, so an oversized level fails with a message instead of exhausting memory before the mesh
+pool (1 Mi indices) could reject it.
+Level files are copied next to the executable at build time (`<build>/levels/`, like shaders); the lighting test
+scene moved behind `--test-scene`. The shadow map covers the level's bounds plus 1 m.
+**Why:** one draw call and one upload for all static geometry (PLAN: merge static geometry); wood.frag already works
+in object space with per-vertex plank seeds, so merged pieces keep distinct grain without per-draw data. Generating
+collision from the same numbers keeps render and physics geometry in agreement by construction.
+**Measured:** level 1 is 5188 vertices, 9456 triangles, 4 collision shapes, 3.0 × 2.1 × 16.5 m. The shadow bounds'
+radius is 9.8 m (test scene: 9 m), so the 2048² map's texels are ~0.96 cm (0.88 cm): no change to the shadow map was
+needed yet (PLAN Step 7); longer levels will need fitted bounds or a larger map.

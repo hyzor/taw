@@ -1,0 +1,40 @@
+# Level 1: First steps.
+#
+# Edit and restart the game to see changes (levels are copied next to the executable at build time; with
+# `taw --level <path>` you can also load a file straight from here).
+# Metres, Y up, -Z forward (away from the start). Sizes are full extents [x, y, z].
+# Edges are open: once physics is in (Step 8), a marble that rolls off one falls below `kill_height` and respawns
+# at the start. Until then the arrow keys only slide it at its start height.
+
+name = "First steps"
+kill_height = -5.0
+
+[start]
+position = [0.0, 0.0, 0.0]      # on the surface; the marble sits on it
+
+[goal]
+position = [0.0, 1.0, -13.5]    # centre of the goal pad, on the surface
+
+# The start platform: top face at y = 0, from z = +1.5 to -5.
+[[platform]]
+position = [0.0, 0.0, -1.75]    # centre of the top face
+size = [3.0, 0.3, 6.5]
+
+# A ramp up to the upper platform: 1 m over 4 m (14°).
+[[ramp]]
+position = [0.0, 0.0, -5.0]     # centre of its low edge, on the surface
+width = 3.0
+length = 4.0
+rise = 1.0
+thickness = 0.3                 # the lip under its low edge, as thick as the platform it joins
+direction = "forward"           # the way it rises: forward | back | left | right
+
+# The upper platform: top face at y = 1, from z = -9 to -15.
+[[platform]]
+position = [0.0, 1.0, -12.0]
+size = [3.0, 0.3, 6.0]
+
+# A walnut block in the way.
+[[block]]
+position = [0.6, 1.0, -10.8]    # centre of its bottom face
+size = [0.8, 0.8, 0.8]

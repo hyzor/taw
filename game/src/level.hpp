@@ -1,0 +1,110 @@
+#pragma once
+
+// Levels as data (PLAN Step 7, HANDBOOK G-008): a level is a TOML file of pieces (platforms, ramps, blocks) plus a
+// start, a goal and a kill height, loaded at start-up so it can be edited without a rebuild. build_level() turns the
+// description into one merged wooden mesh (one draw) and one collision shape per piece, generated from the same
+// numbers so render and collision geometry agree (Step 8 makes them Jolt bodies). Edges are open: rolling off one is
+// how the marble falls.
+//
+// Conventions: metres, Y up, -Z forward (away from the start camera); sizes are full extents.
+
+#include <kiln/procgen/rounded_prism.hpp>
+#include <kiln/render/mesh.hpp>
+
+#include <glm/gtc/quaternion.hpp>
+#include <glm/vec3.hpp>
+
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace taw {
+
+// The way a ramp rises, along a level axis.
+enum class Direction : std::uint8_t { Forward, Back, Left, Right }; // -Z, +Z, -X, +X
+
+// A slab of maple planks. `position` is the centre of its top face.
+struct Platform {
+    glm::vec3 position{0.0f};
+    glm::vec3 size{1.0f};
+};
+
+// A maple ramp. `position` is the centre of its low edge, on the surface it starts from; it rises by `rise` over
+// `length` towards `direction`. `thickness` is the lip under its low edge (matching the platform it joins makes the
+// joint flush underneath too).
+struct Ramp {
+    glm::vec3 position{0.0f};
+    float width = 1.0f;
+    float length = 1.0f;
+    float rise = 0.5f;
+    float thickness = 0.3f;
+    Direction direction = Direction::Forward;
+};
+
+// A walnut box: an obstacle. `position` is the centre of its bottom face.
+struct Block {
+    glm::vec3 position{0.0f};
+    glm::vec3 size{1.0f};
+};
+
+struct Level {
+    std::string name;
+    glm::vec3 start{0.0f}; // on the surface: the marble's centre goes one radius above
+    glm::vec3 goal{0.0f};  // centre of the goal pad, on the surface
+    std::optional<float> kill_height; // below it the marble has fallen off; default: kKillDepth below the lowest piece
+    std::vector<Platform> platforms;
+    std::vector<Ramp> ramps;
+    std::vector<Block> blocks;
+};
+
+// Parses a level from TOML text. `source` names the text in error messages ("file:line:column: ..."). Unknown keys,
+// missing keys, wrong types and out-of-range values are errors, so a typo never silently does nothing.
+[[nodiscard]] std::expected<Level, std::string> parse_level(std::string_view text, std::string_view source);
+
+// Reads and parses a level file.
+[[nodiscard]] std::expected<Level, std::string> load_level(const std::filesystem::path& path);
+
+// Where level files are installed: "<base path>/levels" (copied there at build time).
+[[nodiscard]] std::expected<std::filesystem::path, std::string> levels_directory();
+
+// A static collision shape: a box or a ramp (procgen::ramp()'s shape, rising towards local -Z), rounded by
+// `convex_radius`, centred on `centre` and rotated by `rotation`. Its sharp extents are exactly its render piece's.
+struct CollisionShape {
+    enum class Kind : std::uint8_t { Box, Ramp };
+    Kind kind = Kind::Box;
+    glm::vec3 centre{0.0f};
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    glm::vec3 half_extents{0.0f};      // Box
+    kiln::procgen::RampDesc ramp{};    // Ramp (its radius is convex_radius)
+    float convex_radius = 0.0f;
+};
+
+struct Bounds {
+    glm::vec3 min{0.0f};
+    glm::vec3 max{0.0f};
+};
+
+// Bounds containing nothing: growing them by a point (glm::min / glm::max) gives that point.
+inline constexpr Bounds kEmptyBounds{.min = glm::vec3{std::numeric_limits<float>::max()},
+                                     .max = glm::vec3{std::numeric_limits<float>::lowest()}};
+
+struct LevelGeometry {
+    kiln::MeshData mesh;                   // every piece, painted for wood.frag, in level space
+    std::vector<CollisionShape> shapes;    // one per platform, ramp and block (the goal pad has none)
+    std::vector<Bounds> piece_bounds;      // the rendered vertices' bounds of each shape's pieces, in `shapes` order
+    Bounds bounds;                         // of the whole mesh
+    float kill_height = 0.0f;              // resolved (the level's, or the default)
+};
+
+// How far below the level's lowest point the default kill height lies.
+inline constexpr float kKillDepth = 5.0f;
+
+// Generates the level's mesh and collision shapes. The level must come from parse_level() (validated values).
+[[nodiscard]] LevelGeometry build_level(const Level& level);
+
+} // namespace taw

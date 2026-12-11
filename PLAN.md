@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 7: Level generation (Track X deferred for now).
+**Current step:** Step 7: Levels from data files (Track X deferred for now).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -602,25 +602,109 @@ allocations; resize and minimize/restore exercised (the copy target is recreated
 **Step 6 is done when** a marble sits on a wooden plank, the wood is visible distorted through the glass, the swirl
 reads clearly, and changing the seed changes the marble.
 
-### Step 7: Level generation (super simple first) · ⏳ planned
-- Level description: a grid of tiles (`Floor`, `RampUp`, `Goal`) with heights, plus a start position.
-- The generator produces **one merged render mesh** and **collision shapes** from the same data.
-- First level, hard-coded: start pad → straight wooden track with low side rails → one ramp up → flat section → goal pad.
-- Later: generate the description from a seed.
-- **Done when:** the level renders in one draw call, lit and shadowed, and a keyboard fly camera can inspect it.
+### Step 7: Levels from data files · 🚧 in progress
+Goal: levels are **data**: a hand-editable file per level (e.g. `levels/level1.toml`) that the game loads at
+start-up; changing a platform's height is a file edit, no rebuild. The level is built from pieces (platforms, ramps,
+blocks) with open edges, so the marble can roll off and fall: falling is part of the challenge (fall → "die" →
+respawn, Steps 8-9). Start with a small first level and grow it progressively.
+Split into two sub-steps, **one PR each**.
+
+**Design decisions for Step 7** (recorded in HANDBOOK when implemented):
+- **File format: TOML, parsed with toml++** (header-only, MIT, pinned tag, `SYSTEM`, only included by the level
+  loader `.cpp`). TOML has comments and is easy to edit by hand; JSON has no comments, and a custom format would be
+  a parser to maintain. New dependency → HANDBOOK entry.
+- **Pieces, not a tile grid:** a platform, ramp or block is placed and sized directly, which is what editing a level
+  means ("raise this platform 0.5 m"). A grid can come back later as a generator *producing* pieces (seeded levels).
+  First file shape (metres, Y up, -Z forward; sizes are full extents):
+  ```toml
+  name = "First steps"
+  kill_height = -5.0                  # below this the marble has fallen off: respawn
+
+  [start]
+  position = [0.0, 0.0, 0.0]          # on the surface; the marble's centre is placed one radius above
+
+  [[platform]]                        # maple planks, top face at position.y
+  position = [0.0, 0.0, -2.0]
+  size = [3.0, 0.3, 6.0]
+
+  [[ramp]]                            # maple, rises towards `direction` from the platform it joins
+  position = [0.0, 0.0, -5.0]         # centre of its low edge, on the surface
+  width = 3.0
+  length = 4.0
+  rise = 1.0
+  direction = "forward"               # forward | back | left | right
+
+  [[platform]]                        # the upper platform, at the ramp's top (z -9 .. -15)
+  position = [0.0, 1.0, -12.0]
+  size = [3.0, 0.3, 6.0]
+
+  [[block]]                           # walnut box: an obstacle
+  position = [0.8, 1.0, -11.5]        # centre of its bottom face
+  size = [0.8, 0.8, 0.8]
+
+  [goal]
+  position = [0.0, 1.0, -14.0]
+  ```
+  Unknown keys and out-of-range values are load errors with the file, line and key (`std::expected`), so typos don't
+  silently do nothing.
+- **Kiln vs game:** the loader and level types live in the game (`game/src/level.{hpp,cpp}`, `namespace taw`).
+  Kiln gains only a generic merge helper, `procgen::append(MeshData& dst, const MeshData& src, const glm::mat4&)`
+  (positions by the matrix, normals by its inverse transpose, indices offset), in `kiln/procgen/mesh_merge.hpp`.
+- **One merged mesh, one draw:** every piece is generated with the existing bevelled generators (`bevelled_box`,
+  `ramp`), painted with `paint_wood()` (species, grain axis and plank seed per vertex, so merged planks still differ)
+  and appended to one `MeshData` in level space; wood.frag's grain is in object space, which is level space after
+  merging. Platforms are laid as maple planks (grooves between them, like the current floor); blocks are walnut.
+  The goal is marked by a distinct inset pad on the surface (look refined later).
+- **No rails yet:** edges are open, so the marble can fall. Rails can come later as an explicit piece type.
+- **Collision shapes from the same data:** `build_level()` returns the merged mesh plus one collision shape per piece
+  (a box or ramp with its exact transform, extents and convex radius = bevel radius, A-041). A platform's planks are
+  several render pieces but one collision box. Step 8 turns the shapes into Jolt bodies. No Jolt in Step 7.
+- **Loading:** levels are copied next to the executable at build time (like shaders); `--level <path>` picks a file
+  (default: level 1). A level that fails to load is a start-up error with the parser's message. Hot reload is Later.
+- **Test scene behind a flag:** the lighting test scene (sphere rows, planks, block, ramp) stays for tests and
+  debugging behind `--test-scene`; the default start loads the level.
+- **Shadow bounds from the level's bounds.** If the larger area looks too soft in the 2048² map, raise the
+  resolution or fit the bounds to the view (measured, noted in HANDBOOK).
+
+#### 7.1 Level file, loader, merged mesh and collision data · ✅ done (2026-12-11)
+- **Files:** `cmake/KilnDependencies.cmake` (toml++), `kiln/include/kiln/procgen/mesh_merge.hpp` +
+  `kiln/src/procgen/mesh_merge.cpp`, `game/levels/level1.toml`, `game/src/level.{hpp,cpp}` (types, TOML loader,
+  `build_level()`), `game/src/taw_game.{hpp,cpp}` and `game/src/main.cpp` (`--level`, `--test-scene`, one draw,
+  shadow bounds, spawn at the start), `game/CMakeLists.txt` (copy levels), self tests in
+  `kiln/src/render/self_test.cpp` (merge) and `game/src/self_test.cpp` (loader errors, level build).
+- **First level:** a start platform, a ramp up to a higher platform, a walnut block on it, the goal at its end.
+- **Done when:** `level1.toml` loads at start-up and renders as **one MeshDraw**, lit and shadowed, validation-clean;
+  editing a platform's height in the file and restarting moves it; a broken file fails with a clear message; self
+  tests cover `append()`, loader errors and that each collision shape's bounds match its render pieces;
+  `--test-scene` still shows the lighting scene; `tools/verify.sh` passes; screenshots of the level.
+- **Result:** as planned (HANDBOOK G-008, A-045, A-046), with two refinements: ramps are laid from planks up the
+  slope like platforms (one collision ramp), and the default level is loaded from `<build>/levels/` (copied at build
+  time; `--level game/levels/level1.toml` loads the source file directly). Level 1: 5188 vertices, 9456 triangles,
+  one draw. The shadow map needed no change at this size.
+
+#### 7.2 Keyboard fly camera · ⏳ planned
+- `F` toggles a free camera (debug aid; the follow camera stays the default). Keyboard only, per the controls
+  decision: `W`/`S` forward/back, `A`/`D` strafe, `Q`/`E` down/up, arrow keys turn (yaw/pitch), `Shift` faster.
+  The marble keeps its placeholder controls only while the fly camera is off. Generic parts (a yaw/pitch fly-camera
+  state with `update(input, dt)`) go in Kiln next to `camera.hpp`; key bindings stay in the game's action map.
+- **Done when:** the whole level can be inspected from any angle at 240 Hz ticks with interpolated rendering (no
+  stutter), toggling back restores the follow camera, and `tools/verify.sh` passes.
 
 ### Step 8: Physics integration · ⏳ planned
 - Jolt wrapper: world, broadphase layers, job system sized to the CPU, stepping inside the 240 Hz tick.
-- Static bodies for tiles (boxes; convex hull for the ramp); dynamic sphere for the marble.
-  Glass-on-wood tuning: glass density, low restitution (small bounce), moderate friction, light rolling resistance.
+- Static bodies from the level's collision shapes (rounded boxes; convex hulls for ramps); dynamic sphere for the
+  marble. Glass-on-wood tuning: glass density, low restitution (small bounce), moderate friction, light rolling
+  resistance.
 - Physics → transform sync with render interpolation.
-- **Done when:** the marble drops onto the track, rolls down the ramp convincingly and comes to rest.
+- Falling off: the marble below the level's `kill_height` → respawn at the start (`R` also resets).
+- **Done when:** the marble drops onto the start platform, rolls up and down the ramp convincingly, comes to rest,
+  and rolling off an edge falls and respawns.
 
 ### Step 9: Gameplay · ⏳ planned
 - Arrow keys roll the marble relative to the camera (torque + small assist force, braking when reversing).
 - Smoothed third-person follow camera (fixed angle; no mouse).
-- Fall detection → instant respawn (`R` also resets); goal trigger → "level complete" + time (log / title bar to start).
-- **Done when:** the level is playable start to finish and the controls feel immediate.
+- Goal trigger → "level complete" + time (log / title bar to start); a death counter alongside the time.
+- **Done when:** the level is playable start to finish, falling off is a real risk, and the controls feel immediate.
 
 ### Track C: Continuous integration · ✅ done (2026-12-10)
 Runs alongside the main steps, one PR per sub-step. Goal: every PR to `main` is built, statically analyzed and
@@ -786,7 +870,8 @@ AGENTS.md gets a "Cross-platform" section:
 - Cheaper wood grain (HANDBOOK G-006): the procedural pattern roughly doubles the scene pass at 720p. Options: fewer
   noise octaves where the pattern is faded anyway, a baked 3D grain texture, or deriving the fibres from the rings'
   noise. Measure with a pinned GPU clock first.
-- Seeded level generation, multiple levels, checkpoints.
+- Seeded level generation (a generator producing level pieces), multiple levels, checkpoints, rails as a piece type,
+  level hot reload.
 - Audio (glass rolling on wood, tied to speed), gamepad, mouse camera.
 - macOS via MoltenVK (Windows is Track X).
 

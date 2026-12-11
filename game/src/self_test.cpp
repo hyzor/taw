@@ -1,10 +1,12 @@
 #include "self_test.hpp"
 
+#include "level.hpp"
 #include "marble_look.hpp"
 
 #include <kiln/core/log.hpp>
 #include <kiln/procgen/box.hpp>
 #include <kiln/procgen/icosphere.hpp>
+#include <kiln/procgen/rounded_prism.hpp>
 #include <kiln/render/camera.hpp>
 #include <kiln/render/environment.hpp>
 #include <kiln/render/gpu_context.hpp>
@@ -18,6 +20,7 @@
 #include <kiln/render/upload.hpp>
 
 #include <glm/common.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
@@ -33,6 +36,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -337,11 +341,257 @@ void test_glass(const kiln::GpuContext& gpu, Checker& c)
             "the image through the ball is flipped (right of the centre shows what lies to the left)");
 }
 
+// A small level using every piece type and every ramp direction.
+constexpr std::string_view kTestLevel = R"(
+name = "Test"
+[start]
+position = [0, 0, 0]
+[goal]
+position = [0, 1, -12]
+[[platform]]
+position = [0, 0, -1.75]
+size = [3, 0.3, 6.5]
+[[platform]]                 # along X: planks run along its longer side
+position = [10, 0.5, 0]       # clear of the ramps, so the ramp checks below only see ramp vertices
+size = [9.5, 0.2, 2]
+[[ramp]]
+position = [0, 0, -5]
+width = 3
+length = 4
+rise = 1
+[[ramp]]
+position = [2, 0, 0]
+width = 1.5
+length = 2.5
+rise = 0.5
+thickness = 0.2
+direction = "right"
+[[ramp]]
+position = [-2, 0, 0]
+width = 1
+length = 2
+rise = 0.4
+direction = "left"
+[[ramp]]
+position = [0, 0, 3]
+width = 1
+length = 2
+rise = 0.4
+direction = "back"
+[[block]]
+position = [0.6, 1, -10.8]
+size = [0.8, 0.8, 0.8]
+)";
+
+// The sharp (unrounded) axis-aligned bounds of a collision shape.
+Bounds sharp_bounds(const CollisionShape& shape)
+{
+    glm::vec3 half = shape.half_extents;
+    if (shape.kind == CollisionShape::Kind::Ramp) {
+        half = {shape.ramp.width * 0.5f, (shape.ramp.low_height + shape.ramp.rise) * 0.5f, shape.ramp.length * 0.5f};
+    }
+    Bounds b = kEmptyBounds;
+    for (int corner = 0; corner < 8; ++corner) {
+        const glm::vec3 local{(corner & 1) != 0 ? half.x : -half.x, (corner & 2) != 0 ? half.y : -half.y,
+                              (corner & 4) != 0 ? half.z : -half.z};
+        const glm::vec3 p = shape.centre + (shape.rotation * local);
+        b.min = glm::min(b.min, p);
+        b.max = glm::max(b.max, p);
+    }
+    return b;
+}
+
+void test_level_parsing(Checker& c)
+{
+    kiln::log::info("Taw self test: level files");
+    auto level = parse_level(kTestLevel, "test.toml");
+    if (const Level* l = c.expect(level, "a valid level parses")) {
+        c.check(l->name == "Test" && l->platforms.size() == 2 && l->ramps.size() == 4 && l->blocks.size() == 1 &&
+                    !l->kill_height.has_value(),
+                "the level's name and pieces are read");
+        c.check(l->goal == glm::vec3{0.0f, 1.0f, -12.0f} && l->platforms[1].size == glm::vec3{9.5f, 0.2f, 2.0f},
+                "positions and sizes are read (integers as numbers)");
+        c.check(l->ramps[0].direction == Direction::Forward && l->ramps[0].thickness == Ramp{}.thickness &&
+                    l->ramps[1].direction == Direction::Right && l->ramps[1].thickness == 0.2f &&
+                    l->ramps[2].direction == Direction::Left && l->ramps[3].direction == Direction::Back,
+                "ramp directions and thickness are read, with defaults");
+    }
+
+    // Each broken level must fail with the file, the line of the problem and a message naming it.
+    struct BadLevel {
+        std::string_view what;
+        std::string_view text;
+        std::string_view expected; // part of the error message
+    };
+    constexpr std::string_view kValid = "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, 0]\n";
+    const std::array bad_levels{
+        BadLevel{.what = "syntax error", .text = "[start\n", .expected = "bad.toml:1:"},
+        BadLevel{.what = "unknown top-level key",
+                 .text = "heigth = 2\n",
+                 .expected = "bad.toml:1:1: unknown key 'heigth' in the level"},
+        BadLevel{.what = "unknown piece key",
+                 .text = "[[platform]]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\nhieght = 1\n",
+                 .expected = "bad.toml:4:1: unknown key 'hieght' in a [[platform]]"},
+        BadLevel{.what = "missing key",
+                 .text = "[[platform]]\nposition = [0, 0, 0]\n",
+                 .expected = "is missing 'size'"},
+        BadLevel{.what = "wrong type",
+                 .text = "[[platform]]\nposition = [0, 0, 0]\nsize = \"big\"\n",
+                 .expected = "bad.toml:3:8: 'size' must be an array [x, y, z]"},
+        BadLevel{.what = "short vector",
+                 .text = "[[block]]\nposition = [0, 0]\nsize = [1, 1, 1]\n",
+                 .expected = "'position' must be an array"},
+        BadLevel{.what = "out of range",
+                 .text = "[[platform]]\nposition = [0, 0, 0]\nsize = [3, 0.3, 6000]\n",
+                 .expected = "'size' = 6000 is out of range"},
+        BadLevel{.what = "negative size",
+                 .text = "[[block]]\nposition = [0, 0, 0]\nsize = [1, -1, 1]\n",
+                 .expected = "out of range"},
+        BadLevel{.what = "bad direction",
+                 .text = "[[platform]]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\n[[ramp]]\nposition = [0, 0, 0]\n"
+                         "width = 1\nlength = 2\nrise = 1\ndirection = \"up\"\n",
+                 .expected = "bad.toml:9:13: 'direction' must be"},
+        BadLevel{.what = "too steep",
+                 .text = "[[ramp]]\nposition = [0, 0, 0]\nwidth = 1\nlength = 1\nrise = 5\n",
+                 .expected = "'rise' = 5"},
+        BadLevel{.what = "single table for pieces",
+                 .text = "[platform]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\n",
+                 .expected = "must be written as [[platform]] tables"},
+        BadLevel{.what = "no platforms", .text = "", .expected = "needs at least one [[platform]]"},
+        BadLevel{.what = "too large",
+                 .text = "[[platform]]\nposition = [0, 0, 0]\nsize = [200, 0.3, 200]\n",
+                 .expected = "the level is too large"},
+    };
+    for (const BadLevel& bad : bad_levels) {
+        // The valid start/goal go last, so the broken part keeps its line numbers.
+        const std::string text = std::string{bad.text} + std::string{kValid};
+        auto parsed = parse_level(text, "bad.toml");
+        const bool ok = !parsed && parsed.error().starts_with("bad.toml:") &&
+                        parsed.error().find(bad.expected) != std::string::npos;
+        c.check(ok, std::format("rejected with a clear error: {}", bad.what));
+        if (!ok) {
+            kiln::log::error("         got: {}", parsed ? std::string{"(parsed)"} : parsed.error());
+        }
+    }
+    auto missing = parse_level("[start]\nposition = [0, 0, 0]\n[[platform]]\nposition = [0,0,0]\nsize = [1,1,1]\n",
+                               "bad.toml");
+    c.check(!missing && missing.error().find("[goal]") == std::string::npos &&
+                missing.error().find("missing 'goal'") != std::string::npos,
+            "rejected with a clear error: missing [goal]");
+
+    // The shipped levels must load (they're copied next to the executable).
+    auto directory = levels_directory();
+    if (const std::filesystem::path* dir = c.expect(directory, "the levels directory is found")) {
+        auto shipped = load_level(*dir / "level1.toml");
+        c.expect(shipped, "level1.toml loads");
+    }
+}
+
+void test_level_building(Checker& c)
+{
+    kiln::log::info("Taw self test: level geometry");
+    auto level = parse_level(kTestLevel, "test.toml");
+    if (!level) {
+        c.check(false, "the test level parses");
+        return;
+    }
+    const LevelGeometry g = build_level(*level);
+    c.check(g.shapes.size() == 7 && g.piece_bounds.size() == g.shapes.size(),
+            "one collision shape per platform, ramp and block");
+    const kiln::MeshData& mesh = g.mesh;
+    const auto vertex_count = static_cast<std::uint32_t>(mesh.vertices.size());
+    c.check(!mesh.indices.empty() && mesh.indices.size() % 3 == 0 &&
+                std::ranges::all_of(mesh.indices, [&](std::uint32_t i) { return i < vertex_count; }),
+            "the merged mesh is one valid triangle list");
+    c.check(std::ranges::all_of(mesh.vertices,
+                                [](const kiln::Vertex& v) { return std::abs(glm::length(v.normal) - 1.0f) < 1e-4f; }),
+            "merged normals are unit length");
+
+    // Render pieces and collision shapes come from the same numbers: their bounds agree. A ramp's rounded high edge
+    // dips below the sharp shape's top (procgen::ramp()), by less than its radius.
+    bool bounds_ok = true;
+    for (std::size_t i = 0; i < g.shapes.size(); ++i) {
+        const CollisionShape& shape = g.shapes[i];
+        const Bounds sharp = sharp_bounds(shape);
+        const Bounds& rendered = g.piece_bounds[i];
+        const bool ramp = shape.kind == CollisionShape::Kind::Ramp;
+        const float top_tolerance = ramp ? shape.convex_radius : 1e-4f;
+        const bool ok = glm::all(glm::lessThan(glm::abs(rendered.min - sharp.min), glm::vec3{1e-4f})) &&
+                        std::abs(rendered.max.x - sharp.max.x) < 1e-4f &&
+                        std::abs(rendered.max.z - sharp.max.z) < 1e-4f && rendered.max.y <= sharp.max.y + 1e-4f &&
+                        rendered.max.y >= sharp.max.y - top_tolerance;
+        if (!ok) {
+            kiln::log::error("         shape {}: rendered ({:.4f} {:.4f} {:.4f})..({:.4f} {:.4f} {:.4f}), sharp "
+                             "({:.4f} {:.4f} {:.4f})..({:.4f} {:.4f} {:.4f})",
+                             i, rendered.min.x, rendered.min.y, rendered.min.z, rendered.max.x, rendered.max.y,
+                             rendered.max.z, sharp.min.x, sharp.min.y, sharp.min.z, sharp.max.x, sharp.max.y,
+                             sharp.max.z);
+        }
+        bounds_ok = bounds_ok && ok;
+    }
+    c.check(bounds_ok, "each collision shape's bounds match its render pieces");
+
+    // Placement: platforms hang below their top face, blocks stand on their bottom face, and each ramp's low edge
+    // starts at its position (top surface there) and rises towards its direction.
+    c.check(std::abs(g.piece_bounds[0].max.y - 0.0f) < 1e-4f && std::abs(g.piece_bounds[0].min.y + 0.3f) < 1e-4f &&
+                std::abs(g.piece_bounds[6].min.y - 1.0f) < 1e-4f && std::abs(g.piece_bounds[6].max.y - 1.8f) < 1e-4f,
+            "platforms are placed by their top face, blocks by their bottom face");
+    bool ramps_ok = true;
+    for (std::size_t r = 0; r < level->ramps.size(); ++r) {
+        const Ramp& ramp = level->ramps[r];
+        const Bounds& rendered = g.piece_bounds[level->platforms.size() + r];
+        const float radius = g.shapes[level->platforms.size() + r].convex_radius;
+        constexpr std::array<glm::vec3, 4> kAxes{{{0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}}};
+        const glm::vec3 axis = kAxes[static_cast<std::size_t>(ramp.direction)];
+        // The rendered ramp's extent along its direction: from its position (low edge) to `length` further on.
+        const float low = std::min(glm::dot(rendered.min, axis), glm::dot(rendered.max, axis));
+        const float high = std::max(glm::dot(rendered.min, axis), glm::dot(rendered.max, axis));
+        const float start = glm::dot(ramp.position, axis);
+        ramps_ok = ramps_ok && std::abs(low - start) < 1e-4f && std::abs(high - (start + ramp.length)) < 1e-4f &&
+                   std::abs(rendered.min.y - (ramp.position.y - ramp.thickness)) < 1e-4f &&
+                   rendered.max.y > ramp.position.y + ramp.rise - (2.0f * radius);
+        // The highest vertex lies at the far end, so it rises towards the direction rather than away from it.
+        float top = std::numeric_limits<float>::lowest();
+        glm::vec3 top_position{0.0f};
+        for (const kiln::Vertex& v : mesh.vertices) {
+            if (v.position.y > top && glm::all(glm::greaterThanEqual(v.position, rendered.min - 1e-5f)) &&
+                glm::all(glm::lessThanEqual(v.position, rendered.max + 1e-5f))) {
+                top = v.position.y;
+                top_position = v.position;
+            }
+        }
+        ramps_ok = ramps_ok && glm::dot(top_position, axis) > start + (0.5f * ramp.length);
+    }
+    c.check(ramps_ok, "ramps start at their position and rise towards their direction");
+    c.check(std::abs(g.kill_height - (g.bounds.min.y - kKillDepth)) < 1e-5f,
+            "the default kill height lies below the level's lowest point");
+
+    // A length whose float cuts used to leave a sliver of a plank (0.1 mm, below the bevel's minimum; PR #34 review):
+    // plank cuts are whole thirds of a plank, and the last one ends exactly at the platform's end.
+    auto long_level = parse_level("[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, 0]\n[[platform]]\n"
+                                  "position = [0, 0, 0]\nsize = [0.5, 0.3, 159.01]\n",
+                                  "long.toml");
+    if (const Level* l = c.expect(long_level, "a long platform parses")) {
+        const LevelGeometry long_geometry = build_level(*l);
+        const Bounds sharp = sharp_bounds(long_geometry.shapes[0]);
+        const Bounds& rendered = long_geometry.piece_bounds[0];
+        // 54 planks of 2.94 m: the mesh is exactly 54 bevelled boxes.
+        const std::size_t box_vertices =
+            kiln::procgen::bevelled_box(glm::vec3{0.25f, 0.15f, 1.0f}, 0.015f).vertices.size();
+        c.check(glm::all(glm::lessThan(glm::abs(rendered.min - sharp.min), glm::vec3{1e-3f})) &&
+                    glm::all(glm::lessThan(glm::abs(rendered.max - sharp.max), glm::vec3{1e-3f})) &&
+                    long_geometry.mesh.vertices.size() == (54 + 1) * box_vertices,
+                "a long platform is laid from whole planks, without a sliver at its end");
+    }
+}
+
 } // namespace
 
 bool run_game_self_test(const kiln::GpuContext& gpu)
 {
     Checker checker;
+    test_level_parsing(checker);
+    test_level_building(checker);
     test_marble_looks(checker);
     test_glass(gpu, checker);
     if (checker.failures() == 0) {

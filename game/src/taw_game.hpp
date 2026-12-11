@@ -12,7 +12,12 @@
 
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <string>
+
+namespace kiln {
+class UploadBatch;
+}
 
 namespace taw {
 
@@ -27,12 +32,17 @@ enum class Action {
     Count,
 };
 
+struct GameOptions {
+    std::uint32_t marble_seed = 1;     // the marble's look (marble_look.hpp); N steps to the next seed
+    std::filesystem::path level_path;  // the level file to load; empty = level 1 from the levels directory
+    bool test_scene = false;           // the lighting test scene instead of a level (tests and debugging)
+};
+
 class TawGame {
 public:
-    // `marble_seed` picks the marble's look (marble_look.hpp); N steps to the next seed.
-    TawGame(kiln::Renderer& renderer, std::uint32_t marble_seed);
+    TawGame(kiln::Renderer& renderer, GameOptions options);
 
-    // Generates and uploads the game's meshes and builds the lighting test scene. Call once before the loop starts.
+    // Loads the level (or builds the test scene), generates and uploads the meshes. Call once before the loop starts.
     [[nodiscard]] std::expected<void, std::string> load();
 
     void tick(const kiln::TickContext& ctx);
@@ -41,15 +51,23 @@ public:
 private:
     // Sets the marble's glass params from marble_seed_ and logs its look.
     void apply_marble_seed();
+    // Scene contents, after the materials exist: the level file's merged mesh, or the lighting test scene.
+    [[nodiscard]] std::expected<void, std::string> load_level_scene(kiln::UploadBatch& upload,
+                                                                    std::uint32_t wood_material);
+    [[nodiscard]] std::expected<void, std::string> load_test_scene(kiln::UploadBatch& upload,
+                                                                   std::uint32_t wood_material);
 
     kiln::Renderer& renderer_;
     kiln::ActionMap<Action> actions_;
     kiln::Scene scene_;
     kiln::Entity marble_;
     kiln::MeshRenderer marble_renderer_; // set at load; its params carry the seed
+    GameOptions options_;
     std::uint32_t marble_seed_ = 1;
     glm::vec3 marble_tint_{1.0f}; // the look's glass transmittance, for its sun occluder
     glm::vec3 spawn_position_{0.0f};
+    kiln::ShadowBounds shadow_bounds_{};
+    float kill_height_ = 0.0f; // below it the marble has fallen off (used from Step 8)
     double time_ = 0.0; // seconds of rendered time, for shaders
 };
 

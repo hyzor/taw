@@ -1,5 +1,6 @@
 #include "taw_game.hpp"
 
+#include "level.hpp"
 #include "marble_look.hpp"
 #include "wood.hpp"
 
@@ -15,6 +16,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory_resource>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace taw {
@@ -39,8 +42,8 @@ constexpr float kMarbleRadius = 0.5f;
 // as sharp as the shadow map's shadows (the sun disc's blur, ~2.6 cm against PCF's ~2.2).
 constexpr float kMarbleShadowSoftness = 0.0f;
 
-// Lighting test scene until levels exist (Step 7): a floor and two rows of spheres, dielectric in front and metal
-// behind, roughness rising from 0 (left) to 1 (right).
+// The lighting test scene (--test-scene; tests and debugging): a floor and two rows of spheres, dielectric in front
+// and metal behind, roughness rising from 0 (left) to 1 (right).
 constexpr std::uint32_t kSphereSubdivisions = 4; // 5120 triangles: smooth silhouettes at this distance
 constexpr int kSpheresPerRow = 6;
 constexpr float kSphereRadius = 0.6f;
@@ -65,8 +68,12 @@ constexpr glm::vec3 kBlockCentre{-2.8f, kFloorTop + kBlockHalfExtents.y, -1.8f};
 constexpr kiln::procgen::RampDesc kRamp{.width = 1.2f, .length = 2.4f, .rise = 0.6f, .low_height = 0.1f,
                                         .radius = kBevelRadius};
 constexpr glm::vec3 kRampCentre{2.8f, kFloorTop + ((kRamp.low_height + kRamp.rise) * 0.5f), -1.8f};
-// The sun's shadow map covers the floor and everything on it: the floor's half diagonal is 8.85 m.
-constexpr kiln::ShadowBounds kShadowBounds{.centre = {kFloorCentre.x, kFloorTop, kFloorCentre.z}, .radius = 9.0f};
+// The level file loaded when none is given.
+constexpr std::string_view kDefaultLevel = "level1.toml";
+// The shadow map also covers this much around the level's bounds, so a marble on an edge still casts its shadow.
+constexpr float kShadowMargin = 1.0f;
+// The sun's shadow map covers the test floor and everything on it: the floor's half diagonal is 8.85 m.
+constexpr kiln::ShadowBounds kTestShadowBounds{.centre = {kFloorCentre.x, kFloorTop, kFloorCentre.z}, .radius = 9.0f};
 struct SphereRow {
     float z;
     glm::vec3 albedo; // linear
@@ -79,9 +86,8 @@ constexpr std::array kSphereRows{
 
 } // namespace
 
-TawGame::TawGame(kiln::Renderer& renderer, std::uint32_t marble_seed)
-    : renderer_{renderer}, marble_seed_{marble_seed & kMaxMarbleSeed},
-      spawn_position_{0.0f, kFloorTop + kMarbleRadius, 0.0f}
+TawGame::TawGame(kiln::Renderer& renderer, GameOptions options)
+    : renderer_{renderer}, options_{std::move(options)}, marble_seed_{options_.marble_seed & kMaxMarbleSeed}
 {
     actions_.bind(Action::RollForward, kiln::Key::Up);
     actions_.bind(Action::RollBack, kiln::Key::Down);
@@ -101,10 +107,6 @@ std::expected<void, std::string> TawGame::load()
     if (!marble) {
         return std::unexpected("marble mesh: " + marble.error());
     }
-    auto sphere = renderer_.meshes().add(upload, kiln::procgen::icosphere(kSphereSubdivisions));
-    if (!sphere) {
-        return std::unexpected("sphere mesh: " + sphere.error());
-    }
     auto glass = renderer_.add_material(
         {.fragment_shader = "glass.frag",
          .debug_name = "glass",
@@ -116,6 +118,68 @@ std::expected<void, std::string> TawGame::load()
     auto wood = renderer_.add_material({.fragment_shader = "wood.frag", .debug_name = "wood"});
     if (!wood) {
         return std::unexpected("wood material: " + wood.error());
+    }
+    // Glass casts no shadow map shadow: it shades the sun as a SunOccluder (render()).
+    marble_renderer_ = kiln::MeshRenderer{.mesh = *marble, .material = *glass, .casts_shadow = false};
+    apply_marble_seed();
+
+    if (auto scene = options_.test_scene ? load_test_scene(upload, *wood) : load_level_scene(upload, *wood); !scene) {
+        return scene;
+    }
+    auto uploaded = upload.submit();
+    if (!uploaded) {
+        return std::unexpected("mesh upload: " + uploaded.error());
+    }
+    kiln::log::info("Meshes: marble ({} vertices, {} triangles); {} bytes uploaded in {:.2f} ms", marble->vertex_count,
+                    marble->index_count / 3, uploaded->bytes,
+                    std::chrono::duration<double, std::milli>{uploaded->duration}.count());
+    // The marble entity exists from the constructor; place it now that the spawn point is known.
+    scene_.teleport(marble_, kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
+    return {};
+}
+
+std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& upload, std::uint32_t wood_material)
+{
+    std::filesystem::path path = options_.level_path;
+    if (path.empty()) {
+        auto directory = levels_directory();
+        if (!directory) {
+            return std::unexpected("levels directory: " + directory.error());
+        }
+        path = *directory / kDefaultLevel;
+    }
+    auto level = taw::load_level(path);
+    if (!level) {
+        return std::unexpected("level: " + level.error());
+    }
+    const LevelGeometry geometry = build_level(*level);
+    auto mesh = renderer_.meshes().add(upload, geometry.mesh);
+    if (!mesh) {
+        return std::unexpected("level mesh: " + mesh.error());
+    }
+    // One entity, one draw: the whole level is one merged mesh in level space.
+    const kiln::Entity entity = scene_.create(kiln::Transform{});
+    scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = *mesh, .material = wood_material,
+                                                        .params = wood_params(0)});
+
+    spawn_position_ = level->start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
+    kill_height_ = geometry.kill_height;
+    const glm::vec3 size = geometry.bounds.max - geometry.bounds.min;
+    shadow_bounds_ = {.centre = (geometry.bounds.min + geometry.bounds.max) * 0.5f,
+                      .radius = glm::length((size * 0.5f) + glm::vec3{kShadowMargin})};
+    kiln::log::info("Level '{}' ({}): {} platforms, {} ramps, {} blocks; {} vertices, {} triangles, {} collision "
+                    "shapes; {:.1f} x {:.1f} x {:.1f} m, kill height {:.1f} m",
+                    level->name, path.string(), level->platforms.size(), level->ramps.size(), level->blocks.size(),
+                    mesh->vertex_count, mesh->index_count / 3, geometry.shapes.size(), size.x, size.y, size.z,
+                    kill_height_);
+    return {};
+}
+
+std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upload, std::uint32_t wood_material)
+{
+    auto sphere = renderer_.meshes().add(upload, kiln::procgen::icosphere(kSphereSubdivisions));
+    if (!sphere) {
+        return std::unexpected("sphere mesh: " + sphere.error());
     }
     std::array<kiln::MeshRange, 3> planks{}; // [n - 1]: n thirds of a plank long
     for (std::size_t i = 0; i < planks.size(); ++i) {
@@ -141,19 +205,11 @@ std::expected<void, std::string> TawGame::load()
     if (!ramp) {
         return std::unexpected("ramp mesh: " + ramp.error());
     }
-    auto uploaded = upload.submit();
-    if (!uploaded) {
-        return std::unexpected("mesh upload: " + uploaded.error());
-    }
-    kiln::log::info("Meshes: marble ({} vertices, {} triangles), sphere ({} vertices, {} triangles), full plank ({} "
-                    "vertices, {} triangles), block, ramp; {} bytes uploaded in {:.2f} ms",
-                    marble->vertex_count, marble->index_count / 3, sphere->vertex_count, sphere->index_count / 3,
-                    planks[2].vertex_count, planks[2].index_count / 3, uploaded->bytes,
-                    std::chrono::duration<double, std::milli>{uploaded->duration}.count());
-
-    // Glass casts no shadow map shadow: it shades the sun as a SunOccluder (render()).
-    marble_renderer_ = kiln::MeshRenderer{.mesh = *marble, .material = *glass, .casts_shadow = false};
-    apply_marble_seed();
+    kiln::log::info("Test scene: sphere ({} vertices, {} triangles), full plank ({} vertices, {} triangles), block, "
+                    "ramp", sphere->vertex_count, sphere->index_count / 3, planks[2].vertex_count,
+                    planks[2].index_count / 3);
+    spawn_position_ = {0.0f, kFloorTop + kMarbleRadius, 0.0f};
+    shadow_bounds_ = kTestShadowBounds;
     // Wood takes its color and roughness from the shader; the draws only pick the material and seed.
     std::uint32_t plank_seed = 0;
     for (int row = 0; row < kPlankRows; ++row) {
@@ -168,16 +224,16 @@ std::expected<void, std::string> TawGame::load()
             const kiln::Entity entity =
                 scene_.create(kiln::Transform{.position = kFloorCentre + glm::vec3{x, 0.0f, centre_z}});
             scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = planks[static_cast<std::size_t>(thirds - 1)],
-                                                                .material = *wood,
+                                                                .material = wood_material,
                                                                 .params = wood_params(plank_seed++)});
             start += thirds;
         }
     }
     const kiln::Entity block_entity = scene_.create(kiln::Transform{.position = kBlockCentre});
-    scene_.set_mesh_renderer(block_entity, kiln::MeshRenderer{.mesh = *block, .material = *wood,
+    scene_.set_mesh_renderer(block_entity, kiln::MeshRenderer{.mesh = *block, .material = wood_material,
                                                               .params = wood_params(100)});
     const kiln::Entity ramp_entity = scene_.create(kiln::Transform{.position = kRampCentre});
-    scene_.set_mesh_renderer(ramp_entity, kiln::MeshRenderer{.mesh = *ramp, .material = *wood,
+    scene_.set_mesh_renderer(ramp_entity, kiln::MeshRenderer{.mesh = *ramp, .material = wood_material,
                                                              .params = wood_params(200)});
     for (const SphereRow& row : kSphereRows) {
         for (int i = 0; i < kSpheresPerRow; ++i) {
@@ -262,7 +318,7 @@ bool TawGame::render(const kiln::FrameContext& ctx)
                                                  .ior = kGlassIor,
                                                  .softness = kMarbleShadowSoftness}};
     renderer_.set_frame_data(*frame, kiln::make_frame_data(camera, aspect, kSun, static_cast<float>(time_),
-                                                           kShadowBounds, occluders));
+                                                           shadow_bounds_, occluders));
 
     // The draw list lives in the frame arena: no heap allocation once warmed up. The glass marble is left out of the
     // shadow map (it's the sun occluder above).

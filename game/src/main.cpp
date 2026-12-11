@@ -29,7 +29,7 @@ struct Options {
     std::optional<std::uint32_t> max_fps;                 // override the frame cap; 0 = uncapped
     kiln::PresentMode present_mode = kiln::PresentMode::Mailbox;
     bool self_test = false; // run GPU self tests and exit
-    std::uint32_t marble_seed = 1;
+    taw::GameOptions game;
 };
 
 template <class T>
@@ -47,7 +47,7 @@ std::optional<Options> parse_options(std::span<char*> args)
 {
     constexpr std::string_view kUsage =
         "Usage: taw [--run-for <seconds>] [--max-fps <n, 0 = uncapped>] [--present-mode mailbox|fifo|immediate] "
-        "[--marble-seed <n>] [--self-test]";
+        "[--marble-seed <n>] [--level <file.toml>] [--test-scene] [--self-test]";
     Options options;
     // A cursor rather than a for-loop counter: options with a value consume the next argument too.
     std::size_t next = 1;
@@ -73,7 +73,11 @@ std::optional<Options> parse_options(std::span<char*> args)
                 kiln::log::error("Invalid --marble-seed value (0 to {}). {}", taw::kMaxMarbleSeed, kUsage);
                 return std::nullopt;
             }
-            options.marble_seed = *seed;
+            options.game.marble_seed = *seed;
+        } else if (arg == "--level" && has_value) {
+            options.game.level_path = args[next++];
+        } else if (arg == "--test-scene") {
+            options.game.test_scene = true;
         } else if (arg == "--self-test") {
             options.self_test = true;
         } else if (arg == "--present-mode" && has_value) {
@@ -161,7 +165,7 @@ int main(int argc, char** argv)
                     loop_config.max_frame_rate > 0 ? std::to_string(loop_config.max_frame_rate) + " fps" : "off");
 
     kiln::Keyboard keyboard;
-    taw::TawGame game{**renderer, options->marble_seed};
+    taw::TawGame game{**renderer, options->game};
     if (auto loaded = game.load(); !loaded) {
         kiln::log::error("Loading failed: {}", loaded.error());
         return 1;
