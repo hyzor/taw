@@ -204,4 +204,21 @@ MeshData ramp(const RampDesc& desc)
     return mesh;
 }
 
+std::array<glm::vec3, 8> ramp_corners(const RampDesc& desc)
+{
+    // ramp()'s profile turned the same way: the low end at +Z, the high end at -Z.
+    const float x = desc.width * 0.5f;
+    const float half_length = desc.length * 0.5f;
+    const float half_height = (desc.low_height + desc.rise) * 0.5f;
+    const float low_top = -half_height + desc.low_height;
+    return {{{-x, -half_height, half_length},
+             {x, -half_height, half_length},
+             {-x, -half_height, -half_length},
+             {x, -half_height, -half_length},
+             {-x, low_top, half_length},
+             {x, low_top, half_length},
+             {-x, half_height, -half_length},
+             {x, half_height, -half_length}}};
+}
+
 } // namespace kiln::procgen

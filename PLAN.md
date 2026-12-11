@@ -740,7 +740,7 @@ comes to rest, and falls off open edges into a respawn. Split into two sub-steps
   enough to drive the marble onto the ramp and off an edge. Step 9 replaces it with camera-relative torque, assist
   force and braking.
 
-#### 8.1 Kiln physics wrapper and physics self tests · 🚧 in progress
+#### 8.1 Kiln physics wrapper and physics self tests · ✅ done (2026-12-11)
 - **Files:** `kiln/include/kiln/physics/physics.hpp` (`Runtime`, `WorldConfig`, `World`, `BodyId`, shape and body
   descriptions, `BodyMaterial{friction, restitution}`), `kiln/src/physics/physics.cpp` (Jolt layers, filters, world,
   body creation, step, body state get/set, forces/torques, `cast_ray()` for tests and later gameplay),
@@ -761,6 +761,12 @@ comes to rest, and falls off open edges into a respawn. Split into two sub-steps
   - **Zero heap allocations** across 1000 steps after warm-up (allocation tracker), and the mean step time is logged.
 - **Done when:** the self tests pass in Debug (sanitizers) and Release, the step time is measured and logged in
   HANDBOOK, `tools/verify.sh` passes. No game changes yet.
+- **Result:** as planned (HANDBOOK A-048; the API names became `add_static_body()` and `reset()`), with two
+  findings. Jolt clamps convex radii above 5 cm and its ray/shape
+  casts see rounded shapes sharp (F-027): larger radii are rejected, and the rounding is tested with contact queries
+  (`collide_sphere()`, added for that) instead of rays. Jolt's broadphase allocates on every step while a body moves
+  (F-028): Jolt's small blocks are recycled in its allocation hook, so stepping makes zero allocations. Step time:
+  1.5 µs (Release), one sphere rolling on a box.
 
 #### 8.2 Marble on the level: bodies, sync, respawn, tuning · ⏳ planned
 - **Files:** `game/src/taw_game.{hpp,cpp}` (the level's static compound from `LevelGeometry::shapes`, the marble body,

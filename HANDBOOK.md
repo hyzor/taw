@@ -1054,3 +1054,48 @@ A new self test walks a receiver 0.8 R off the axis from 0.65 R to 1.3 R behind 
 change between neighbouring receivers 1.6 mm apart is 0.0006 (it was 0.85 with the old placement). A GPU/CPU comparison
 with the lit face 0.8 R behind the centre (cutting the ball) runs the shader's in-glass branch: worst difference
 0.46% (216% with the old shader).
+
+### A-048 · 2026-12-11 · `kiln::physics`: a thin Jolt wrapper, single-threaded, one static body per level
+**Decision:** Physics lives in `kiln/include/kiln/physics/physics.hpp`, with Jolt included only by
+`kiln/src/physics/*.cpp` (pimpl), so the public API is GLM types and a `BodyId` handle. `physics::Runtime` (one
+RAII object, declared first in `main.cpp`) installs Jolt's allocation, trace and assert hooks and owns its factory and
+registered types. `physics::World` owns a `PhysicsSystem` with two object layers (static, moving; static never collides
+with static) and one broadphase layer each, a preallocated 1 MiB `TempAllocatorImpl`, fixed body/pair/contact limits
+from `WorldConfig`, and a `JobSystemSingleThreaded`. `add_static_body()` makes one immovable body from boxes, spheres
+and rounded convex hulls (a `StaticCompoundShape` when there are two or more), so a level's pieces are one body and
+the marble's enhanced internal edge removal smooths the seams between them. `add_dynamic_sphere()` creates a sphere with
+continuous collision (`LinearCast`) and Jolt's angular speed cap raised (its default 15π rad/s would limit a rolling
+ball's speed). `step(dt)` runs one collision step; queries are `cast_ray()` (flat faces) and `collide_sphere()`
+(rounded edges, see F-027). `procgen::ramp_corners()` gives the ramp's sharp hull, from the same numbers as `ramp()`.
+Jolt's asserts are on in Debug builds (`USE_ASSERTS`), reported like `KILN_ASSERT`.
+**Why:** PLAN Step 8. A thread pool would cost more in wake-ups than one sphere's step (measured: 1.5 µs per step in
+Release, 39 µs in Debug with sanitizers, for a sphere rolling on a box); it's a one-line change if the body count
+grows. Keeping Jolt out of public headers keeps build times down (AGENTS.md).
+**Tests** (`kiln/src/physics/self_test.cpp`, run by `--self-test`): a dropped glass sphere's mass is density × volume,
+it bounces 0.106 m from a 1 m drop (restitution 0.3 predicts 0.09 m) and rests at exactly its radius (0.5000 m); on a
+10° slope it accelerates at 1.2178 m/s² against 5/7 g sin θ = 1.2168 and spins at v / r (rolling without slipping);
+rounded box and ramp collision surfaces match the rounded shape within 0.01 mm and the rendered meshes within their
+chord error (≤ 0.05 mm), including the ramp's acute high edge; a 200 m/s sphere stops on a 2 cm plank with continuous
+collision and passes through without it; 1000 steps make zero heap allocations (Release).
+
+### F-027 · 2026-12-11 · Jolt caps convex radii at 5 cm, and its casts see rounded shapes sharp
+**Finding:** Jolt clamps every convex radius to `cDefaultConvexRadius` (0.05 m) when it builds the support function
+used for contacts (`ScaleHelpers::ScaleConvexRadius`), without an error: a box given 0.1 m collides as if rounded by
+0.05 m, up to 37 mm outside the rendered corner. Separately, ray casts and shape casts (`CastRay`, `CastShape`) use the
+sharp shape (`IncludeConvexRadius` support), so they can't check rounded edges; contact queries (`CollideShape`) and
+the simulation use the rounded shape.
+**Consequence:** `add_static_body()` rejects convex radii above `physics::kMaxConvexRadius` (static-asserted equal to
+Jolt's constant) so render and collision can't silently disagree; our bevels are 1.5 cm (planks) and 3 cm (blocks).
+`World::collide_sphere()` exposes contact queries for tests and gameplay that need the rounded surface.
+
+### F-028 · 2026-12-11 · Jolt's broadphase allocates on every step while a body moves; Jolt's small blocks are recycled
+**Finding:** With the allocation tracker, Release stepping made exactly one heap allocation per step. gdb (breaking on
+`malloc`, since LTO inlines the counting `operator new`) showed `QuadTree::UpdatePrepare` allocating `new NodeID[n]`:
+whenever a moving body's bounds grow past its node's, the tree is marked dirty and rebuilt next step, which allocates
+and frees a small array. A rolling marble does this every tick, which would break the zero steady-state allocations
+rule (AGENTS.md) in the game.
+**Fix:** Jolt's `Allocate`/`Free` hooks keep a bounded cache of freed small blocks: power-of-two size classes from
+16 B to 1 KiB, up to 32 blocks each, behind a mutex (uncontended; ready for a thread pool). A 16-byte header holds the
+block's class, since `Free` isn't given the size. Larger blocks and blocks beyond a full class go back to the heap;
+`Runtime`'s destructor drains the cache. 1000 steps now make 0 allocations. Blocks still come from `operator new`, so
+the tracker counts them when first allocated and ASan/LSan cover them.

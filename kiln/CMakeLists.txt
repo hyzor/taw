@@ -10,6 +10,8 @@ add_library(kiln STATIC
     src/platform/keyboard.cpp
     src/platform/platform.cpp
     src/platform/window.cpp
+    src/physics/physics.cpp
+    src/physics/self_test.cpp
     src/procgen/box.cpp
     src/procgen/icosphere.cpp
     src/procgen/mesh_merge.cpp
