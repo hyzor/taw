@@ -253,7 +253,7 @@ void test_pipelines(const GpuContext& gpu, Checker& c)
                                          .cull_mode = VK_CULL_MODE_NONE,
                                          .depth_format = VK_FORMAT_D32_SFLOAT,
                                          .color_formats = std::span{&kFormat, 1},
-                                         .alpha_blend = true,
+                                         .blend = BlendMode::PremultipliedAlpha,
                                          .push_constant_size = 16,
                                          .set_layouts = std::span{&set_layout_handle, 1},
                                          .debug_name = "self-test"});
@@ -1187,17 +1187,117 @@ glm::vec3 ibl_reference(const MaterialParams& m, glm::vec3 n, glm::vec3 v, glm::
 constexpr glm::vec3 kLitAmbient{0.25f, 0.5f, 0.375f};
 constexpr std::uint32_t kLitLutSize = 128;
 constexpr std::uint32_t kLitShadowMapSize = 64;
+constexpr std::uint32_t kLitTransmittanceSize = 256;
 
-// CPU copy of lighting.glsl's shade_surface() for one surface point: sun through the BRDF (with the sun disk's minimum lobe width), plus
-// image-based ambient light from the lit tests' uniform environment; `radiance` overrides the specular cube's value.
-glm::vec3 lit_reference(const FrameData& frame, const MaterialParams& m, glm::vec3 position, glm::vec3 normal,
-                        glm::vec3 radiance = kLitAmbient)
+constexpr float kSunSinRadius = 0.0316f; // sky.glsl
+
+float max_component(glm::vec3 v)
 {
-    constexpr float kSunSinRadius = 0.0316f; // sky.glsl
+    return std::max({v.x, v.y, v.z});
+}
+
+// CPU copy of brdf.glsl's fresnel_dielectric().
+float fresnel_dielectric_reference(float cos_i, float ior)
+{
+    const float g2 = (ior * ior) - 1.0f + (cos_i * cos_i);
+    if (g2 < 0.0f) {
+        return 1.0f;
+    }
+    const float g = std::sqrt(g2);
+    const float a = (g - cos_i) / (g + cos_i);
+    const float b = ((cos_i * (g + cos_i)) - 1.0f) / ((cos_i * (g - cos_i)) + 1.0f);
+    return 0.5f * a * a * (1.0f + (b * b));
+}
+
+// sun_transmittance_test.frag's pattern on the CPU: `tint` beyond 0.1 radius on the -X side of a disc of `radius` around `centre`, seen
+// along the sun (+Z in the tests that use it), white elsewhere.
+struct TransmittancePattern {
+    glm::vec3 centre{0.0f};
+    float radius = 0.0f;
+    glm::vec3 tint{1.0f};
+
+    [[nodiscard]] glm::vec3 at(glm::vec3 point) const
+    {
+        const glm::vec2 lateral = glm::vec2{point} - glm::vec2{centre};
+        return glm::length(lateral) <= radius && lateral.x < -0.1f * radius ? tint : glm::vec3{1.0f};
+    }
+};
+
+// Where lighting.glsl's sun_occlusion() reads the sun transmittance map for `position` behind a sun occluder (the
+// point where its light entered the sphere), and the lens's signed magnification there.
+struct OccluderEntry {
+    glm::vec3 point{0.0f};
+    bool focused = false; // inside the refracted light's reach (b < 1)
+};
+
+// CPU copy of lighting.glsl's sun_occlusion(): sunlight left at `position` past the frame's sun occluders; `pattern`,
+// if set, stands in for the sun transmittance map.
+glm::vec3 sun_occlusion_reference(const FrameData& frame, glm::vec3 position, glm::vec3 l,
+                                  const TransmittancePattern* pattern = nullptr, OccluderEntry* entry_out = nullptr)
+{
+    glm::vec3 light{1.0f};
+    const auto count = std::min(static_cast<std::size_t>(frame.shadow.y), kMaxSunOccluders);
+    for (std::size_t i = 0; i < count; ++i) {
+        const glm::vec4 sphere = frame.occluder_spheres[i];
+        const glm::vec4 glass = frame.occluder_glass[i];
+        const glm::vec4 lens_params = frame.occluder_lens[i];
+        const float radius = sphere.w;
+        const glm::vec3 to_centre = glm::vec3{sphere} - position;
+        const float d = glm::dot(to_centre, l);
+        if (d <= 0.0f || glm::dot(to_centre, to_centre) <= radius * radius) {
+            continue;
+        }
+        const float rho = glm::length(to_centre - (d * l));
+        const float blur = kSunSinRadius * d;
+        const float soft = std::max(blur, lens_params.y * radius);
+        const float direct = glm::smoothstep(radius - soft, radius + soft, rho);
+        const float power = 2.0f * (glass.a - 1.0f) / (glass.a * radius);
+        const float lens = 1.0f - (d * power);
+        const float m = std::max(glm::length(glm::vec2{lens, blur / radius}), lens_params.x);
+        const float b = rho / (radius * m);
+        glm::vec3 refracted{0.0f};
+        if (b < 1.0f) {
+            const float fresnel = fresnel_dielectric_reference(std::sqrt(1.0f - (b * b)), glass.a);
+            const float sin_t = b / glass.a;
+            const float chord = std::sqrt(1.0f - (sin_t * sin_t));
+            const float edge = 1.0f - glm::smoothstep(1.0f - std::min(soft / (radius * m), 1.0f), 1.0f, b);
+            refracted = (1.0f - fresnel) * (1.0f - fresnel) * glm::pow(glm::vec3{glass}, glm::vec3{chord}) *
+                        (edge / (m * m));
+            const glm::vec3 centre{sphere};
+            const glm::vec3 entry = centre + (((d * l) - to_centre) / (lens < 0.0f ? -m : m));
+            if (pattern != nullptr && frame.shadow.x > 0.0f) {
+                const glm::vec3 t =
+                    glm::normalize(glm::cross(l, std::abs(l.y) < 0.99f ? glm::vec3{0.0f, 1.0f, 0.0f}
+                                                                       : glm::vec3{1.0f, 0.0f, 0.0f}));
+                const glm::vec3 u = glm::cross(l, t);
+                glm::vec3 average = pattern->at(centre);
+                for (int k = 0; k < 6; ++k) {
+                    const float a = static_cast<float>(k) * (std::numbers::pi_v<float> / 3.0f);
+                    average += pattern->at(centre + ((0.6f * radius) * ((std::cos(a) * t) + (std::sin(a) * u))));
+                }
+                average /= 7.0f;
+                refracted *= glm::mix(average, pattern->at(entry), std::clamp(m, 0.0f, 1.0f));
+            }
+            if (entry_out != nullptr) {
+                *entry_out = OccluderEntry{.point = entry, .focused = true};
+            }
+        }
+        light *= direct + refracted;
+    }
+    return light;
+}
+
+// CPU copy of lighting.glsl's shade_surface() for one surface point: sun through the BRDF (with the sun disk's
+// minimum lobe width) past the sun occluders (no shadow map), plus image-based ambient light from the lit tests'
+// uniform environment; `radiance` overrides the specular cube's value.
+glm::vec3 lit_reference(const FrameData& frame, const MaterialParams& m, glm::vec3 position, glm::vec3 normal,
+                        glm::vec3 radiance = kLitAmbient, const TransmittancePattern* pattern = nullptr)
+{
     const glm::vec3 n = glm::normalize(normal);
     const glm::vec3 v = glm::normalize(glm::vec3{frame.camera_position} - position);
-    const glm::vec3 direct =
-        brdf_reference(m, n, v, glm::vec3{frame.sun_direction}, kSunSinRadius) * glm::vec3{frame.sun_color};
+    const glm::vec3 l{frame.sun_direction};
+    const glm::vec3 direct = brdf_reference(m, n, v, l, kSunSinRadius) * glm::vec3{frame.sun_color} *
+                             sun_occlusion_reference(frame, position, l, pattern);
     return direct + ibl_reference(m, n, v, kLitAmbient, radiance, kLitLutSize);
 }
 
@@ -1401,6 +1501,7 @@ struct LitTestResources {
     ShadowMap shadow_map; // cleared (no shadows) unless a test draws into it
     LitPipelines pipelines;
     MeshRange box;
+    std::uint32_t pattern_material = 0; // transparent, with sun_transmittance_test.frag
 };
 
 std::optional<LitTestResources> create_lit_test_resources(const GpuContext& gpu, Checker& c, VkExtent2D extent)
@@ -1437,7 +1538,8 @@ std::optional<LitTestResources> create_lit_test_resources(const GpuContext& gpu,
     if (!c.expect(environment, "uniform environment generated")) {
         return std::nullopt;
     }
-    auto shadow_map = ShadowMap::create(gpu, *cache, {.size = kLitShadowMapSize});
+    auto shadow_map =
+        ShadowMap::create(gpu, *cache, {.size = kLitShadowMapSize, .transmittance_size = kLitTransmittanceSize});
     if (!c.expect(shadow_map, "shadow map created")) {
         return std::nullopt;
     }
@@ -1446,6 +1548,15 @@ std::optional<LitTestResources> create_lit_test_resources(const GpuContext& gpu,
     UploadBatch upload{gpu};
     auto box = pool->add(upload, procgen::box(glm::vec3{1.0f}));
     if (!c.expect(pipelines, "lit pipelines created") || !c.expect(box, "box added")) {
+        return std::nullopt;
+    }
+    // Never drawn in the camera's passes (the tests record only the opaque one): its main shader doesn't matter.
+    auto pattern_material = add_lit_material(gpu, *cache, *pipelines,
+                                             {.fragment_shader = "lit.frag",
+                                              .debug_name = "self-test sun transmittance",
+                                              .pass = MaterialPass::Transparent,
+                                              .sun_transmittance_shader = "sun_transmittance_test.frag"});
+    if (!c.expect(pattern_material, "material with a sun transmittance shader added")) {
         return std::nullopt;
     }
     auto uploaded = upload.submit();
@@ -1460,18 +1571,19 @@ std::optional<LitTestResources> create_lit_test_resources(const GpuContext& gpu,
                             .environment = std::move(*environment),
                             .shadow_map = std::move(*shadow_map),
                             .pipelines = std::move(*pipelines),
-                            .box = *box};
+                            .box = *box,
+                            .pattern_material = *pattern_material};
 }
 
 // Renders a near red box (model `near_model`) and then a larger green box (z from -4.5 to -1.5, x and y within
 // ±1.5) behind it through record_mesh_draws(), the renderer's recording path, after drawing them into the shadow map
-// with record_shadow_pass() if `shadows`. Returns every pixel, row after row; empty on failure.
+// with record_shadow_pass() if `shadows`. `extra` draws are appended to the list. Returns every pixel, row after row; empty on failure.
 std::vector<glm::vec4> render_lit_box_pixels(const GpuContext& gpu, Checker& c, LitTestResources& r, VkExtent2D extent,
                                              const glm::mat4& near_model, const MaterialParams& near_material,
-                                             bool shadows)
+                                             bool shadows, std::span<const MeshDraw> extra = {})
 {
     const std::size_t pixel_count = std::size_t{extent.width} * extent.height;
-    const std::array draws{
+    const std::array base_draws{
         MeshDraw{.model = near_model,
                  .mesh = r.box,
                  .color = glm::vec4{near_material.albedo, 1.0f},
@@ -1487,12 +1599,14 @@ std::vector<glm::vec4> render_lit_box_pixels(const GpuContext& gpu, Checker& c, 
                  .mesh = r.box,
                  .color = glm::vec4{0.0f, 0.0f, 1.0f, 1.0f}},
     };
+    std::vector<MeshDraw> draws(base_draws.begin(), base_draws.end());
+    draws.insert(draws.end(), extra.begin(), extra.end());
     const auto draw = [&](VkCommandBuffer cmd) {
         record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.shadow_map, r.frame_data.device_address(), draws);
     };
     const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
         if (shadows) {
-            record_shadow_pass(cmd, r.shadow_map, r.pool, r.frame_data.device_address(), draws);
+            record_shadow_pass(cmd, r.shadow_map, r.pipelines, r.pool, r.frame_data.device_address(), draws);
         }
         record_offscreen_test(cmd, dst, r.output, &r.depth, draw);
     };
@@ -1639,15 +1753,16 @@ void test_clear_coat(const GpuContext& gpu, Checker& c)
         return;
     }
     LitTestResources& r = *resources;
+    const std::size_t materials_before = r.pipelines.materials.size(); // lit.frag and the resources' own
     auto coated = add_lit_material(gpu, r.cache, r.pipelines,
                                    {.fragment_shader = "lit_coated.frag", .debug_name = "self-test coated"});
     if (!c.expect(coated, "custom material (lit_coated.frag) added")) {
         return;
     }
-    c.check(*coated == 1, "the first added material gets index 1 (after lit.frag)");
+    c.check(*coated == materials_before, "an added material gets the next index");
     auto missing = add_lit_material(gpu, r.cache, r.pipelines,
                                     {.fragment_shader = "no-such-shader.frag", .debug_name = "self-test missing"});
-    c.check(!missing && r.pipelines.materials.size() == 2,
+    c.check(!missing && r.pipelines.materials.size() == materials_before + 1,
             "a material whose shader doesn't exist fails without being added");
 
     struct Case {
@@ -1943,7 +2058,13 @@ void test_shadows(const GpuContext& gpu, Checker& c)
             c.check(false, "frame data written");
             return;
         }
-        const std::array draws{MeshDraw{.model = glm::scale(glm::mat4{1.0f}, glm::vec3{0.5f}), .mesh = r.box}};
+        // The second box (clip x 0.45 to 0.75, in the region checked for the clear depth) doesn't cast a shadow.
+        const std::array draws{
+            MeshDraw{.model = glm::scale(glm::mat4{1.0f}, glm::vec3{0.5f}), .mesh = r.box},
+            MeshDraw{.model = glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{1.2f, 0.0f, 0.0f}), glm::vec3{0.3f}),
+                     .mesh = r.box,
+                     .casts_shadow = false},
+        };
         const auto transition = [&](VkCommandBuffer cmd, VkImageLayout from, VkImageLayout to,
                                     VkPipelineStageFlags2 src_stage, VkAccessFlags2 src_access,
                                     VkPipelineStageFlags2 dst_stage, VkAccessFlags2 dst_access) {
@@ -1966,7 +2087,7 @@ void test_shadows(const GpuContext& gpu, Checker& c)
             vkCmdPipelineBarrier2(cmd, &dependency);
         };
         const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
-            record_shadow_pass(cmd, r.shadow_map, r.pool, r.frame_data.device_address(), draws);
+            record_shadow_pass(cmd, r.shadow_map, r.pipelines, r.pool, r.frame_data.device_address(), draws);
             transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_COPY_BIT,
                        VK_ACCESS_2_TRANSFER_READ_BIT);
@@ -2017,7 +2138,8 @@ void test_shadows(const GpuContext& gpu, Checker& c)
         log::info("         depths: {} texels under the box, worst error {:.2e} (top {}), outside {:.2e} (clear 0)",
                   covered, worst_top, kTop, worst_clear);
         c.check(covered > 0 && worst_top < 1e-5f, "shadow map holds the box top's reverse-Z depth under the box");
-        c.check(worst_clear == 0.0f, "shadow map keeps the clear depth (0) outside the box");
+        c.check(worst_clear == 0.0f, "shadow map keeps the clear depth (0) outside the box, and a draw that doesn't "
+                                     "cast a shadow leaves it alone");
     }
 
     // --- PCF ----------------------------------------------------------------------------------------------------
@@ -2071,6 +2193,187 @@ void test_shadows(const GpuContext& gpu, Checker& c)
     c.check(std::abs(visibility[0]) < 1e-3f, "PCF: a point in the umbra gets no sunlight");
     c.check(visibility[1] > 0.05f && visibility[1] < 0.95f, "PCF: a point on the shadow edge is partly lit");
     c.check(std::abs(visibility[2] - 1.0f) < 1e-3f, "PCF: a point outside the shadow gets all of it (no acne)");
+}
+
+// Sun occluders (HANDBOOK A-044): a glass sphere between the sun and the far box's front face, with no shadow casters.
+// Every pixel of the face matches sun_occlusion_reference() through lit_reference(); with IOR 1 the shadow is the tint
+// alone; with IOR 1.5 the sphere focuses the sun: a bright centre by the paraxial magnification, a dark ring around it.
+// With a sun transmittance shader tinting the sphere's -X half, the focused light carries that pattern, flipped (the
+// face lies past the focus) and shrunk.
+void test_sun_occluders(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: sun occluders (glass sphere shadows)");
+    constexpr VkExtent2D kExtent{.width = 65, .height = 65}; // odd: the centre pixel looks along the view axis
+    auto resources = create_lit_test_resources(gpu, c, kExtent);
+    if (!resources) {
+        return;
+    }
+    LitTestResources& r = *resources;
+    const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
+    const glm::vec3 l{0.0f, 0.0f, 1.0f}; // the sun straight behind the camera: the face is lit square on
+    const SunLight sun{.direction = l, .color = glm::vec3{3.0f}};
+    const MaterialParams far_material{.albedo = {0.1f, 0.8f, 0.1f}};
+    const glm::mat4 hidden = glm::scale(glm::mat4{1.0f}, glm::vec3{0.0f}); // the near box: collapsed, not drawn
+    constexpr float kRadius = 1.0f;
+    constexpr float kDistance = 2.25f; // from the sphere's centre to the face, along the sun
+    const glm::vec3 centre{0.0f, 0.0f, -1.5f + kDistance};
+    const float tan_half_fov = std::tan(camera.vertical_fov * 0.5f);
+    const auto face_point = [&](std::uint32_t px, std::uint32_t py) { // the face (z = -1.5) behind a pixel centre
+        const glm::vec2 ndc = ((glm::vec2{px, py} + 0.5f) / static_cast<float>(kExtent.width) * 2.0f) - 1.0f;
+        return glm::vec3{ndc.x * 6.5f * tan_half_fov, -ndc.y * 6.5f * tan_half_fov, -1.5f};
+    };
+    const FrameData unoccluded = make_frame_data(camera, 1.0f, sun, 0.0f);
+    FrameData no_sun = unoccluded;
+    no_sun.sun_color = glm::vec4{0.0f};
+
+    struct Result {
+        float worst_error = 0.0f;  // GPU vs CPU, relative to the pixel's value
+        glm::vec3 centre{0.0f};    // sun visibility at the sphere's axis
+        float ring = 0.0f;         // brightest visibility 0.6..0.85 R off the axis
+        float outside = 0.0f;      // worst |visibility - 1| beyond 1.15 R
+        glm::vec3 left{0.0f};      // sun visibility two pixels left and right of the axis
+        glm::vec3 right{0.0f};
+    };
+    // With `pattern`: shadow bounds (the transmittance map's view) around the sphere, and the pattern drawn into it.
+    const auto run = [&](const SunOccluder& occluder,
+                         const TransmittancePattern* pattern = nullptr) -> std::optional<Result> {
+        const ShadowBounds bounds =
+            pattern != nullptr ? ShadowBounds{.centre = glm::vec3{0.0f}, .radius = 2.5f} : ShadowBounds{};
+        const FrameData data = make_frame_data(camera, 1.0f, sun, 0.0f, bounds, std::span{&occluder, 1});
+        if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+            c.check(false, "frame data written");
+            return std::nullopt;
+        }
+        std::vector<MeshDraw> extra;
+        if (pattern != nullptr) {
+            extra.push_back(MeshDraw{
+                .model = glm::scale(glm::translate(glm::mat4{1.0f}, occluder.centre), glm::vec3{occluder.radius}),
+                .mesh = r.box,
+                .material = r.pattern_material,
+                .params = glm::vec4{pattern->radius, pattern->tint},
+                .casts_shadow = false});
+        }
+        const std::vector<glm::vec4> pixels =
+            render_lit_box_pixels(gpu, c, r, kExtent, hidden, far_material, pattern != nullptr, extra);
+        if (pixels.size() != std::size_t{kExtent.width} * kExtent.height) {
+            c.check(false, "occluder pixels read back");
+            return std::nullopt;
+        }
+        Result result;
+        for (std::uint32_t y = 0; y < kExtent.height; ++y) {
+            for (std::uint32_t x = 0; x < kExtent.width; ++x) {
+                const glm::vec3 position = face_point(x, y);
+                if (std::abs(position.x) > 1.4f || std::abs(position.y) > 1.4f) {
+                    continue; // off the face, or too close to its edge
+                }
+                const glm::vec3 normal{0.0f, 0.0f, 1.0f};
+                const glm::vec3 actual{pixels[(std::size_t{y} * kExtent.width) + x]};
+                if (pattern != nullptr) {
+                    // Leave out points whose light entered near the pattern's edges: the map filters them.
+                    OccluderEntry entry;
+                    static_cast<void>(sun_occlusion_reference(data, position, l, pattern, &entry));
+                    const glm::vec2 lateral = glm::vec2{entry.point} - glm::vec2{occluder.centre};
+                    if (entry.focused && (std::abs(lateral.x + (0.1f * pattern->radius)) < 0.05f ||
+                                          std::abs(glm::length(lateral) - pattern->radius) < 0.05f)) {
+                        continue;
+                    }
+                }
+                const glm::vec3 expected =
+                    lit_reference(data, far_material, position, normal, kLitAmbient, pattern);
+                const glm::vec3 ambient = lit_reference(no_sun, far_material, position, normal);
+                const glm::vec3 full = lit_reference(unoccluded, far_material, position, normal);
+                const float error = glm::length(actual - expected) / glm::length(expected);
+                result.worst_error = std::isfinite(error) ? std::max(result.worst_error, error)
+                                                          : std::numeric_limits<float>::infinity();
+                const glm::vec3 visibility = (actual - ambient) / (full - ambient);
+                const float rho = glm::length(glm::vec2{position});
+                if (y == kExtent.height / 2 && x == (kExtent.width / 2) - 2) {
+                    result.left = visibility;
+                } else if (y == kExtent.height / 2 && x == (kExtent.width / 2) + 2) {
+                    result.right = visibility;
+                }
+                if (x == kExtent.width / 2 && y == kExtent.height / 2) {
+                    result.centre = visibility;
+                } else if (rho > 0.6f * kRadius && rho < 0.85f * kRadius) {
+                    result.ring = std::max(result.ring, max_component(visibility));
+                } else if (rho > 1.15f * kRadius) {
+                    result.outside = std::max(result.outside, max_component(glm::abs(visibility - 1.0f)));
+                }
+            }
+        }
+        return result;
+    };
+
+    const float blur = kSunSinRadius * kDistance / kRadius; // the sun disc's floor on the magnification
+    // The focused spot's soft edge is steep and bright: there, the GPU's interpolated positions and the CPU's pixel
+    // centres differ by enough rounding to move values ~0.4%.
+    constexpr float kFocusedTolerance = 5e-3f;
+    {
+        const glm::vec3 tint{0.5f, 0.8f, 0.9f};
+        const auto result = run(SunOccluder{.centre = centre, .radius = kRadius, .transmittance = tint, .ior = 1.0f});
+        if (!result) {
+            return;
+        }
+        const float gain = 1.0f / (1.0f + (blur * blur)); // m = 1: only the sun disc's spread
+        log::info("         IOR 1: worst GPU/CPU difference {:.2e}; centre visibility ({:.4f}, {:.4f}, {:.4f}), tint "
+                  "× {:.4f} expected; outside worst {:.2e}",
+                  result->worst_error, result->centre.r, result->centre.g, result->centre.b, gain, result->outside);
+        c.check(result->worst_error < 2e-3f, "IOR 1 occluder: lit pixels match sun_occlusion_reference()");
+        c.check(glm::all(glm::lessThan(glm::abs(result->centre - (tint * gain)), glm::vec3{2e-3f})),
+                "IOR 1 occluder: the sun behind its centre is its tint");
+        c.check(result->outside < 1e-3f, "IOR 1 occluder: full sun outside its disc");
+    }
+    {
+        constexpr float kIor = 1.5f;
+        const auto result = run(SunOccluder{.centre = centre, .radius = kRadius, .ior = kIor});
+        if (!result) {
+            return;
+        }
+        // Focal length nR / (2(n - 1)) = 1.5: at 2.25 the light is magnified m = |1 - 2.25 / 1.5| = 0.5.
+        const float m2 = 0.25f + (blur * blur);
+        const float expected = (1.0f - 0.04f) * (1.0f - 0.04f) / m2;
+        log::info("         IOR 1.5: worst GPU/CPU difference {:.2e}; centre visibility {:.4f} ({:.4f} expected); "
+                  "ring brightest {:.2e}; outside worst {:.2e}",
+                  result->worst_error, result->centre.g, expected, result->ring, result->outside);
+        c.check(result->worst_error < kFocusedTolerance, "IOR 1.5 occluder: lit pixels match sun_occlusion_reference()");
+        c.check(std::abs(result->centre.g - expected) < 0.01f * expected,
+                "IOR 1.5 occluder: the focused centre gets (1 - F0)² / m² of the sun");
+        c.check(result->ring < 1e-3f, "IOR 1.5 occluder: a dark ring around the focused centre");
+        c.check(result->outside < 1e-3f, "IOR 1.5 occluder: full sun outside its disc");
+    }
+    {
+        // Two pixels (0.23) off the axis, the light entered 0.23 / 0.505 ≈ 0.46 R off it on the other side.
+        const TransmittancePattern pattern{.centre = centre, .radius = kRadius, .tint = {1.0f, 0.25f, 0.25f}};
+        const auto result = run(SunOccluder{.centre = centre, .radius = kRadius, .ior = 1.5f}, &pattern);
+        if (!result) {
+            return;
+        }
+        const float right_ratio = result->right.g / result->right.r;
+        const float left_ratio = result->left.g / result->left.r;
+        log::info("         pattern: worst GPU/CPU difference {:.2e}; green / red of the visibility right of the axis "
+                  "{:.3f} (tinted half), left {:.3f} (clear half)",
+                  result->worst_error, right_ratio, left_ratio);
+        // The map stores the tint in 8 bits (0.25 → 64/255): 0.4% of the focused light.
+        c.check(result->worst_error < 1e-2f, "pattern: lit pixels match sun_occlusion_reference() with the pattern");
+        // At m ≈ 0.505 the local pattern weighs about half against the disc's average (3 of the 7 taps tinted, 0.68):
+        // green / red is ~0.25 × 0.5 + 0.68 × 0.5 ≈ 0.46 right of the axis and ~0.84 left of it.
+        c.check(right_ratio < 0.5f && right_ratio > 0.3f,
+                "pattern: right of the axis gets the light through the tinted -X half (flipped past the focus)");
+        c.check(left_ratio > 0.7f && left_ratio < 0.9f, "pattern: left of the axis gets mostly clear light");
+    }
+    {
+        constexpr float kMaxFocus = 1.5f;
+        const auto result = run(SunOccluder{.centre = centre, .radius = kRadius, .ior = 1.5f, .max_focus = kMaxFocus});
+        if (!result) {
+            return;
+        }
+        const float expected = (1.0f - 0.04f) * (1.0f - 0.04f) * kMaxFocus;
+        log::info("         max focus {}: worst GPU/CPU difference {:.2e}; centre visibility {:.4f} ({:.4f} expected)",
+                  kMaxFocus, result->worst_error, result->centre.g, expected);
+        c.check(result->worst_error < kFocusedTolerance, "max focus: lit pixels match sun_occlusion_reference()");
+        c.check(std::abs(result->centre.g - expected) < 0.01f * expected,
+                "max focus: the centre is brightened no more than max_focus");
+    }
 }
 
 // FrameArena: memory is reused after reset(), and allocations beyond the buffer are counted. Scene mesh renderers:
@@ -2137,6 +2440,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_scene_color_capture(gpu, checker);
     test_specular_mips(gpu, checker);
     test_shadows(gpu, checker);
+    test_sun_occluders(gpu, checker);
     test_camera(checker);
     test_sky(gpu, checker);
     test_environment(gpu, checker);

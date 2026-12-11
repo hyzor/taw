@@ -81,4 +81,6 @@ kiln_add_shaders(kiln SOURCES
     shaders/shadow.vert
     shaders/sky.frag
     shaders/specular.comp
+    shaders/sun_mesh.vert
+    shaders/sun_transmittance_test.frag
     shaders/tonemap.frag)

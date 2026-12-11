@@ -31,8 +31,8 @@ static_assert(offsetof(MeshPushConstants, frame_data) == 104, "std430 offset of 
 
 // Bindings of the lit set: the opaque pass pushes the first kOpaqueBindings, the transparent pass all of them.
 // Bindings a pass doesn't push stay unwritten, which is valid as long as its shaders don't use them.
-constexpr std::uint32_t kOpaqueBindings = 4;
-constexpr std::uint32_t kLitBindings = 6;
+constexpr std::uint32_t kOpaqueBindings = 5;
+constexpr std::uint32_t kLitBindings = 7;
 
 // Below this |determinant| the model collapses (at least) one axis: nothing visible, and no normal matrix.
 constexpr float kMinDeterminant = 1e-12f;
@@ -93,6 +93,33 @@ std::expected<MaterialPipelines, std::string> create_material_pipelines(const Gp
                                          .set_layouts = std::span{&set_layout, 1},
                                          .debug_name = name});
     };
+    GraphicsPipeline sun_transmittance;
+    if (!desc.sun_transmittance_shader.empty()) {
+        auto sun_vertex = ShaderModule::load(gpu, "sun_mesh.vert");
+        if (!sun_vertex) {
+            return std::unexpected(std::move(sun_vertex.error()));
+        }
+        auto sun_fragment = ShaderModule::load(gpu, desc.sun_transmittance_shader);
+        if (!sun_fragment) {
+            return std::unexpected(std::move(sun_fragment.error()));
+        }
+        constexpr VkFormat kTransmittanceFormat = ShadowMap::kTransmittanceFormat;
+        const std::string sun_name = std::format("{} (sun transmittance)", desc.debug_name);
+        auto pipeline = GraphicsPipeline::create(gpu, cache,
+                                                 {.vertex = sun_vertex->handle(),
+                                                  .fragment = sun_fragment->handle(),
+                                                  .vertex_layout = kVertexLayout,
+                                                  .cull_mode = VK_CULL_MODE_NONE,
+                                                  .color_formats = std::span{&kTransmittanceFormat, 1},
+                                                  .blend = BlendMode::Multiply,
+                                                  .push_constant_size = sizeof(MeshPushConstants),
+                                                  .set_layouts = std::span{&set_layout, 1},
+                                                  .debug_name = sun_name});
+        if (!pipeline) {
+            return std::unexpected(std::move(pipeline.error()));
+        }
+        sun_transmittance = std::move(*pipeline);
+    }
     auto normal = create(VK_FRONT_FACE_COUNTER_CLOCKWISE, desc.debug_name);
     if (!normal) {
         return std::unexpected(std::move(normal.error()));
@@ -102,7 +129,10 @@ std::expected<MaterialPipelines, std::string> create_material_pipelines(const Gp
     if (!mirrored) {
         return std::unexpected(std::move(mirrored.error()));
     }
-    return MaterialPipelines{.normal = std::move(*normal), .mirrored = std::move(*mirrored), .pass = desc.pass};
+    return MaterialPipelines{.normal = std::move(*normal),
+                             .mirrored = std::move(*mirrored),
+                             .pass = desc.pass,
+                             .sun_transmittance = std::move(sun_transmittance)};
 }
 
 } // namespace
@@ -114,7 +144,8 @@ std::expected<LitPipelines, std::string> create_lit_pipelines(const GpuContext& 
     VkDescriptorSetLayoutBinding binding{.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                          .descriptorCount = 1,
                                          .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT};
-    // Irradiance, specular, BRDF LUT, shadow map, scene color, scene depth (lighting.glsl, scene_inputs.glsl).
+    // Irradiance, specular, BRDF LUT, shadow map, sun transmittance, scene color, scene depth (lighting.glsl,
+    // scene_inputs.glsl).
     std::array<VkDescriptorSetLayoutBinding, kLitBindings> bindings{};
     for (std::uint32_t i = 0; i < bindings.size(); ++i) {
         binding.binding = i;
@@ -173,6 +204,7 @@ void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const
         map(environment.specular(), environment.sampler()),
         map(environment.brdf_lut(), environment.sampler()),
         map(shadow_map.image(), shadow_map.sampler()),
+        map(shadow_map.transmittance(), shadow_map.transmittance_sampler()),
         VkDescriptorImageInfo{.sampler = scene.color_sampler,
                               .imageView = scene.color,
                               .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
@@ -246,8 +278,34 @@ void record_shadow_draws(VkCommandBuffer cmd, const GraphicsPipeline& pipeline, 
     pool.bind(cmd);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.handle());
     for (const MeshDraw& draw : draws) {
-        if (draw_determinant(draw) == 0.0f) {
+        if (!draw.casts_shadow || draw_determinant(draw) == 0.0f) {
             continue;
+        }
+        push_draw_constants(cmd, pipeline.layout(), draw, frame_data);
+        vkCmdDrawIndexed(cmd, draw.mesh.index_count, 1, draw.mesh.first_index, draw.mesh.vertex_offset, 0);
+    }
+}
+
+void record_sun_transmittance_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const MeshPool& pool,
+                                    VkDeviceAddress frame_data, std::span<const MeshDraw> draws) noexcept
+{
+    bool pool_bound = false;
+    const GraphicsPipeline* bound = nullptr;
+    for (const MeshDraw& draw : draws) {
+        if (draw.casts_shadow || draw.material >= pipelines.materials.size() || draw_determinant(draw) == 0.0f) {
+            continue;
+        }
+        const GraphicsPipeline& pipeline = pipelines.materials[draw.material].sun_transmittance;
+        if (pipeline.handle() == VK_NULL_HANDLE) {
+            continue;
+        }
+        if (!pool_bound) {
+            pool.bind(cmd);
+            pool_bound = true;
+        }
+        if (&pipeline != bound) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.handle());
+            bound = &pipeline;
         }
         push_draw_constants(cmd, pipeline.layout(), draw, frame_data);
         vkCmdDrawIndexed(cmd, draw.mesh.index_count, 1, draw.mesh.first_index, draw.mesh.vertex_offset, 0);

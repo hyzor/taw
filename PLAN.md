@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 6.4: Glass shadow (Track X deferred for now).
+**Current step:** Step 7: Level generation (Track X deferred for now).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -382,7 +382,7 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
 **Step 5 is done when** the test scene shows correct reflections, soft shadows and smooth highlights, and startup
 IBL generation is timed.
 
-### Step 6: Procedural meshes and materials · 🚧 in progress
+### Step 6: Procedural meshes and materials · ✅ done (2026-12-11)
 Goal: the game's two looks: bevelled wooden pieces with procedural grain and varnish, and a seeded glass marble that
 reflects the environment and refracts the scene behind it.
 Split into sub-steps, **one PR each**, each building, running validation-clean and showing a visible result.
@@ -535,10 +535,64 @@ allocations; resize and minimize/restore exercised (the copy target is recreated
   steady-state heap allocations.
 
 
-#### 6.4 Glass shadow · ⏳ planned
-- `FrameData` sphere occluders; transmittance term in `shade_surface()`; `MeshDraw::casts_shadow`.
-- **Done when:** the marble's shadow is lighter and tinted with the glass color, with a brighter centre; self test:
-  sun visibility behind an occluder sphere equals its transmittance at the centre and 1 outside its disk.
+#### 6.4 Glass shadow · ✅ done (2026-12-11)
+- **Goal:** a glass marble casts a glass shadow, not an opaque one: a tinted shadow with a dark rim and a bright
+  focused spot (a ball is a lens), where the shadow map would give a solid disc.
+- **Approach:** transparent spheres don't go in the shadow map. They're passed to the shaders as analytic **sun
+  occluders**, and `sun_visibility()` becomes a colour: the shadow map's opaque visibility × the occluders'
+  transmitted light. For a receiver point, follow the ray towards the sun; it meets the sphere at impact parameter
+  b = ρ/R (ρ: distance from the sphere's sun axis):
+  - **direct:** light passes only outside the sphere's disc (ρ > R);
+  - **refracted** (paraxial ball lens, focal length f = nR / (2(n − 1)) from the centre): at distance d behind the
+    centre, the light that entered at impact b lands at ρ = b·R·m, with m = |1 − d/f|, spread over m² the area. So
+    a receiver point gets T(ρ/(R·m)) / m², where T(b) = (1 − F)² × tint^(chord/diameter) (exact Fresnel at the
+    entry angle, as glass.frag uses). The sun disc's angular size blurs the focus: m is floored by the sun's
+    angular radius (√(m² + (α·d/R)²)), so the brightest spot stays finite.
+  - the result: a dark ring at the shadow's rim (light there bends towards the centre), a tinted shadow, and a
+    bright caustic in the middle when the floor sits near the focal distance. With IOR 1 it reduces to
+    tint^(chord/diameter) inside the disc, which the self test checks.
+  - The swirl's ribbons don't colour the shadow (Kiln knows nothing of them); Taw can darken the tint by their
+    average coverage. Glass doesn't shadow itself (its own shader doesn't use `sun_visibility()`).
+- **Kiln:**
+  - `camera.hpp`: `struct SunOccluder { glm::vec3 centre; float radius; glm::vec3 transmittance; float ior; }`
+    (transmittance: light left after one diameter) and `kMaxSunOccluders = 4`; `FrameData` gains the occluder array
+    (two vec4 each) and their count in `shadow.y`; `make_frame_data(..., std::span<const SunOccluder> occluders = {})`
+    copies them (more than 4: asserts in Debug, the rest are ignored); `frame_data.glsl` mirrors it.
+  - `MeshDraw::casts_shadow` (default true): `record_shadow_draws()` skips draws without it.
+  - `lighting.glsl`: `vec3 sun_occlusion(position, l)` loops over the occluders (a few ALU per pixel, no textures)
+    and `shade_surface()` multiplies the sun by it. `lit_reference()` (the CPU mirror) follows.
+  - Self test: a lit floor under one occluder sphere and no shadow casters. IOR 1: the pixel under the sphere's
+    centre equals the unoccluded value × tint, pixels outside the disc equal the unoccluded value. IOR 1.5 at a
+    known distance: the centre's gain equals 1/m² (within a few %), and a ring just inside the disc's edge is darker
+    than the centre.
+- **Taw:** the marble draw sets `casts_shadow = false` and passes a `SunOccluder` each frame (interpolated centre,
+  0.5 m radius, the look's tint, `kGlassIor`); a `kShadowBounds` check that the marble stays inside the bounds isn't
+  needed for occluders (they're analytic).
+- **Measure:** GPU scene pass before and after (Debug, uncapped; rough, as the clock isn't pinned).
+- **Done when:** the marble's shadow is lighter, tinted with the glass colour, with a dark rim and a brighter
+  centre, and moves with the marble; the self tests above pass; validation clean; `tools/verify.sh` passes; HANDBOOK
+  entry (A-044: sun occluders, the paraxial ball-lens model and its limits).
+- **Revision (user review, 2026-12-11): ribbons in the shadow.** The analytic shadow looked disconnected from the
+  marble's swirl (a plain bright spot). Approved addition, a **sun transmittance map**:
+  - `ShadowMap` also owns an RGBA8 map (default half the shadow map's size) over the same sun view, cleared to white
+    each frame; materials may name a `sun_transmittance_shader` (`MaterialDesc`), drawn after the depth pass from
+    the sun (`sun_mesh.vert`, multiplicative blend) for draws that don't cast a shadow-map shadow. It holds what
+    the occluder's contents let through along the sun ray, beyond its tint.
+  - `sun_occlusion()` reads it where the receiver's light entered the sphere (lateral offset / signed
+    magnification), so the pattern appears inside the focused spot, shrunk and flipped like a real ball lens.
+    Lit set binding 4 = the map (opaque pass pushes 5 bindings); scene color and depth move to 5 and 6.
+  - `GraphicsPipelineDesc::blend` (none / premultiplied alpha / multiply) replaces `alpha_blend`.
+  - Taw: `glass_shadow.frag` marches the straight sun ray through the ball (48 steps, the interior code shared with
+    glass.frag), ribbons tinting the light by their colour. `SunOccluder::max_focus` (5 for the marble) caps the
+    lens's brightening (uncapped the spot saturates) and `softness` (0.25) blurs the edges.
+  - Self test: a pattern material (half the disc tinted) casts its pattern scaled and flipped where predicted; the
+    CPU mirror matches away from the pattern's edge.
+- **Result** (HANDBOOK A-044): as planned plus the revision. Self tests pass (GPU matches the CPU mirror; IOR 1:
+  tint × 0.995 at the centre, full sun outside; IOR 1.5: centre 3.6133 = (1 − F0)²/m², dark ring; pattern projected
+  flipped, 0.251 against 0.25; max focus 1.5 caps the centre). Uncapped, the floor lies near the ball's focus (~90×):
+  a saturated spot. After review: `max_focus` 5, softness 0.25 and the spot's colour blended towards the
+  swirl's average: a diffuse dark shadow around a brighter spot in the ribbons' colours, as in photos of real marbles.
+  Shadow pass 0.165 → 0.191 ms (Debug), scene pass unchanged.
 
 **Step 6 is done when** a marble sits on a wooden plank, the wood is visible distorted through the glass, the swirl
 reads clearly, and changing the seed changes the marble.

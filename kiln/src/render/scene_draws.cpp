@@ -29,7 +29,8 @@ void append_mesh_draws(const Scene& scene, float alpha, std::pmr::vector<MeshDra
                                  .roughness = renderers[i].roughness,
                                  .metallic = renderers[i].metallic,
                                  .material = renderers[i].material,
-                                 .params = renderers[i].params});
+                                 .params = renderers[i].params,
+                                 .casts_shadow = renderers[i].casts_shadow});
     }
 }
 

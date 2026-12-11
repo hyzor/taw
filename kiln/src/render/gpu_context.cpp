@@ -115,6 +115,8 @@ std::expected<std::unique_ptr<GpuContext>, std::string> GpuContext::create(const
     VkPhysicalDeviceVulkan13Features features13{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
     features13.synchronization2 = VK_TRUE;
     features13.dynamicRendering = VK_TRUE;
+    // glslc targets Vulkan 1.3 and compiles `discard` to OpDemoteToHelperInvocation; required by 1.3, so always there.
+    features13.shaderDemoteToHelperInvocation = VK_TRUE;
     VkPhysicalDeviceVulkan12Features features12{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     features12.bufferDeviceAddress = VK_TRUE;
 

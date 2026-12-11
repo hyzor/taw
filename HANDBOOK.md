@@ -886,3 +886,47 @@ than ~15 minutes.
   Vane edges: reach fade 0.03, pole fade 0.72-0.8 of the height, side profile over half the thickness; 48 steps keep
   edge-on vanes clean. Self tests unchanged and passing (IOR 1 still exactly invisible); checked visually by the user.
 
+### A-044 · 2026-12-11 · Sun occluders: glass spheres shade the sun analytically, with a sun transmittance map
+**Decision:** transparent spheres stay out of the shadow map (`MeshDraw::casts_shadow = false`, also on
+`MeshRenderer`) and are passed in `FrameData` as up to `kMaxSunOccluders` (4) `SunOccluder`s (centre, radius,
+transmittance per diameter, IOR, `max_focus`; count in `shadow.y`). `lighting.glsl`'s `sun_occlusion()` multiplies
+the sun in `shade_surface()` by the light each sphere lets through to the receiver point, per channel:
+- direct light outside the sphere's disc, with a penumbra as wide as the sun disc at the sphere's distance d;
+- refracted light through a **paraxial ball lens** (focal length f = nR / (2(n − 1)) from the centre): light that
+  entered at impact parameter b lands at ρ = bRm, m = |1 − d/f|, spread over m² the area, so a receiver at ρ gets
+  T(ρ/(Rm)) / m² with T = (1 − F)² × tint^(chord/diameter) (exact Fresnel, `fresnel_dielectric()` now in brdf.glsl).
+  The sun disc floors m at its angular radius × d / R (and blurs the spot's edge), so the focus stays finite;
+  `max_focus` can floor it further.
+- times the **sun transmittance map** where that light entered the sphere (lateral offset / signed m, so the pattern
+  is shrunk and, past the focus, flipped as a lens projects it). The map is owned by `ShadowMap` (RGBA8, default half
+  the shadow map's size, same sun view), cleared to white after the depth pass, and multiplied by materials'
+  optional `sun_transmittance_shader` (drawn from the sun through `sun_mesh.vert`, no culling, multiply blend) for
+  draws that don't cast a shadow. Lit set binding 4 is the map; scene color and depth moved to 5 and 6 (A-043).
+  `GraphicsPipelineDesc::blend` (none, premultiplied alpha, multiply) replaces `alpha_blend`. `discard` needs
+  `shaderDemoteToHelperInvocation` (glslc targets Vulkan 1.3; the feature is required by 1.3), now enabled.
+- Taw: `glass_shadow.frag` marches the straight sun ray through the ball (48 steps, the interior shared with
+  glass.frag in `marble_look.glsl`): vanes pass their own color, the core scatters light away; the glass tint stays
+  with the occluder. The marble caps its focus at 1.5 (`kMarbleShadowFocus`).
+**Why:** a shadow map stores one depth, so glass would cast a solid disc; an analytic sphere is exact for the shape
+the game has, costs a few ALU per pixel, and gives a ball lens's look (a dark rim, a tinted, focused centre). The
+first version (no map, uncapped focus) was physically right but looked disconnected from the marble (user review):
+at the game's sun angle the floor lies near the ball's focus, ~90× as bright, a saturated spot no pattern survives.
+The map carries the swirl into the shadow, and the cap spreads it over most of the shadow so it stays readable.
+**Limits:** paraxial, so approximate towards the rim; the map's ray through the ball is straight, not refracted;
+glass doesn't shadow itself or other glass; light reflected off the ball isn't added; only `shade_surface()` users
+receive it (the glass shader's own sun highlight doesn't).
+**Measured** (Debug, 1280×720, uncapped, clock not pinned): shadow pass 0.165 ms (marble in the shadow map) → 0.144
+(analytic only) → 0.191 ms (with the 1024² transmittance map: clear plus the marble's march); scene pass ~1.02 ms,
+unchanged within noise.
+**Tests:** `test_sun_occluders`: a glass sphere above a lit face; every pixel matches the CPU mirror
+(`sun_occlusion_reference()` in `lit_reference()`). IOR 1 gives the tint inside the disc and full sun outside; IOR 1.5
+at m = 0.5 a centre of (1 − F0)² / m² = 3.61 and a dark ring; a pattern material (`sun_transmittance_test.frag`, its
+-X half tinted) projects flipped (right of the axis tinted 0.251 against 0.25, left clear); `max_focus` 1.5 caps the
+centre at 0.9216 × 1.5. The shadow map test checks that a draw with `casts_shadow = false` stays out of the map.
+
+**Tuned after review (2026-12-11):** with `max_focus` 1.5 the shadow was too light and its sharp pattern looked
+wrong; photos of real ribboned marbles show a diffuse dark shadow around a brighter spot in the ribbons' blended
+colour. So the spot's pattern is blended towards the map's average over the disc (7 taps) as m shrinks (near the
+focus each spot point gets light from the whole disc), `SunOccluder::softness` widens the shadow's and the spot's
+edges beyond the sun disc's (the light's real spread, sky and bounce, isn't modelled otherwise), and the marble uses
+`max_focus` 5 and softness 0.25.

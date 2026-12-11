@@ -25,10 +25,6 @@ layout(location = 0) out vec4 out_color;
 // Steps across the interior: the longest chord (2 units) is ~0.04 per step, close to a vane's thickness, so vanes
 // don't break up into the jitter's noise.
 const int kSteps = 48;
-// Vane opacity per object unit of path inside a ribbon: crossing a vane (~0.1 thick) square on leaves ~8%, so face-on
-// ribbons stay slightly translucent.
-const float kRibbonDensity = 25.0;
-const float kCoreDensity = 6.0;
 
 vec3 environment(vec3 direction)
 {
@@ -79,21 +75,6 @@ vec3 trace_scene(vec3 origin, vec3 direction, float start)
         return environment(direction);
     }
     return textureLod(scene_color, screen.xy, 0.0).rgb;
-}
-
-// Exact Fresnel reflectance of unpolarized light from air into a dielectric of index `ior` (Walter et al. 2007), at
-// incidence cosine `cos_i`. Unlike Schlick's approximation it vanishes for ior 1 at every angle; 0.04 at normal
-// incidence for ior 1.5.
-float fresnel_dielectric(float cos_i, float ior)
-{
-    const float g2 = ior * ior - 1.0 + cos_i * cos_i;
-    if (g2 < 0.0) {
-        return 1.0; // total internal reflection (only for ior < 1)
-    }
-    const float g = sqrt(g2);
-    const float a = (g - cos_i) / (g + cos_i);
-    const float b = (cos_i * (g + cos_i) - 1.0) / (cos_i * (g - cos_i) + 1.0);
-    return 0.5 * a * a * (1.0 + b * b);
 }
 
 // Interleaved gradient noise (Jimenez 2014): a per-pixel offset of the march, so the steps don't band.
@@ -159,30 +140,18 @@ void main()
         const float jitter = step_jitter();
         for (int i = 0; i < kSteps; ++i) {
             const vec3 q = start + step_object * (float(i) + jitter);
-            const float r = length(q.xz);
-            const float phi = atan(q.z, q.x);
-            const float fade = 1.0 - smoothstep(0.75, 0.92, length(q)); // vanes and core stay inside the glass
-            const float width = look.thickness * (1.0 - 0.5 * r / look.reach);
-            // Narrow twisted vanes with crisp edges: they end at `reach` from the axis and short of the poles.
-            const float extent = (1.0 - smoothstep(look.reach - 0.03, look.reach, r)) *
-                                 (1.0 - smoothstep(0.72, 0.8, abs(q.y))) * fade;
+            const MarbleInterior s = marble_interior(look, q);
             // Ribbon light: the colored glass lit by the environment around it and by the sun (wrapped, through the
             // ball), from the direction of this point.
             const vec3 outward = normalize(mat3(pc.model) * q + 1e-6);
             const vec3 light = textureLod(irradiance_cube, outward, 0.0).rgb +
                                sun * ((0.5 + 0.5 * dot(outward, l)) / kPi);
-            // Only where vanes reach: outside, `width` turns negative and smoothstep's edges would be reversed
-            // (undefined in GLSL).
-            for (uint ribbon = 0u; extent > 0.0 && ribbon < look.ribbons; ++ribbon) {
-                const float sheet = look.angle + float(ribbon) * kPi / float(look.ribbons) + look.twist * q.y;
-                const float distance_to_sheet = r * abs(sin(phi - sheet));
-                const float vane = (1.0 - smoothstep(0.5 * width, width, distance_to_sheet)) * extent;
-                const float alpha = 1.0 - exp(-vane * kRibbonDensity * step_length * strength);
+            for (uint ribbon = 0u; s.extent > 0.0 && ribbon < look.ribbons; ++ribbon) {
+                const float alpha = 1.0 - exp(-vane_density(look, s, q, ribbon) * step_length * strength);
                 gathered += transmittance * alpha * ribbon_color(look, ribbon) * light;
                 transmittance *= 1.0 - alpha;
             }
-            const float core = look.core * exp(-r * r / 0.02) * fade;
-            const float core_alpha = 1.0 - exp(-core * kCoreDensity * step_length * strength);
+            const float core_alpha = 1.0 - exp(-core_density(look, s) * step_length * strength);
             gathered += transmittance * core_alpha * vec3(0.9) * light;
             transmittance *= (1.0 - core_alpha) * exp(-absorption * step_length);
         }

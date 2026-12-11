@@ -503,7 +503,7 @@ void Renderer::draw_shadows(const Frame& frame, std::span<const MeshDraw> draws)
     if (!frame_data_written_) {
         return; // the write failed: the renderer has stopped, and the shader would read stale data
     }
-    record_shadow_pass(frame.cmd, shadow_map_, meshes_, frame.frame_data, draws);
+    record_shadow_pass(frame.cmd, shadow_map_, lit_, meshes_, frame.frame_data, draws);
     write_timestamp(frame.cmd, 1);
     shadows_recorded_ = true;
 }

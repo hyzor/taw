@@ -1,7 +1,9 @@
-// Per-frame data (camera, sun and its shadow, time), read through a buffer device address passed in push constants.
+// Per-frame data (camera, sun, its shadow and sun occluders, time), read through a buffer device address passed in push constants.
 // Mirrors kiln::FrameData (kiln/render/camera.hpp): keep both in sync.
 
 #extension GL_EXT_buffer_reference : require
+
+const int kMaxSunOccluders = 4; // kiln::kMaxSunOccluders
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer FrameData {
     mat4 view;
@@ -13,5 +15,8 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Fr
     vec4 sun_color;       // rgb: linear radiance scale
     vec4 time;            // x: seconds since start
     mat4 sun_view_projection; // world → sun shadow map clip space (reverse-Z, uv = xy * 0.5 + 0.5)
-    vec4 shadow;          // x: shadow bounds radius, 0 = no sun shadows
+    vec4 shadow;          // x: shadow bounds radius, 0 = no sun shadows; y: sun occluder count
+    vec4 occluder_spheres[kMaxSunOccluders]; // xyz: centre, w: radius
+    vec4 occluder_glass[kMaxSunOccluders];   // rgb: light left after one diameter, a: index of refraction
+    vec4 occluder_lens[kMaxSunOccluders];    // x: smallest magnification (SunOccluder::max_focus), y: softness
 };

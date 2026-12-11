@@ -1,9 +1,9 @@
 // Inputs of transparent materials (MaterialPass::Transparent, HANDBOOK A-043): the copy of the scene drawn before them
-// (sky and opaque meshes) and its depth, bindings 4 and 5 of the lit set, pushed only for the transparent pass.
+// (sky and opaque meshes) and its depth, bindings 5 and 6 of the lit set, pushed only for the transparent pass.
 // Include after lighting.glsl (or frame_data.glsl and mesh_push.glsl): the helpers read pc.frame.
 
-layout(set = 0, binding = 4) uniform sampler2D scene_color; // HDR, linear; bilinear, clamped
-layout(set = 0, binding = 5) uniform sampler2D scene_depth; // reverse-Z with an infinite far plane: 0 = sky
+layout(set = 0, binding = 5) uniform sampler2D scene_color; // HDR, linear; bilinear, clamped
+layout(set = 0, binding = 6) uniform sampler2D scene_depth; // reverse-Z with an infinite far plane: 0 = sky
 
 // Screen position of the world point `p`: xy = UV across the target (0..1, origin top left, as gl_FragCoord / size),
 // z = reverse-Z depth, w = clip w (the distance in front of the camera along its view axis; <= 0 behind it).

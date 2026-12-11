@@ -11,7 +11,7 @@
 //
 // Material passes (HANDBOOK A-043): an opaque material writes depth and is drawn before the scene color copy; a
 // transparent one (e.g. glass) is drawn after it, tests depth without writing it, and can read the copy and the scene
-// depth (bindings 4 and 5, scene_inputs.glsl) to compose what lies behind it. record_mesh_draws() draws one pass per
+// depth (bindings 5 and 6, scene_inputs.glsl) to compose what lies behind it. record_mesh_draws() draws one pass per
 // call, skipping the other pass's draws, so the same draw list can be passed to both.
 //
 // Each material has two pipelines with the same shaders: `normal` with counter-clockwise front faces, and
@@ -19,8 +19,9 @@
 // winding, so the normal pipeline would cull the outside faces). Draws whose model matrix is (nearly) singular, e.g. a
 // scale interpolating through zero, are skipped: their normal matrix is undefined and they cover no area anyway.
 // Ambient light comes from the environment's image-based lighting maps (environment.hpp) and the sun is shadowed
-// through the shadow map (shadow.hpp), all pushed once per call. The shadow map itself is drawn with the depth-only
-// shadow pipeline below, from the same draw list.
+// through the shadow map and the sun transmittance map (shadow.hpp), all pushed once per call. The shadow map itself
+// is drawn with the depth-only shadow pipeline below, from the same draw list; the transmittance map with materials'
+// sun transmittance shaders (HANDBOOK A-044).
 
 #include "kiln/render/mesh.hpp"
 #include "kiln/render/mesh_range.hpp"
@@ -60,6 +61,7 @@ struct MeshDraw {
     float metallic = 0.0f;
     std::uint32_t material = kDefaultMaterial;
     glm::vec4 params{0.0f};
+    bool casts_shadow = true; // drawn into the sun shadow map (glass: false, it shades as a SunOccluder instead)
 };
 
 enum class MaterialPass : std::uint8_t {
@@ -72,16 +74,23 @@ enum class MaterialPass : std::uint8_t {
 // location 0, and use the lit pipeline layout: push constants as in mesh_push.glsl and, if it lights the surface,
 // set 0 as declared by lighting.glsl (transparent materials also scene_inputs.glsl). Neither pass blends: a
 // transparent material writes the final color, composing the background from scene_color itself.
+//
+// `sun_transmittance_shader` (optional) draws the material's draws that don't cast a shadow into the sun transmittance
+// map, from the sun (sun_mesh.vert, same outputs as mesh.vert), multiplying the map by its output's rgb: the light the
+// object's contents let through along the sun ray (lighting.glsl applies it to the light passing through sun
+// occluders). No culling and no depth test: the shader should write once per texel, e.g. only on the sun-facing side.
 struct MaterialDesc {
     std::string_view fragment_shader;
     std::string_view debug_name;
     MaterialPass pass = MaterialPass::Opaque;
+    std::string_view sun_transmittance_shader;
 };
 
 struct MaterialPipelines {
     GraphicsPipeline normal;   // counter-clockwise front faces
     GraphicsPipeline mirrored; // clockwise front faces, for negative-determinant models
     MaterialPass pass = MaterialPass::Opaque;
+    GraphicsPipeline sun_transmittance; // null handle without a sun transmittance shader
 };
 
 // What transparent materials read of the scene drawn before them: the color copy (SHADER_READ_ONLY_OPTIMAL, sampled
@@ -95,8 +104,8 @@ struct SceneInputs {
 };
 
 struct LitPipelines {
-    // Set 0, pushed: irradiance, specular cube, BRDF LUT, shadow map; for the transparent pass also scene color and
-    // scene depth.
+    // Set 0, pushed: irradiance, specular cube, BRDF LUT, shadow map, sun transmittance map; for the transparent pass
+    // also scene color and scene depth.
     DescriptorSetLayout inputs;
     std::vector<MaterialPipelines> materials; // indexed by MeshDraw::material; [kDefaultMaterial] is lit.frag
     VkFormat color_format = VK_FORMAT_UNDEFINED;
@@ -132,8 +141,14 @@ void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const
                                                                                 std::string_view debug_name);
 
 // Records `draws` into the shadow map inside an active depth-only rendering pass: binds the pool and the pipeline,
-// then per draw the push constants and an indexed draw. Singular models are skipped, as in record_mesh_draws().
+// then per draw the push constants and an indexed draw. Draws that don't cast a shadow and singular models are
+// skipped.
 void record_shadow_draws(VkCommandBuffer cmd, const GraphicsPipeline& pipeline, const MeshPool& pool,
                          VkDeviceAddress frame_data, std::span<const MeshDraw> draws) noexcept;
+
+// Records into the sun transmittance map, inside an active rendering pass, the draws that don't cast a shadow and
+// whose material has a sun transmittance shader.
+void record_sun_transmittance_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const MeshPool& pool,
+                                    VkDeviceAddress frame_data, std::span<const MeshDraw> draws) noexcept;
 
 } // namespace kiln

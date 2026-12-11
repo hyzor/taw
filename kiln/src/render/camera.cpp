@@ -1,5 +1,7 @@
 #include "kiln/render/camera.hpp"
 
+#include "kiln/core/assert.hpp"
+
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/matrix.hpp>
@@ -60,8 +62,9 @@ glm::mat4 sun_shadow_matrix(glm::vec3 sun_direction, const ShadowBounds& bounds)
 }
 
 FrameData make_frame_data(const Camera& camera, float aspect, const SunLight& sun, float time_seconds,
-                          const ShadowBounds& shadow) noexcept
+                          const ShadowBounds& shadow, std::span<const SunOccluder> occluders) noexcept
 {
+    KILN_ASSERT(occluders.size() <= kMaxSunOccluders, "too many sun occluders");
     FrameData data;
     data.view = view_matrix(camera);
     data.projection = projection_matrix(camera, aspect);
@@ -72,7 +75,15 @@ FrameData make_frame_data(const Camera& camera, float aspect, const SunLight& su
     data.sun_color = glm::vec4{sun.color, 0.0f};
     data.time = glm::vec4{time_seconds, 0.0f, 0.0f, 0.0f};
     data.sun_view_projection = sun_shadow_matrix(glm::vec3{data.sun_direction}, shadow);
-    data.shadow = glm::vec4{std::max(shadow.radius, 0.0f), 0.0f, 0.0f, 0.0f};
+    const std::size_t count = std::min(occluders.size(), kMaxSunOccluders); // extras are ignored in Release
+    for (std::size_t i = 0; i < count; ++i) {
+        const SunOccluder& o = occluders[i];
+        data.occluder_spheres[i] = glm::vec4{o.centre, std::max(o.radius, 0.0f)};
+        data.occluder_glass[i] = glm::vec4{glm::clamp(o.transmittance, 0.0f, 1.0f), std::max(o.ior, 1.0f)};
+        data.occluder_lens[i] = glm::vec4{o.max_focus > 0.0f ? 1.0f / std::sqrt(o.max_focus) : 0.0f,
+                                          glm::clamp(o.softness, 0.0f, 1.0f), 0.0f, 0.0f};
+    }
+    data.shadow = glm::vec4{std::max(shadow.radius, 0.0f), static_cast<float>(count), 0.0f, 0.0f};
     return data;
 }
 

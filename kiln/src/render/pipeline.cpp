@@ -400,14 +400,17 @@ std::expected<GraphicsPipeline, std::string> GraphicsPipeline::create(const GpuC
 
     constexpr VkColorComponentFlags kRgba = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                             VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-    // Premultiplied alpha: shaders output color already multiplied by alpha, which blends correctly under filtering.
+    // Premultiplied alpha blends correctly under filtering; multiply (src × dst) filters what is already there.
+    const bool multiply = desc.blend == BlendMode::Multiply;
+    const VkBlendFactor dst_factor = multiply ? VK_BLEND_FACTOR_SRC_COLOR : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    const VkBlendFactor dst_alpha_factor = multiply ? VK_BLEND_FACTOR_SRC_ALPHA : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
     const VkPipelineColorBlendAttachmentState blend_attachment{
-        .blendEnable = desc.alpha_blend ? VK_TRUE : VK_FALSE,
-        .srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
-        .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+        .blendEnable = desc.blend != BlendMode::None ? VK_TRUE : VK_FALSE,
+        .srcColorBlendFactor = multiply ? VK_BLEND_FACTOR_ZERO : VK_BLEND_FACTOR_ONE,
+        .dstColorBlendFactor = dst_factor,
         .colorBlendOp = VK_BLEND_OP_ADD,
-        .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
-        .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+        .srcAlphaBlendFactor = multiply ? VK_BLEND_FACTOR_ZERO : VK_BLEND_FACTOR_ONE,
+        .dstAlphaBlendFactor = dst_alpha_factor,
         .alphaBlendOp = VK_BLEND_OP_ADD,
         .colorWriteMask = kRgba,
     };
