@@ -1027,3 +1027,17 @@ collision from the same numbers keeps render and physics geometry in agreement b
 **Measured:** level 1 is 5188 vertices, 9456 triangles, 4 collision shapes, 3.0 × 2.1 × 16.5 m. The shadow bounds'
 radius is 9.8 m (test scene: 9 m), so the 2048² map's texels are ~0.96 cm (0.88 cm): no change to the shadow map was
 needed yet (PLAN Step 7); longer levels will need fitted bounds or a larger map.
+
+### F-026 · 2026-12-11 · Straight edge in the glass shadow beside the ball (refines A-044)
+**Finding:** On level 1 the marble's shadow ended in a straight edge next to the ball, where the floor runs into it
+(reported by the user). The cause was `sphere_landing()`: where a receiver's plane cuts the sphere before a ring of
+sunlight leaves the glass, the ring was placed unbent (at b), as if its light reached the receiver straight. Just past
+the plane of the ring's exit, it was traced properly and landed near the axis, so the light at a receiver beside the
+ball jumped from lit to dark across a plane perpendicular to the sun about one radius behind the centre. Where that
+plane meets the floor it drew a straight line. Plank joints, the marble's ribbons and the `d <= 0` skip were ruled
+out first (screenshots with the marble moved, two seeds, the skip disabled).
+**Fix:** a ring still inside the glass at the receiver's plane is placed where its refracted ray is there,
+b - tan(θi - θt) (cos θi + d), which equals its exit point at the exit plane, so it moves on continuously into its
+landing. With n = 1 that is b, so the IOR 1 checks (direct + transmitted light = 1 beside the ball) still hold.
+A new self test walks a receiver 0.8 R off the axis from 0.65 R to 1.3 R behind the centre (IOR 1.5): the largest
+change between neighbouring receivers 1.6 mm apart is 0.0006 (it was 0.85 with the old placement).
