@@ -77,6 +77,28 @@ vec3 sun_transmittance_at(vec3 p)
     return textureLod(sun_transmittance, uv, 0.0).rgb;
 }
 
+// The sun transmittance map seen by a blurred ring of light that entered the sphere (centre `centre`) at distance
+// `entry` off the sun axis. The receiver gets the ring's light from around it weighted exp(spread cos φ) (φ from
+// `toward`, its direction): from one direction where the spread is large (the pattern stays sharp), from all of the
+// ring as it shrinks (near the axis), so the tint is continuous across the axis.
+const float kRingSpreadDirectional = 32.0; // beyond, the neighbouring directions' weights are below 1e-4
+vec3 ring_transmittance(vec3 centre, vec3 toward, vec3 l, float entry, float spread)
+{
+    if (spread >= kRingSpreadDirectional) {
+        return sun_transmittance_at(centre + toward * entry);
+    }
+    const vec3 across = cross(l, toward);
+    vec3 sum = vec3(0.0);
+    float weights = 0.0;
+    for (int j = 0; j < 8; ++j) {
+        const float phi = float(j) * (kPi / 4.0);
+        const float weight = exp(spread * (cos(phi) - 1.0));
+        sum += weight * sun_transmittance_at(centre + (cos(phi) * toward + sin(phi) * across) * entry);
+        weights += weight;
+    }
+    return sum / weights;
+}
+
 // Exponentially scaled modified Bessel function of order 0, I0(x) e^-x for x >= 0 (Abramowitz and Stegun 9.8.1,
 // 9.8.2): a ring of radius r0 blurred by a 2D Gaussian of width w has density exp(-(r - r0)² / 2w²) × this at
 // x = r r0 / w², over 2π w² (exact; the scaling keeps it finite for thin, large rings).
@@ -100,8 +122,10 @@ float bessel_i0_scaled(float x)
 
 // Where the sunlight entering a sphere (radius 1, index `ior`) at impact parameter b crosses the plane at distance
 // `d` (in radii) behind its centre: the signed offset from the axis (negative: on the other side, past the crossing),
-// or a large value if it never reaches the plane. Entry at polar angle θi from the sun's direction, refracted by
-// θi - θt, out through the point at θi + π - 2θt, deviated 2(θi - θt) in all.
+// or a large value if it leaves too steeply to reach it. Entry at polar angle θi from the sun's direction, refracted
+// by θi - θt, out through the point at θi + π - 2θt, deviated 2(θi - θt) in all. Where the plane cuts the sphere before
+// the exit (a receiver beside the ball), the ring counts as unbent (b): its light hasn't left the glass there, and the
+// unbent rings' coverage, which the direct light subtracts, is given back.
 float sphere_landing(float b, float ior, float d)
 {
     const float theta_i = asin(b);
@@ -109,7 +133,10 @@ float sphere_landing(float b, float ior, float d)
     const float deviation = 2.0 * (theta_i - theta_t);
     const float exit_angle = theta_i + kPi - 2.0 * theta_t;
     const float to_plane = cos(exit_angle) + d; // along the axis, from the exit point to the plane
-    if (cos(deviation) <= 0.05 || to_plane <= 0.0) {
+    if (to_plane <= 0.0) {
+        return b;
+    }
+    if (cos(deviation) <= 0.05) {
         return 1e6;
     }
     return sin(exit_angle) - tan(deviation) * to_plane;
@@ -143,7 +170,8 @@ vec3 sun_occlusion(vec3 position, vec3 l)
             const float blur_r = 0.5 * blur / radius;
             const float d_r = d / radius;
             const float step_b = 1.0 / float(kLensSamples);
-            float previous = 0.0; // landing of the previous ring (the axis for the first)
+            float previous = 0.0; // landing of the previous valid ring (the axis for the first)
+            bool has_previous = true;
             const float straight_width = max(blur_r, 0.75 * step_b);
             for (int k = 0; k < kLensSamples; ++k) {
                 const float b = (float(k) + 0.5) * step_b;
@@ -154,11 +182,13 @@ vec3 sun_occlusion(vec3 position, vec3 l)
                                bessel_i0_scaled(rho_r * b / (straight_width * straight_width));
                 }
                 const float landing = sphere_landing(b, glass.a, d_r);
-                const float spacing = abs(landing - previous);
-                previous = landing;
                 if (landing > 1e5) {
+                    has_previous = false; // the next valid ring gets the blur floor alone
                     continue;
                 }
+                const float spacing = has_previous ? abs(landing - previous) : 0.0;
+                previous = landing;
+                has_previous = true;
                 const float ring = abs(landing);
                 const float width = max(blur_r, 0.75 * spacing); // wide enough that the rings blend
                 const float offset = rho_r - ring;
@@ -168,13 +198,14 @@ vec3 sun_occlusion(vec3 position, vec3 l)
                 const float fresnel = fresnel_dielectric(sqrt(1.0 - b * b), glass.a);
                 const float sin_t = b / glass.a;
                 vec3 transmitted = (1.0 - fresnel) * (1.0 - fresnel) * pow(glass.rgb, vec3(sqrt(1.0 - sin_t * sin_t)));
+                const float spread = rho_r * ring / (width * width); // von Mises concentration of the ring's light
                 if (pc.frame.shadow.x > 0.0) { // the map covers the shadow bounds
                     const float side = landing < 0.0 ? -1.0 : 1.0; // past the crossing, light comes from the far side
-                    transmitted *= sun_transmittance_at(sphere.xyz + outward * (side * b * radius));
+                    transmitted *= ring_transmittance(sphere.xyz, outward * side, l, b * radius, spread);
                 }
                 // The ring's sunlight (area 2π b db, irradiance 1) blurred over its landing ring.
                 const float density = b * step_b / (width * width) * exp(-offset * offset / (2.0 * width * width)) *
-                                      bessel_i0_scaled(rho_r * ring / (width * width));
+                                      bessel_i0_scaled(spread);
                 refracted += transmitted * density;
             }
         }

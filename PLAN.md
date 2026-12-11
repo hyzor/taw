@@ -565,7 +565,7 @@ allocations; resize and minimize/restore exercised (the copy target is recreated
   - Self test: a lit floor under one occluder sphere and no shadow casters. IOR 1: the pixel under the sphere's
     centre equals the unoccluded value × tint, pixels outside the disc equal the unoccluded value. IOR 1.5 at a
     known distance: the centre's gain equals 1/m² (within a few %), and a ring just inside the disc's edge is darker
-    than the centre.
+    than the centre. *(Superseded with the paraxial model: the final tests are listed in the Result.)*
 - **Taw:** the marble draw sets `casts_shadow = false` and passes a `SunOccluder` each frame (interpolated centre,
   0.5 m radius, the look's tint, `kGlassIor`); a `kShadowBounds` check that the marble stays inside the bounds isn't
   needed for occluders (they're analytic).
@@ -595,7 +595,8 @@ allocations; resize and minimize/restore exercised (the copy target is recreated
   show: a dark shadow, outlined as sharply as the other shadows, around a small bright caustic core with a soft halo,
   flecked with the ribbons' colours (at their true density). The paraxial lens, `max_focus` and the disc averaging
   are gone. Self tests pass (GPU matches the CPU mirror; IOR 1: the tint at the centre within 1%, full sun outside;
-  IOR 1.5: core 3.2× the sun, ring dimmer, no shadow outside the disc; a tinted half carried to the far side).
+  IOR 1.5: core 3.5× the sun, ring dimmer, no shadow outside the disc; a tinted half carried to the far side, its
+  tint continuous across the axis; clear IOR-1 glass with soft edges passes all the sun, at the rim and beside it).
   Debug, uncapped: shadow pass 0.165 → 0.193 ms, scene pass ~1.02 → ~1.10 ms (the tracing near the marble).
 
 **Step 6 is done when** a marble sits on a wooden plank, the wood is visible distorted through the glass, the swirl

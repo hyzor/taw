@@ -965,3 +965,16 @@ within 0.1%. New self test: IOR 1, clear, softness 0.25 passes all the sun, the 
 to the trace's 3 R extent, so stopping there left a hard circle (~2% step); the occluder's effect now fades out
 between 2.5 R and 3 R. And the direction off the axis for a receiver on it crossed l with (1, 1, 1), zero for a sun
 along that diagonal; it now crosses with Y, or X when l is near vertical.
+
+**Review fix (2026-12-11, second round):** three more CodeRabbit findings on the traced model, each with a fix in
+lighting.glsl and the CPU mirror:
+- A receiver beside the ball (its plane cutting the sphere before rim rings exit) lost the rejected rings' light
+  while the direct term still subtracted their coverage: clear IOR-1 glass with softness 1 gave 0.61 of the sun.
+  Such rings now land unbent (b), so the two terms stay complementary (self test: 1.000).
+- A rejected ring's sentinel landing went into the next ring's spacing, giving it an enormous width (its light
+  lost). Spacing now comes from the previous valid ring only; a ring after a gap gets the blur floor.
+- One map lookup per ring was wrong near the axis, where a blurred ring's light reaches the receiver from all
+  around it: the tint jumped from 0.76 to 1.00 (green/red of the test pattern) across the axis. The receiver gets
+  the ring's light weighted exp(κ cos φ), κ = ρ r / w² (the Bessel argument); for κ < 32, `ring_transmittance()`
+  averages 8 lookups around the ring with those weights, beyond it one (the pattern stays sharp). Self test: both
+  sides of the axis converge (0.9514 and 0.9519).
