@@ -375,6 +375,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
 
     // The placeholder push (Step 9 replaces it): arrow keys roll the marble along the level's axes (x right,
     // -z forward). Not while flying: then the arrows turn the camera.
+    bool pushing = false;
     if (!flying_) {
         glm::vec2 direction{actions_.axis(ctx.keyboard, Action::RollLeft, Action::RollRight),
                             actions_.axis(ctx.keyboard, Action::RollForward, Action::RollBack)};
@@ -382,11 +383,14 @@ void TawGame::tick(const kiln::TickContext& ctx)
             direction /= length; // diagonals aren't faster
         }
         if (direction != glm::vec2{0.0f}) {
-            physics().add_torque(marble_body_, push_torque(direction, marble_mass_));
+            pushing = true;
+            physics().add_torque(marble_body_,
+                                 push_torque(direction, marble_mass_, physics().linear_velocity(marble_body_)));
         }
     }
 
-    apply_rolling_resistance(physics(), marble_body_, marble_mass_, static_cast<float>(ctx.dt));
+    // Letting go brakes the marble on the flat (G-013).
+    apply_rolling_resistance(physics(), marble_body_, marble_mass_, static_cast<float>(ctx.dt), !pushing);
     const auto step_start = std::chrono::steady_clock::now();
     physics().step(static_cast<float>(ctx.dt));
     const auto step_time = std::chrono::steady_clock::now() - step_start;

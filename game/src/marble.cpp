@@ -29,7 +29,8 @@ constexpr float kMinRollingSpeed = 0.01f;
 
 } // namespace
 
-void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId marble, float mass, float dt)
+void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId marble, float mass, float dt,
+                              bool braking)
 {
     if (!world.active(marble)) {
         return;
@@ -53,18 +54,26 @@ void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId
     const float mr = mass * kMarbleRadius;
     glm::vec3 torque{0.0f};
     if (const float speed = glm::length(rolling); speed >= kMinRollingSpeed) {
-        const float deceleration = (kRollingResistance * cos_slope) + (kRollingDrag * speed * kMarbleRadius);
+        const float surface_speed = speed * kMarbleRadius;
+        float deceleration = (kRollingResistance * cos_slope) + (kRollingDrag * surface_speed);
+        if (braking) {
+            // Full on the flat, fading out between kBrakeFullSlope and kBrakeMaxSlope.
+            const float slope = std::acos(std::min(cos_slope, 1.0f));
+            const float weight =
+                std::clamp((kBrakeMaxSlope - slope) / (kBrakeMaxSlope - kBrakeFullSlope), 0.0f, 1.0f);
+            deceleration += weight * (kBrakeResistance + (kBrakeDrag * surface_speed));
+        }
         const float resistance = deceleration * kRollingInertiaFactor * mr;
         const float stopping = speed * kRollingInertiaFactor * mr * kMarbleRadius / dt;
         torque -= (rolling / speed) * std::min(resistance, stopping);
     }
     // A point contact can't resist spinning, but a real marble's contact patch rubs against the surface: without
-    // this, a marble that glanced off a block kept spinning in place forever (user playtest). The same angular
-    // deceleration as rolling (at the surface speed spin × r), about the centre (moment of inertia 2/5 m r²).
+    // this, a marble that glanced off a block kept spinning in place forever (user playtest, G-011). About the centre
+    // (moment of inertia 2/5 m r²).
     if (std::abs(spin) >= kMinRollingSpeed) {
-        const float deceleration = (kRollingResistance * cos_slope) + (kRollingDrag * std::abs(spin) * kMarbleRadius);
-        const float resistance = deceleration * kSpinInertiaFactor * mr;
-        const float stopping = std::abs(spin) * kSpinInertiaFactor * mr * kMarbleRadius / dt;
+        const float inertia = kSpinInertiaFactor * mr * kMarbleRadius;
+        const float resistance = kSpinDeceleration * cos_slope * inertia;
+        const float stopping = std::abs(spin) * inertia / dt;
         torque -= normal * (std::copysign(1.0f, spin) * std::min(resistance, stopping));
     }
     if (torque != glm::vec3{0.0f}) {
@@ -72,12 +81,18 @@ void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId
     }
 }
 
-glm::vec3 push_torque(const glm::vec2& direction, float mass)
+glm::vec3 push_torque(const glm::vec2& direction, float mass, const glm::vec3& velocity)
 {
     // `direction` is (x, z) in the level; rolling along d turns the ball about up × d.
     const glm::vec3 along{direction.x, 0.0f, direction.y};
+    const float length = glm::length(along);
+    if (length == 0.0f) {
+        return glm::vec3{0.0f};
+    }
+    const float speed_along = glm::dot(velocity, along / length);
+    const float fade = std::clamp(1.0f - (speed_along / kPushTopSpeed), 0.0f, 1.0f);
     const glm::vec3 axis = glm::cross(glm::vec3{0.0f, 1.0f, 0.0f}, along);
-    return axis * (kPushAcceleration * kRollingInertiaFactor * mass * kMarbleRadius);
+    return axis * (fade * kPushAcceleration * kRollingInertiaFactor * mass * kMarbleRadius);
 }
 
 } // namespace taw

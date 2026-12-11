@@ -163,6 +163,26 @@ rolling losses and air drag grow with speed) still brings it to a stop on the fl
 stopped on the ramp it reaches 1.111 m/s after 1 s (expected 1.108); pushed forward it climbs onto the upper platform in
 2.78 s.
 
+### G-013 · 2026-12-11 · Near-real rolling resistance, a release brake on flat ground, a top speed for the push (refines G-012)
+**Decision:** The user's fourth playtest: much better, but rolling down a slope still didn't pick up speed fast enough.
+With G-012's 0.3 m/s² + 0.5/s × v, level 1's ramp took 3.0 s from rest to the bottom, ending at 2.2 m/s; lossless rolling
+takes 2.2 s and reaches 3.7 m/s. Most of the gap was the speed-proportional drag, and that drag was also what stopped the
+marble on the flat: one resistance law can't do both. Stronger gravity was offered (a 1 m marble at real gravity plays
+like a toy track in slow motion) and declined: falling feels right. Chosen with the user, three parts:
+- Rolling resistance close to real glass on varnished wood: `kRollingResistance` 0.2 m/s² + `kRollingDrag` 0.05/s × v.
+  The ramp from rest: about 2.4 s, 3.4 m/s at the bottom.
+- A release brake: while no push is given and the ground is near flat, rolling slows by a further 1.0 m/s² + 0.4/s × v,
+  full up to 4° and fading out by 6° (so it doesn't switch on with a jolt at the foot of a ramp). Letting go on the flat
+  stops the marble from 3 m/s in 1.7 s after 2.2 m; on slopes it rolls freely. It is player intent, not physics, and the
+  natural place for it once Step 9's controls exist.
+- A top speed for the push: it fades to nothing at 7 m/s along the push (pushing against the motion keeps all of it),
+  since the low drag no longer limits speed. With rolling resistance the push levels off near 6 m/s on the flat.
+Spinning resistance (G-011) keeps its own rate, 3 rad/s², no longer tied to the rolling law.
+**Measured** (self tests on level 1, against the closed-form solutions): stopped on the ramp it rolls off at 1.51 m/s²
+and reaches 1.470 m/s after 1 s (expected 1.468; G-012: 1.11); released at 3 m/s on the flat it stops after 2.19 m in
+1.67 s (expected 2.20 m, 1.68 s), then sleeps; pushed for 0.5 s, 1.636 m/s (expected 1.633); glancing off the block it
+comes fully to rest.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)

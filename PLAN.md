@@ -791,7 +791,8 @@ comes to rest, and falls off open edges into a respawn. Split into two sub-steps
   kept spinning about the vertical after glancing off the block, so it now has spinning resistance too (G-011, with a
   self test that reproduced the bug). Third playtest: relax the resistance, and a marble stopped on the ramp rolled
   back down far too slowly, so rolling resistance is now a small constant part plus a speed-proportional one (G-012);
-  Jolt kept the marble awake after stopping, fixed in the wrapper (F-031).
+  Jolt kept the marble awake after stopping, fixed in the wrapper (F-031). Fourth playtest: slopes still too slow, so
+  rolling resistance is now near real, with a release brake on flat ground and a top speed for the push (G-013).
 
 ### Step 9: Gameplay · ⏳ planned
 - Arrow keys roll the marble relative to the camera (torque + small assist force, braking when reversing).
