@@ -690,8 +690,9 @@ Split into two sub-steps, **one PR each**.
 - **Done when:** the whole level can be inspected from any angle at 240 Hz ticks with interpolated rendering (no
   stutter), toggling back restores the follow camera, and `tools/verify.sh` passes.
 - **Result:** `kiln::FlyCamera` (`kiln/render/fly_camera.hpp`, HANDBOOK A-047) with self tests for movement, turning,
-  the pitch clamp and tick interpolation. Checked visually from a side view of level 1; no key injection tool is
-  available here, so the toggle itself was exercised only by the user.
+  the pitch clamp and tick interpolation. Checked visually from a side view of level 1. No key injection tool is
+  available to agents here, so the `F` toggle, flying and toggling back to the follow camera were tested by hand by
+  the user (2026-12-11): they work.
 
 ### Step 8: Physics integration · ⏳ planned
 - Jolt wrapper: world, broadphase layers, job system sized to the CPU, stepping inside the 240 Hz tick.
