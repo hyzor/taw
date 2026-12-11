@@ -116,10 +116,14 @@ void main()
 
     // Fibres along the grain, and pores (small dark streaks), both faded out when finer than a pixel.
     const vec3 fibre_point = vec3(along * kFibreAlong, across * kFibreAcross);
-    const float fibre_contrast = pattern_contrast(length(fwidth(across)) * kFibreAcross);
+    const float across_rate = length(fwidth(across)); // metres across the grain per pixel
+    const float fibre_contrast = pattern_contrast(across_rate * kFibreAcross);
     albedo *= 1.0 + 0.09 * value_noise(fibre_point) * fibre_contrast;
-    const float pore = smoothstep(0.55, 0.85, value_noise(fibre_point * vec3(6.0, 2.2, 2.2) + 71.3));
-    albedo *= 1.0 - 0.3 * pore * fibre_contrast;
+    // Pores are 2.2x finer than the fibres across the grain, so they fade out sooner.
+    const vec3 kPoreScale = vec3(6.0, 2.2, 2.2);
+    const float pore_contrast = pattern_contrast(across_rate * kFibreAcross * kPoreScale.y);
+    const float pore = smoothstep(0.55, 0.85, value_noise(fibre_point * kPoreScale + 71.3));
+    albedo *= 1.0 - 0.3 * pore * pore_contrast;
 
     // No two planks alike: brightness and a slight warm/cool shift per plank.
     const float brightness = mix(0.86, 1.12, hash01(seed, 7u));
