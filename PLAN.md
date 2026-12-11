@@ -694,15 +694,85 @@ Split into two sub-steps, **one PR each**.
   available to agents here, so the `F` toggle, flying and toggling back to the follow camera were tested by hand by
   the user (2026-12-11): they work.
 
-### Step 8: Physics integration · ⏳ planned
-- Jolt wrapper: world, broadphase layers, job system sized to the CPU, stepping inside the 240 Hz tick.
-- Static bodies from the level's collision shapes (rounded boxes; convex hulls for ramps); dynamic sphere for the
-  marble. Glass-on-wood tuning: glass density, low restitution (small bounce), moderate friction, light rolling
-  resistance.
-- Physics → transform sync with render interpolation.
-- Falling off: the marble below the level's `kill_height` → respawn at the start (`R` also resets).
+### Step 8: Physics integration · 🚧 in progress
+Goal: the marble is a Jolt rigid body on the level's collision shapes: it drops, rolls, climbs and descends the ramp,
+comes to rest, and falls off open edges into a respawn. Split into two sub-steps, **one PR each** (like Step 7).
+
+**Design decisions for Step 8** (recorded in HANDBOOK when implemented):
+- **Jolt stays behind a thin Kiln wrapper** (`kiln::physics`, `kiln/include/kiln/physics/`): public headers use GLM
+  types and small handles only; Jolt headers are included by `kiln/src/physics/*.cpp` alone (pimpl), so the game and
+  most of Kiln don't pay Jolt's compile cost. Game-agnostic: no marble or level knowledge in Kiln.
+- **Global setup as one RAII owner:** `physics::Runtime` registers Jolt's allocator hooks, factory and types on
+  construction and unregisters them on destruction; declared in `main.cpp` before anything that creates a `World`
+  (dependency order, AGENTS.md). Jolt's allocation hooks route through our `operator new`/`delete`, so the allocation
+  tracker sees Jolt's heap use too.
+- **No heap allocations per tick:** a preallocated `TempAllocatorImpl` (sized up front, e.g. 1 MiB) and fixed body /
+  pair / contact limits from `WorldConfig`. A self test counts allocations across many steps (expected: 0).
+- **Job system: single-threaded to start** (`JobSystemSingleThreaded`). With one dynamic body, a thread pool's
+  wake-up and sync cost would exceed the work; it also keeps the laptop quiet. The step time is measured (expected
+  well under 0.1 ms per tick); `JobSystemThreadPool` sized to the CPU is a one-line switch if the body count grows,
+  justified by a measurement.
+- **Stepping inside the 240 Hz tick:** one `PhysicsSystem::Update(dt, 1 collision step)` per tick, after input is
+  applied and before transforms are synced, so input reaches the simulation in the same tick.
+- **Two object layers, two broadphase layers:** `Static` and `Moving`; static never collides with static.
+- **The whole level is one static body** (static = never moves itself; the marble rolls on, climbs and descends every
+  piece of it): a `StaticCompoundShape` with one sub-shape per collision shape: a
+  `BoxShape` (half extents, convex radius = bevel radius) or a `ConvexHullShape` from the ramp's six sharp corners
+  with the same convex radius. Jolt rounds both as the Minkowski sum of the shrunk shape and a sphere, exactly what
+  `rounded_prism()` renders (A-041). One body lets the marble's **enhanced internal edge removal** work across all
+  pieces, so it doesn't catch on seams where a platform meets a ramp (ghost contacts).
+- **The marble:** a dynamic `SphereShape`, motion quality `LinearCast` (CCD: a fast marble can't tunnel through a
+  thin platform), enhanced internal edge removal on, never sleeping while the player can push it (or woken on input).
+- **Glass on wood, physically based starting values** (tuned by eye in 8.2, final numbers in HANDBOOK): glass density
+  2500 kg/m³ (mass follows from the radius), restitution 0.3 (a small bounce when dropped, none when rolling),
+  friction 0.5 (rolls without slipping on the ramp), linear damping 0 (air drag is negligible). Rolling resistance:
+  Jolt has none built in; start with a small angular damping and measure the roll-out distance. If that reads wrong
+  (damping also slows a free spin in the air), replace it with a contact-based rolling resistance torque
+  (μ_r · N · r against the angular velocity while touching), which is the physical model.
+- **Gravity 9.81 m/s².** The marble is 0.5 m in radius, so it rolls like a large ball, slower than a tabletop marble
+  would look. If it feels sluggish in 8.2, scale gravity (a tuning constant, logged in HANDBOOK) rather than shrink the
+  world, which would move every level and camera number.
+- **Physics → render sync:** after each step the game copies the marble body's position and rotation into its
+  `Scene` transform; `Scene` already keeps the previous tick for interpolated rendering, and its rotation blend
+  makes the swirl turn smoothly. Respawn sets the body's transform, zeroes its velocities and `teleport()`s the
+  entity, so it doesn't interpolate across the level.
+- **Placeholder push until Step 9:** arrow keys apply a torque about the world's horizontal axes,
+  enough to drive the marble onto the ramp and off an edge. Step 9 replaces it with camera-relative torque, assist
+  force and braking.
+
+#### 8.1 Kiln physics wrapper and physics self tests · 🚧 in progress
+- **Files:** `kiln/include/kiln/physics/physics.hpp` (`Runtime`, `WorldConfig`, `World`, `BodyId`, shape and body
+  descriptions, `BodyMaterial{friction, restitution}`), `kiln/src/physics/physics.cpp` (Jolt layers, filters, world,
+  body creation, step, body state get/set, forces/torques, `cast_ray()` for tests and later gameplay),
+  `kiln/CMakeLists.txt` (new sources), `kiln/src/render/self_test.cpp` or a new `kiln/src/physics/self_test.cpp`
+  hooked into `--self-test` (CPU tests).
+- **API sketch:** `World::create(const WorldConfig&) -> std::expected<World, std::string>`;
+  `add_static_compound(span<const StaticShape>, BodyMaterial)`; `add_dynamic_sphere(SphereBodyDesc)`;
+  `step(float dt)`; `position()`, `rotation()`, `linear_velocity()`, `angular_velocity()`; `set_transform()` (zeroes
+  velocities); `add_torque()`, `add_force()`; `cast_ray()`. Move-only; destroying the `World` removes its bodies.
+- **Self tests (CPU, deterministic):**
+  - A sphere dropped on a rounded box comes to rest at `top + radius` (±1 mm) and its first bounce is low
+    (restitution sanity).
+  - A sphere released on a slope of angle θ rolls without slipping: its acceleration matches **5/7 · g · sin θ**
+    (solid sphere) within 3 % over the first second.
+  - The rounded collision shapes match `rounded_prism()`: rays cast at a box's and a ramp's edges and corners hit
+    within 0.5 mm of the rendered surface.
+  - A fast sphere fired at a thin platform doesn't tunnel through it (CCD).
+  - **Zero heap allocations** across 1000 steps after warm-up (allocation tracker), and the mean step time is logged.
+- **Done when:** the self tests pass in Debug (sanitizers) and Release, the step time is measured and logged in
+  HANDBOOK, `tools/verify.sh` passes. No game changes yet.
+
+#### 8.2 Marble on the level: bodies, sync, respawn, tuning · ⏳ planned
+- **Files:** `game/src/taw_game.{hpp,cpp}` (the level's static compound from `LevelGeometry::shapes`, the marble body,
+  step and sync in `tick()`, kill height and `R` respawn, placeholder push), `game/src/main.cpp` (`physics::Runtime`),
+  `game/src/self_test.cpp` (level 1's compound: a ray straight down at the start hits `start.y`; a marble spawned
+  there settles on the platform), README (controls).
+- `--test-scene` gets the same treatment from its pieces (floor, block, ramp; spheres as static spheres) so the
+  marble can be rolled there too, or keeps no physics if that turns out not to be worth it (decided in the PR).
 - **Done when:** the marble drops onto the start platform, rolls up and down the ramp convincingly, comes to rest,
-  and rolling off an edge falls and respawns.
+  and rolling off an edge falls and respawns (and `R` resets at any time); no stutter at 240 Hz with interpolated
+  rendering; zero steady-state heap allocations in the frame stats; physics step time measured in the game;
+  `tools/verify.sh` passes. Manual checks by the user: rolling, the ramp, falling, respawn.
 
 ### Step 9: Gameplay · ⏳ planned
 - Arrow keys roll the marble relative to the camera (torque + small assist force, braking when reversing).
