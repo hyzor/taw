@@ -769,7 +769,7 @@ comes to rest, and falls off open edges into a respawn. Split into two sub-steps
   (F-028): Jolt's small blocks are recycled in its allocation hook, so stepping makes zero allocations. Step time:
   1.5 µs (Release), one sphere rolling on a box.
 
-#### 8.2 Marble on the level: bodies, sync, respawn, tuning · ⏳ planned
+#### 8.2 Marble on the level: bodies, sync, respawn, tuning · 🚧 in progress
 - **Files:** `game/src/taw_game.{hpp,cpp}` (the level's static compound from `LevelGeometry::shapes`, the marble body,
   step and sync in `tick()`, kill height and `R` respawn, placeholder push), `game/src/main.cpp` (`physics::Runtime`),
   `game/src/self_test.cpp` (level 1's compound: a ray straight down at the start hits `start.y`; a marble spawned
@@ -780,6 +780,12 @@ comes to rest, and falls off open edges into a respawn. Split into two sub-steps
   and rolling off an edge falls and respawns (and `R` resets at any time); no stutter at 240 Hz with interpolated
   rendering; zero steady-state heap allocations in the frame stats; physics step time measured in the game;
   `tools/verify.sh` passes. Manual checks by the user: rolling, the ramp, falling, respawn.
+- **Result so far** (HANDBOOK G-009): as planned. The marble constants and push live in `game/src/marble.{hpp,cpp}`,
+  the level body in `level.cpp` (`add_level_body()`); `--test-scene` has physics too (its floor, block, ramp and
+  spheres as one static body). Self tests on level 1: resting height, push acceleration, climbing the ramp onto the
+  upper platform, rolling down with the speed lossless rolling predicts (within 2.4 %). Falling and respawning checked
+  with a level whose start is off the platform. Step time in the game: 5.8 µs on average. Waiting for the user's
+  playtest (rolling, the ramp, falling, respawn, and whether the rolling resistance feels right).
 
 ### Step 9: Gameplay · ⏳ planned
 - Arrow keys roll the marble relative to the camera (torque + small assist force, braking when reversing).

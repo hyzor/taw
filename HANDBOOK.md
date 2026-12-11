@@ -1135,3 +1135,23 @@ the same.
 **Why:** Release-only behaviour was only tested locally, on clang: allocation tracking (off in Debug with sanitizers)
 and compiler-specific optimizations. F-030 (GCC omitting a test's allocation) slipped through because the GCC job only
 built. The Debug self tests keep running in the runtime job with sanitizers and validation.
+
+### G-009 · 2026-12-11 · The marble is a glass rigid body; falling below the kill height respawns it
+**Decision:** The marble is a Jolt dynamic sphere (`game/src/marble.{hpp,cpp}`): radius 0.5 m, soda-lime glass
+(2500 kg/m³, so 1309 kg), friction 0.5 and restitution 0.3 against varnished wood (`kWoodMaterial` in `level.hpp`),
+continuous collision on. The level's collision shapes are one static body (`add_level_body()`, A-048); the test scene
+gets one from its floor, block, ramp and spheres. Each tick: input, `step(1/240)`, then the body's pose is copied into
+the marble's scene transform, which the renderer interpolates. Below the level's kill height, or on `R`, the marble is
+put back at the start at rest (`World::reset()` plus `Scene::teleport()`, so it doesn't streak across the level).
+Rolling resistance is angular damping 0.2 (a rolling marble loses 2/7 × 0.2 ≈ 5.7 % of its speed per second); Jolt
+has no rolling friction, and whether damping reads right (it also slows a spin in the air) is for the user's playtest.
+If it doesn't, a contact-based rolling-resistance torque replaces it (PLAN Step 8). The arrow keys apply a placeholder
+torque about the level's axes for a 3 m/s² push on flat ground (τ = a · m · r · 7/5, below friction's μ g limit),
+until Step 9's camera-relative controls.
+**Measured** (level 1, `game/src/self_test.cpp`): dropped, the marble rests on the start platform at its radius
+(0.5000 m); the push gives 1.478 m/s after 0.5 s (expected 1.5); pushed forward it climbs the ramp onto the upper
+platform in 2.45 s, hopping about 7 cm over the crest; released halfway up the ramp it rolls down onto the start
+platform at 2.544 m/s against 2.607 m/s for lossless rolling without slipping (2.4 % lost at the sharp joint between
+ramp and platform, a real impact for a rigid ball). Falling from beside a platform it reaches the kill height in
+1.09 s (free fall predicts 1.09 s) and respawns. In the game the step takes 5.8 µs on average, 76 µs at most (Release),
+with zero steady-state heap allocations.

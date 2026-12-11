@@ -1,5 +1,6 @@
 add_executable(taw
     src/level.cpp
+    src/marble.cpp
     src/main.cpp
     src/self_test.cpp
     src/taw_game.cpp)

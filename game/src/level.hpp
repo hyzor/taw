@@ -8,6 +8,7 @@
 //
 // Conventions: metres, Y up, -Z forward (away from the start camera); sizes are full extents.
 
+#include <kiln/physics/physics.hpp>
 #include <kiln/procgen/rounded_prism.hpp>
 #include <kiln/render/mesh.hpp>
 
@@ -106,5 +107,13 @@ inline constexpr float kKillDepth = 5.0f;
 
 // Generates the level's mesh and collision shapes. The level must come from parse_level() (validated values).
 [[nodiscard]] LevelGeometry build_level(const Level& level);
+
+// Varnished wood (the marble's glass gives the bounce; Jolt combines restitutions by their maximum).
+inline constexpr kiln::physics::BodyMaterial kWoodMaterial{.friction = 0.5f, .restitution = 0.3f};
+
+// Adds the level's collision shapes to `world` as one static body (HANDBOOK A-048), so the marble rolls across the
+// seams between pieces without catching on them.
+[[nodiscard]] std::expected<kiln::physics::BodyId, std::string> add_level_body(kiln::physics::World& world,
+                                                                              const LevelGeometry& geometry);
 
 } // namespace taw

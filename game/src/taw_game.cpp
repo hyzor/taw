@@ -1,9 +1,11 @@
 #include "taw_game.hpp"
 
 #include "level.hpp"
+#include "marble.hpp"
 #include "marble_look.hpp"
 #include "wood.hpp"
 
+#include <kiln/core/assert.hpp>
 #include <kiln/core/log.hpp>
 #include <kiln/procgen/icosphere.hpp>
 #include <kiln/procgen/rounded_prism.hpp>
@@ -23,8 +25,6 @@
 namespace taw {
 namespace {
 
-// Placeholder movement until physics exists (Step 8): metres per second while a key is held.
-constexpr float kTestMoveSpeed = 2.0f;
 // Placeholder camera until there is a level: fixed orientation, following the marble from behind and above, high
 // enough that the marble sits below the test spheres on screen instead of in front of them.
 // The offset is in camera space (rotated by the camera's orientation): the marble sits 9° below the view centre,
@@ -37,7 +37,6 @@ constexpr kiln::SunLight kSun{.direction = {0.5f, 0.6f, 0.6f}, .color = glm::vec
 // The glass marble (HANDBOOK G-007): a unit icosphere scaled to the radius; glass.frag intersects the exact sphere, so
 // the mesh only needs to cover it (inscribed, 20480 triangles keep the facets inside the silhouette's pixel).
 constexpr std::uint32_t kMarbleSubdivisions = 5;
-constexpr float kMarbleRadius = 0.5f;
 // The marble's shadow (SunOccluder): extra softness of its edges, as a fraction of the radius: none, so its outline is
 // as sharp as the shadow map's shadows (the sun disc's blur, ~2.6 cm against PCF's ~2.2).
 constexpr float kMarbleShadowSoftness = 0.0f;
@@ -74,6 +73,8 @@ constexpr std::string_view kDefaultLevel = "level1.toml";
 constexpr float kShadowMargin = 1.0f;
 // The sun's shadow map covers the test floor and everything on it: the floor's half diagonal is 8.85 m.
 constexpr kiln::ShadowBounds kTestShadowBounds{.centre = {kFloorCentre.x, kFloorTop, kFloorCentre.z}, .radius = 9.0f};
+// The physics step time is logged this often (5 s at 240 Hz).
+constexpr std::uint32_t kStepReportTicks = 1200;
 struct SphereRow {
     float z;
     glm::vec3 albedo; // linear
@@ -118,6 +119,12 @@ TawGame::TawGame(kiln::Renderer& renderer, GameOptions options)
 
 std::expected<void, std::string> TawGame::load()
 {
+    auto world = kiln::physics::World::create();
+    if (!world) {
+        return std::unexpected("physics: " + world.error());
+    }
+    physics_ = std::move(*world);
+
     kiln::UploadBatch upload{renderer_.gpu()};
     auto marble = renderer_.meshes().add(upload, kiln::procgen::icosphere(kMarbleSubdivisions));
     if (!marble) {
@@ -150,7 +157,14 @@ std::expected<void, std::string> TawGame::load()
                     marble->index_count / 3, uploaded->bytes,
                     std::chrono::duration<double, std::milli>{uploaded->duration}.count());
     // The marble entity exists from the constructor; place it now that the spawn point is known.
+    auto body = add_marble(physics(), spawn_position_);
+    if (!body) {
+        return std::unexpected("marble body: " + body.error());
+    }
+    marble_body_ = *body;
+    marble_mass_ = physics().mass(marble_body_);
     scene_.teleport(marble_, kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
+    kiln::log::info("Marble: {:.0f} kg of glass, radius {} m", marble_mass_, kMarbleRadius);
     return {};
 }
 
@@ -178,6 +192,9 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
     scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = *mesh, .material = wood_material,
                                                         .params = wood_params(0)});
 
+    if (auto body = add_level_body(physics(), geometry); !body) {
+        return std::unexpected("level collision: " + body.error());
+    }
     spawn_position_ = level->start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
     kill_height_ = geometry.kill_height;
     const glm::vec3 size = geometry.bounds.max - geometry.bounds.min;
@@ -224,7 +241,11 @@ std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upl
     kiln::log::info("Test scene: sphere ({} vertices, {} triangles), full plank ({} vertices, {} triangles), block, "
                     "ramp", sphere->vertex_count, sphere->index_count / 3, planks[2].vertex_count,
                     planks[2].index_count / 3);
+    if (auto body = add_test_scene_body(); !body) {
+        return body;
+    }
     spawn_position_ = {0.0f, kFloorTop + kMarbleRadius, 0.0f};
+    kill_height_ = kFloorTop - kKillDepth;
     shadow_bounds_ = kTestShadowBounds;
     // Wood takes its color and roughness from the shader; the draws only pick the material and seed.
     std::uint32_t plank_seed = 0;
@@ -269,6 +290,52 @@ std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upl
     return {};
 }
 
+std::expected<void, std::string> TawGame::add_test_scene_body()
+{
+    using kiln::physics::StaticShape;
+    const std::array ramp_corners = kiln::procgen::ramp_corners(kRamp);
+    std::vector<StaticShape> shapes{
+        // The planks are one collision box: their grooves are far narrower than the marble.
+        {.kind = StaticShape::Kind::Box, .position = kFloorCentre, .half_extents = kFloorHalfExtents,
+         .convex_radius = kBevelRadius},
+        {.kind = StaticShape::Kind::Box, .position = kBlockCentre, .half_extents = kBlockHalfExtents,
+         .convex_radius = 2.0f * kBevelRadius},
+        {.kind = StaticShape::Kind::ConvexHull, .position = kRampCentre, .points = ramp_corners,
+         .convex_radius = kRamp.radius},
+    };
+    for (const SphereRow& row : kSphereRows) {
+        for (int i = 0; i < kSpheresPerRow; ++i) {
+            const float x = (static_cast<float>(i) - (static_cast<float>(kSpheresPerRow - 1) * 0.5f)) * kSphereSpacing;
+            shapes.push_back({.kind = StaticShape::Kind::Sphere, .position = {x, kFloorTop + kSphereRadius, row.z},
+                              .radius = kSphereRadius});
+        }
+    }
+    if (auto body = physics().add_static_body(shapes, kWoodMaterial); !body) {
+        return std::unexpected("test scene collision: " + body.error());
+    }
+    return {};
+}
+
+kiln::physics::World& TawGame::physics() noexcept
+{
+    KILN_ASSERT(physics_.has_value(), "the physics world is created by load()");
+    return *physics_;
+}
+
+void TawGame::respawn()
+{
+    const glm::quat upright{1.0f, 0.0f, 0.0f, 0.0f};
+    physics().reset(marble_body_, spawn_position_, upright);
+    scene_.teleport(marble_, kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
+}
+
+void TawGame::sync_marble()
+{
+    kiln::Transform& transform = scene_.transform(marble_);
+    transform.position = physics().position(marble_body_);
+    transform.rotation = physics().rotation(marble_body_);
+}
+
 void TawGame::tick(const kiln::TickContext& ctx)
 {
     scene_.begin_tick();
@@ -302,30 +369,42 @@ void TawGame::tick(const kiln::TickContext& ctx)
         fly_camera_.update(input, static_cast<float>(ctx.dt));
     }
     if (actions_.pressed(ctx.keyboard, Action::Reset)) {
-        scene_.teleport(marble_, kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
+        respawn();
         kiln::log::info("Marble reset to spawn");
-        return;
     }
 
-    if (flying_) {
-        return; // the arrow keys turn the fly camera
-    }
-    // Test movement on the ground plane (x right, -z forward), replaced by physics in Step 8.
-    const float x = actions_.axis(ctx.keyboard, Action::RollLeft, Action::RollRight);
-    const float z = actions_.axis(ctx.keyboard, Action::RollForward, Action::RollBack);
-    kiln::Transform& transform = scene_.transform(marble_);
-    const glm::vec3 step = glm::vec3{x, 0.0f, z} * (kTestMoveSpeed * static_cast<float>(ctx.dt));
-    transform.position += step;
-    // Rolling without slipping: turn about the horizontal axis across the movement by distance / radius, so the swirl
-    // turns with the ball.
-    if (const float distance = glm::length(step); distance > 0.0f) {
-        const glm::vec3 axis = glm::cross(glm::vec3{0.0f, 1.0f, 0.0f}, step / distance);
-        transform.rotation = glm::normalize(glm::angleAxis(distance / kMarbleRadius, axis) * transform.rotation);
+    // The placeholder push (Step 9 replaces it): arrow keys roll the marble along the level's axes (x right,
+    // -z forward). Not while flying: then the arrows turn the camera.
+    if (!flying_) {
+        glm::vec2 direction{actions_.axis(ctx.keyboard, Action::RollLeft, Action::RollRight),
+                            actions_.axis(ctx.keyboard, Action::RollForward, Action::RollBack)};
+        if (const float length = glm::length(direction); length > 1.0f) {
+            direction /= length; // diagonals aren't faster
+        }
+        if (direction != glm::vec2{0.0f}) {
+            physics().add_torque(marble_body_, push_torque(direction, marble_mass_));
+        }
     }
 
-    if (ctx.tick % 240 == 0 && (x != 0.0f || z != 0.0f)) {
-        kiln::log::info("Marble at ({:.2f}, {:.2f}, {:.2f})", transform.position.x, transform.position.y,
-                        transform.position.z);
+    const auto step_start = std::chrono::steady_clock::now();
+    physics().step(static_cast<float>(ctx.dt));
+    const auto step_time = std::chrono::steady_clock::now() - step_start;
+    step_time_total_ += step_time;
+    step_time_max_ = std::max(step_time_max_, step_time);
+    if (++step_count_ == kStepReportTicks) {
+        using Micro = std::chrono::duration<double, std::micro>;
+        kiln::log::info("Physics: {:.1f} us per step on average, {:.1f} us at most",
+                        Micro{step_time_total_}.count() / step_count_, Micro{step_time_max_}.count());
+        step_time_total_ = {};
+        step_time_max_ = {};
+        step_count_ = 0;
+    }
+    sync_marble();
+
+    const glm::vec3 position = scene_.transform(marble_).position;
+    if (position.y < kill_height_) {
+        kiln::log::info("Marble fell off at ({:.2f}, {:.2f}, {:.2f}): respawn", position.x, position.y, position.z);
+        respawn();
     }
 }
 
