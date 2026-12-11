@@ -35,6 +35,7 @@ startup (HDR, AgX tonemapping); see [PLAN.md](PLAN.md) for the roadmap.
 | Arrow keys | Roll the marble |
 | `R` | Reset to start |
 | `N` | Next marble (steps the marble's seed) |
+| `F` | Toggle the fly camera (debug): `W`/`S` forward/back, `A`/`D` strafe, `Q`/`E` down/up, arrow keys turn, `Shift` faster |
 | `Esc` | Quit |
 
 ## Tech stack

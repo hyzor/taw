@@ -10,6 +10,7 @@
 #include "kiln/procgen/rounded_prism.hpp"
 #include "kiln/render/camera.hpp"
 #include "kiln/render/environment.hpp"
+#include "kiln/render/fly_camera.hpp"
 #include "kiln/render/gpu_context.hpp"
 #include "kiln/render/gpu_memory.hpp"
 #include "kiln/render/mesh.hpp"
@@ -735,6 +736,51 @@ void test_mesh_pool(const GpuContext& gpu, Checker& c)
 }
 
 // Projection and view conventions (camera.hpp), on the CPU: reverse-Z depth, Vulkan's +Y-down clip space.
+// FlyCamera: moves along the view at its speed (faster with `fast`, diagonals not faster), turns left for positive
+// turn, clamps pitch, keeps the horizon level, and interpolates between the previous and the current tick.
+void test_fly_camera(Checker& c)
+{
+    log::info("Self test: fly camera");
+    const FlySettings settings{.speed = 2.0f, .fast_factor = 3.0f, .turn_rate = 1.0f, .max_pitch = 1.2f};
+    constexpr float kDt = 0.25f;
+    const auto near = [](const glm::vec3& a, const glm::vec3& b) { return glm::length(a - b) < 1e-5f; };
+
+    FlyCamera fly{settings};
+    fly.place({1.0f, 2.0f, 3.0f}, 0.0f, 0.0f);
+    fly.update({.move = {0.0f, 0.0f, 1.0f}}, kDt);
+    c.check(near(fly.position(), {1.0f, 2.0f, 2.5f}), "forward at yaw 0 moves along -Z at the set speed");
+    fly.update({.move = {1.0f, 1.0f, 0.0f}, .fast = true}, kDt);
+    const float diagonal = 2.0f * 3.0f * kDt / std::numbers::sqrt2_v<float>;
+    c.check(near(fly.position(), {1.0f + diagonal, 2.0f + diagonal, 2.5f}),
+            "right + up moves diagonally, fast, no faster than a straight move");
+
+    fly.place({0.0f, 0.0f, 0.0f}, 0.0f, 0.0f);
+    fly.update({.turn = 1.0f}, kDt);
+    fly.update({.move = {0.0f, 0.0f, 1.0f}}, kDt);
+    c.check(std::abs(fly.yaw() - kDt) < 1e-6f && fly.position().x < 0.0f && fly.position().z < 0.0f,
+            "positive turn yaws left (forward then leans towards -X)");
+
+    for (int i = 0; i < 20; ++i) {
+        fly.update({.look = 5.0f}, kDt); // clamped to 1
+    }
+    const Camera looking_up = fly.interpolated(1.0f);
+    const glm::vec3 right = looking_up.orientation * glm::vec3{1.0f, 0.0f, 0.0f};
+    c.check(std::abs(fly.pitch() - settings.max_pitch) < 1e-6f && std::abs(right.y) < 1e-5f,
+            "pitch stops at max_pitch and the horizon stays level");
+
+    fly.place({0.0f, 0.0f, 0.0f}, 0.0f, 0.0f);
+    fly.update({.move = {0.0f, 0.0f, 1.0f}, .turn = 1.0f}, kDt);
+    const Camera base{.position = {9.0f, 9.0f, 9.0f}, .vertical_fov = 1.0f};
+    const Camera start = fly.interpolated(0.0f, base);
+    const Camera half = fly.interpolated(0.5f, base);
+    const Camera end = fly.interpolated(1.0f, base);
+    c.check(near(start.position, {0.0f, 0.0f, 0.0f}) && near(end.position, fly.position()) &&
+                near(half.position, fly.position() * 0.5f) && half.vertical_fov == 1.0f,
+            "interpolated() blends the previous and current tick and keeps the lens");
+    c.check(std::abs(glm::dot(half.orientation, yaw_pitch_orientation(kDt * 0.5f, 0.0f))) > 1.0f - 1e-6f,
+            "interpolated() blends the orientation");
+}
+
 void test_camera(Checker& c)
 {
     log::info("Self test: camera");
@@ -2665,6 +2711,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_shadows(gpu, checker);
     test_sun_occluders(gpu, checker);
     test_camera(checker);
+    test_fly_camera(checker);
     test_sky(gpu, checker);
     test_environment(gpu, checker);
     test_ibl(gpu, checker);
