@@ -12,9 +12,9 @@ The marble and the levels are generated procedurally: no textures and no hand-ma
 
 **Status:** early development. The engine renders a lighting test scene (spheres of varying roughness, dielectric
 and metal, on a floor of varnished procedural-wood planks with a walnut block and a ramp, plus a seeded glass marble
-that refracts the scene behind it) with physically based (GGX) sun lighting, soft sun shadows
-(shadow map with PCF) and image-based lighting from a procedural environment generated on the GPU at startup (HDR,
-AgX tonemapping); see [PLAN.md](PLAN.md) for the roadmap.
+that refracts the scene behind it and casts a focused glass shadow) with physically based (GGX) sun lighting, soft
+sun shadows (shadow map with PCF) and image-based lighting from a procedural environment generated on the GPU at
+startup (HDR, AgX tonemapping); see [PLAN.md](PLAN.md) for the roadmap.
 
 **Docs:** [PLAN.md](PLAN.md) (live roadmap) · [HANDBOOK.md](HANDBOOK.md) (timestamped decisions and findings) ·
 [AGENTS.md](AGENTS.md) (working rules for contributors and AI agents).

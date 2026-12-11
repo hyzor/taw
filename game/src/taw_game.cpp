@@ -35,6 +35,9 @@ constexpr kiln::SunLight kSun{.direction = {0.5f, 0.6f, 0.6f}, .color = glm::vec
 // the mesh only needs to cover it (inscribed, 20480 triangles keep the facets inside the silhouette's pixel).
 constexpr std::uint32_t kMarbleSubdivisions = 5;
 constexpr float kMarbleRadius = 0.5f;
+// The marble's shadow (SunOccluder): extra softness of its edges, as a fraction of the radius: none, so its outline is
+// as sharp as the shadow map's shadows (the sun disc's blur, ~2.6 cm against PCF's ~2.2).
+constexpr float kMarbleShadowSoftness = 0.0f;
 
 // Lighting test scene until levels exist (Step 7): a floor and two rows of spheres, dielectric in front and metal
 // behind, roughness rising from 0 (left) to 1 (right).
@@ -103,7 +106,10 @@ std::expected<void, std::string> TawGame::load()
         return std::unexpected("sphere mesh: " + sphere.error());
     }
     auto glass = renderer_.add_material(
-        {.fragment_shader = "glass.frag", .debug_name = "glass", .pass = kiln::MaterialPass::Transparent});
+        {.fragment_shader = "glass.frag",
+         .debug_name = "glass",
+         .pass = kiln::MaterialPass::Transparent,
+         .sun_transmittance_shader = "glass_shadow.frag"});
     if (!glass) {
         return std::unexpected("glass material: " + glass.error());
     }
@@ -145,7 +151,8 @@ std::expected<void, std::string> TawGame::load()
                     planks[2].vertex_count, planks[2].index_count / 3, uploaded->bytes,
                     std::chrono::duration<double, std::milli>{uploaded->duration}.count());
 
-    marble_renderer_ = kiln::MeshRenderer{.mesh = *marble, .material = *glass};
+    // Glass casts no shadow map shadow: it shades the sun as a SunOccluder (render()).
+    marble_renderer_ = kiln::MeshRenderer{.mesh = *marble, .material = *glass, .casts_shadow = false};
     apply_marble_seed();
     // Wood takes its color and roughness from the shader; the draws only pick the material and seed.
     std::uint32_t plank_seed = 0;
@@ -249,11 +256,16 @@ bool TawGame::render(const kiln::FrameContext& ctx)
     const glm::vec3 marble = scene_.interpolated(marble_, ctx.alpha).position;
     const kiln::Camera camera{.position = marble + orientation * kCameraOffset, .orientation = orientation};
     const float aspect = static_cast<float>(frame->extent.width) / static_cast<float>(frame->extent.height);
-    renderer_.set_frame_data(
-        *frame, kiln::make_frame_data(camera, aspect, kSun, static_cast<float>(time_), kShadowBounds));
+    const std::array occluders{kiln::SunOccluder{.centre = marble,
+                                                 .radius = kMarbleRadius,
+                                                 .transmittance = marble_tint_,
+                                                 .ior = kGlassIor,
+                                                 .softness = kMarbleShadowSoftness}};
+    renderer_.set_frame_data(*frame, kiln::make_frame_data(camera, aspect, kSun, static_cast<float>(time_),
+                                                           kShadowBounds, occluders));
 
-    // The draw list lives in the frame arena: no heap allocation once warmed up. Everything casts a shadow (the glass
-    // marble an opaque one until Step 6.4).
+    // The draw list lives in the frame arena: no heap allocation once warmed up. The glass marble is left out of the
+    // shadow map (it's the sun occluder above).
     std::pmr::vector<kiln::MeshDraw> draws{ctx.arena.resource()};
     kiln::append_mesh_draws(scene_, ctx.alpha, draws);
     renderer_.draw_shadows(*frame, draws);
@@ -272,6 +284,7 @@ void TawGame::apply_marble_seed()
     marble_renderer_.params = glass_params(marble_seed_);
     scene_.set_mesh_renderer(marble_, marble_renderer_);
     const MarbleLook look = marble_look(marble_seed_);
+    marble_tint_ = kMarbleTints[look.tint].transmittance;
     kiln::log::info("Marble seed {}: {} ribbons, {} palette, twist {:.2f}, thickness {:.3f}, {} glass, core {:.2f}",
                     marble_seed_, look.ribbons, kMarblePalettes[look.palette].name, look.twist, look.thickness,
                     kMarbleTints[look.tint].name, look.core);

@@ -27,6 +27,21 @@ float v_smith_ggx_correlated(float n_dot_v, float n_dot_l, float alpha)
     return 0.5 / (view + light);
 }
 
+// Exact Fresnel reflectance of unpolarized light from air into a dielectric of index `ior` (Walter et al. 2007), at
+// incidence cosine `cos_i`. Unlike Schlick's approximation it vanishes for ior 1 at every angle; 0.04 at normal
+// incidence for ior 1.5.
+float fresnel_dielectric(float cos_i, float ior)
+{
+    const float g2 = ior * ior - 1.0 + cos_i * cos_i;
+    if (g2 < 0.0) {
+        return 1.0; // total internal reflection (only for ior < 1)
+    }
+    const float g = sqrt(g2);
+    const float a = (g - cos_i) / (g + cos_i);
+    const float b = (cos_i * (g + cos_i) - 1.0) / (cos_i * (g - cos_i) + 1.0);
+    return 0.5 * a * a * (1.0 + b * b);
+}
+
 vec3 f_schlick(vec3 f0, float v_dot_h)
 {
     const float f = pow(1.0 - v_dot_h, 5.0);

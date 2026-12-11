@@ -48,6 +48,7 @@ private:
     kiln::Entity marble_;
     kiln::MeshRenderer marble_renderer_; // set at load; its params carry the seed
     std::uint32_t marble_seed_ = 1;
+    glm::vec3 marble_tint_{1.0f}; // the look's glass transmittance, for its sun occluder
     glm::vec3 spawn_position_{0.0f};
     double time_ = 0.0; // seconds of rendered time, for shaders
 };

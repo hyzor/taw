@@ -11,5 +11,6 @@ kiln_configure_target(taw)
 kiln_add_shaders(taw SOURCES
     shaders/glass.frag
     shaders/glass_backdrop_test.frag
+    shaders/glass_shadow.frag
     shaders/wood.frag
     INCLUDE_DIRS ${KILN_SHADER_INCLUDE_DIR})

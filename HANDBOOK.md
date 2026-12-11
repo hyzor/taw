@@ -886,3 +886,95 @@ than ~15 minutes.
   Vane edges: reach fade 0.03, pole fade 0.72-0.8 of the height, side profile over half the thickness; 48 steps keep
   edge-on vanes clean. Self tests unchanged and passing (IOR 1 still exactly invisible); checked visually by the user.
 
+### A-044 · 2026-12-11 · Sun occluders: glass spheres shade the sun analytically, with a sun transmittance map
+**Decision:** transparent spheres stay out of the shadow map (`MeshDraw::casts_shadow = false`, also on
+`MeshRenderer`) and are passed in `FrameData` as up to `kMaxSunOccluders` (4) `SunOccluder`s (centre, radius,
+transmittance per diameter, IOR, `max_focus`; count in `shadow.y`). `lighting.glsl`'s `sun_occlusion()` multiplies
+the sun in `shade_surface()` by the light each sphere lets through to the receiver point, per channel:
+- direct light outside the sphere's disc, with a penumbra as wide as the sun disc at the sphere's distance d;
+- refracted light through a **paraxial ball lens** (focal length f = nR / (2(n − 1)) from the centre): light that
+  entered at impact parameter b lands at ρ = bRm, m = |1 − d/f|, spread over m² the area, so a receiver at ρ gets
+  T(ρ/(Rm)) / m² with T = (1 − F)² × tint^(chord/diameter) (exact Fresnel, `fresnel_dielectric()` now in brdf.glsl).
+  The sun disc floors m at its angular radius × d / R (and blurs the spot's edge), so the focus stays finite;
+  `max_focus` can floor it further.
+- times the **sun transmittance map** where that light entered the sphere (lateral offset / signed m, so the pattern
+  is shrunk and, past the focus, flipped as a lens projects it). The map is owned by `ShadowMap` (RGBA8, default half
+  the shadow map's size, same sun view), cleared to white after the depth pass, and multiplied by materials'
+  optional `sun_transmittance_shader` (drawn from the sun through `sun_mesh.vert`, no culling, multiply blend) for
+  draws that don't cast a shadow. Lit set binding 4 is the map; scene color and depth moved to 5 and 6 (A-043).
+  `GraphicsPipelineDesc::blend` (none, premultiplied alpha, multiply) replaces `alpha_blend`. `discard` needs
+  `shaderDemoteToHelperInvocation` (glslc targets Vulkan 1.3; the feature is required by 1.3), now enabled.
+- Taw: `glass_shadow.frag` marches the straight sun ray through the ball (48 steps, the interior shared with
+  glass.frag in `marble_look.glsl`): vanes pass their own color, the core scatters light away; the glass tint stays
+  with the occluder. The marble caps its focus at 1.5 (`kMarbleShadowFocus`).
+**Why:** a shadow map stores one depth, so glass would cast a solid disc; an analytic sphere is exact for the shape
+the game has, costs a few ALU per pixel, and gives a ball lens's look (a dark rim, a tinted, focused centre). The
+first version (no map, uncapped focus) was physically right but looked disconnected from the marble (user review):
+at the game's sun angle the floor lies near the ball's focus, ~90× as bright, a saturated spot no pattern survives.
+The map carries the swirl into the shadow, and the cap spreads it over most of the shadow so it stays readable.
+**Limits:** paraxial, so approximate towards the rim; the map's ray through the ball is straight, not refracted;
+the map is shared, so where occluders overlap as seen from the sun their contents filter each other's light (PLAN
+Later: per-occluder layers);
+glass doesn't shadow itself or other glass; light reflected off the ball isn't added; only `shade_surface()` users
+receive it (the glass shader's own sun highlight doesn't).
+**Measured** (Debug, 1280×720, uncapped, clock not pinned): shadow pass 0.165 ms (marble in the shadow map) → 0.144
+(analytic only) → 0.191 ms (with the 1024² transmittance map: clear plus the marble's march); scene pass ~1.02 ms,
+unchanged within noise.
+**Tests:** `test_sun_occluders`: a glass sphere above a lit face; every pixel matches the CPU mirror
+(`sun_occlusion_reference()` in `lit_reference()`). IOR 1 gives the tint inside the disc and full sun outside; IOR 1.5
+at m = 0.5 a centre of (1 − F0)² / m² = 3.61 and a dark ring; a pattern material (`sun_transmittance_test.frag`, its
+-X half tinted) projects flipped (right of the axis tinted 0.251 against 0.25, left clear); `max_focus` 1.5 caps the
+centre at 0.9216 × 1.5. The shadow map test checks that a draw with `casts_shadow = false` stays out of the map.
+
+**Tuned after review (2026-12-11):** with `max_focus` 1.5 the shadow was too light and its sharp pattern looked
+wrong; photos of real ribboned marbles show a diffuse dark shadow around a brighter spot in the ribbons' blended
+colour. So the spot's pattern is blended towards the map's average over the disc (7 taps) as m shrinks (near the
+focus each spot point gets light from the whole disc), `SunOccluder::softness` widens the shadow's and the spot's
+edges beyond the sun disc's (the light's real spread, sky and bounce, isn't modelled otherwise), and the marble uses
+`max_focus` 5 and softness 0.25.
+Then (same review): the softness made the marble's outline blurrier than every other shadow's, so the marble uses
+softness 0 (the sun disc's ~2.6 cm blur, close to PCF's ~2.2 cm); the parameter stays for softer light setups.Last (same review): the spot read as a magnifying glass's and the ribbons' colour was faint, so the marble uses
+`max_focus` 2.5 (a spot over ~60% of the shadow at ~2.3× the sun), and glass_shadow.frag makes its ribbons 3× as
+dense and passes their colour cubed: spread over the shadow, true-to-density ribbons barely tinted it.
+
+**Revised (2026-12-11, same review, supersedes the paraxial lens above):** the user found the spot too large, too
+sharp and too much like a magnifying glass's, and asked for realism. A real glass sphere has strong spherical
+aberration (rim rays focus far nearer than central ones), which the paraxial model can't show: it gave a uniform
+disc that `max_focus` and the disc averaging only patched. `sun_occlusion()` now traces the refracted light: 48 rings
+of impact parameter b are followed exactly (refraction in, the chord, refraction out: `sphere_landing()`) to where
+they cross the receiver's plane, and each ring's light, (1 − F)² × tint^chord × the transmittance map where it
+entered, is spread over its landing ring blurred by a 2D Gaussian of the sun disc's width (or the softness, or the
+rings' spacing where wider; the exact ring-blur density uses the scaled Bessel I0). Light is conserved per ring, and
+the look follows from the physics: a dark shadow with a small bright core and a soft halo, flecked with the ribbons'
+colours where rays carry them. `max_focus`, the averaging and the shadow pass's denser, saturated ribbons are gone;
+the marble uses softness 0. Only receivers within 3 R of the axis trace (48 rings each). Debug, uncapped: scene pass
+~1.02 → ~1.10 ms, shadow pass 0.193 ms. Tests: IOR 1 tint at the centre (1%), IOR 1.5 core 3.2× and a dimmer ring,
+the half-tinted pattern carried to the far side; GPU/CPU compared except where a ring enters within two texels of
+the pattern's edge (the map filters it).
+
+
+**Review fix (2026-12-11):** CodeRabbit found that clear glass of index 1 with softness darkened its rim (~0.5 of the
+sun at ρ = R): the direct light's smoothstep and the refracted rings' Gaussians didn't blur alike. The direct light is
+now 1 minus the disc's coverage, summed from the same rings unbent, so the two are complementary. Two findings came
+with it: the Gaussian width of a disc of radius r seen across its edge is r/2, not r (the old edge was twice as soft
+as the sun makes it); and with that width the 48 rings' sum overshoots 1 near the axis by up to 1.5% (sampling), so
+both terms are divided by the coverage where it exceeds 1. Clear glass now passes 1 within 2e-4, a tint is exact
+within 0.1%. New self test: IOR 1, clear, softness 0.25 passes all the sun, the rim included.
+
+**Review fix (2026-12-11):** two more CodeRabbit findings. Receivers far behind a sphere (d ≈ 6 R) get rim light out
+to the trace's 3 R extent, so stopping there left a hard circle (~2% step); the occluder's effect now fades out
+between 2.5 R and 3 R. And the direction off the axis for a receiver on it crossed l with (1, 1, 1), zero for a sun
+along that diagonal; it now crosses with Y, or X when l is near vertical.
+
+**Review fix (2026-12-11, second round):** three more CodeRabbit findings on the traced model, each with a fix in
+lighting.glsl and the CPU mirror:
+- A receiver beside the ball (its plane cutting the sphere before rim rings exit) lost the rejected rings' light
+  while the direct term still subtracted their coverage: clear IOR-1 glass with softness 1 gave 0.61 of the sun.
+  Such rings now land unbent (b), so the two terms stay complementary (self test: 1.000).
+- A rejected ring's sentinel landing went into the next ring's spacing, giving it an enormous width (its light
+  lost). Spacing now comes from the previous valid ring only; a ring after a gap gets the blur floor.
+- One map lookup per ring was wrong near the axis, where a blurred ring's light reaches the receiver from all
+  around it: the tint jumped from 0.76 to 1.00 (green/red of the test pattern) across the axis. The receiver gets
+  the ring's light weighted exp(κ cos φ), κ = ρ r / w² (the Bessel argument); for κ < 32, `ring_transmittance()`
+  averages 8 lookups around the ring with those weights, beyond it one (the pattern stays sharp). Self test: both
+  sides of the axis converge (0.9514 and 0.9519).

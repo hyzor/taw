@@ -128,6 +128,12 @@ struct VertexLayout {
     std::span<const VkVertexInputAttributeDescription> attributes;
 };
 
+enum class BlendMode : std::uint8_t {
+    None,
+    PremultipliedAlpha, // src + dst * (1 - src.a): shaders output color already multiplied by alpha
+    Multiply,           // src * dst: e.g. light passing through several filters (sun transmittance map)
+};
+
 struct GraphicsPipelineDesc {
     VkShaderModule vertex = VK_NULL_HANDLE;
     VkShaderModule fragment = VK_NULL_HANDLE; // none: depth-only (e.g. shadow maps)
@@ -145,7 +151,7 @@ struct GraphicsPipelineDesc {
     float depth_bias_constant = 0.0f;
     float depth_bias_slope = 0.0f;
     std::span<const VkFormat> color_formats;
-    bool alpha_blend = false; // premultiplied alpha (src + dst * (1 - src.a)) on every color attachment
+    BlendMode blend = BlendMode::None; // on every color attachment
     std::uint32_t push_constant_size = 0; // bytes, one range visible to the vertex and fragment stages
     std::span<const VkDescriptorSetLayout> set_layouts; // set 0, 1, ...; must outlive only the create() call
     std::string_view debug_name;
