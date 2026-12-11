@@ -962,6 +962,14 @@ void test_run(Checker& c)
     std::array<char, 5> tiny{}; // "Taw " and the first of the two bytes of '·'
     c.check(format_run_title(small, "First steps", run) == "Taw · Fir" && format_run_title(tiny, "x", run) == "Taw ",
             "a title too long for its buffer is cut short, never in the middle of a UTF-8 character");
+    // A long level name is cut short (never splitting a character), so the run's status still fits in 128 bytes.
+    const std::string long_name(200, 'x');
+    const std::string accented = std::string(kMaxTitleNameLength - 1, 'x') + "é"; // 'é' is bytes 48 and 49
+    const std::string long_title{format_run_title(buffer, long_name, run)};
+    const std::string accented_title{format_run_title(buffer, accented, run)};
+    c.check(long_title == "Taw · " + std::string(kMaxTitleNameLength, 'x') + " · 12.4 s · 1 fall" &&
+                accented_title == "Taw · " + std::string(kMaxTitleNameLength - 1, 'x') + " · 12.4 s · 1 fall",
+            "a long level name is shortened so the time and falls still show");
 
     const glm::vec3 goal{4.0f, 0.0f, -32.0f};
     const glm::vec3 resting = goal + glm::vec3{0.0f, kMarbleRadius, 0.0f};

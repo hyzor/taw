@@ -4,6 +4,7 @@
 // time spent looking around at the start doesn't count, and stops when the marble reaches the goal. Falling off
 // respawns the marble and counts a fall; the clock keeps running. Pure data, driven by TawGame once per tick.
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -38,6 +39,9 @@ private:
     double seconds_ = 0.0;
     std::uint32_t falls_ = 0;
 };
+
+// Level names longer than this (in bytes) are cut short in the title, so the run's status always fits in 128 bytes.
+inline constexpr std::size_t kMaxTitleNameLength = 48;
 
 // The run as one line for the title bar, e.g. "Taw · First steps · 12.3 s · 2 falls", written into `buffer`
 // (truncated if it doesn't fit; no heap allocation). Returns the written part.
