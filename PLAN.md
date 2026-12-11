@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 8: Physics integration (Track X deferred for now).
+**Current step:** Step 9: Gameplay (Track X deferred for now).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -694,7 +694,7 @@ Split into two sub-steps, **one PR each**.
   available to agents here, so the `F` toggle, flying and toggling back to the follow camera were tested by hand by
   the user (2026-12-11): they work.
 
-### Step 8: Physics integration · 🚧 in progress
+### Step 8: Physics integration · ✅ done (2026-12-11)
 Goal: the marble is a Jolt rigid body on the level's collision shapes: it drops, rolls, climbs and descends the ramp,
 comes to rest, and falls off open edges into a respawn. Split into two sub-steps, **one PR each** (like Step 7).
 
@@ -769,7 +769,7 @@ comes to rest, and falls off open edges into a respawn. Split into two sub-steps
   (F-028): Jolt's small blocks are recycled in its allocation hook, so stepping makes zero allocations. Step time:
   1.5 µs (Release), one sphere rolling on a box.
 
-#### 8.2 Marble on the level: bodies, sync, respawn, tuning · 🚧 in progress
+#### 8.2 Marble on the level: bodies, sync, respawn, tuning · ✅ done (2026-12-11)
 - **Files:** `game/src/taw_game.{hpp,cpp}` (the level's static compound from `LevelGeometry::shapes`, the marble body,
   step and sync in `tick()`, kill height and `R` respawn, placeholder push), `game/src/main.cpp` (`physics::Runtime`),
   `game/src/self_test.cpp` (level 1's compound: a ray straight down at the start hits `start.y`; a marble spawned
@@ -780,7 +780,7 @@ comes to rest, and falls off open edges into a respawn. Split into two sub-steps
   and rolling off an edge falls and respawns (and `R` resets at any time); no stutter at 240 Hz with interpolated
   rendering; zero steady-state heap allocations in the frame stats; physics step time measured in the game;
   `tools/verify.sh` passes. Manual checks by the user: rolling, the ramp, falling, respawn.
-- **Result so far** (HANDBOOK G-009): as planned. The marble constants and push live in `game/src/marble.{hpp,cpp}`,
+- **Result** (HANDBOOK G-009 to G-013): as planned. The marble constants and push live in `game/src/marble.{hpp,cpp}`,
   the level body in `level.cpp` (`add_level_body()`); `--test-scene` has physics too (its floor, block, ramp and
   spheres as one static body). Self tests on level 1: resting height, push acceleration, climbing the ramp onto the
   upper platform, rolling down with the speed lossless rolling predicts (within 2.4 %; a marble without rolling
@@ -793,9 +793,11 @@ comes to rest, and falls off open edges into a respawn. Split into two sub-steps
   back down far too slowly, so rolling resistance is now a small constant part plus a speed-proportional one (G-012);
   Jolt kept the marble awake after stopping, fixed in the wrapper (F-031). Fourth playtest: slopes still too slow, so
   rolling resistance is now near real, with a release brake on flat ground and a top speed for the push (G-013).
+  The user's final playtest: fine.
 
 ### Step 9: Gameplay · ⏳ planned
-- Arrow keys roll the marble relative to the camera (torque + small assist force, braking when reversing).
+- Arrow keys roll the marble relative to the camera (torque + small assist force, braking when reversing),
+  replacing 8.2's placeholder push; keep its top speed and the release brake on flat ground (HANDBOOK G-013).
 - Smoothed third-person follow camera (fixed angle; no mouse).
 - Goal trigger → "level complete" + time (log / title bar to start); a death counter alongside the time.
 - **Done when:** the level is playable start to finish, falling off is a real risk, and the controls feel immediate.
