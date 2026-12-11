@@ -84,6 +84,13 @@ constexpr std::array kSphereRows{
     SphereRow{.z = -7.4f, .albedo = {1.00f, 0.71f, 0.29f}, .metallic = 1.0f}, // gold (linear F0)
 };
 
+// The placeholder follow camera: fixed orientation, behind and above the marble.
+kiln::Camera follow_camera(const glm::vec3& marble)
+{
+    const glm::quat orientation = kiln::yaw_pitch_orientation(0.0f, kCameraPitch);
+    return {.position = marble + (orientation * kCameraOffset), .orientation = orientation};
+}
+
 } // namespace
 
 TawGame::TawGame(kiln::Renderer& renderer, GameOptions options)
@@ -95,6 +102,15 @@ TawGame::TawGame(kiln::Renderer& renderer, GameOptions options)
     actions_.bind(Action::RollRight, kiln::Key::Right);
     actions_.bind(Action::Reset, kiln::Key::R);
     actions_.bind(Action::NextMarble, kiln::Key::N);
+    actions_.bind(Action::ToggleFly, kiln::Key::F);
+    actions_.bind(Action::FlyForward, kiln::Key::W);
+    actions_.bind(Action::FlyBack, kiln::Key::S);
+    actions_.bind(Action::FlyLeft, kiln::Key::A);
+    actions_.bind(Action::FlyRight, kiln::Key::D);
+    actions_.bind(Action::FlyDown, kiln::Key::Q);
+    actions_.bind(Action::FlyUp, kiln::Key::E);
+    actions_.bind(Action::FlyFast, kiln::Key::LeftShift);
+    actions_.bind(Action::FlyFast, kiln::Key::RightShift);
     actions_.bind(Action::Quit, kiln::Key::Escape);
 
     marble_ = scene_.create(kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
@@ -265,12 +281,35 @@ void TawGame::tick(const kiln::TickContext& ctx)
         marble_seed_ = (marble_seed_ + 1) & kMaxMarbleSeed;
         apply_marble_seed();
     }
+    if (actions_.pressed(ctx.keyboard, Action::ToggleFly)) {
+        flying_ = !flying_;
+        if (flying_) {
+            // Start where the follow camera is, so toggling doesn't jump.
+            const kiln::Camera follow = follow_camera(scene_.transform(marble_).position);
+            fly_camera_.place(follow.position, 0.0f, kCameraPitch);
+        }
+        kiln::log::info("{} camera", flying_ ? "Fly" : "Follow");
+    }
+    if (flying_) {
+        const kiln::FlyInput input{
+            .move = {actions_.axis(ctx.keyboard, Action::FlyLeft, Action::FlyRight),
+                     actions_.axis(ctx.keyboard, Action::FlyDown, Action::FlyUp),
+                     actions_.axis(ctx.keyboard, Action::FlyBack, Action::FlyForward)},
+            .turn = actions_.axis(ctx.keyboard, Action::RollRight, Action::RollLeft),
+            .look = actions_.axis(ctx.keyboard, Action::RollBack, Action::RollForward),
+            .fast = actions_.held(ctx.keyboard, Action::FlyFast),
+        };
+        fly_camera_.update(input, static_cast<float>(ctx.dt));
+    }
     if (actions_.pressed(ctx.keyboard, Action::Reset)) {
         scene_.teleport(marble_, kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
         kiln::log::info("Marble reset to spawn");
         return;
     }
 
+    if (flying_) {
+        return; // the arrow keys turn the fly camera
+    }
     // Test movement on the ground plane (x right, -z forward), replaced by physics in Step 8.
     const float x = actions_.axis(ctx.keyboard, Action::RollLeft, Action::RollRight);
     const float z = actions_.axis(ctx.keyboard, Action::RollForward, Action::RollBack);
@@ -308,9 +347,8 @@ bool TawGame::render(const kiln::FrameContext& ctx)
         return false;
     }
 
-    const glm::quat orientation = kiln::yaw_pitch_orientation(0.0f, kCameraPitch);
     const glm::vec3 marble = scene_.interpolated(marble_, ctx.alpha).position;
-    const kiln::Camera camera{.position = marble + orientation * kCameraOffset, .orientation = orientation};
+    const kiln::Camera camera = flying_ ? fly_camera_.interpolated(ctx.alpha) : follow_camera(marble);
     const float aspect = static_cast<float>(frame->extent.width) / static_cast<float>(frame->extent.height);
     const std::array occluders{kiln::SunOccluder{.centre = marble,
                                                  .radius = kMarbleRadius,

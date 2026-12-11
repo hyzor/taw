@@ -1027,3 +1027,14 @@ collision from the same numbers keeps render and physics geometry in agreement b
 **Measured:** level 1 is 5188 vertices, 9456 triangles, 4 collision shapes, 3.0 × 2.1 × 16.5 m. The shadow bounds'
 radius is 9.8 m (test scene: 9 m), so the 2048² map's texels are ~0.96 cm (0.88 cm): no change to the shadow map was
 needed yet (PLAN Step 7); longer levels will need fitted bounds or a larger map.
+
+### A-047 · 2026-12-11 · Keyboard fly camera
+**Decision:** `kiln::FlyCamera` is a yaw/pitch camera (no roll; pitch clamped short of ±90° so the view never flips)
+updated once per simulation tick from axis values (`FlyInput`: move right/up/forward, turn, look, fast). Forward
+follows the view, strafing stays horizontal, up is world up; diagonals are normalized. It keeps the previous tick's
+pose and `interpolated(alpha)` blends the two like scene transforms, so it is smooth at any frame rate. Yaw isn't
+wrapped, so the blend never takes the long way round. Taw maps keys in its ActionMap: `F` toggles, `WASD` move,
+`Q`/`E` down/up, the arrow keys turn (they don't roll the marble while flying), `Shift` is 4× faster (4 m/s base).
+Toggling on starts at the follow camera's pose, so the view doesn't jump.
+**Why:** a debug aid to inspect levels from any angle (PLAN 7.2) while keeping keyboard-only controls (G-003's
+control decision); the generic part sits in Kiln, the bindings in the game.
