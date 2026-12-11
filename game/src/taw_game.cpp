@@ -35,11 +35,9 @@ constexpr kiln::SunLight kSun{.direction = {0.5f, 0.6f, 0.6f}, .color = glm::vec
 // the mesh only needs to cover it (inscribed, 20480 triangles keep the facets inside the silhouette's pixel).
 constexpr std::uint32_t kMarbleSubdivisions = 5;
 constexpr float kMarbleRadius = 0.5f;
-// The marble's shadow (SunOccluder): its lens's largest brightening (at the sun's angle the floor lies near the ball's
-// focus, ~90 times as bright uncapped, a saturated blob) and its edges' extra softness (real glass shadows are
-// diffuse), as a fraction of the radius.
-constexpr float kMarbleShadowFocus = 5.0f;
-constexpr float kMarbleShadowSoftness = 0.25f;
+// The marble's shadow (SunOccluder): extra softness of its edges, as a fraction of the radius: none, so its outline is
+// as sharp as the shadow map's shadows (the sun disc's blur, ~2.6 cm against PCF's ~2.2).
+constexpr float kMarbleShadowSoftness = 0.0f;
 
 // Lighting test scene until levels exist (Step 7): a floor and two rows of spheres, dielectric in front and metal
 // behind, roughness rising from 0 (left) to 1 (right).
@@ -258,12 +256,10 @@ bool TawGame::render(const kiln::FrameContext& ctx)
     const glm::vec3 marble = scene_.interpolated(marble_, ctx.alpha).position;
     const kiln::Camera camera{.position = marble + orientation * kCameraOffset, .orientation = orientation};
     const float aspect = static_cast<float>(frame->extent.width) / static_cast<float>(frame->extent.height);
-    // The focus is capped so the swirl shows in the shadow instead of a saturated spot (HANDBOOK A-044).
     const std::array occluders{kiln::SunOccluder{.centre = marble,
                                                  .radius = kMarbleRadius,
                                                  .transmittance = marble_tint_,
                                                  .ior = kGlassIor,
-                                                 .max_focus = kMarbleShadowFocus,
                                                  .softness = kMarbleShadowSoftness}};
     renderer_.set_frame_data(*frame, kiln::make_frame_data(camera, aspect, kSun, static_cast<float>(time_),
                                                            kShadowBounds, occluders));

@@ -578,21 +578,23 @@ allocations; resize and minimize/restore exercised (the copy target is recreated
     each frame; materials may name a `sun_transmittance_shader` (`MaterialDesc`), drawn after the depth pass from
     the sun (`sun_mesh.vert`, multiplicative blend) for draws that don't cast a shadow-map shadow. It holds what
     the occluder's contents let through along the sun ray, beyond its tint.
-  - `sun_occlusion()` reads it where the receiver's light entered the sphere (lateral offset / signed
-    magnification), so the pattern appears inside the focused spot, shrunk and flipped like a real ball lens.
+  - `sun_occlusion()` reads it where each traced ring of light entered the sphere, so the swirl's colours travel
+    with the light into the caustic.
     Lit set binding 4 = the map (opaque pass pushes 5 bindings); scene color and depth move to 5 and 6.
   - `GraphicsPipelineDesc::blend` (none / premultiplied alpha / multiply) replaces `alpha_blend`.
   - Taw: `glass_shadow.frag` marches the straight sun ray through the ball (48 steps, the interior code shared with
-    glass.frag), ribbons tinting the light by their colour. `SunOccluder::max_focus` (5 for the marble) caps the
-    lens's brightening (uncapped the spot saturates) and `softness` (0.25) blurs the edges.
+    glass.frag), ribbons tinting the light by their colour. `SunOccluder::softness` (0 for the marble: as sharp as the
+    other shadows) can blur the edges.
   - Self test: a pattern material (half the disc tinted) casts its pattern scaled and flipped where predicted; the
     CPU mirror matches away from the pattern's edge.
-- **Result** (HANDBOOK A-044): as planned plus the revision. Self tests pass (GPU matches the CPU mirror; IOR 1:
-  tint × 0.995 at the centre, full sun outside; IOR 1.5: centre 3.6133 = (1 − F0)²/m², dark ring; pattern projected
-  flipped, 0.251 against 0.25; max focus 1.5 caps the centre). Uncapped, the floor lies near the ball's focus (~90×):
-  a saturated spot. After review: `max_focus` 5, softness 0.25 and the spot's colour blended towards the
-  swirl's average: a diffuse dark shadow around a brighter spot in the ribbons' colours, as in photos of real marbles.
-  Shadow pass 0.165 → 0.191 ms (Debug), scene pass unchanged.
+- **Result** (HANDBOOK A-044): after three review rounds, the refracted light is traced exactly instead of
+  paraxially: 48 rings of sunlight followed through the sphere to the receiver, each blurred by the sun disc, carrying
+  the transmittance map's colour from where it entered. Spherical aberration then gives what photos of real marbles
+  show: a dark shadow, outlined as sharply as the other shadows, around a small bright caustic core with a soft halo,
+  flecked with the ribbons' colours (at their true density). The paraxial lens, `max_focus` and the disc averaging
+  are gone. Self tests pass (GPU matches the CPU mirror; IOR 1: the tint at the centre within 1%, full sun outside;
+  IOR 1.5: core 3.2× the sun, ring dimmer, no shadow outside the disc; a tinted half carried to the far side).
+  Debug, uncapped: shadow pass 0.165 → 0.193 ms, scene pass ~1.02 → ~1.10 ms (the tracing near the marble).
 
 **Step 6 is done when** a marble sits on a wooden plank, the wood is visible distorted through the glass, the swirl
 reads clearly, and changing the seed changes the marble.
@@ -775,6 +777,8 @@ AGENTS.md gets a "Cross-platform" section:
 
 ### Later (not in the first pass)
 - Bloom, SSAO or baked AO, fake caustics under the marble, MSAA or TAA.
+- Per-occluder sun transmittance (array layers, one per SunOccluder): the shared map lets glass spheres that overlap as
+  seen from the sun filter each other's light (HANDBOOK A-044). Only matters with several marbles.
 - On-screen HUD (timer), Dear ImGui debug panel (physics params, seeds, lighting params).
 - Cheaper wood grain (HANDBOOK G-006): the procedural pattern roughly doubles the scene pass at 720p. Options: fewer
   noise octaves where the pattern is faded anyway, a baked 3D grain texture, or deriving the fibres from the rings'

@@ -51,7 +51,7 @@ struct FrameData {
     glm::vec4 shadow{0.0f}; // x: shadow bounds radius, 0 = no sun shadows; y: sun occluder count; zw reserved
     std::array<glm::vec4, kMaxSunOccluders> occluder_spheres{}; // xyz: centre, w: radius
     std::array<glm::vec4, kMaxSunOccluders> occluder_glass{};   // rgb: transmittance per diameter, a: IOR
-    std::array<glm::vec4, kMaxSunOccluders> occluder_lens{}; // x: smallest magnification (max_focus), y: softness
+    std::array<glm::vec4, kMaxSunOccluders> occluder_lens{}; // x: softness; yzw reserved
 };
 static_assert(sizeof(FrameData) == (5 * 64) + (5 * 16) + (3 * kMaxSunOccluders * 16),
               "FrameData must match frame_data.glsl");
@@ -76,10 +76,6 @@ struct SunOccluder {
     float radius = 0.0f;
     glm::vec3 transmittance{1.0f}; // light left after crossing one diameter, per channel
     float ior = 1.5f;              // index of refraction, >= 1
-    // Largest brightening by the lens (1 / m²), 0: as focused as the sun disc allows. A real ball focuses sunlight to
-    // tens of times its brightness, a spot that saturates to a featureless blob; a cap of ~1.5 spreads the light over
-    // most of the shadow, so the transmittance map's pattern (e.g. a marble's swirl) stays readable.
-    float max_focus = 0.0f;
     // Extra blur of the shadow's and the focused spot's edges, as a fraction of the radius (0: only the sun disc's,
     // which is sharp). Stands in for the light's real spread (sky, bounce) that makes real glass shadows diffuse.
     float softness = 0.0f;

@@ -51,19 +51,21 @@ float sun_visibility(vec3 position, vec3 n, vec3 l)
 }
 
 // Sunlight reaching `position` past the frame's sun occluders (transparent spheres, HANDBOOK A-044), per channel; 1
-// where none is in the way. Each sphere (radius R, centre at distance d towards the sun and ρ off the sun ray through
-// `position`) is a paraxial ball lens of focal length f = nR / (2(n - 1)) from its centre:
+// where none is in the way. For each sphere (radius R, index n, centre at distance d towards the sun and ρ off the sun
+// ray through `position`):
 //   - direct light passes outside its disc (ρ > R), with a penumbra as wide as the sun disc at distance d;
-//   - light that entered at impact parameter b (fraction of R) lands at ρ = b R m, m = |1 - d / f|, spread over m²
-//     the area: transmitted (1 - F)² (exact Fresnel at entry; a sphere's exit loses the same) times the tint over its
-//     chord, and times the sun transmittance map (the occluder's contents, e.g. a marble's ribbons, drawn by its
-//     material from the sun): where that light entered, blended towards the map's average over the disc as m
-//     shrinks (near the focus each point gets light from the whole disc), so a far spot shows the pattern, shrunk
-//     and past the focus flipped, and a focused one the contents' mixed color. The sun disc's angular size floors
-//     the magnification, so the focus stays finite; an occluder's max_focus can floor it further.
-//   - edges blur by the sun disc's spread, or by the occluder's softness where that is wider.
-// So the shadow has a dark rim (its light bends inwards) around a tinted, often brighter, centre; with n = 1 it is
-// the tint alone. Paraxial, so it's approximate towards the rim; light reflected off the ball isn't added.
+//   - refracted light is traced exactly, not paraxially: kLensSamples rings of sunlight across the disc (impact
+//     parameter b) are followed in, across and out of the sphere to where they cross the receiver's plane, and each
+//     ring's light (transmitted (1 - F)² with exact Fresnel, times the tint over its chord and the sun transmittance
+//     map where it entered: the occluder's contents, e.g. a marble's ribbons) is spread over its landing ring,
+//     blurred by the sun disc (or the occluder's softness, or the rings' spacing where wider). A real sphere has
+//     strong spherical aberration (rim rays focus far nearer than central ones), so this gives the caustic a real
+//     ball casts: a bright core fading into a halo, inside a darker shadow, with the contents' colors carried along
+//     each ray (mixed where rays cross near the focus, as a pattern where they don't).
+// With n = 1 the light passes straight: the tint alone inside the disc. Light reflected off the ball isn't added. The
+// map is shared: where occluders overlap as seen from the sun, each one's light is filtered by all their contents.
+const int kLensSamples = 48;
+
 // Sun transmittance map at the world point `p` (the shadow map's view).
 vec3 sun_transmittance_at(vec3 p)
 {
@@ -71,18 +73,41 @@ vec3 sun_transmittance_at(vec3 p)
     return textureLod(sun_transmittance, uv, 0.0).rgb;
 }
 
-// The map's average over a sphere's disc (centre plus six points at 0.6 R): near the focus every point of the spot
-// gets light from the whole disc, so it shows the contents' blended color rather than their pattern.
-vec3 sun_transmittance_average(vec3 centre, float radius, vec3 l)
+// Exponentially scaled modified Bessel function of order 0, I0(x) e^-x for x >= 0 (Abramowitz and Stegun 9.8.1,
+// 9.8.2): a ring of radius r0 blurred by a 2D Gaussian of width w has density exp(-(r - r0)² / 2w²) × this at
+// x = r r0 / w², over 2π w² (exact; the scaling keeps it finite for thin, large rings).
+float bessel_i0_scaled(float x)
 {
-    const vec3 t = normalize(cross(l, abs(l.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-    const vec3 u = cross(l, t);
-    vec3 sum = sun_transmittance_at(centre);
-    for (int k = 0; k < 6; ++k) {
-        const float a = float(k) * (kPi / 3.0);
-        sum += sun_transmittance_at(centre + (0.6 * radius) * (cos(a) * t + sin(a) * u));
+    if (x < 3.75) {
+        const float t = (x / 3.75) * (x / 3.75);
+        return exp(-x) *
+               (1.0 + t * (3.5156229 + t * (3.0899424 + t * (1.2067492 + t * (0.2659732 + t * (0.0360768 +
+                                                                                                  t * 0.0045813))))));
     }
-    return sum / 7.0;
+    const float t = 3.75 / x;
+    return (0.39894228 +
+            t * (0.01328592 +
+                 t * (0.00225319 +
+                      t * (-0.00157565 +
+                           t * (0.00916281 + t * (-0.02057706 + t * (0.02635537 + t * (-0.01647633 + t * 0.00392377))))))))
+           / sqrt(x);
+}
+
+// Where the sunlight entering a sphere (radius 1, index `ior`) at impact parameter b crosses the plane at distance
+// `d` (in radii) behind its centre: the signed offset from the axis (negative: on the other side, past the crossing),
+// or a large value if it never reaches the plane. Entry at polar angle θi from the sun's direction, refracted by
+// θi - θt, out through the point at θi + π - 2θt, deviated 2(θi - θt) in all.
+float sphere_landing(float b, float ior, float d)
+{
+    const float theta_i = asin(b);
+    const float theta_t = asin(b / ior);
+    const float deviation = 2.0 * (theta_i - theta_t);
+    const float exit_angle = theta_i + kPi - 2.0 * theta_t;
+    const float to_plane = cos(exit_angle) + d; // along the axis, from the exit point to the plane
+    if (cos(deviation) <= 0.05 || to_plane <= 0.0) {
+        return 1e6;
+    }
+    return sin(exit_angle) - tan(deviation) * to_plane;
 }
 
 vec3 sun_occlusion(vec3 position, vec3 l)
@@ -92,33 +117,49 @@ vec3 sun_occlusion(vec3 position, vec3 l)
     for (int i = 0; i < count; ++i) {
         const vec4 sphere = pc.frame.occluder_spheres[i];
         const vec4 glass = pc.frame.occluder_glass[i];
-        const vec4 lens_params = pc.frame.occluder_lens[i];
         const float radius = sphere.w;
         const vec3 to_centre = sphere.xyz - position;
         const float d = dot(to_centre, l);
-        if (d <= 0.0 || dot(to_centre, to_centre) <= radius * radius) {
-            continue; // on the sun's side of the receiver, or around it
+        if (radius <= 0.0 || d <= 0.0 || dot(to_centre, to_centre) <= radius * radius) {
+            continue; // empty, on the sun's side of the receiver, or around it
         }
-        const float rho = length(to_centre - d * l);
-        const float blur = kSunSinRadius * d;                    // the sun disc's spread
-        const float soft = max(blur, lens_params.y * radius);    // edges' half width
-        const float direct = smoothstep(radius - soft, radius + soft, rho);
-        const float power = 2.0 * (glass.a - 1.0) / (glass.a * radius); // 1 / f
-        const float lens = 1.0 - d * power; // signed magnification: negative past the focus (image flipped)
-        const float m = max(length(vec2(lens, blur / radius)), lens_params.x);
-        const float b = rho / (radius * m);
+        const vec3 lateral = d * l - to_centre; // from the sun axis through the centre to the receiver
+        const float rho = length(lateral);
+        const float blur = max(kSunSinRadius * d, pc.frame.occluder_lens[i].x * radius); // edges' half width
+        const float direct = smoothstep(radius - blur, radius + blur, rho);
         vec3 refracted = vec3(0.0);
-        if (b < 1.0) {
-            const float fresnel = fresnel_dielectric(sqrt(1.0 - b * b), glass.a);
-            const float sin_t = b / glass.a;
-            const float chord = sqrt(1.0 - sin_t * sin_t); // fraction of the diameter
-            // The spot's edge blurs like the shadow's.
-            const float edge = 1.0 - smoothstep(1.0 - min(soft / (radius * m), 1.0), 1.0, b);
-            refracted = (1.0 - fresnel) * (1.0 - fresnel) * pow(glass.rgb, vec3(chord)) * (edge / (m * m));
-            if (pc.frame.shadow.x > 0.0) { // the map covers the shadow bounds
-                const vec3 entry = sphere.xyz + (d * l - to_centre) / (lens < 0.0 ? -m : m);
-                const vec3 average = sun_transmittance_average(sphere.xyz, radius, l);
-                refracted *= mix(average, sun_transmittance_at(entry), clamp(m, 0.0, 1.0));
+        if (rho < 3.0 * radius) { // refracted light landing further out is negligible
+            const vec3 outward = rho > 1e-6 * radius ? lateral / rho : normalize(cross(l, vec3(1.0)));
+            const float rho_r = rho / radius; // in radii from here on
+            const float blur_r = blur / radius;
+            const float d_r = d / radius;
+            const float step_b = 1.0 / float(kLensSamples);
+            float previous = 0.0; // landing of the previous ring (the axis for the first)
+            for (int k = 0; k < kLensSamples; ++k) {
+                const float b = (float(k) + 0.5) * step_b;
+                const float landing = sphere_landing(b, glass.a, d_r);
+                const float spacing = abs(landing - previous);
+                previous = landing;
+                if (landing > 1e5) {
+                    continue;
+                }
+                const float ring = abs(landing);
+                const float width = max(blur_r, 0.75 * spacing); // wide enough that the rings blend
+                const float offset = rho_r - ring;
+                if (abs(offset) > 4.0 * width) {
+                    continue;
+                }
+                const float fresnel = fresnel_dielectric(sqrt(1.0 - b * b), glass.a);
+                const float sin_t = b / glass.a;
+                vec3 transmitted = (1.0 - fresnel) * (1.0 - fresnel) * pow(glass.rgb, vec3(sqrt(1.0 - sin_t * sin_t)));
+                if (pc.frame.shadow.x > 0.0) { // the map covers the shadow bounds
+                    const float side = landing < 0.0 ? -1.0 : 1.0; // past the crossing, light comes from the far side
+                    transmitted *= sun_transmittance_at(sphere.xyz + outward * (side * b * radius));
+                }
+                // The ring's sunlight (area 2π b db, irradiance 1) blurred over its landing ring.
+                const float density = b * step_b / (width * width) * exp(-offset * offset / (2.0 * width * width)) *
+                                      bessel_i0_scaled(rho_r * ring / (width * width));
+                refracted += transmitted * density;
             }
         }
         light *= direct + refracted;

@@ -5,7 +5,7 @@
 // transmittance map, it marches the straight sun ray through the ball (the same interior as glass.frag, from the seed
 // in pc.params) and writes the light its swirl lets through: colored vanes pass their own color, the milky core
 // scatters light away. The glass tint isn't included: Kiln's sun occluder applies it. Kiln reads the map where the
-// light entered the ball, so the swirl shows inside the focused spot of the marble's shadow, as a lens would project it.
+// light entered the ball, so the swirl's colors travel with the light into the caustic of the marble's shadow.
 
 #include "frame_data.glsl"
 #include "mesh_push.glsl"

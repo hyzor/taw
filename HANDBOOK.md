@@ -913,6 +913,8 @@ first version (no map, uncapped focus) was physically right but looked disconnec
 at the game's sun angle the floor lies near the ball's focus, ~90× as bright, a saturated spot no pattern survives.
 The map carries the swirl into the shadow, and the cap spreads it over most of the shadow so it stays readable.
 **Limits:** paraxial, so approximate towards the rim; the map's ray through the ball is straight, not refracted;
+the map is shared, so where occluders overlap as seen from the sun their contents filter each other's light (PLAN
+Later: per-occluder layers);
 glass doesn't shadow itself or other glass; light reflected off the ball isn't added; only `shade_surface()` users
 receive it (the glass shader's own sun highlight doesn't).
 **Measured** (Debug, 1280×720, uncapped, clock not pinned): shadow pass 0.165 ms (marble in the shadow map) → 0.144
@@ -930,3 +932,23 @@ colour. So the spot's pattern is blended towards the map's average over the disc
 focus each spot point gets light from the whole disc), `SunOccluder::softness` widens the shadow's and the spot's
 edges beyond the sun disc's (the light's real spread, sky and bounce, isn't modelled otherwise), and the marble uses
 `max_focus` 5 and softness 0.25.
+Then (same review): the softness made the marble's outline blurrier than every other shadow's, so the marble uses
+softness 0 (the sun disc's ~2.6 cm blur, close to PCF's ~2.2 cm); the parameter stays for softer light setups.Last (same review): the spot read as a magnifying glass's and the ribbons' colour was faint, so the marble uses
+`max_focus` 2.5 (a spot over ~60% of the shadow at ~2.3× the sun), and glass_shadow.frag makes its ribbons 3× as
+dense and passes their colour cubed: spread over the shadow, true-to-density ribbons barely tinted it.
+
+**Revised (2026-12-11, same review, supersedes the paraxial lens above):** the user found the spot too large, too
+sharp and too much like a magnifying glass's, and asked for realism. A real glass sphere has strong spherical
+aberration (rim rays focus far nearer than central ones), which the paraxial model can't show: it gave a uniform
+disc that `max_focus` and the disc averaging only patched. `sun_occlusion()` now traces the refracted light: 48 rings
+of impact parameter b are followed exactly (refraction in, the chord, refraction out: `sphere_landing()`) to where
+they cross the receiver's plane, and each ring's light, (1 − F)² × tint^chord × the transmittance map where it
+entered, is spread over its landing ring blurred by a 2D Gaussian of the sun disc's width (or the softness, or the
+rings' spacing where wider; the exact ring-blur density uses the scaled Bessel I0). Light is conserved per ring, and
+the look follows from the physics: a dark shadow with a small bright core and a soft halo, flecked with the ribbons'
+colours where rays carry them. `max_focus`, the averaging and the shadow pass's denser, saturated ribbons are gone;
+the marble uses softness 0. Only receivers within 3 R of the axis trace (48 rings each). Debug, uncapped: scene pass
+~1.02 → ~1.10 ms, shadow pass 0.193 ms. Tests: IOR 1 tint at the centre (1%), IOR 1.5 core 3.2× and a dimmer ring,
+the half-tinted pattern carried to the far side; GPU/CPU compared except where a ring enters within two texels of
+the pattern's edge (the map filters it).
+

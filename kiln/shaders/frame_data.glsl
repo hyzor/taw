@@ -18,5 +18,5 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Fr
     vec4 shadow;          // x: shadow bounds radius, 0 = no sun shadows; y: sun occluder count
     vec4 occluder_spheres[kMaxSunOccluders]; // xyz: centre, w: radius
     vec4 occluder_glass[kMaxSunOccluders];   // rgb: light left after one diameter, a: index of refraction
-    vec4 occluder_lens[kMaxSunOccluders];    // x: smallest magnification (SunOccluder::max_focus), y: softness
+    vec4 occluder_lens[kMaxSunOccluders];    // x: softness (SunOccluder)
 };

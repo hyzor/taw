@@ -80,8 +80,7 @@ FrameData make_frame_data(const Camera& camera, float aspect, const SunLight& su
         const SunOccluder& o = occluders[i];
         data.occluder_spheres[i] = glm::vec4{o.centre, std::max(o.radius, 0.0f)};
         data.occluder_glass[i] = glm::vec4{glm::clamp(o.transmittance, 0.0f, 1.0f), std::max(o.ior, 1.0f)};
-        data.occluder_lens[i] = glm::vec4{o.max_focus > 0.0f ? 1.0f / std::sqrt(o.max_focus) : 0.0f,
-                                          glm::clamp(o.softness, 0.0f, 1.0f), 0.0f, 0.0f};
+        data.occluder_lens[i] = glm::vec4{glm::clamp(o.softness, 0.0f, 1.0f), 0.0f, 0.0f, 0.0f};
     }
     data.shadow = glm::vec4{std::max(shadow.radius, 0.0f), static_cast<float>(count), 0.0f, 0.0f};
     return data;
