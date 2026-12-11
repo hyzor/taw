@@ -48,6 +48,7 @@
 #include <limits>
 #include <memory>
 #include <memory_resource>
+#include <new>
 #include <numbers>
 #include <optional>
 #include <random>
@@ -2679,12 +2680,15 @@ void test_heap_tracking(Checker& c)
     if (!heap_tracking_enabled()) {
         return;
     }
+    // Direct calls to the allocation functions: compilers may omit the allocation of a new-expression whose memory
+    // never escapes (C++14, [expr.new]; GCC does here), but not an explicit call to operator new (HANDBOOK F-030).
     const std::uint64_t before = heap_allocation_count();
-    {
-        auto values = std::make_unique<std::vector<int>>(1000); // two allocations: the vector and its storage
-        c.check(values->size() == 1000, "test allocation succeeded");
-    }
-    c.check(heap_allocation_count() - before >= 2, "operator new calls are counted");
+    void* block = ::operator new(64);
+    void* aligned = ::operator new(64, std::align_val_t{64});
+    c.check(block != nullptr && aligned != nullptr, "test allocations succeeded");
+    ::operator delete(aligned, std::align_val_t{64});
+    ::operator delete(block);
+    c.check(heap_allocation_count() - before == 2, "operator new calls are counted (plain and aligned)");
 }
 
 } // namespace
