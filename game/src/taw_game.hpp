@@ -5,6 +5,7 @@
 #include <kiln/core/action_map.hpp>
 #include <kiln/core/game_loop.hpp>
 #include <kiln/render/camera.hpp>
+#include <kiln/render/fly_camera.hpp>
 #include <kiln/render/renderer.hpp>
 #include <kiln/scene/scene.hpp>
 
@@ -28,6 +29,15 @@ enum class Action {
     RollRight,
     Reset,
     NextMarble,
+    // Fly camera (debug aid, `F` toggles): WASD moves, Q/E down/up, arrows turn, Shift is faster.
+    ToggleFly,
+    FlyForward,
+    FlyBack,
+    FlyLeft,
+    FlyRight,
+    FlyDown,
+    FlyUp,
+    FlyFast,
     Quit,
     Count,
 };
@@ -69,6 +79,8 @@ private:
     kiln::ShadowBounds shadow_bounds_{};
     float kill_height_ = 0.0f; // below it the marble has fallen off (used from Step 8)
     double time_ = 0.0; // seconds of rendered time, for shaders
+    kiln::FlyCamera fly_camera_;
+    bool flying_ = false; // the fly camera is active: arrows turn it, the marble stays put
 };
 
 } // namespace taw

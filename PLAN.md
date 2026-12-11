@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 7: Levels from data files (Track X deferred for now).
+**Current step:** Step 8: Physics integration (Track X deferred for now).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -602,7 +602,7 @@ allocations; resize and minimize/restore exercised (the copy target is recreated
 **Step 6 is done when** a marble sits on a wooden plank, the wood is visible distorted through the glass, the swirl
 reads clearly, and changing the seed changes the marble.
 
-### Step 7: Levels from data files · 🚧 in progress
+### Step 7: Levels from data files · ✅ done (2026-12-11)
 Goal: levels are **data**: a hand-editable file per level (e.g. `levels/level1.toml`) that the game loads at
 start-up; changing a platform's height is a file edit, no rebuild. The level is built from pieces (platforms, ramps,
 blocks) with open edges, so the marble can roll off and fall: falling is part of the challenge (fall → "die" →
@@ -682,13 +682,16 @@ Split into two sub-steps, **one PR each**.
   time; `--level game/levels/level1.toml` loads the source file directly). Level 1: 5188 vertices, 9456 triangles,
   one draw. The shadow map needed no change at this size.
 
-#### 7.2 Keyboard fly camera · ⏳ planned
+#### 7.2 Keyboard fly camera · ✅ done (2026-12-11)
 - `F` toggles a free camera (debug aid; the follow camera stays the default). Keyboard only, per the controls
   decision: `W`/`S` forward/back, `A`/`D` strafe, `Q`/`E` down/up, arrow keys turn (yaw/pitch), `Shift` faster.
   The marble keeps its placeholder controls only while the fly camera is off. Generic parts (a yaw/pitch fly-camera
   state with `update(input, dt)`) go in Kiln next to `camera.hpp`; key bindings stay in the game's action map.
 - **Done when:** the whole level can be inspected from any angle at 240 Hz ticks with interpolated rendering (no
   stutter), toggling back restores the follow camera, and `tools/verify.sh` passes.
+- **Result:** `kiln::FlyCamera` (`kiln/render/fly_camera.hpp`, HANDBOOK A-047) with self tests for movement, turning,
+  the pitch clamp and tick interpolation. Checked visually from a side view of level 1; no key injection tool is
+  available here, so the toggle itself was exercised only by the user.
 
 ### Step 8: Physics integration · ⏳ planned
 - Jolt wrapper: world, broadphase layers, job system sized to the CPU, stepping inside the 240 Hz tick.
@@ -867,6 +870,8 @@ AGENTS.md gets a "Cross-platform" section:
 - Per-occluder sun transmittance (array layers, one per SunOccluder): the shared map lets glass spheres that overlap as
   seen from the sun filter each other's light (HANDBOOK A-044). Only matters with several marbles.
 - On-screen HUD (timer), Dear ImGui debug panel (physics params, seeds, lighting params).
+- Wood grain aliasing at grazing angles: the ramp's slope shows moiré ripples seen from the side (fly camera,
+  2026-12-11). Filter the fibre/ring pattern by its screen-space derivative (fade detail finer than a pixel).
 - Cheaper wood grain (HANDBOOK G-006): the procedural pattern roughly doubles the scene pass at 720p. Options: fewer
   noise octaves where the pattern is faded anyway, a baked 3D grain texture, or deriving the fibres from the rings'
   noise. Measure with a pinned GPU clock first.
