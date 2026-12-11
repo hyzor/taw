@@ -1,16 +1,23 @@
 # GLSL -> SPIR-V compilation with glslc.
 #
-#   kiln_add_shaders(<target> SOURCES a.vert b.frag ...)
+#   kiln_add_shaders(<target> SOURCES a.vert b.frag ... [INCLUDE_DIRS dir ...])
 #
 # Compiles each source to ${PROJECT_BINARY_DIR}/shaders/<name>.spv (e.g. tonemap.frag.spv),
 # tracks #include dependencies through depfiles, and makes <target> depend on the result.
+# INCLUDE_DIRS are searched for #include "..." after the source's own directory; game shaders pass
+# ${KILN_SHADER_INCLUDE_DIR} to include Kiln's (e.g. lighting.glsl). All shaders share one output directory,
+# so names must be unique across Kiln and the game.
 
 find_program(GLSLC_PROGRAM glslc HINTS $ENV{VULKAN_SDK}/bin REQUIRED)
 
 set(KILN_SHADER_OUTPUT_DIR ${PROJECT_BINARY_DIR}/shaders)
 
 function(kiln_add_shaders target)
-    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "SOURCES;INCLUDE_DIRS")
+    set(include_flags)
+    foreach(dir IN LISTS ARG_INCLUDE_DIRS)
+        list(APPEND include_flags -I ${dir})
+    endforeach()
 
     set(outputs)
     foreach(source IN LISTS ARG_SOURCES)
@@ -24,6 +31,7 @@ function(kiln_add_shaders target)
             COMMAND ${GLSLC_PROGRAM}
                     --target-env=vulkan1.3 -Werror
                     "$<IF:$<CONFIG:Debug>,-g,-O>"
+                    ${include_flags}
                     -MD -MF ${output}.d
                     -o ${output} ${source_abs}
             DEPENDS ${source_abs}

@@ -65,12 +65,16 @@ target_sources(kiln INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/sanitizer_support.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/new_delete.cpp)
 
+# Kiln's GLSL includes (lighting.glsl, brdf.glsl, ...), for game shaders: kiln_add_shaders(... INCLUDE_DIRS ...).
+set(KILN_SHADER_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shaders CACHE INTERNAL "Kiln's GLSL include directory")
+
 kiln_add_shaders(kiln SOURCES
     shaders/brdf_lut.comp
     shaders/env.comp
     shaders/irradiance.comp
     shaders/fullscreen.vert
     shaders/lit.frag
+    shaders/lit_coated.frag
     shaders/mesh.vert
     shaders/shadow.vert
     shaders/sky.frag

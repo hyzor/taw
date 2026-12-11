@@ -39,6 +39,23 @@ The first level is hard-coded and simple (start pad, straight track with rails, 
 generation comes later.
 **Why:** No asset pipeline is needed, every marble can differ, and render and collision geometry always match.
 
+### G-006 · 2026-12-11 · Wood: procedural rings in object space, varnish as a clear coat
+**Decision:** Wooden pieces get their look from `game/shaders/wood.frag`, not textures: growth rings around a pith
+axis parallel to the grain (off the board and slightly tilted, so faces show long stripes and cathedral arches and
+end faces show arcs), distorted by value noise, with fine fibres and pores along the grain. The pattern is computed
+from the object-space position, so it stays fixed to the piece. Species (maple, walnut) set the vertex color; the
+vertex alpha packs the grain axis and a plank seed (`taw::wood_vertex_color()`), and `MeshDraw::params` adds a
+per-draw seed and the varnish (strength, roughness), so draws that share a mesh still differ and a merged level mesh
+can hold many planks. Varnish is the clear coat of A-042. Ring and fibre contrast fade out where they get finer than
+a pixel (`fwidth`), so distant wood doesn't shimmer.
+**Why:** No assets or UVs needed (the bevelled meshes have no per-face UVs, A-041), no two planks alike, and the
+grain lines up correctly across a piece's faces, which a 2D texture can't do on a box.
+**Cost:** scene pass ~0.45 → ~1.0 ms (Debug, 1280×720, uncapped, Radeon 780M). The GPU clock wasn't pinned (shared
+laptop), so the runs were compared by their ratio to the unchanged shadow pass: scene ÷ shadow 2.2 on `main`, 7.1 with
+wood; 6.8 with wood unlit, 2.0 with the lighting and coat but no pattern. So the pattern is most of the cost, not the
+coat. Hashing each noise lattice point once instead of once per axis made no clear difference. A cheaper grain is a
+PLAN "Later" item.
+
 ---
 
 ## Architecture and tooling decisions
@@ -769,3 +786,35 @@ than ~15 minutes.
 - **Preconditions** (strictly convex CCW profile, radius small enough that no edge vanishes, depth ≥ 2 r) are
   programmer errors and asserted; `segments` is clamped to 1..16.
 - **Cost:** a 1.5 cm-bevelled plank with 3 segments is 110 vertices / 204 triangles (a plain box: 24 / 12).
+
+### A-042 · 2026-12-11 · Material pipelines, shared lighting and the clear coat
+- **What:** a material is a fragment shader that runs on the shared vertex shader (`mesh.vert`), pipeline layout and
+  lighting descriptor set. `Renderer::add_material(MaterialDesc)` builds its two pipelines (counter-clockwise and
+  mirrored front faces) at load time and returns an index; `MeshDraw::material` / `MeshRenderer::material` select it,
+  material 0 being `lit.frag`. `record_mesh_draws()` binds a pipeline only when it changes. `MeshDraw::params` is a
+  `vec4` push constant for per-draw material data, and `mesh.vert` also outputs the object-space position.
+- **Shared lighting:** the sun (GGX, PCF shadow) and image-based ambient light moved from `lit.frag` into
+  `lighting.glsl` (`shade_surface(Material, ClearCoat, position, normal)`), so every material is lit the same way
+  and the self tests' `lit_reference()` still covers them all.
+- **Clear coat** (varnish, lacquer): Filament's model. A dielectric GGX lobe (F0 0.04, own roughness) on top; its
+  Fresnel `strength × F_schlick(v·h)` takes that share of the direct light from the base layer. For ambient light the
+  coat reflects `strength × (0.04 A + B)` of the prefiltered environment at its roughness (BRDF LUT) and passes the
+  rest to the base. Strength 0 equals the uncoated BRDF exactly. `lit_coated.frag` exposes it as a Kiln material.
+- **Game shaders:** `kiln_add_shaders(<target> SOURCES ... INCLUDE_DIRS ${KILN_SHADER_INCLUDE_DIR})` lets a game
+  shader include Kiln's GLSL. All shaders share one output directory, so names must be unique across Kiln and the game.
+- **Why:** game looks (wood, glass) need their own surface code but must not duplicate the lighting; one layout and
+  one vertex shader keep pipelines cheap to create (cache hits) and draws compatible.
+- **Self tests:** a custom material pipeline (`lit_coated.frag`) draws through the production path and matches the
+  CPU clear-coat reference; `lit.frag` still matches `lit_reference()`.
+
+### F-023 · 2026-12-11 · Real-world wood feature sizes vanish at game scale
+- **Finding:** with real ring spacing (~6 mm), the grain covered only a narrow stripe along each plank: the rings were
+  finer than a pixel at the camera's distance, so `wood.frag`'s anti-shimmer fade turned them into flat color
+  everywhere except where the rings run nearly parallel to the face and get wide.
+- **Cause:** Taw's pieces are oversized compared with real wood (a 0.5-0.6 m wide plank, a 1 m cube for a marble),
+  seen from several metres.
+- **Fix:** feature sizes are scaled to the game's world: rings ~2.5 cm apart (40 per metre), fibres 140 per metre
+  across and 3 along the grain, ring wobble 3× larger. With that the grain covers whole planks and still fades in the
+  distance. The floor's planks also became realistic boards (0.6 m × 3.25 m, staggered joints) instead of
+  13 m strips.
+

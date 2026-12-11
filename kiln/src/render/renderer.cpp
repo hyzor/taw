@@ -247,7 +247,7 @@ std::expected<void, std::string> Renderer::create_sky_pipeline()
 
 std::expected<void, std::string> Renderer::create_lit_pipeline()
 {
-    if (lit_.normal) {
+    if (!lit_.materials.empty()) {
         return {}; // renders into the HDR and depth targets, whose formats never change
     }
     auto lit = create_lit_pipelines(gpu_, pipeline_cache_, kHdrFormat, kDepthFormat, "lit");

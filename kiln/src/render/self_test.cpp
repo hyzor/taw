@@ -1170,11 +1170,15 @@ void test_environment(const GpuContext& gpu, Checker& c)
     c.check(worst_mip < kTolerance, "mip 1 is the 2x2 average of mip 0");
 }
 
-// Material parameters of brdf.glsl's Material.
+// Material parameters of brdf.glsl's Material and ClearCoat. The lit tests draw them with lit.frag (no coat) or, when
+// `material` is set, with that material (lit_coated.frag, which reads the coat from MeshDraw::params).
 struct MaterialParams {
     glm::vec3 albedo{1.0f};
     float roughness = 0.5f;
     float metallic = 0.0f;
+    float coat = 0.0f;           // ClearCoat::strength
+    float coat_roughness = 0.0f; // ClearCoat::roughness
+    std::uint32_t material = kDefaultMaterial;
 };
 
 // CPU copy of v_smith_ggx_correlated() in brdf.glsl.
@@ -1185,7 +1189,7 @@ float v_smith_reference(float n_dot_v, float n_dot_l, float alpha)
                    (n_dot_v * std::sqrt((n_dot_l * n_dot_l * (1.0f - a2)) + a2)));
 }
 
-// CPU copy of brdf_directional() in brdf.glsl.
+// CPU copy of brdf_directional_coated() in brdf.glsl (brdf_directional() when m.coat is 0).
 glm::vec3 brdf_reference(const MaterialParams& m, glm::vec3 n, glm::vec3 v, glm::vec3 l, float min_alpha)
 {
     constexpr float kPi = std::numbers::pi_v<float>;
@@ -1209,7 +1213,18 @@ glm::vec3 brdf_reference(const MaterialParams& m, glm::vec3 n, glm::vec3 v, glm:
     const glm::vec3 f0 = glm::mix(glm::vec3{kDielectricF0}, m.albedo, m.metallic);
     const glm::vec3 fresnel = f0 + ((1.0f - f0) * std::pow(1.0f - v_dot_h, 5.0f));
     const glm::vec3 diffuse = m.albedo * (1.0f - m.metallic) / kPi;
-    return (diffuse + (d * visibility * fresnel)) * n_dot_l;
+    const glm::vec3 base = (diffuse + (d * visibility * fresnel)) * n_dot_l;
+    if (m.coat <= 0.0f) {
+        return base;
+    }
+    const float coat_roughness = std::clamp(m.coat_roughness, kMinRoughness, 1.0f);
+    const float coat_alpha = std::max(coat_roughness * coat_roughness, min_alpha);
+    const float coat_a2 = coat_alpha * coat_alpha;
+    const float coat_d_denominator = (n_dot_h * n_dot_h * (coat_a2 - 1.0f)) + 1.0f;
+    const float coat_d = coat_a2 / (kPi * coat_d_denominator * coat_d_denominator);
+    const float coat_fresnel = m.coat * (kDielectricF0 + ((1.0f - kDielectricF0) * std::pow(1.0f - v_dot_h, 5.0f)));
+    const float coat_specular = coat_d * v_smith_reference(n_dot_v, n_dot_l, coat_alpha) * coat_fresnel;
+    return (base * (1.0f - coat_fresnel)) + (coat_specular * n_dot_l);
 }
 
 // CPU copies of ibl_sampling.glsl.
@@ -1283,8 +1298,8 @@ glm::vec2 brdf_lut_sample_reference(float n_dot_v, float roughness, std::uint32_
     return glm::mix(bottom, top, f.y);
 }
 
-// CPU copy of lit.frag's image_based_light() when the irradiance cube is `irradiance` and the specular cube is
-// `radiance` everywhere (at the mip lit.frag reads).
+// CPU copy of lighting.glsl's image_based_light() when the irradiance cube is `irradiance` and the specular cube is
+// `radiance` everywhere (at every mip it reads, for the base and for the clear coat).
 glm::vec3 ibl_reference(const MaterialParams& m, glm::vec3 n, glm::vec3 v, glm::vec3 irradiance, glm::vec3 radiance,
                         std::uint32_t lut_size)
 {
@@ -1299,7 +1314,14 @@ glm::vec3 ibl_reference(const MaterialParams& m, glm::vec3 n, glm::vec3 v, glm::
     const glm::vec3 f_average = f0 + ((1.0f - f0) / 21.0f);
     const glm::vec3 multiple = single * f_average / (1.0f - (missing * f_average)) * missing;
     const glm::vec3 diffuse = m.albedo * (1.0f - m.metallic) * (1.0f - single - multiple);
-    return (single * radiance) + ((multiple + diffuse) * irradiance);
+    const glm::vec3 base = (single * radiance) + ((multiple + diffuse) * irradiance);
+    if (m.coat <= 0.0f) {
+        return base;
+    }
+    const float coat_roughness = std::clamp(m.coat_roughness, kMinRoughness, 1.0f);
+    const glm::vec2 coat_ab = brdf_lut_sample_reference(n_dot_v, coat_roughness, lut_size);
+    const float coat_reflectance = m.coat * ((kDielectricF0 * coat_ab.x) + coat_ab.y);
+    return (base * (1.0f - coat_reflectance)) + (coat_reflectance * radiance);
 }
 
 // The lit tests' environment: uniform (so the IBL terms have an exact reference), with fp16-exact radiance and the
@@ -1308,7 +1330,7 @@ constexpr glm::vec3 kLitAmbient{0.25f, 0.5f, 0.375f};
 constexpr std::uint32_t kLitLutSize = 128;
 constexpr std::uint32_t kLitShadowMapSize = 64;
 
-// CPU copy of lit.frag for one surface point: sun through the BRDF (with the sun disk's minimum lobe width), plus
+// CPU copy of lighting.glsl's shade_surface() for one surface point: sun through the BRDF (with the sun disk's minimum lobe width), plus
 // image-based ambient light from the lit tests' uniform environment; `radiance` overrides the specular cube's value.
 glm::vec3 lit_reference(const FrameData& frame, const MaterialParams& m, glm::vec3 position, glm::vec3 normal,
                         glm::vec3 radiance = kLitAmbient)
@@ -1595,7 +1617,9 @@ std::vector<glm::vec4> render_lit_box_pixels(const GpuContext& gpu, Checker& c, 
                  .mesh = r.box,
                  .color = glm::vec4{near_material.albedo, 1.0f},
                  .roughness = near_material.roughness,
-                 .metallic = near_material.metallic},
+                 .metallic = near_material.metallic,
+                 .material = near_material.material,
+                 .params = {near_material.coat, near_material.coat_roughness, 0.0f, 0.0f}},
         MeshDraw{.model = glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.0f, -3.0f}), glm::vec3{1.5f}),
                  .mesh = r.box,
                  .color = glm::vec4{0.1f, 0.8f, 0.1f, 1.0f}},
@@ -1740,6 +1764,84 @@ void test_brdf(const GpuContext& gpu, Checker& c)
         const glm::vec3 error = glm::abs(actual - expected) / glm::max(expected, glm::vec3{0.05f});
         c.check(glm::all(glm::lessThan(error, glm::vec3{1e-3f})),
                 std::format("BRDF matches the CPU reference ({})", test.name));
+    }
+}
+
+// A custom material through the production path: Kiln's lit_coated.frag, added with add_lit_material() as a game
+// material would be, drawn by record_mesh_draws() with MeshDraw::material and params, against the CPU reference of
+// the clear-coat model (direct and image-based). Also: a coat of strength 0 reproduces lit.frag, the coat changes the
+// result clearly (so the test can't pass with it ignored), and a shader that doesn't exist is reported as an error.
+void test_clear_coat(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: custom material pipeline and clear coat (GPU vs CPU reference)");
+    constexpr VkExtent2D kExtent{.width = 33, .height = 33};
+    auto resources = create_lit_test_resources(gpu, c, kExtent);
+    if (!resources) {
+        return;
+    }
+    LitTestResources& r = *resources;
+    auto coated = add_lit_material(gpu, r.cache, r.pipelines,
+                                   {.fragment_shader = "lit_coated.frag", .debug_name = "self-test coated"});
+    if (!c.expect(coated, "custom material (lit_coated.frag) added")) {
+        return;
+    }
+    c.check(*coated == 1, "the first added material gets index 1 (after lit.frag)");
+    auto missing = add_lit_material(gpu, r.cache, r.pipelines,
+                                    {.fragment_shader = "no-such-shader.frag", .debug_name = "self-test missing"});
+    c.check(!missing && r.pipelines.materials.size() == 2,
+            "a material whose shader doesn't exist fails without being added");
+
+    struct Case {
+        std::string_view name;
+        float turn;    // radians about +Y; the front face normal is (sin, 0, cos)
+        glm::vec3 sun; // towards the sun; zero: the mirror direction of the view about the normal
+        MaterialParams material;
+    };
+    constexpr glm::vec3 kMirror{0.0f};
+    // A rough red base, so the coat's sharp lobe and its environment reflection stand out.
+    const auto base = [&](float coat, float coat_roughness) {
+        return MaterialParams{.albedo = {0.6f, 0.15f, 0.1f}, .roughness = 0.8f, .coat = coat,
+                              .coat_roughness = coat_roughness, .material = *coated};
+    };
+    const std::array cases{
+        Case{.name = "coat peak", .turn = 0.5f, .sun = kMirror, .material = base(1.0f, 0.1f)},
+        Case{.name = "coat off-peak", .turn = -0.3f, .sun = {0.4f, 0.5f, 1.0f}, .material = base(1.0f, 0.3f)},
+        Case{.name = "half coat, grazing view", .turn = 1.2f, .sun = {0.0f, 1.0f, 0.4f}, .material = base(0.5f, 0.2f)},
+        Case{.name = "no coat (= lit.frag)", .turn = 0.5f, .sun = kMirror, .material = base(0.0f, 0.1f)},
+    };
+    const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
+    const glm::vec3 view{0.0f, 0.0f, 1.0f}; // towards the camera from the centre pixel's surface point
+    for (const Case& test : cases) {
+        const glm::vec3 normal{std::sin(test.turn), 0.0f, std::cos(test.turn)};
+        const glm::vec3 sun_direction =
+            test.sun == kMirror ? (2.0f * glm::dot(normal, view) * normal) - view : glm::normalize(test.sun);
+        const FrameData data =
+            make_frame_data(camera, 1.0f, SunLight{.direction = sun_direction, .color = glm::vec3{3.0f}}, 0.0f);
+        if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+            c.check(false, "frame data written");
+            return;
+        }
+        const glm::mat4 near_model = glm::scale(glm::rotate(glm::mat4{1.0f}, test.turn, glm::vec3{0.0f, 1.0f, 0.0f}),
+                                                glm::vec3{3.0f, 3.0f, 0.5f});
+        const auto pixels = render_lit_boxes(gpu, c, r, kExtent, near_model, test.material);
+        if (!pixels) {
+            return;
+        }
+        const glm::vec3 position{0.0f, 0.0f, 0.5f / std::cos(test.turn)};
+        const glm::vec3 expected = lit_reference(data, test.material, position, normal);
+        MaterialParams uncoated = test.material;
+        uncoated.coat = 0.0f;
+        const glm::vec3 without_coat = lit_reference(data, uncoated, position, normal);
+        const glm::vec3 actual = (*pixels)[0];
+        log::info("         {:24}: centre ({:.4f}, {:.4f}, {:.4f}), reference ({:.4f}, {:.4f}, {:.4f})", test.name,
+                  actual.r, actual.g, actual.b, expected.r, expected.g, expected.b);
+        const glm::vec3 error = glm::abs(actual - expected) / glm::max(expected, glm::vec3{0.05f});
+        c.check(glm::all(glm::lessThan(error, glm::vec3{1e-3f})),
+                std::format("custom material matches the CPU reference ({})", test.name));
+        if (test.material.coat > 0.0f) {
+            const float change = glm::length(expected - without_coat) / glm::length(without_coat);
+            c.check(change > 0.02f, std::format("the coat changes the result ({}: {:.1f}%)", test.name, change * 100.0f));
+        }
     }
 }
 
@@ -2064,6 +2166,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_mesh_pool(gpu, checker);
     test_lit_meshes(gpu, checker);
     test_brdf(gpu, checker);
+    test_clear_coat(gpu, checker);
     test_specular_mips(gpu, checker);
     test_shadows(gpu, checker);
     test_camera(checker);

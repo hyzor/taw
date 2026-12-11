@@ -1,6 +1,8 @@
 // Physically based BRDF for opaque surfaces (HANDBOOK A-037): Cook-Torrance specular with the GGX (Trowbridge-Reitz)
 // distribution, height-correlated Smith visibility and Schlick Fresnel, plus Lambert diffuse. Metallic/roughness
 // parameterization: perceptual roughness is squared into GGX alpha; dielectrics reflect 4% at normal incidence.
+// An optional clear coat (varnish, lacquer) adds a second, dielectric GGX lobe on top whose Fresnel takes its share
+// of the light from the base layer (Filament's clear-coat model; HANDBOOK A-042).
 // Mirrored on the CPU by the self tests (brdf_reference() in self_test.cpp): keep both in sync.
 
 const float kPi = 3.14159265;
@@ -59,4 +61,31 @@ vec3 brdf_directional(Material m, vec3 n, vec3 v, vec3 l, float min_alpha)
         d_ggx(n_dot_h, alpha) * v_smith_ggx_correlated(n_dot_v, n_dot_l, alpha) * f_schlick(f0, v_dot_h);
     const vec3 diffuse = m.albedo * (1.0 - m.metallic) / kPi;
     return (diffuse + specular) * n_dot_l;
+}
+
+// A clear dielectric layer (F0 = 0.04) over the base material: `strength` 0..1 scales its Fresnel (0 = no coat),
+// `roughness` is perceptual, like Material::roughness.
+struct ClearCoat {
+    float strength;
+    float roughness;
+};
+
+// brdf_directional() under a clear coat: the coat reflects F_c = strength * F_schlick(0.04, v·h) of the light through
+// its own GGX lobe, and the base layer gets the remaining 1 - F_c. Equals brdf_directional() for strength 0.
+vec3 brdf_directional_coated(Material m, ClearCoat coat, vec3 n, vec3 v, vec3 l, float min_alpha)
+{
+    const vec3 base = brdf_directional(m, n, v, l, min_alpha);
+    const float n_dot_l = dot(n, l);
+    if (coat.strength <= 0.0 || n_dot_l <= 0.0) {
+        return base;
+    }
+    const float n_dot_v = max(dot(n, v), 1e-4);
+    const vec3 h = normalize(l + v);
+    const float n_dot_h = max(dot(n, h), 0.0);
+    const float v_dot_h = max(dot(v, h), 0.0);
+    const float roughness = clamp(coat.roughness, kMinRoughness, 1.0);
+    const float alpha = max(roughness * roughness, min_alpha);
+    const float fresnel = coat.strength * f_schlick(vec3(kDielectricF0), v_dot_h).x;
+    const float specular = d_ggx(n_dot_h, alpha) * v_smith_ggx_correlated(n_dot_v, n_dot_l, alpha) * fresnel;
+    return base * (1.0 - fresnel) + specular * n_dot_l;
 }

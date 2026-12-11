@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 6.2: Material pipelines and wood (Track X deferred for now).
+**Current step:** Step 6.3: Scene color copy and glass marble (Track X deferred for now).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -451,7 +451,7 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
   face touched, unit normals, counter-clockwise winding, closed (every welded edge shared by two triangles in opposite
   directions), equal positions share their normal, triangle normals within two bevel steps. Validation clean.
 
-#### 6.2 Material pipelines and wood · ⏳ planned
+#### 6.2 Material pipelines and wood · ✅ done (2026-12-11)
 - Kiln: `lighting.glsl`, clear coat in `brdf.glsl`, `MeshDraw::material` / `params`, material table in the
   renderer (`Renderer::add_material(fragment_shader, MaterialDesc)` → index), shader include path for game shaders.
 - Taw: `wood.frag`, species colors and plank packing helper (`game/src/wood.hpp`); the test scene's planks, block and
@@ -460,6 +460,21 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
   shows a sharp reflection on top of the grain; self tests: a custom material pipeline built from a test shader
   draws through the production path, the clear-coat BRDF matches the CPU reference, `lit.frag` still matches
   `lit_reference()`. Scene pass time logged (before/after).
+- **Result** (HANDBOOK A-042, G-006, F-023): a material is a fragment shader on the shared vertex shader, pipeline
+  layout and lighting inputs; `Renderer::add_material()` builds its pipeline pair (normal and mirrored winding) up
+  front and returns its index, and `MeshDraw::material` / `MeshRenderer::material` pick it (0 = `lit.frag`).
+  `MeshDraw::params` (a `vec4` push constant) carries per-draw material data; `mesh.vert` also passes the object-space
+  position. `lighting.glsl` holds the shared sun + shadow + IBL lighting (`shade_surface()`), with an optional clear
+  coat (Filament's model) in `brdf.glsl`; `lit_coated.frag` is a Kiln material reading the coat from `params`.
+  `kiln_add_shaders(... INCLUDE_DIRS ${KILN_SHADER_INCLUDE_DIR})` lets game shaders include Kiln's.
+  Taw's `wood.frag` grows rings around a per-plank pith in object space, with fibres and pores, a per-plank seed
+  (vertex color alpha) combined with a per-draw seed, and varnish as a clear coat; feature sizes are scaled to the
+  game's oversized pieces (F-023). The floor is 20 rows of maple planks 0.6 m × 3.25 m with staggered joints (three
+  plank meshes), plus a walnut block and a maple ramp. Self tests: a custom material (`lit_coated.frag`) draws through
+  the production path and matches the CPU clear-coat reference, `lit.frag` still matches `lit_reference()`.
+  Scene pass ~0.45 → ~1.0 ms (Debug, 1280×720, uncapped; GPU clock not pinned, so rough), the grain pattern being
+  most of the increase (HANDBOOK G-006). Validation clean, zero steady-state heap allocations.
+
 
 #### 6.3 Scene color copy and glass marble · ⏳ planned
 - Kiln: `capture_scene_color()`, `scene_color` image, read-only depth for transparent draws, transparent material
@@ -658,6 +673,9 @@ AGENTS.md gets a "Cross-platform" section:
 ### Later (not in the first pass)
 - Bloom, SSAO or baked AO, fake caustics under the marble, MSAA or TAA.
 - On-screen HUD (timer), Dear ImGui debug panel (physics params, seeds, lighting params).
+- Cheaper wood grain (HANDBOOK G-006): the procedural pattern roughly doubles the scene pass at 720p. Options: fewer
+  noise octaves where the pattern is faded anyway, a baked 3D grain texture, or deriving the fibres from the rings'
+  noise. Measure with a pinned GPU clock first.
 - Seeded level generation, multiple levels, checkpoints.
 - Audio (glass rolling on wood, tied to speed), gamepad, mouse camera.
 - macOS via MoltenVK (Windows is Track X).

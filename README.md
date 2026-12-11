@@ -11,7 +11,8 @@ The marble and the levels are generated procedurally: no textures and no hand-ma
 > *A taw is the shooter marble, the one you play with. Glass marbles are made in a kiln.*
 
 **Status:** early development. The engine renders a lighting test scene (spheres of varying roughness, dielectric
-and metal, on a floor, plus a spinning placeholder cube) with physically based (GGX) sun lighting, soft sun shadows
+and metal, on a floor of varnished procedural-wood planks with a walnut block and a ramp, plus a spinning placeholder
+cube) with physically based (GGX) sun lighting, soft sun shadows
 (shadow map with PCF) and image-based lighting from a procedural environment generated on the GPU at startup (HDR,
 AgX tonemapping); see [PLAN.md](PLAN.md) for the roadmap.
 
