@@ -53,16 +53,17 @@ void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId
     const float mr = mass * kMarbleRadius;
     glm::vec3 torque{0.0f};
     if (const float speed = glm::length(rolling); speed >= kMinRollingSpeed) {
-        const float resistance = kRollingDeceleration * cos_slope * kRollingInertiaFactor * mr;
+        const float deceleration = (kRollingResistance * cos_slope) + (kRollingDrag * speed * kMarbleRadius);
+        const float resistance = deceleration * kRollingInertiaFactor * mr;
         const float stopping = speed * kRollingInertiaFactor * mr * kMarbleRadius / dt;
         torque -= (rolling / speed) * std::min(resistance, stopping);
     }
     // A point contact can't resist spinning, but a real marble's contact patch rubs against the surface: without
     // this, a marble that glanced off a block kept spinning in place forever (user playtest). The same angular
-    // deceleration as rolling, about the centre (moment of inertia 2/5 m r²).
+    // deceleration as rolling (at the surface speed spin × r), about the centre (moment of inertia 2/5 m r²).
     if (std::abs(spin) >= kMinRollingSpeed) {
-        const float resistance = (kRollingDeceleration / kMarbleRadius) * cos_slope * kSpinInertiaFactor * mr *
-                                 kMarbleRadius;
+        const float deceleration = (kRollingResistance * cos_slope) + (kRollingDrag * std::abs(spin) * kMarbleRadius);
+        const float resistance = deceleration * kSpinInertiaFactor * mr;
         const float stopping = std::abs(spin) * kSpinInertiaFactor * mr * kMarbleRadius / dt;
         torque -= normal * (std::copysign(1.0f, spin) * std::min(resistance, stopping));
     }

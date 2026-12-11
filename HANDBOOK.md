@@ -149,6 +149,20 @@ also opposes spin about the contact normal, at the same angular deceleration as 
 the centre: moment of inertia 2/5 m r²), scaled by the normal force and capped so it stops rather than reverses. The
 test now ends at 0.000 rad/s with the marble asleep; the 2.19 rad/s spin stops in about 0.7 s.
 
+### G-012 · 2026-12-11 · Rolling resistance: a small constant part plus a speed-proportional part (refines G-010)
+**Decision:** The user's third playtest: relax the rolling resistance slightly, and a marble stopped on the ramp took
+far too long to roll back down, barely gaining speed. Both came from G-010's single constant deceleration of
+1.5 m/s²: on level 1's 14° ramp it cancelled 1.46 of the 1.70 m/s² that rolling down the slope would give. Rolling
+resistance is now `kRollingResistance` + `kRollingDrag` × speed = 0.3 m/s² + 0.5/s × v (the constant part scaled by
+cos θ on slopes; spin about the normal slows by the same law at its surface speed, G-011). The constant part is small,
+so a stopped marble rolls off the ramp at 1.41 m/s² (it stays put only below ~2.5°). The speed-proportional part (real
+rolling losses and air drag grow with speed) still brings it to a stop on the flat, gently: from 3 m/s in 3.6 s after
+3.9 m (G-010: 2 s, 3 m). It also gives the placeholder push a top speed of (4 - 0.3) / 0.5 = 7.4 m/s on the flat.
+**Measured** (self tests on level 1, against the closed-form solution of dv/dt = A - k v): pushed for 0.5 s, 1.640 m/s
+(expected 1.637); released at 3 m/s it stops after 3.84 m in 3.56 s (expected 3.85 m, 3.58 s) and then falls asleep;
+stopped on the ramp it reaches 1.111 m/s after 1 s (expected 1.108); pushed forward it climbs onto the upper platform in
+2.78 s.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -1186,3 +1200,12 @@ the same.
 **Why:** Release-only behaviour was only tested locally, on clang: allocation tracking (off in Debug with sanitizers)
 and compiler-specific optimizations. F-030 (GCC omitting a test's allocation) slipped through because the GCC job only
 built. The Debug self tests keep running in the runtime job with sanitizers and validation.
+
+### F-031 · 2026-12-11 · Jolt: activating an awake body resets its sleep timer
+**Finding:** `BodyInterface::AddForce()`/`AddTorque()` with `EActivation::Activate` call `ActivateBodies()`, which calls
+`ResetSleepTimer()` on every non-static body passed in, awake or not (`BodyManager.cpp`). A body that gets a small force
+every few steps therefore never falls asleep. It showed up with G-012's rolling resistance: a stopped marble crept at
+4 mm/s, its rolling speed hovering around the 0.01 rad/s threshold below which no resistance torque is applied, and each
+torque restarted Jolt's 0.5 s sleep countdown, so it stayed awake indefinitely. **Fix:** `World::add_force()` and
+`add_torque()` pass `Activate` only when the body is asleep (`DontActivate` otherwise), so a sleeping body is still
+woken but an awake one's timer keeps running. The marble now falls asleep after stopping (self test).

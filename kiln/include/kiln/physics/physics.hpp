@@ -140,7 +140,8 @@ public:
     void reset(BodyId body, const glm::vec3& position, const glm::quat& rotation) noexcept;
     void set_linear_velocity(BodyId body, const glm::vec3& velocity) noexcept;
     void set_angular_velocity(BodyId body, const glm::vec3& velocity) noexcept;
-    // Applied during the next step only (Newtons, Newton-metres, world space), waking the body.
+    // Applied during the next step only (Newtons, Newton-metres, world space), waking the body if it sleeps. An awake
+    // body's sleep timer keeps running, so tiny forces every step don't keep it awake.
     void add_force(BodyId body, const glm::vec3& force) noexcept;
     void add_torque(BodyId body, const glm::vec3& torque) noexcept;
 

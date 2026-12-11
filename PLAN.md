@@ -789,7 +789,9 @@ comes to rest, and falls off open edges into a respawn. Split into two sub-steps
   good except that the marble stopped far too late, so rolling resistance became a contact torque with a constant
   1.5 m/s² deceleration instead of angular damping (HANDBOOK G-010). Second playtest: better, but a stopped marble
   kept spinning about the vertical after glancing off the block, so it now has spinning resistance too (G-011, with a
-  self test that reproduced the bug).
+  self test that reproduced the bug). Third playtest: relax the resistance, and a marble stopped on the ramp rolled
+  back down far too slowly, so rolling resistance is now a small constant part plus a speed-proportional one (G-012);
+  Jolt kept the marble awake after stopping, fixed in the wrapper (F-031).
 
 ### Step 9: Gameplay · ⏳ planned
 - Arrow keys roll the marble relative to the camera (torque + small assist force, braking when reversing).
