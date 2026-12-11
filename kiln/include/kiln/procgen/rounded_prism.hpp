@@ -11,6 +11,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include <array>
 #include <cstdint>
 #include <span>
 
@@ -57,5 +58,9 @@ struct RampDesc {
     std::uint32_t segments = kDefaultBevelSegments;
 };
 [[nodiscard]] MeshData ramp(const RampDesc& desc);
+
+// The sharp (unrounded) ramp's 8 corners in ramp()'s space: the convex hull a physics shape with convex radius
+// `desc.radius` rounds into exactly ramp()'s surface. Bottom corners first (low end, then high end), then the top.
+[[nodiscard]] std::array<glm::vec3, 8> ramp_corners(const RampDesc& desc);
 
 } // namespace kiln::procgen
