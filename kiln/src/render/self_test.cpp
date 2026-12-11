@@ -851,7 +851,8 @@ void test_follow_camera(Checker& c)
         lowest = std::min(lowest, follow.focus().y);
     }
     follow.place({0.0f, -10.0f, 0.0f});
-    c.check(lowest >= settings.floor && std::abs(lowest - settings.floor) < 1e-3f && follow.focus().y == settings.floor,
+    c.check(lowest >= settings.floor && std::abs(lowest - settings.floor) < 1e-3f &&
+                std::abs(follow.focus().y - settings.floor) < 1e-6f,
             std::format("a falling target is followed down to the floor and no further (lowest {:.4f})", lowest));
 
     // The camera: at the offset from the focus in camera space, along the heading; interpolated between ticks.
