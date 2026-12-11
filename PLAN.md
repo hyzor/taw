@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 9: Gameplay (Track X deferred for now).
+**Current step:** Step 9: Gameplay, 9.1 controls and follow camera (Track X deferred for now).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -795,12 +795,62 @@ comes to rest, and falls off open edges into a respawn. Split into two sub-steps
   rolling resistance is now near real, with a release brake on flat ground and a top speed for the push (G-013).
   The user's final playtest: fine.
 
-### Step 9: Gameplay · ⏳ planned
-- Arrow keys roll the marble relative to the camera (torque + small assist force, braking when reversing),
-  replacing 8.2's placeholder push; keep its top speed and the release brake on flat ground (HANDBOOK G-013).
-- Smoothed third-person follow camera (fixed angle; no mouse).
-- Goal trigger → "level complete" + time (log / title bar to start); a death counter alongside the time.
-- **Done when:** the level is playable start to finish, falling off is a real risk, and the controls feel immediate.
+### Step 9: Gameplay · 🚧 in progress
+Goal: level 1 is a short course you play start to finish: camera-relative controls that feel immediate, a smooth
+follow camera, a goal that ends the run with a time, and edges narrow enough that falling off is a real risk.
+Split into two sub-steps, **one PR each** (like Steps 7 and 8).
+
+**Design decisions for Step 9** (recorded in HANDBOOK when implemented):
+- **Camera yaw is fixed per level, not steered** (no mouse, G-003): the camera keeps one heading, from an optional
+  `camera_yaw` in the level file (degrees, default 0 = looking along -Z). "Relative to the camera" then means the
+  arrows always map to the same screen directions, which is what keeps keyboard steering predictable; a camera that
+  swings round behind the marble's motion would rotate the controls under the player's fingers. Auto-yaw stays a
+  "Later" option, if a level with turns needs it.
+- **The push keeps 8.2's model** (rolling torque, fading to `kPushTopSpeed` along the push, release brake on flat
+  ground, G-013: the user's tuned feel), with two additions:
+  - **Reversing brakes harder:** the component of the push against the current motion gets `kReverseBoost` × the
+    acceleration (e.g. 1.5 × 4 = 6 m/s², capped by grip so it doesn't skid; the cap is computed from μ and the
+    slope, not guessed). Turning and stopping get quicker without making the top speed higher.
+  - **Small assist force** at the centre, `kAssistAcceleration` (e.g. 0.5–1 m/s²), along the push: it gives a little
+    steering in the air and while skidding, where a torque alone does nothing useful. Small enough that a jump is
+    still committed (numbers offered for the user to pick, as in Step 8).
+- **Follow camera in Kiln, generic:** `kiln::FollowCamera` (`kiln/render/follow_camera.hpp`) tracks a target point
+  with a frame-rate-independent critically damped spring (separate horizontal and vertical smoothing times), a fixed
+  yaw / pitch / distance, updated in `tick()` and interpolated in `render()` like `FlyCamera` (A-047). Vertical
+  follow is slower than horizontal so bumps and the ramp don't bob the view, and it stops following below a floor
+  height (the level's lowest surface) so a fall is seen from above, not chased down. No camera collision: levels are
+  open.
+- **The run as a small state machine in game/** (`game/src/run.{hpp,cpp}`): `Ready` (at the start, timer 0) →
+  `Running` (on the first push, so time spent looking around doesn't count) → `Finished` (marble in the goal).
+  Falling off respawns and counts a fall; the clock keeps running. `R` restarts the run (time and falls to 0).
+  Pure data and functions, tested without a window or GPU.
+- **Goal trigger:** the marble's centre inside the goal pad's square (x/z) and within a few cm of resting height
+  above it; checked per tick after the physics step. No physics sensor body: one cheap test, no Jolt callbacks.
+- **Display in the title bar for now** (HUD is "Later"): "Taw · First steps · 12.34 s · 2 falls", updated at most
+  ~10 times a second, formatted into a fixed buffer (no heap allocation per update). Finishing also logs the result.
+  `TawGame` gets the `Window&` it needs for this through its constructor.
+
+#### 9.1 Controls and follow camera · 🚧 in progress
+- **Files:** `kiln/include/kiln/render/follow_camera.hpp` + `kiln/src/render/follow_camera.cpp` (new, with self tests:
+  converges to the target, frame-rate independence across tick rates, floor clamp), `game/src/marble.{hpp,cpp}`
+  (camera-relative direction, reverse boost, assist force), `game/src/taw_game.{hpp,cpp}` (follow camera replaces the
+  placeholder; fly camera toggle starts from it), `game/src/level.{hpp,cpp}` (optional `camera_yaw`),
+  `game/src/self_test.cpp` (push direction rotates with the yaw; reversing stops sooner than coasting; assist force
+  acts in the air), README (controls).
+- **Done when:** the arrows roll the marble in screen directions at any `camera_yaw`, reversing visibly stops it
+  sooner, the camera follows smoothly with no stutter at 240 Hz ticks and any refresh rate, zero steady-state heap
+  allocations, `tools/verify.sh` passes. Manual check by the user: feel of steering, reversing, the camera.
+
+#### 9.2 Goal, timer, falls and a real course · ⏳ planned
+- **Files:** `game/src/run.{hpp,cpp}` (new: run states, timer, falls), `game/src/taw_game.{hpp,cpp}` (goal check,
+  title bar), `game/src/main.cpp` (pass the window), `game/levels/level1.toml` (redesigned course),
+  `game/src/self_test.cpp` (run state transitions; goal detection; level 1 still loads and its start settles).
+- **Level 1 redesign** with the pieces we have (platforms, ramps, blocks): start platform → ramp up → a narrowing
+  bridge (3 m → ~1.2 m) → a sideways jog with a block to steer round → a ramp down → the goal. Roughly 30–40 s at
+  a careful pace; edges you can roll off on every section after the first ramp. Iterated with the user's playtests.
+- **Done when:** level 1 is playable start to finish, falling off is a real risk, the time and falls show in the
+  title bar and are logged on finishing, `R` restarts the run, `tools/verify.sh` passes. Manual check by the user:
+  a full run, a fall, a restart.
 
 ### Track C: Continuous integration · ✅ done (2026-12-10)
 Runs alongside the main steps, one PR per sub-step. Goal: every PR to `main` is built, statically analyzed and
@@ -970,7 +1020,8 @@ AGENTS.md gets a "Cross-platform" section:
   noise. Measure with a pinned GPU clock first.
 - Seeded level generation (a generator producing level pieces), multiple levels, checkpoints, rails as a piece type,
   level hot reload.
-- Audio (glass rolling on wood, tied to speed), gamepad, mouse camera.
+- Audio (glass rolling on wood, tied to speed), gamepad, mouse camera; a follow camera that turns with the course
+  (auto-yaw, Step 9 keeps the yaw fixed per level).
 - macOS via MoltenVK (Windows is Track X).
 
 ## Toolchain (checked 2026-12-10)
