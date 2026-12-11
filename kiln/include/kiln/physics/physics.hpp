@@ -147,7 +147,9 @@ public:
     // The closest surface hit along origin + t·direction for t in [0, 1] (`direction`'s length is the ray's length).
     // Jolt's casts (rays and swept shapes) see boxes and convex hulls sharp, ignoring their convex radius; the
     // rounding applies to contacts (collide_sphere(), and the simulation). Fine for flat faces, not for edges.
-    [[nodiscard]] std::optional<RayHit> cast_ray(const glm::vec3& origin, const glm::vec3& direction) const noexcept;
+    // `ignore` (if valid) is skipped, e.g. the body casting the ray.
+    [[nodiscard]] std::optional<RayHit> cast_ray(const glm::vec3& origin, const glm::vec3& direction,
+                                                 BodyId ignore = {}) const noexcept;
     // The deepest contact between a sphere at `centre` and the world's bodies, if any lies within `max_separation`
     // of touching. Uses the simulation's contact generation, so rounded shapes are seen rounded.
     [[nodiscard]] std::optional<SphereContact> collide_sphere(const glm::vec3& centre, float radius,

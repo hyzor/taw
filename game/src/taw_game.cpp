@@ -386,6 +386,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
         }
     }
 
+    apply_rolling_resistance(physics(), marble_body_, marble_mass_, static_cast<float>(ctx.dt));
     const auto step_start = std::chrono::steady_clock::now();
     physics().step(static_cast<float>(ctx.dt));
     const auto step_time = std::chrono::steady_clock::now() - step_start;

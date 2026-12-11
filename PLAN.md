@@ -783,9 +783,13 @@ comes to rest, and falls off open edges into a respawn. Split into two sub-steps
 - **Result so far** (HANDBOOK G-009): as planned. The marble constants and push live in `game/src/marble.{hpp,cpp}`,
   the level body in `level.cpp` (`add_level_body()`); `--test-scene` has physics too (its floor, block, ramp and
   spheres as one static body). Self tests on level 1: resting height, push acceleration, climbing the ramp onto the
-  upper platform, rolling down with the speed lossless rolling predicts (within 2.4 %). Falling and respawning checked
-  with a level whose start is off the platform. Step time in the game: 5.8 µs on average. Waiting for the user's
-  playtest (rolling, the ramp, falling, respawn, and whether the rolling resistance feels right).
+  upper platform, rolling down with the speed lossless rolling predicts (within 2.4 %; a marble without rolling
+  resistance, to measure only other losses). Falling and respawning checked by hand, in a run with a level whose start
+  is off the platform (not a self test). Step time in the game: 5.8 µs on average. The user's playtest: all
+  good except that the marble stopped far too late, so rolling resistance became a contact torque with a constant
+  1.5 m/s² deceleration instead of angular damping (HANDBOOK G-010). Second playtest: better, but a stopped marble
+  kept spinning about the vertical after glancing off the block, so it now has spinning resistance too (G-011, with a
+  self test that reproduced the bug).
 
 ### Step 9: Gameplay · ⏳ planned
 - Arrow keys roll the marble relative to the camera (torque + small assist force, braking when reversing).

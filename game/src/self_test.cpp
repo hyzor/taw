@@ -610,8 +610,7 @@ void test_level_physics(Checker& c)
         kiln::physics::World world;
         kiln::physics::BodyId marble;
     };
-    // `damped`: with the marble's rolling resistance (kMarbleAngularDamping), or without to check energy conservation.
-    const auto setup = [&](const glm::vec3& centre, bool damped = true) -> std::optional<Setup> {
+    const auto setup = [&](const glm::vec3& centre) -> std::optional<Setup> {
         auto world = kiln::physics::World::create();
         if (!c.expect(world, "physics world created")) {
             return std::nullopt;
@@ -620,9 +619,7 @@ void test_level_physics(Checker& c)
         if (!c.expect(body, "level body added")) {
             return std::nullopt;
         }
-        auto marble = damped ? add_marble(*world, centre)
-                             : world->add_dynamic_sphere({.position = centre, .radius = kMarbleRadius,
-                                                          .density = kGlassDensity, .material = kGlassMaterial});
+        auto marble = add_marble(*world, centre);
         if (!c.expect(marble, "marble added")) {
             return std::nullopt;
         }
@@ -654,22 +651,29 @@ void test_level_physics(Checker& c)
         const float mass = s->world.mass(s->marble);
         const glm::vec3 torque = push_torque({0.0f, -1.0f}, mass);
         constexpr int kPushTicks = 120; // half a second, on the flat
-        for (int i = 0; i < kPushTicks; ++i) {
-            s->world.add_torque(s->marble, torque);
+        // As the game ticks: push, rolling resistance, step.
+        const auto tick = [&](bool push) {
+            if (push) {
+                s->world.add_torque(s->marble, torque);
+            }
+            apply_rolling_resistance(s->world, s->marble, mass, kDt);
             s->world.step(kDt);
+        };
+        for (int i = 0; i < kPushTicks; ++i) {
+            tick(true);
         }
         const float speed = -s->world.linear_velocity(s->marble).z;
-        const float expected = kPushAcceleration * kPushTicks * kDt;
+        constexpr float kNet = kPushAcceleration - kRollingDeceleration;
+        const float expected = kNet * kPushTicks * kDt;
         c.check(std::abs(speed - expected) < 0.05f * expected,
-                std::format("the push accelerates the marble at {} m/s² ({:.3f} m/s after 0.5 s, expected {:.3f})",
-                            kPushAcceleration, speed, expected));
+                std::format("the push minus rolling resistance accelerates the marble at {} m/s² ({:.3f} m/s after "
+                            "0.5 s, expected {:.3f})", kNet, speed, expected));
         // Keep pushing up the ramp (z -5 to -9) onto the upper platform (top y = 1). The surface under the centre:
         // flat, then the slope, then flat again; on the slope the centre sits r / cos θ above it.
         float highest_above = 0.0f;
         int ticks = 0;
         for (; ticks < 8 * 240 && s->world.position(s->marble).z > -11.0f; ++ticks) {
-            s->world.add_torque(s->marble, torque);
-            s->world.step(kDt);
+            tick(true);
             const glm::vec3 p = s->world.position(s->marble);
             const float surface = std::clamp((-5.0f - p.z) / 4.0f, 0.0f, 1.0f);
             highest_above = std::max(highest_above, p.y - surface);
@@ -682,12 +686,68 @@ void test_level_physics(Checker& c)
         // it hops a few centimetres (measured: 0.58 m); a ghost contact at a seam would throw it well above that.
         c.check(highest_above < 0.65f,
                 std::format("it stays on the surface on the way ({:.3f} m above it at most)", highest_above));
+
+    }
+    {
+        // Rolling at 3 m/s towards the ramp from the back of the start platform, then left alone: rolling resistance
+        // stops it after v² / 2a = 3 m, in v / a = 2 s, short of the ramp (z -5).
+        const glm::vec3 release{-0.8f, kMarbleRadius, 1.0f};
+        constexpr float kSpeed = 3.0f;
+        auto s = setup(release);
+        if (!s) {
+            return;
+        }
+        const float mass = s->world.mass(s->marble);
+        s->world.set_linear_velocity(s->marble, {0.0f, 0.0f, -kSpeed});
+        s->world.set_angular_velocity(s->marble, {-kSpeed / kMarbleRadius, 0.0f, 0.0f}); // rolling, not sliding
+        int ticks = 0;
+        for (; ticks < 6 * 240 && glm::length(s->world.linear_velocity(s->marble)) > 0.01f; ++ticks) {
+            apply_rolling_resistance(s->world, s->marble, mass, kDt);
+            s->world.step(kDt);
+        }
+        const float rolled = glm::length(s->world.position(s->marble) - release);
+        constexpr float kExpectedRoll = kSpeed * kSpeed / (2.0f * kRollingDeceleration);
+        constexpr float kExpectedTime = kSpeed / kRollingDeceleration;
+        const float time = static_cast<float>(ticks) * kDt;
+        c.check(std::abs(rolled - kExpectedRoll) < 0.05f * kExpectedRoll &&
+                    std::abs(time - kExpectedTime) < 0.05f * kExpectedTime,
+                std::format("released rolling at {} m/s, it stops after {:.2f} m in {:.2f} s (expected {:.2f} m, "
+                            "{:.2f} s)", kSpeed, rolled, time, kExpectedRoll, kExpectedTime));
+        for (int i = 0; i < 2 * 240; ++i) {
+            apply_rolling_resistance(s->world, s->marble, mass, kDt);
+            s->world.step(kDt);
+        }
+        c.check(!s->world.active(s->marble), "then it falls asleep: nothing keeps waking it");
+    }
+    {
+        // Rolling into the walnut block's corner at a glancing angle (it stands on the upper platform, x 0.2 to 1.0,
+        // z -10.4 to -11.2): the contact sets it spinning. Left alone, it must come fully to rest, not spin in place.
+        const glm::vec3 release{-0.15f, 1.0f + kMarbleRadius, -13.0f};
+        constexpr float kSpeed = 3.0f;
+        auto s = setup(release);
+        if (!s) {
+            return;
+        }
+        const float mass = s->world.mass(s->marble);
+        s->world.set_linear_velocity(s->marble, {0.0f, 0.0f, kSpeed});
+        s->world.set_angular_velocity(s->marble, {kSpeed / kMarbleRadius, 0.0f, 0.0f}); // rolling towards +Z
+        float most_spin = 0.0f; // about the vertical, after the hit
+        for (int i = 0; i < 6 * 240; ++i) {
+            apply_rolling_resistance(s->world, s->marble, mass, kDt);
+            s->world.step(kDt);
+            most_spin = std::max(most_spin, std::abs(s->world.angular_velocity(s->marble).y));
+        }
+        const glm::vec3 omega = s->world.angular_velocity(s->marble);
+        const float speed = glm::length(s->world.linear_velocity(s->marble));
+        c.check(speed < 0.01f && glm::length(omega) < 0.05f && !s->world.active(s->marble),
+                std::format("glancing off the block (spin up to {:.2f} rad/s), it comes fully to rest within 6 s "
+                            "({:.3f} m/s, {:.3f} rad/s left)", most_spin, speed, glm::length(omega)));
     }
     {
         // At rest halfway up the ramp: the slope there is at y 0.5, its normal (0, 4, 1) / sqrt(17).
         const glm::vec3 normal = glm::normalize(glm::vec3{0.0f, 4.0f, 1.0f});
         const glm::vec3 start = glm::vec3{-0.8f, 0.5f, -7.0f} + (normal * kMarbleRadius);
-        auto s = setup(start, false);
+        auto s = setup(start);
         if (!s) {
             return;
         }
@@ -697,7 +757,8 @@ void test_level_physics(Checker& c)
         }
         const glm::vec3 end = s->world.position(s->marble);
         const float speed = glm::length(s->world.linear_velocity(s->marble));
-        // Rolling without slipping turns a drop h into v = sqrt(10/7 g h) (undamped marble here).
+        // Rolling without slipping turns a drop h into v = sqrt(10/7 g h). Rolling resistance isn't applied here
+        // (the game applies it per tick), so this checks that no energy is lost elsewhere.
         const float drop = start.y - kMarbleRadius;
         const float expected = std::sqrt(10.0f / 7.0f * 9.81f * drop);
         c.check(end.z > -5.0f && end.z < 1.5f && std::abs(end.y - kMarbleRadius) < 0.005f,

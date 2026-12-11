@@ -12,6 +12,7 @@
 #include <Jolt/Core/Memory.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
@@ -566,11 +567,13 @@ void World::add_torque(BodyId body, const glm::vec3& torque) noexcept
     impl_->bodies().AddTorque(to_jolt(body), to_jolt(torque), JPH::EActivation::Activate);
 }
 
-std::optional<RayHit> World::cast_ray(const glm::vec3& origin, const glm::vec3& direction) const noexcept
+std::optional<RayHit> World::cast_ray(const glm::vec3& origin, const glm::vec3& direction,
+                                      BodyId ignore) const noexcept
 {
     const JPH::RRayCast ray{to_jolt(origin), to_jolt(direction)};
     JPH::RayCastResult result;
-    if (!impl_->system.GetNarrowPhaseQuery().CastRay(ray, result)) {
+    const JPH::IgnoreSingleBodyFilter filter{to_jolt(ignore)}; // an invalid ID matches no body
+    if (!impl_->system.GetNarrowPhaseQuery().CastRay(ray, result, {}, {}, filter)) {
         return std::nullopt;
     }
     const JPH::RVec3 point = ray.GetPointOnRay(result.mFraction);
