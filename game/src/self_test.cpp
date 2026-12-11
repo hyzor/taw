@@ -820,6 +820,26 @@ void test_level_physics(Checker& c)
                             kAssistAcceleration, sideways, expected));
     }
     {
+        // On the steepest ramp a level allows (2:1, rising towards -Z from z 0 to -1), the touching marble's centre is
+        // r / cos θ = 1.12 m above the surface: the ground probe still finds it (it gates the reverse brake).
+        auto steep = parse_level("[[platform]]\nposition = [0, 0, 3]\nsize = [2, 0.3, 2]\n[[ramp]]\n"
+                                 "position = [0, 0, 0]\nwidth = 2\nlength = 1\nrise = 2\n"
+                                 "[start]\nposition = [0, 0, 3]\n[goal]\nposition = [0, 0, 3]\n",
+                                 "steep.toml");
+        auto world = kiln::physics::World::create();
+        if (c.expect(steep, "a level with a 2:1 ramp parses") && c.expect(world, "physics world created")) {
+            auto body = add_level_body(*world, build_level(*steep));
+            c.expect(body, "steep level body added");
+            const glm::vec3 normal = glm::normalize(glm::vec3{0.0f, 1.0f, 2.0f});
+            auto marble = add_marble(*world, glm::vec3{0.0f, 1.0f, -0.5f} + (normal * kMarbleRadius));
+            if (c.expect(marble, "marble added")) {
+                const std::optional<glm::vec3> ground = ground_normal(*world, *marble);
+                c.check(ground && glm::dot(*ground, normal) > 0.999f,
+                        "on a 2:1 ramp the marble touches the ground (the probe reaches the slope)");
+            }
+        }
+    }
+    {
         // Rolling into the walnut block's corner at a glancing angle (it stands on the upper platform, x 0.2 to 1.0,
         // z -10.4 to -11.2): the contact sets it spinning. Left alone, it must come fully to rest, not spin in place.
         const glm::vec3 release{-0.15f, 1.0f + kMarbleRadius, -13.0f};
