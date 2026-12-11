@@ -41,6 +41,8 @@ struct MeshRenderer {
     glm::vec4 color{1.0f}; // linear RGB albedo, multiplied with the vertex color; alpha unused for now
     float roughness = 0.5f; // perceptual, 0..1
     float metallic = 0.0f;  // 0..1
+    std::uint32_t material = 0; // MeshDraw::material: kDefaultMaterial (lit.frag) or from Renderer::add_material()
+    glm::vec4 params{0.0f};     // MeshDraw::params: material-specific values
 };
 
 class Scene {

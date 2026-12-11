@@ -1,0 +1,69 @@
+#pragma once
+
+// Wood species and the per-vertex / per-draw data of the wood material (game/shaders/wood.frag, HANDBOOK G-006).
+// A wooden piece's mesh is painted with its species and grain once at load time (paint_wood()); draws pick the
+// material returned by Renderer::add_material() for wood.frag and pass wood_params() for the per-draw seed and the
+// varnish.
+
+#include <kiln/render/mesh.hpp>
+
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
+
+#include <cstdint>
+
+namespace taw {
+
+enum class WoodSpecies : std::uint8_t {
+    Maple,  // light, warm: the track
+    Walnut, // dark brown: rails and blocks
+};
+
+// The axis of the object's space that the grain runs along (usually the piece's longest).
+enum class GrainAxis : std::uint8_t { X = 0, Y = 1, Z = 2 };
+
+// Base albedo (linear) of a species' early wood; wood.frag darkens it towards late wood.
+[[nodiscard]] constexpr glm::vec3 species_albedo(WoodSpecies species) noexcept
+{
+    switch (species) {
+    case WoodSpecies::Maple:
+        return {0.62f, 0.40f, 0.20f}; // sRGB ~(0.81, 0.67, 0.49)
+    case WoodSpecies::Walnut:
+        return {0.17f, 0.085f, 0.04f}; // sRGB ~(0.45, 0.32, 0.22)
+    }
+    return glm::vec3{0.5f};
+}
+
+// Seeds per plank in the vertex color: 6 bits (wood.frag combines them with the per-draw seed).
+inline constexpr std::uint32_t kPlankSeeds = 64;
+
+// The vertex color wood.frag expects: rgb = the species' albedo, alpha = grain axis (bits 0-1) | plank seed << 2.
+[[nodiscard]] inline std::uint32_t wood_vertex_color(WoodSpecies species, GrainAxis axis, std::uint32_t plank_seed)
+{
+    const std::uint32_t packed = static_cast<std::uint32_t>(axis) | ((plank_seed % kPlankSeeds) << 2U);
+    return kiln::pack_rgba8(glm::vec4{species_albedo(species), static_cast<float>(packed) / 255.0f});
+}
+
+// Paints every vertex of `mesh` as one plank.
+inline void paint_wood(kiln::MeshData& mesh, WoodSpecies species, GrainAxis axis, std::uint32_t plank_seed)
+{
+    const std::uint32_t color = wood_vertex_color(species, axis, plank_seed);
+    for (kiln::Vertex& vertex : mesh.vertices) {
+        vertex.color = color;
+    }
+}
+
+// Varnish: a clear coat (lighting.glsl). Strength 0..1 and perceptual roughness.
+struct WoodFinish {
+    float varnish = 1.0f;
+    float varnish_roughness = 0.08f;
+};
+
+// MeshDraw::params / MeshRenderer::params for a wood draw: `draw_seed` (< 2^24, exact as a float) makes draws that
+// share a mesh look different.
+[[nodiscard]] constexpr glm::vec4 wood_params(std::uint32_t draw_seed, const WoodFinish& finish = {}) noexcept
+{
+    return {static_cast<float>(draw_seed & 0xffffffU), finish.varnish, finish.varnish_roughness, 0.0f};
+}
+
+} // namespace taw

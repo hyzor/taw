@@ -1,5 +1,6 @@
 #include "kiln/render/mesh_draw.hpp"
 
+#include "kiln/core/assert.hpp"
 #include "kiln/render/environment.hpp"
 #include "kiln/render/shadow.hpp"
 
@@ -19,12 +20,14 @@ namespace {
 struct MeshPushConstants {
     glm::mat4 model;
     glm::vec4 color;
+    glm::vec4 params;
     float roughness;
     float metallic;
     VkDeviceAddress frame_data;
 };
-static_assert(sizeof(MeshPushConstants) == 96, "MeshPushConstants must match mesh_push.glsl");
-static_assert(offsetof(MeshPushConstants, frame_data) == 88, "std430 offset of mesh_push.glsl's frame reference");
+static_assert(sizeof(MeshPushConstants) == 112, "MeshPushConstants must match mesh_push.glsl");
+static_assert(sizeof(MeshPushConstants) <= 128, "push constants beyond the guaranteed 128 bytes");
+static_assert(offsetof(MeshPushConstants, frame_data) == 104, "std430 offset of mesh_push.glsl's frame reference");
 
 // Below this |determinant| the model collapses (at least) one axis: nothing visible, and no normal matrix.
 constexpr float kMinDeterminant = 1e-12f;
@@ -41,6 +44,7 @@ void push_draw_constants(VkCommandBuffer cmd, VkPipelineLayout layout, const Mes
 {
     const MeshPushConstants push{.model = draw.model,
                                  .color = draw.color,
+                                 .params = draw.params,
                                  .roughness = draw.roughness,
                                  .metallic = draw.metallic,
                                  .frame_data = frame_data};
@@ -56,20 +60,50 @@ constexpr VertexLayout kShadowVertexLayout{.stride = kVertexLayout.stride,
 constexpr float kShadowBiasConstant = -1.0f;
 constexpr float kShadowBiasSlope = -2.0f;
 
+std::expected<MaterialPipelines, std::string> create_material_pipelines(const GpuContext& gpu, PipelineCache& cache,
+                                                                       const LitPipelines& lit,
+                                                                       const MaterialDesc& desc)
+{
+    auto vertex = ShaderModule::load(gpu, "mesh.vert");
+    if (!vertex) {
+        return std::unexpected(std::move(vertex.error()));
+    }
+    auto fragment = ShaderModule::load(gpu, desc.fragment_shader);
+    if (!fragment) {
+        return std::unexpected(std::move(fragment.error()));
+    }
+    const VkDescriptorSetLayout set_layout = lit.inputs.handle();
+    // Counter-clockwise front faces match the procgen winding with the projection's Y flip (HANDBOOK A-035).
+    const auto create = [&](VkFrontFace front_face, std::string_view name) {
+        return GraphicsPipeline::create(gpu, cache,
+                                        {.vertex = vertex->handle(),
+                                         .fragment = fragment->handle(),
+                                         .vertex_layout = kVertexLayout,
+                                         .front_face = front_face,
+                                         .depth_format = lit.depth_format,
+                                         .color_formats = std::span{&lit.color_format, 1},
+                                         .push_constant_size = sizeof(MeshPushConstants),
+                                         .set_layouts = std::span{&set_layout, 1},
+                                         .debug_name = name});
+    };
+    auto normal = create(VK_FRONT_FACE_COUNTER_CLOCKWISE, desc.debug_name);
+    if (!normal) {
+        return std::unexpected(std::move(normal.error()));
+    }
+    const std::string mirrored_name = std::format("{} (mirrored)", desc.debug_name);
+    auto mirrored = create(VK_FRONT_FACE_CLOCKWISE, mirrored_name);
+    if (!mirrored) {
+        return std::unexpected(std::move(mirrored.error()));
+    }
+    return MaterialPipelines{.normal = std::move(*normal), .mirrored = std::move(*mirrored)};
+}
+
 } // namespace
 
 std::expected<LitPipelines, std::string> create_lit_pipelines(const GpuContext& gpu, PipelineCache& cache,
                                                                VkFormat color_format, VkFormat depth_format,
                                                                std::string_view debug_name)
 {
-    auto vertex = ShaderModule::load(gpu, "mesh.vert");
-    if (!vertex) {
-        return std::unexpected(std::move(vertex.error()));
-    }
-    auto fragment = ShaderModule::load(gpu, "lit.frag");
-    if (!fragment) {
-        return std::unexpected(std::move(fragment.error()));
-    }
     VkDescriptorSetLayoutBinding binding{.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                          .descriptorCount = 1,
                                          .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT};
@@ -82,41 +116,39 @@ std::expected<LitPipelines, std::string> create_lit_pipelines(const GpuContext& 
     if (!inputs) {
         return std::unexpected(std::move(inputs.error()));
     }
-    const VkDescriptorSetLayout set_layout = inputs->handle();
-    // Counter-clockwise front faces match the procgen winding with the projection's Y flip (HANDBOOK A-035).
-    const auto create = [&](VkFrontFace front_face, std::string_view name) {
-        return GraphicsPipeline::create(gpu, cache,
-                                        {.vertex = vertex->handle(),
-                                         .fragment = fragment->handle(),
-                                         .vertex_layout = kVertexLayout,
-                                         .front_face = front_face,
-                                         .depth_format = depth_format,
-                                         .color_formats = std::span{&color_format, 1},
-                                         .push_constant_size = sizeof(MeshPushConstants),
-                                         .set_layouts = std::span{&set_layout, 1},
-                                         .debug_name = name});
-    };
-    auto normal = create(VK_FRONT_FACE_COUNTER_CLOCKWISE, debug_name);
-    if (!normal) {
-        return std::unexpected(std::move(normal.error()));
+    LitPipelines lit{.inputs = std::move(*inputs), .color_format = color_format, .depth_format = depth_format};
+    lit.materials.reserve(kMaxMaterials); // materials are appended at load time; no reallocation after the first few
+    auto material = add_lit_material(gpu, cache, lit, {.fragment_shader = "lit.frag", .debug_name = debug_name});
+    if (!material) {
+        return std::unexpected(std::move(material.error()));
     }
-    const std::string mirrored_name = std::format("{} (mirrored)", debug_name);
-    auto mirrored = create(VK_FRONT_FACE_CLOCKWISE, mirrored_name);
-    if (!mirrored) {
-        return std::unexpected(std::move(mirrored.error()));
+    return lit;
+}
+
+std::expected<std::uint32_t, std::string> add_lit_material(const GpuContext& gpu, PipelineCache& cache,
+                                                           LitPipelines& pipelines, const MaterialDesc& desc)
+{
+    if (pipelines.materials.size() >= kMaxMaterials) {
+        return std::unexpected(std::format("material '{}': all {} materials in use", desc.debug_name, kMaxMaterials));
     }
-    return LitPipelines{.inputs = std::move(*inputs), .normal = std::move(*normal), .mirrored = std::move(*mirrored)};
+    auto material = create_material_pipelines(gpu, cache, pipelines, desc);
+    if (!material) {
+        return std::unexpected(std::format("material '{}': {}", desc.debug_name, material.error()));
+    }
+    pipelines.materials.push_back(std::move(*material));
+    return static_cast<std::uint32_t>(pipelines.materials.size() - 1);
 }
 
 void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const MeshPool& pool,
                        const Environment& environment, const ShadowMap& shadow_map, VkDeviceAddress frame_data,
                        std::span<const MeshDraw> draws) noexcept
 {
-    if (draws.empty()) {
+    if (draws.empty() || pipelines.materials.empty()) {
         return;
     }
     pool.bind(cmd);
-    // Both pipelines use the same set layout, so the pushed set stays bound across pipeline switches.
+    // All material pipelines use the same layout (set layout and push-constant range), so the pushed set and the push
+    // constants stay valid across pipeline switches.
     const auto map = [&](const Image& image, VkSampler sampler) {
         return VkDescriptorImageInfo{.sampler = sampler,
                                      .imageView = image.view(),
@@ -134,7 +166,7 @@ void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const
                      .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                      .pImageInfo = &maps[i]};
     }
-    vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.normal.layout(), 0,
+    vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.materials.front().normal.layout(), 0,
                               static_cast<std::uint32_t>(writes.size()), writes.data());
     const GraphicsPipeline* bound = nullptr;
     for (const MeshDraw& draw : draws) {
@@ -142,12 +174,16 @@ void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const
         if (determinant == 0.0f) {
             continue;
         }
-        const GraphicsPipeline& pipeline = determinant > 0.0f ? pipelines.normal : pipelines.mirrored;
+        KILN_ASSERT(draw.material < pipelines.materials.size(), "MeshDraw::material out of range");
+        if (draw.material >= pipelines.materials.size()) {
+            continue;
+        }
+        const MaterialPipelines& material = pipelines.materials[draw.material];
+        const GraphicsPipeline& pipeline = determinant > 0.0f ? material.normal : material.mirrored;
         if (&pipeline != bound) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.handle());
             bound = &pipeline;
         }
-        // Both pipelines share the push-constant range and shaders, so their layouts are compatible.
         push_draw_constants(cmd, pipeline.layout(), draw, frame_data);
         vkCmdDrawIndexed(cmd, draw.mesh.index_count, 1, draw.mesh.first_index, draw.mesh.vertex_offset, 0);
     }

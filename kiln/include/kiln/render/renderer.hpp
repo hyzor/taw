@@ -102,13 +102,21 @@ public:
     // Draws the skybox (sky.frag: the environment cube plus the sun disk) over the whole target; call right after
     // begin_scene().
     void draw_sky(const Frame& frame) noexcept;
-    // Draws pool meshes with forward lighting (mesh.vert, lit.frag): the sun from the frame data, shadowed through
+    // Draws pool meshes with forward lighting (mesh.vert and each draw's material, lit.frag by default): the sun from the frame data, shadowed through
     // the shadow map; image-based ambient light from the environment; reverse-Z depth test and write, back faces
     // culled (mirrored models too; singular ones are skipped, see mesh_draw.hpp). Call between begin_scene() and
     // end_scene().
     void draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
     // Tonemaps the HDR target into the swapchain image, submits and presents.
     void end_frame(const Frame& frame);
+
+    // Adds a material (a fragment shader lit through lighting.glsl, see MaterialDesc in mesh_draw.hpp) for
+    // draw_meshes(), and returns its index for MeshDraw::material / MeshRenderer::material. Call at load time: it
+    // creates pipelines (through the pipeline cache).
+    [[nodiscard]] std::expected<std::uint32_t, std::string> add_material(const MaterialDesc& desc)
+    {
+        return add_lit_material(gpu_, pipeline_cache_, lit_, desc);
+    }
 
     // Linear multiplier applied to the HDR image before tonemapping.
     void set_exposure(float exposure) noexcept { exposure_ = exposure; }

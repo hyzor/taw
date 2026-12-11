@@ -1,5 +1,7 @@
 #include "taw_game.hpp"
 
+#include "wood.hpp"
+
 #include <kiln/core/log.hpp>
 #include <kiln/procgen/box.hpp>
 #include <kiln/procgen/icosphere.hpp>
@@ -9,8 +11,10 @@
 
 #include <glm/gtc/color_space.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory_resource>
 #include <vector>
@@ -43,21 +47,25 @@ constexpr float kSphereSpacing = 1.5f; // between centres in a row
 constexpr float kFloorTop = -0.9f; // below the spinning cube's reach (half diagonal 0.87)
 constexpr glm::vec3 kFloorHalfExtents{6.0f, 0.1f, 6.5f}; // z from -9 to 4: past the view's bottom edge
 constexpr glm::vec3 kFloorCentre{0.0f, kFloorTop - kFloorHalfExtents.y, -2.5f};
-constexpr glm::vec3 kFloorColorSrgb{0.55f, 0.52f, 0.48f};
-// The floor is laid from bevelled planks running along Z; the bevels meet in shallow grooves that catch the light.
-constexpr int kPlankCount = 24;
-constexpr float kPlankHalfWidth = kFloorHalfExtents.x / kPlankCount;
+// The floor is laid from varnished maple planks running along Z, in rows of kPlanksPerRow planks end to end; their
+// bevels meet in shallow grooves that catch the light. Like real flooring, the end joints are staggered: each row is
+// shifted by a multiple of a third of a plank, so its first and last planks are cut to one or two thirds. Three
+// meshes (one, two and three thirds long) cover every piece; each draw gets its own wood seed.
+constexpr int kPlankRows = 20;
+constexpr int kPlanksPerRow = 4;
+constexpr float kPlankHalfWidth = kFloorHalfExtents.x / kPlankRows;      // 0.6 m wide
+constexpr float kPlankLength = 2.0f * kFloorHalfExtents.z / kPlanksPerRow; // 3.25 m long
+constexpr std::array<int, 3> kRowShiftThirds{0, 2, 1}; // repeating, so neighbouring rows never share a joint
 constexpr float kBevelRadius = 0.015f;
-// A bevelled block (left) and a ramp rising away from the camera (right), between the marble and the spheres.
+// A walnut block (left; grain along X, so its side facing the marble shows end grain) and a maple ramp rising away
+// from the camera (right), between the marble and the spheres.
 constexpr glm::vec3 kBlockHalfExtents{0.6f, 0.4f, 0.6f};
 constexpr glm::vec3 kBlockCentre{-2.8f, kFloorTop + kBlockHalfExtents.y, -1.8f};
-constexpr glm::vec3 kBlockColorSrgb{0.45f, 0.30f, 0.20f};
 constexpr kiln::procgen::RampDesc kRamp{.width = 1.2f, .length = 2.4f, .rise = 0.6f, .low_height = 0.1f,
                                         .radius = kBevelRadius};
 constexpr glm::vec3 kRampCentre{2.8f, kFloorTop + ((kRamp.low_height + kRamp.rise) * 0.5f), -1.8f};
 // The sun's shadow map covers the floor and everything on it: the floor's half diagonal is 8.85 m.
 constexpr kiln::ShadowBounds kShadowBounds{.centre = {kFloorCentre.x, kFloorTop, kFloorCentre.z}, .radius = 9.0f};
-constexpr float kFloorRoughness = 0.8f;
 struct SphereRow {
     float z;
     glm::vec3 albedo; // linear
@@ -93,16 +101,31 @@ std::expected<void, std::string> TawGame::load()
     if (!sphere) {
         return std::unexpected("sphere mesh: " + sphere.error());
     }
-    auto plank = renderer_.meshes().add(
-        upload, kiln::procgen::bevelled_box({kPlankHalfWidth, kFloorHalfExtents.y, kFloorHalfExtents.z}, kBevelRadius));
-    if (!plank) {
-        return std::unexpected("plank mesh: " + plank.error());
+    auto wood = renderer_.add_material({.fragment_shader = "wood.frag", .debug_name = "wood"});
+    if (!wood) {
+        return std::unexpected("wood material: " + wood.error());
     }
-    auto block = renderer_.meshes().add(upload, kiln::procgen::bevelled_box(kBlockHalfExtents, 2.0f * kBevelRadius));
+    std::array<kiln::MeshRange, 3> planks{}; // [n - 1]: n thirds of a plank long
+    for (std::size_t i = 0; i < planks.size(); ++i) {
+        const float half_length = kPlankLength * static_cast<float>(i + 1) / 6.0f;
+        kiln::MeshData plank_data =
+            kiln::procgen::bevelled_box({kPlankHalfWidth, kFloorHalfExtents.y, half_length}, kBevelRadius);
+        paint_wood(plank_data, WoodSpecies::Maple, GrainAxis::Z, static_cast<std::uint32_t>(i));
+        auto plank = renderer_.meshes().add(upload, plank_data);
+        if (!plank) {
+            return std::unexpected("plank mesh: " + plank.error());
+        }
+        planks[i] = *plank;
+    }
+    kiln::MeshData block_data = kiln::procgen::bevelled_box(kBlockHalfExtents, 2.0f * kBevelRadius);
+    paint_wood(block_data, WoodSpecies::Walnut, GrainAxis::X, 1);
+    auto block = renderer_.meshes().add(upload, block_data);
     if (!block) {
         return std::unexpected("block mesh: " + block.error());
     }
-    auto ramp = renderer_.meshes().add(upload, kiln::procgen::ramp(kRamp));
+    kiln::MeshData ramp_data = kiln::procgen::ramp(kRamp);
+    paint_wood(ramp_data, WoodSpecies::Maple, GrainAxis::Z, 2);
+    auto ramp = renderer_.meshes().add(upload, ramp_data);
     if (!ramp) {
         return std::unexpected("ramp mesh: " + ramp.error());
     }
@@ -110,9 +133,9 @@ std::expected<void, std::string> TawGame::load()
     if (!uploaded) {
         return std::unexpected("mesh upload: " + uploaded.error());
     }
-    kiln::log::info("Meshes: cube, sphere ({} vertices, {} triangles), plank ({} vertices, {} triangles), block, "
+    kiln::log::info("Meshes: cube, sphere ({} vertices, {} triangles), full plank ({} vertices, {} triangles), block, "
                     "ramp; {} bytes uploaded in {:.2f} ms",
-                    sphere->vertex_count, sphere->index_count / 3, plank->vertex_count, plank->index_count / 3,
+                    sphere->vertex_count, sphere->index_count / 3, planks[2].vertex_count, planks[2].index_count / 3,
                     uploaded->bytes,
                     std::chrono::duration<double, std::milli>{uploaded->duration}.count());
 
@@ -121,21 +144,31 @@ std::expected<void, std::string> TawGame::load()
                                           .color = glm::vec4{glm::convertSRGBToLinear(kCubeColorSrgb), 1.0f},
                                           .roughness = 0.5f,
                                       });
-    const glm::vec4 floor_color{glm::convertSRGBToLinear(kFloorColorSrgb), 1.0f};
-    for (int i = 0; i < kPlankCount; ++i) {
-        const float x = -kFloorHalfExtents.x + ((2.0f * static_cast<float>(i) + 1.0f) * kPlankHalfWidth);
-        const kiln::Entity entity = scene_.create(kiln::Transform{.position = kFloorCentre + glm::vec3{x, 0.0f, 0.0f}});
-        scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = *plank, .color = floor_color,
-                                                            .roughness = kFloorRoughness});
+    // Wood takes its color and roughness from the shader; the draws only pick the material and seed.
+    std::uint32_t plank_seed = 0;
+    for (int row = 0; row < kPlankRows; ++row) {
+        const float x = -kFloorHalfExtents.x + ((2.0f * static_cast<float>(row) + 1.0f) * kPlankHalfWidth);
+        const int shift = kRowShiftThirds[static_cast<std::size_t>(row) % kRowShiftThirds.size()];
+        // Pieces from the floor's near end (+z) back, in thirds: shift, then full planks, then the remainder.
+        int start = 0; // thirds from the near end
+        while (start < 3 * kPlanksPerRow) {
+            const int thirds = std::min(start == 0 && shift > 0 ? shift : 3, (3 * kPlanksPerRow) - start);
+            const float centre_thirds = static_cast<float>(start) + (0.5f * static_cast<float>(thirds));
+            const float centre_z = kFloorHalfExtents.z - (kPlankLength * centre_thirds / 3.0f);
+            const kiln::Entity entity =
+                scene_.create(kiln::Transform{.position = kFloorCentre + glm::vec3{x, 0.0f, centre_z}});
+            scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = planks[static_cast<std::size_t>(thirds - 1)],
+                                                                .material = *wood,
+                                                                .params = wood_params(plank_seed++)});
+            start += thirds;
+        }
     }
     const kiln::Entity block_entity = scene_.create(kiln::Transform{.position = kBlockCentre});
-    scene_.set_mesh_renderer(block_entity, kiln::MeshRenderer{
-                                               .mesh = *block,
-                                               .color = glm::vec4{glm::convertSRGBToLinear(kBlockColorSrgb), 1.0f},
-                                               .roughness = 0.4f,
-                                           });
+    scene_.set_mesh_renderer(block_entity, kiln::MeshRenderer{.mesh = *block, .material = *wood,
+                                                              .params = wood_params(100)});
     const kiln::Entity ramp_entity = scene_.create(kiln::Transform{.position = kRampCentre});
-    scene_.set_mesh_renderer(ramp_entity, kiln::MeshRenderer{.mesh = *ramp, .color = floor_color, .roughness = 0.4f});
+    scene_.set_mesh_renderer(ramp_entity, kiln::MeshRenderer{.mesh = *ramp, .material = *wood,
+                                                             .params = wood_params(200)});
     for (const SphereRow& row : kSphereRows) {
         for (int i = 0; i < kSpheresPerRow; ++i) {
             const float x = (static_cast<float>(i) - (static_cast<float>(kSpheresPerRow - 1) * 0.5f)) * kSphereSpacing;
