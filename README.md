@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/taw-logo.jpg" alt="Taw — Marble Platformer" width="512">
+</p>
+
 # Taw
 
 [![CI](https://github.com/hyzor/taw/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hyzor/taw/actions/workflows/ci.yml)
@@ -83,7 +87,7 @@ edit without rebuilding, run `taw --level game/levels/level1.toml`. A broken fil
 and key at fault.
 
 Compiled shaders are loaded from `shaders/` next to the executable. The pipeline cache is kept in the per-user data
-directory (`~/.local/share/Taw/pipeline_cache.bin` on Linux, `%APPDATA%\Taw\` on Windows); deleting it is safe.
+directory (`~/.local/share/Taw/pipeline_cache.bin` on Linux, `%APPDATA%\\Taw\\` on Windows); deleting it is safe.
 
 Presets: `debug` (validation layers, sanitizers), `release` (optimized, LTO), `profile` (release + Tracy + symbols).
 The first configure downloads the dependencies and takes a minute or two; `ccache` speeds up rebuilds if installed.
