@@ -1,6 +1,7 @@
 #include "kiln/platform/window.hpp"
 
 #include "kiln/core/log.hpp"
+#include "kiln/core/utf8.hpp"
 
 #include <SDL3/SDL_video.h>
 
@@ -79,7 +80,7 @@ void Window::set_title(std::string_view title) noexcept
 {
     // SDL wants a null-terminated string; a stack buffer avoids a std::string allocation.
     std::array<char, kMaxTitleLength + 1> text{};
-    std::ranges::copy(title.substr(0, kMaxTitleLength), text.begin());
+    std::ranges::copy(utf8::prefix(title, kMaxTitleLength), text.begin());
     SDL_SetWindowTitle(window_, text.data());
 }
 
