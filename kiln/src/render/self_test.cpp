@@ -1210,8 +1210,8 @@ float fresnel_dielectric_reference(float cos_i, float ior)
     return 0.5f * a * a * (1.0f + (b * b));
 }
 
-// sun_transmittance_test.frag's pattern on the CPU: `tint` beyond 0.1 radius on the -X side of a disc of `radius` around `centre`, seen
-// along the sun (+Z in the tests that use it), white elsewhere.
+// sun_transmittance_test.frag's pattern on the CPU: `tint` beyond 0.1 radius on the -X side of a disc of `radius`
+// around `centre`, seen along the sun (+Z in the tests that use it), white elsewhere.
 struct TransmittancePattern {
     glm::vec3 centre{0.0f};
     float radius = 0.0f;
@@ -1225,6 +1225,15 @@ struct TransmittancePattern {
 };
 
 constexpr int kLensSamples = 48; // lighting.glsl
+constexpr float kTraceExtent = 3.0f;
+constexpr float kTraceFade = 2.5f;
+
+// lighting.glsl's direction off the sun axis for a receiver on it (any perpendicular will do).
+glm::vec3 fallback_outward(glm::vec3 l)
+{
+    const glm::vec3 axis = std::abs(l.y) < 0.99f ? glm::vec3{0.0f, 1.0f, 0.0f} : glm::vec3{1.0f, 0.0f, 0.0f};
+    return glm::normalize(glm::cross(l, axis));
+}
 
 // CPU copy of lighting.glsl's bessel_i0_scaled() (same coefficients, evaluated by Horner's rule).
 float bessel_i0_scaled_reference(float x)
@@ -1280,9 +1289,9 @@ glm::vec3 sun_occlusion_reference(const FrameData& frame, glm::vec3 position, gl
         const float blur = std::max(kSunSinRadius * d, frame.occluder_lens[i].x * radius);
         float covered = 0.0f;
         glm::vec3 refracted{0.0f};
-        if (rho < 3.0f * radius) {
+        if (rho < kTraceExtent * radius) {
             const glm::vec3 outward =
-                rho > 1e-6f * radius ? lateral / rho : glm::normalize(glm::cross(l, glm::vec3{1.0f}));
+                rho > 1e-6f * radius ? lateral / rho : fallback_outward(l);
             const float rho_r = rho / radius;
             const float blur_r = 0.5f * blur / radius;
             const float d_r = d / radius;
@@ -1324,7 +1333,8 @@ glm::vec3 sun_occlusion_reference(const FrameData& frame, glm::vec3 position, gl
             }
         }
         const float overshoot = std::max(covered, 1.0f);
-        light *= (1.0f - (covered / overshoot)) + (refracted / overshoot);
+        const float fade = 1.0f - glm::smoothstep(kTraceFade * radius, kTraceExtent * radius, rho);
+        light *= glm::mix(glm::vec3{1.0f}, (1.0f - (covered / overshoot)) + (refracted / overshoot), fade);
     }
     return light;
 }
@@ -1619,7 +1629,8 @@ std::optional<LitTestResources> create_lit_test_resources(const GpuContext& gpu,
 
 // Renders a near red box (model `near_model`) and then a larger green box (z from -4.5 to -1.5, x and y within
 // ±1.5) behind it through record_mesh_draws(), the renderer's recording path, after drawing them into the shadow map
-// with record_shadow_pass() if `shadows`. `extra` draws are appended to the list. Returns every pixel, row after row; empty on failure.
+// with record_shadow_pass() if `shadows`. `extra` draws are appended to the list. Returns every pixel, row after row;
+// empty on failure.
 std::vector<glm::vec4> render_lit_box_pixels(const GpuContext& gpu, Checker& c, LitTestResources& r, VkExtent2D extent,
                                              const glm::mat4& near_model, const MaterialParams& near_material,
                                              bool shadows, std::span<const MeshDraw> extra = {})
@@ -2272,7 +2283,7 @@ void test_sun_occluders(const GpuContext& gpu, Checker& c)
         const float d = glm::dot(to_centre, l);
         const glm::vec3 lateral = (d * l) - to_centre;
         const float rho = glm::length(lateral);
-        const glm::vec3 outward = rho > 1e-6f ? lateral / rho : glm::normalize(glm::cross(l, glm::vec3{1.0f}));
+        const glm::vec3 outward = rho > 1e-6f ? lateral / rho : fallback_outward(l);
         const float blur = 0.5f * kSunSinRadius * d / kRadius; // the rings' Gaussian width
         float previous = 0.0f;
         for (int k = 0; k < kLensSamples; ++k) {
@@ -2404,7 +2415,8 @@ void test_sun_occluders(const GpuContext& gpu, Checker& c)
         log::info("         IOR 1.5: worst GPU/CPU difference {:.2e}; centre visibility {:.4f}; ring brightest "
                   "{:.4f}; outside darkening {:.2e}",
                   result->worst_error, result->centre.g, result->ring, result->outside);
-        c.check(result->worst_error < kFocusedTolerance, "IOR 1.5 occluder: lit pixels match sun_occlusion_reference()");
+        c.check(result->worst_error < kFocusedTolerance,
+                "IOR 1.5 occluder: lit pixels match sun_occlusion_reference()");
         c.check(result->centre.g > 2.0f, "IOR 1.5 occluder: the sphere focuses the sun into a bright core");
         // Rim rays, deviated most, land in a halo: the ring is shadowed but not black.
         c.check(result->ring < 1.0f && result->ring < result->centre.g / 3.0f,

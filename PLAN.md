@@ -543,7 +543,8 @@ allocations; resize and minimize/restore exercised (the copy target is recreated
   transmitted light. For a receiver point, follow the ray towards the sun; it meets the sphere at impact parameter
   b = ρ/R (ρ: distance from the sphere's sun axis):
   - **direct:** light passes only outside the sphere's disc (ρ > R);
-  - **refracted** (paraxial ball lens, focal length f = nR / (2(n − 1)) from the centre): at distance d behind the
+  - **refracted** (*superseded after review by exact tracing, see Result; kept as the original plan*: paraxial ball
+    lens, focal length f = nR / (2(n − 1)) from the centre): at distance d behind the
     centre, the light that entered at impact b lands at ρ = b·R·m, with m = |1 − d/f|, spread over m² the area. So
     a receiver point gets T(ρ/(R·m)) / m², where T(b) = (1 − F)² × tint^(chord/diameter) (exact Fresnel at the
     entry angle, as glass.frag uses). The sun disc's angular size blurs the focus: m is floored by the sun's
@@ -570,8 +571,9 @@ allocations; resize and minimize/restore exercised (the copy target is recreated
   needed for occluders (they're analytic).
 - **Measure:** GPU scene pass before and after (Debug, uncapped; rough, as the clock isn't pinned).
 - **Done when:** the marble's shadow is lighter, tinted with the glass colour, with a dark rim and a brighter
-  centre, and moves with the marble; the self tests above pass; validation clean; `tools/verify.sh` passes; HANDBOOK
-  entry (A-044: sun occluders, the paraxial ball-lens model and its limits).
+  centre, and moves with the marble; the self tests in the Result pass (traced 48-ring model: IOR 1 tint, clear soft
+  glass unchanged, IOR 1.5 core and dimmer ring, pattern carried across); validation clean; `tools/verify.sh` passes;
+  HANDBOOK entry (A-044: sun occluders and the traced refraction model, superseding the paraxial lens).
 - **Revision (user review, 2026-12-11): ribbons in the shadow.** The analytic shadow looked disconnected from the
   marble's swirl (a plain bright spot). Approved addition, a **sun transmittance map**:
   - `ShadowMap` also owns an RGBA8 map (default half the shadow map's size) over the same sun view, cleared to white

@@ -21,7 +21,8 @@ layout(set = 0, binding = 0) uniform samplerCube irradiance_cube; // E / pi per 
 layout(set = 0, binding = 1) uniform samplerCube specular_cube;   // mip m: roughness m / (mips - 1)
 layout(set = 0, binding = 2) uniform sampler2D brdf_lut;          // (A, B) per (n·v, roughness)
 layout(set = 0, binding = 3) uniform sampler2DShadow shadow_map;  // reverse-Z sun depth; compare ref >= texel: lit
-layout(set = 0, binding = 4) uniform sampler2D sun_transmittance;  // shadow map's view: occluders' contents, white: clear
+// The shadow map's view of the sun occluders' contents (white: clear).
+layout(set = 0, binding = 4) uniform sampler2D sun_transmittance;
 
 // Normal offset in shadow map texels, scaled up as the surface turns away from the sun: moves the lookup off the
 // surface so it doesn't shadow itself (acne), without the large depth bias that detaches shadows (peter-panning).
@@ -66,6 +67,8 @@ float sun_visibility(vec3 position, vec3 n, vec3 l)
 // With n = 1 the light passes straight: the tint alone inside the disc. Light reflected off the ball isn't added. The
 // map is shared: where occluders overlap as seen from the sun, each one's light is filtered by all their contents.
 const int kLensSamples = 48;
+const float kTraceExtent = 3.0; // receivers traced out to this many radii off the axis,
+const float kTraceFade = 2.5;   // the occluder's effect fading out from here
 
 // Sun transmittance map at the world point `p` (the shadow map's view).
 vec3 sun_transmittance_at(vec3 p)
@@ -90,8 +93,9 @@ float bessel_i0_scaled(float x)
             t * (0.01328592 +
                  t * (0.00225319 +
                       t * (-0.00157565 +
-                           t * (0.00916281 + t * (-0.02057706 + t * (0.02635537 + t * (-0.01647633 + t * 0.00392377))))))))
-           / sqrt(x);
+                           t * (0.00916281 +
+                                t * (-0.02057706 + t * (0.02635537 + t * (-0.01647633 + t * 0.00392377)))))))) /
+           sqrt(x);
 }
 
 // Where the sunlight entering a sphere (radius 1, index `ior`) at impact parameter b crosses the plane at distance
@@ -131,8 +135,9 @@ vec3 sun_occlusion(vec3 position, vec3 l)
         // n = 1 and clear glass the two add up to exactly 1 across the rim.
         float covered = 0.0;
         vec3 refracted = vec3(0.0);
-        if (rho < 3.0 * radius) { // the disc's blur and refracted light further out are negligible
-            const vec3 outward = rho > 1e-6 * radius ? lateral / rho : normalize(cross(l, vec3(1.0)));
+        if (rho < kTraceExtent * radius) { // the disc's blur and refracted light further out are faded out below
+            const vec3 axis = abs(l.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0); // not parallel to l
+            const vec3 outward = rho > 1e-6 * radius ? lateral / rho : normalize(cross(l, axis));
             const float rho_r = rho / radius; // in radii from here on
             // Gaussian width of a disc of radius `blur` seen across its edge: half its radius.
             const float blur_r = 0.5 * blur / radius;
@@ -176,7 +181,9 @@ vec3 sun_occlusion(vec3 position, vec3 l)
         // Near the axis the rings' sum overshoots the disc's coverage of 1 (sampling); dividing both by it keeps clear
         // glass at exactly 1.
         const float overshoot = max(covered, 1.0);
-        light *= (1.0 - covered / overshoot) + refracted / overshoot;
+        // Far receivers can get rim light out to the trace's extent: fade the effect out before it, not a hard edge.
+        const float fade = 1.0 - smoothstep(kTraceFade * radius, kTraceExtent * radius, rho);
+        light *= mix(vec3(1.0), (1.0 - covered / overshoot) + refracted / overshoot, fade);
     }
     return light;
 }
