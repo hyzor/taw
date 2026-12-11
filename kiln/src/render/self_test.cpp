@@ -2554,6 +2554,19 @@ void test_sun_occluders(const GpuContext& gpu, Checker& c)
         c.check(result->outside < 1e-3f, "IOR 1.5 occluder: no shadow outside its disc");
     }
     {
+        // The face 0.8 R behind the centre cuts the ball: beside it, rings are still inside the glass at the face's
+        // plane (sphere_landing()'s in-glass branch), so the GPU shader's branch is compared with the CPU's here.
+        // Pixels inside the ball's cross-section (0.6 R) are skipped by both.
+        const glm::vec3 near_face = glm::vec3{0.0f, 0.0f, -1.5f} + (0.8f * kRadius * l);
+        const auto result = run(SunOccluder{.centre = near_face, .radius = kRadius, .ior = 1.5f});
+        if (!result) {
+            return;
+        }
+        log::info("         IOR 1.5, face cutting the ball: worst GPU/CPU difference {:.2e}", result->worst_error);
+        c.check(result->worst_error < kFocusedTolerance,
+                "IOR 1.5 occluder cutting the face: lit pixels beside the ball match sun_occlusion_reference()");
+    }
+    {
         // The pattern's disc covers the whole sphere, so its only edge is the -X side's.
         const TransmittancePattern pattern{.centre = centre, .radius = 1.1f * kRadius, .tint = {1.0f, 0.25f, 0.25f}};
         const auto result = run(SunOccluder{.centre = centre, .radius = kRadius, .ior = 1.5f}, &pattern);

@@ -1040,4 +1040,6 @@ out first (screenshots with the marble moved, two seeds, the skip disabled).
 b - tan(θi - θt) (cos θi + d), which equals its exit point at the exit plane, so it moves on continuously into its
 landing. With n = 1 that is b, so the IOR 1 checks (direct + transmitted light = 1 beside the ball) still hold.
 A new self test walks a receiver 0.8 R off the axis from 0.65 R to 1.3 R behind the centre (IOR 1.5): the largest
-change between neighbouring receivers 1.6 mm apart is 0.0006 (it was 0.85 with the old placement).
+change between neighbouring receivers 1.6 mm apart is 0.0006 (it was 0.85 with the old placement). A GPU/CPU comparison
+with the lit face 0.8 R behind the centre (cutting the ball) runs the shader's in-glass branch: worst difference
+0.46% (216% with the old shader).
