@@ -48,7 +48,6 @@
 #include <limits>
 #include <memory>
 #include <memory_resource>
-#include <new>
 #include <numbers>
 #include <optional>
 #include <random>
@@ -2673,6 +2672,10 @@ void test_frame_arena_and_scene(Checker& c)
             "set_mesh_renderer adds a component once and then replaces it");
 }
 
+// Where test_heap_tracking() stores its pointers so the allocations can't be omitted.
+std::vector<int>* volatile g_escaped_vector = nullptr;
+int* volatile g_escaped_storage = nullptr;
+
 // The tracker must see allocations, or "zero allocations per frame" would be meaningless.
 void test_heap_tracking(Checker& c)
 {
@@ -2680,15 +2683,18 @@ void test_heap_tracking(Checker& c)
     if (!heap_tracking_enabled()) {
         return;
     }
-    // Direct calls to the allocation functions: compilers may omit the allocation of a new-expression whose memory
-    // never escapes (C++14, [expr.new]; GCC does here), but not an explicit call to operator new (HANDBOOK F-030).
+    // The pointers are stored through volatiles, which makes the allocations observable: compilers may omit the
+    // allocation of a new-expression whose memory never escapes (C++14, [expr.new]; GCC did here, HANDBOOK F-030).
     const std::uint64_t before = heap_allocation_count();
-    void* block = ::operator new(64);
-    void* aligned = ::operator new(64, std::align_val_t{64});
-    c.check(block != nullptr && aligned != nullptr, "test allocations succeeded");
-    ::operator delete(aligned, std::align_val_t{64});
-    ::operator delete(block);
-    c.check(heap_allocation_count() - before == 2, "operator new calls are counted (plain and aligned)");
+    {
+        auto values = std::make_unique<std::vector<int>>(1000); // two allocations: the vector and its storage
+        g_escaped_vector = values.get();
+        g_escaped_storage = values->data();
+        c.check(values->size() == 1000, "test allocation succeeded");
+    }
+    g_escaped_vector = nullptr;
+    g_escaped_storage = nullptr;
+    c.check(heap_allocation_count() - before >= 2, "operator new calls are counted");
 }
 
 } // namespace

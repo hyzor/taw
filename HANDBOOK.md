@@ -1124,5 +1124,6 @@ build: it links and the physics self tests pass.
 ([expr.new]) an implementation may omit or merge the allocations of new-expressions, and GCC does when the memory never
 escapes; clang didn't here. The tracker itself works (the physics self test counts Jolt's allocations in the same
 build). CI's GCC job only builds, so this wasn't caught there.
-**Fix:** the test calls `::operator new` / `::operator delete` directly (plain and aligned), which may not be omitted,
-and expects exactly two counted allocations.
+**Fix:** the test stores its pointers through `volatile` globals, which makes the allocations observable, so they can't
+be omitted. (Calling `::operator new`/`delete` directly would work too, but CodeQL follows the call into our replacement
+`operator new`, sees `malloc`, and reports a malloc/delete mismatch.)
