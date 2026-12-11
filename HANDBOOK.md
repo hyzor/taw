@@ -199,6 +199,17 @@ the 2/5 m r a of torque that keeps the marble rolling, so they use no grip (a to
 0.813 s without the brake); in the air the assist gives 0.185 m/s after 0.25 s (expected 0.1875); the push from rest is
 unchanged (1.636 m/s after 0.5 s).
 
+### G-015 · 2026-12-11 · A run: clock from the first push, falls counted, goal pad, title bar (Step 9.2)
+**Decision:** A run (`game/src/run.{hpp,cpp}`) is Ready → Running → Finished. The clock starts on the first push
+(chosen with the user), so looking around at the start doesn't count, and stops when the marble reaches the goal.
+Falling off respawns the marble and counts a fall, with the clock still running: falls cost time, and the count shows
+how clean the run was. `R` restarts the run (time and falls to 0). The goal counts when the marble's centre is over the
+1.5 m pad and within 10 cm of resting on it, so rolling across it ends the run but flying high over it doesn't; one
+check per tick after the physics step, no sensor body. Until there is a HUD, the title bar shows the run
+("Taw · First steps · 12.4 s · 1 fall"; tenths rounded down while running, hundredths when finished) and finishing
+is logged. Level 1 became a course: the old start, ramp and block, then a bridge narrowing to 1.2 m, a landing that
+jogs right round a block, a second 1.2 m bridge and a ramp down to the goal platform (35 m long).
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -1258,3 +1269,12 @@ form for each tick (x(t) = target + (c1 + c2 t) e^(-ω t), for a target that hol
 integrated, so it is stable at any stiffness and the motion is the same at 50 Hz and 240 Hz (self test: 0 m apart after
 1 s). The cost is a trailing distance of 2 v / ω for a moving target: 1.2 m at 6 m/s in Taw, which reads as speed
 rather than lag; a velocity look-ahead could remove it if playtests want a tighter camera.
+
+### F-032 · 2026-12-11 · SDL copies the window title on every change
+**Finding:** `SDL_SetWindowTitle()` frees the old title and `SDL_strdup()`s the new one (and the video backend sends it
+to the compositor), unless the text is unchanged, which it checks first. A live timer in the title bar is therefore
+one small `malloc` (outside our allocation tracker, which counts `operator new`) up to 10 times a second while a run
+is on. **Handling:** `Window::set_title()` no longer builds a `std::string` (a stack buffer instead), and `TawGame`
+formats the title into a fixed buffer each tick and calls `set_title()` only when the text changed. SDL's copy is
+accepted until the on-screen HUD (PLAN "Later") replaces the title bar display; it never happens while the run is
+Ready or Finished, so the steady-state allocation checks in `tools/verify.sh` see none.

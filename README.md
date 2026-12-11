@@ -14,11 +14,12 @@ The marble and the levels are generated procedurally: no textures and no hand-ma
 
 > *A taw is the shooter marble, the one you play with. Glass marbles are made in a kiln.*
 
-**Status:** early development. The game loads level 1 from a hand-editable TOML file (wooden platforms, a ramp and
-a walnut block, merged into one draw) and drops a seeded glass marble on it: a Jolt rigid body that rolls, climbs and
-descends the ramp, and falls off open edges into a respawn. The arrow keys roll it in screen directions, seen by a
-smoothed follow camera with a fixed heading per level. Rendering: physically based (GGX) sun lighting, soft sun shadows (shadow map
-with PCF), image-based lighting from a procedural environment generated on the GPU at startup (HDR, AgX
+**Status:** early development. Level 1 is a short course from a hand-editable TOML file (wooden platforms, ramps,
+narrow bridges and walnut blocks, merged into one draw) with a seeded glass marble on it: a Jolt rigid body that rolls,
+climbs and descends ramps, and falls off open edges into a respawn. The arrow keys roll it in screen directions, seen
+by a smoothed follow camera with a fixed heading per level. Reaching the goal pad ends the run; the time (from the
+first push) and the falls show in the title bar. Rendering: physically based (GGX) sun lighting, soft sun shadows
+(shadow map with PCF), image-based lighting from a procedural environment generated on the GPU at startup (HDR, AgX
 tonemapping), procedural wood, and a glass marble that refracts the scene behind it and casts a focused glass shadow.
 `--test-scene` shows the lighting test scene. See [PLAN.md](PLAN.md) for the roadmap.
 
@@ -39,7 +40,7 @@ tonemapping), procedural wood, and a glass marble that refracts the scene behind
 | Key | Action |
 |---|---|
 | Arrow keys | Roll the marble in screen directions (push back to brake harder); let go to brake on flat ground |
-| `R` | Reset to start (falling off the level also respawns) |
+| `R` | Restart the run: back to the start, time and falls to 0 (falling off respawns, the clock keeps running) |
 | `N` | Next marble (steps the marble's seed) |
 | `F` | Toggle the fly camera (debug): `W`/`S` forward/back, `A`/`D` strafe, `Q`/`E` down/up, arrow keys turn, `Shift` faster |
 | `Esc` | Quit |

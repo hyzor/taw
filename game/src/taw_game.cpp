@@ -7,6 +7,7 @@
 
 #include <kiln/core/assert.hpp>
 #include <kiln/core/log.hpp>
+#include <kiln/platform/window.hpp>
 #include <kiln/procgen/icosphere.hpp>
 #include <kiln/procgen/rounded_prism.hpp>
 #include <kiln/render/scene_draws.hpp>
@@ -101,8 +102,8 @@ kiln::FollowCamera follow_camera(float yaw, float floor)
 
 } // namespace
 
-TawGame::TawGame(kiln::Renderer& renderer, GameOptions options)
-    : renderer_{renderer}, options_{std::move(options)}, marble_seed_{options_.marble_seed & kMaxMarbleSeed}
+TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions options)
+    : renderer_{renderer}, window_{window}, options_{std::move(options)}, marble_seed_{options_.marble_seed & kMaxMarbleSeed}
 {
     actions_.bind(Action::RollForward, kiln::Key::Up);
     actions_.bind(Action::RollBack, kiln::Key::Down);
@@ -173,6 +174,7 @@ std::expected<void, std::string> TawGame::load()
     scene_.teleport(marble_, kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
     follow_camera_.place(spawn_position_);
     kiln::log::info("Marble: {:.0f} kg of glass, radius {} m", marble_mass_, kMarbleRadius);
+    update_title();
     return {};
 }
 
@@ -204,6 +206,8 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
         return std::unexpected("level collision: " + body.error());
     }
     spawn_position_ = level->start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
+    level_name_ = level->name.empty() ? path.stem().string() : level->name;
+    goal_ = level->goal;
     kill_height_ = geometry.kill_height;
     // The marble's centre on the level's lowest surface would be about here (the bounds include the pieces' depth).
     follow_camera_ = follow_camera(level->camera_yaw, geometry.bounds.min.y + kMarbleRadius);
@@ -255,6 +259,7 @@ std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upl
         return body;
     }
     spawn_position_ = {0.0f, kFloorTop + kMarbleRadius, 0.0f};
+    level_name_ = "lighting test scene"; // no goal: a run never finishes
     kill_height_ = kFloorTop - kKillDepth;
     follow_camera_ = follow_camera(0.0f, spawn_position_.y);
     shadow_bounds_ = kTestShadowBounds;
@@ -382,7 +387,8 @@ void TawGame::tick(const kiln::TickContext& ctx)
     }
     if (actions_.pressed(ctx.keyboard, Action::Reset)) {
         respawn();
-        kiln::log::info("Marble reset to spawn");
+        run_.restart();
+        kiln::log::info("Run restarted");
     }
 
     // The arrow keys roll the marble in screen directions (G-014). Not while flying: then the arrows turn the camera.
@@ -392,6 +398,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
                               actions_.axis(ctx.keyboard, Action::RollBack, Action::RollForward)};
         if (input != glm::vec2{0.0f}) {
             pushing = true;
+            run_.pushed();
             const glm::vec2 direction = camera_relative(input, follow_camera_.settings().yaw);
             const bool grounded = ground_normal(physics(), marble_body_).has_value();
             const Push p = push(direction, marble_mass_, physics().linear_velocity(marble_body_), grounded);
@@ -416,14 +423,32 @@ void TawGame::tick(const kiln::TickContext& ctx)
         step_count_ = 0;
     }
     sync_marble();
+    run_.tick(ctx.dt);
 
     const glm::vec3 position = scene_.transform(marble_).position;
     if (position.y < kill_height_) {
         kiln::log::info("Marble fell off at ({:.2f}, {:.2f}, {:.2f}): respawn", position.x, position.y, position.z);
+        run_.fell();
         respawn();
     } else {
         follow_camera_.update(position, static_cast<float>(ctx.dt));
+        if (goal_ && reached_goal(*goal_, position, kMarbleRadius) && run_.finish()) {
+            kiln::log::info("Level complete: '{}' in {:.2f} s, {} fall(s)", level_name_, run_.seconds(), run_.falls());
+        }
     }
+    update_title();
+}
+
+void TawGame::update_title()
+{
+    std::array<char, std::tuple_size_v<decltype(title_)>> text{};
+    const std::string_view title = format_run_title(text, level_name_, run_);
+    if (title == std::string_view{title_.data(), title_length_}) {
+        return;
+    }
+    std::ranges::copy(title, title_.begin());
+    title_length_ = title.size();
+    window_.set_title(title);
 }
 
 bool TawGame::render(const kiln::FrameContext& ctx)

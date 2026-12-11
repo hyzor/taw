@@ -844,7 +844,7 @@ Split into two sub-steps, **one PR each** (like Steps 7 and 8).
   (from 4 m/s to 0.5 m/s in 0.56 s instead of 0.81 s), camera stiffness 10/s horizontally and 4/s vertically (trailing
   1.2 m at 6 m/s). The user's playtest: feels good, no changes.
 
-#### 9.2 Goal, timer, falls and a real course · ⏳ planned
+#### 9.2 Goal, timer, falls and a real course · 🚧 in progress
 - **Files:** `game/src/run.{hpp,cpp}` (new: run states, timer, falls), `game/src/taw_game.{hpp,cpp}` (goal check,
   title bar), `game/src/main.cpp` (pass the window), `game/levels/level1.toml` (redesigned course),
   `game/src/self_test.cpp` (run state transitions; goal detection; level 1 still loads and its start settles).

@@ -2,6 +2,8 @@
 
 // Taw's game state and per-tick logic. Driven by kiln::run_game_loop().
 
+#include "run.hpp"
+
 #include <kiln/core/action_map.hpp>
 #include <kiln/core/game_loop.hpp>
 #include <kiln/physics/physics.hpp>
@@ -13,7 +15,9 @@
 
 #include <glm/vec3.hpp>
 
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -22,7 +26,8 @@
 
 namespace kiln {
 class UploadBatch;
-}
+class Window;
+} // namespace kiln
 
 namespace taw {
 
@@ -54,7 +59,8 @@ struct GameOptions {
 
 class TawGame {
 public:
-    TawGame(kiln::Renderer& renderer, GameOptions options);
+    // `window` shows the run's time and falls in its title bar.
+    TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions options);
 
     // Loads the level (or builds the test scene), generates and uploads the meshes. Call once before the loop starts.
     [[nodiscard]] std::expected<void, std::string> load();
@@ -78,8 +84,11 @@ private:
     void respawn();
     // Copies the marble body's pose into its scene transform (after a step).
     void sync_marble();
+    // Shows the run in the title bar if its text changed.
+    void update_title();
 
     kiln::Renderer& renderer_;
+    kiln::Window& window_;
     kiln::ActionMap<Action> actions_;
     kiln::Scene scene_;
     kiln::Entity marble_;
@@ -90,6 +99,12 @@ private:
     glm::vec3 spawn_position_{0.0f};
     kiln::ShadowBounds shadow_bounds_{};
     float kill_height_ = 0.0f; // below it the marble has fallen off: respawn
+    std::string level_name_;
+    std::optional<glm::vec3> goal_; // the goal pad's centre; none in the test scene
+    Run run_;
+    // The title bar's text, kept to skip unchanged updates (SDL copies the title on every change, HANDBOOK F-032).
+    std::array<char, 128> title_{};
+    std::size_t title_length_ = 0;
     std::optional<kiln::physics::World> physics_; // created at load
     kiln::physics::BodyId marble_body_;
     float marble_mass_ = 0.0f;

@@ -3,6 +3,7 @@
 #include "level.hpp"
 #include "marble.hpp"
 #include "marble_look.hpp"
+#include "run.hpp"
 
 #include <kiln/core/log.hpp>
 #include <kiln/physics/physics.hpp>
@@ -649,6 +650,10 @@ void test_level_physics(Checker& c)
         const float y = s->world.position(s->marble).y;
         c.check(std::abs(y - (level->start.y + kMarbleRadius)) < 0.001f,
                 std::format("dropped at the start, the marble rests on the platform (centre {:.4f} m)", y));
+        // The goal pad has no collision (6 mm of walnut): the platform under it carries the marble.
+        const auto goal_ray = s->world.cast_ray(level->goal + glm::vec3{0.0f, 5.0f, 0.0f}, {0.0f, -10.0f, 0.0f});
+        c.check(goal_ray && std::abs(goal_ray->point.y - level->goal.y) < 1e-4f,
+                "the goal lies on a surface (a ray down at it hits the platform)");
     }
     {
         // The push fades to nothing at its top speed, but pushing against the motion (braking) gets all of it, and on
@@ -913,11 +918,68 @@ void test_level_physics(Checker& c)
     }
 }
 
+// The run: the clock starts on the first push and stops at the goal, falls count until then, R restarts; the goal
+// check; the title bar text.
+void test_run(Checker& c)
+{
+    kiln::log::info("Taw self test: run, goal, title");
+    constexpr double kDt = 1.0 / 240.0;
+    Run run;
+    run.tick(kDt);
+    c.check(run.state() == RunState::Ready && run.seconds() == 0.0 && !run.finish(),
+            "before the first push the clock stands still and the goal doesn't count");
+    run.pushed();
+    for (int i = 0; i < 240; ++i) {
+        run.tick(kDt);
+    }
+    run.fell();
+    run.fell();
+    c.check(run.state() == RunState::Running && std::abs(run.seconds() - 1.0) < 1e-9 && run.falls() == 2,
+            "the first push starts the clock; falls are counted");
+    const bool first = run.finish();
+    const bool second = run.finish();
+    run.tick(kDt);
+    run.fell();
+    c.check(first && !second && run.state() == RunState::Finished && std::abs(run.seconds() - 1.0) < 1e-9 &&
+                run.falls() == 2,
+            "reaching the goal stops the clock once; falls after it don't count");
+    std::array<char, 128> buffer{};
+    const std::string finished{format_run_title(buffer, "First steps", run)};
+    run.restart();
+    const std::string ready{format_run_title(buffer, "First steps", run)};
+    c.check(run.state() == RunState::Ready && run.seconds() == 0.0 && run.falls() == 0, "restart resets everything");
+
+    run.pushed();
+    for (int i = 0; i < 2999; ++i) { // 12.496 s: shown rounded down
+        run.tick(kDt);
+    }
+    run.fell();
+    const std::string running{format_run_title(buffer, "First steps", run)};
+    c.check(ready == "Taw · First steps · arrow keys to start" && running == "Taw · First steps · 12.4 s · 1 fall" &&
+                finished == "Taw · First steps · finished in 1.00 s · 2 falls · R to restart",
+            std::format("the title shows the run ('{}', '{}', '{}')", ready, running, finished));
+    std::array<char, 10> small{};
+    std::array<char, 5> tiny{}; // "Taw " and the first of the two bytes of '·'
+    c.check(format_run_title(small, "First steps", run) == "Taw · Fir" && format_run_title(tiny, "x", run) == "Taw ",
+            "a title too long for its buffer is cut short, never in the middle of a UTF-8 character");
+
+    const glm::vec3 goal{4.0f, 0.0f, -32.0f};
+    const glm::vec3 resting = goal + glm::vec3{0.0f, kMarbleRadius, 0.0f};
+    c.check(reached_goal(goal, resting, kMarbleRadius) &&
+                reached_goal(goal, resting + glm::vec3{kGoalHalfSize, 0.05f, -kGoalHalfSize}, kMarbleRadius),
+            "a marble on the pad, or hopping over its corner, has reached the goal");
+    c.check(!reached_goal(goal, resting + glm::vec3{kGoalHalfSize + 0.01f, 0.0f, 0.0f}, kMarbleRadius) &&
+                !reached_goal(goal, resting + glm::vec3{0.0f, 0.5f, 0.0f}, kMarbleRadius) &&
+                !reached_goal(goal, resting - glm::vec3{0.0f, 0.5f, 0.0f}, kMarbleRadius),
+            "beside the pad, high above it or below it, it hasn't");
+}
+
 } // namespace
 
 bool run_game_self_test(const kiln::GpuContext& gpu)
 {
     Checker checker;
+    test_run(checker);
     test_level_parsing(checker);
     test_level_building(checker);
     test_level_physics(checker);

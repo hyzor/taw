@@ -4,6 +4,8 @@
 
 #include <SDL3/SDL_video.h>
 
+#include <algorithm>
+#include <array>
 #include <format>
 #include <utility>
 
@@ -73,10 +75,12 @@ bool Window::consume_resized() noexcept
     return std::exchange(resized_, false);
 }
 
-void Window::set_title(std::string_view title)
+void Window::set_title(std::string_view title) noexcept
 {
-    const std::string text{title};
-    SDL_SetWindowTitle(window_, text.c_str());
+    // SDL wants a null-terminated string; a stack buffer avoids a std::string allocation.
+    std::array<char, kMaxTitleLength + 1> text{};
+    std::ranges::copy(title.substr(0, kMaxTitleLength), text.begin());
+    SDL_SetWindowTitle(window_, text.data());
 }
 
 float Window::display_refresh_rate() const noexcept

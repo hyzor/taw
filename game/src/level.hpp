@@ -109,6 +109,14 @@ inline constexpr float kKillDepth = 5.0f;
 // Generates the level's mesh and collision shapes. The level must come from parse_level() (validated values).
 [[nodiscard]] LevelGeometry build_level(const Level& level);
 
+// The goal pad: a square of this half size around Level::goal. A marble counts as arrived when its centre is above
+// the pad, within kGoalHeightSlack of resting on it (a small hop over it still counts, passing high above doesn't).
+inline constexpr float kGoalHalfSize = 0.75f;
+inline constexpr float kGoalHeightSlack = 0.1f;
+
+// Whether a marble of `radius` with its centre at `centre` has reached the goal at `goal` (the pad's centre).
+[[nodiscard]] bool reached_goal(const glm::vec3& goal, const glm::vec3& centre, float radius) noexcept;
+
 // Varnished wood (the marble's glass gives the bounce; Jolt combines restitutions by their maximum).
 inline constexpr kiln::physics::BodyMaterial kWoodMaterial{.friction = 0.5f, .restitution = 0.3f};
 

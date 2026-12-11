@@ -46,7 +46,7 @@ constexpr float kMaxPlankLength = 3.0f;   // longer platforms are laid from seve
 constexpr int kStaggerThirds = 3;         // rows shift their joints by 0, 2 or 1 thirds of a plank (repeating)
 constexpr std::array<int, kStaggerThirds> kRowShiftThirds{0, 2, 1};
 // The goal pad: a thin, dark walnut square on the surface (no collision: the marble rolls over its 6 mm).
-constexpr glm::vec3 kGoalPadHalfExtents{0.75f, 0.003f, 0.75f};
+constexpr glm::vec3 kGoalPadHalfExtents{kGoalHalfSize, 0.003f, kGoalHalfSize};
 constexpr float kGoalPadBevel = 0.0025f;
 
 // ---- Parsing ------------------------------------------------------------------------------------------------------
@@ -635,6 +635,13 @@ std::expected<kiln::physics::BodyId, std::string> add_level_body(kiln::physics::
         shapes.push_back(body_shape);
     }
     return world.add_static_body(shapes, kWoodMaterial);
+}
+
+bool reached_goal(const glm::vec3& goal, const glm::vec3& centre, float radius) noexcept
+{
+    const glm::vec3 offset = centre - goal;
+    return std::abs(offset.x) <= kGoalHalfSize && std::abs(offset.z) <= kGoalHalfSize &&
+           offset.y >= radius - kGoalHeightSlack && offset.y <= radius + kGoalHeightSlack;
 }
 
 } // namespace taw
