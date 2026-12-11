@@ -872,3 +872,17 @@ than ~15 minutes.
 - **March aliasing:** with 24 steps a step (up to 0.083 object units) was longer than a vane is thick (0.05-0.14 at
   first), so per-pixel jitter turned the vanes into visible speckle. 48 steps (≤ 0.042) and soft vane edges fixed it.
 
+### F-025 · 2026-12-11 · Glass rim and blurry vanes: environment fallbacks and soft edges (refines G-007)
+- **Finding:** the marble showed a thick grey outline, and its swirl looked blurry where a vane faced the camera.
+- **Causes:** (1) The rim is mostly reflection (Fresnel → 1 at grazing angles), and reflections read only the
+  environment cube, whose lower half is a dull procedural ground, not the wood floor. (2) Refracted rays near the rim
+  failed G-007's occlusion test (a scene surface nearer than the marble's front), which also rejected valid floor
+  hits close to the marble, and fell back to the same environment. (3) Vane boundaries faded over 0.1-0.3 of the
+  radius (reach and pole fades, soft side profile): seen face-on, a vane's outline is exactly those fades.
+- **Fix:** one `trace_scene(origin, direction, start)` for both reflection and refraction: project the ray point,
+  correct its length three times against the scene depth there, and use the copy only if the ray then lies at that
+  depth (within 10%); otherwise (off screen, sky, hidden behind nearer geometry) the environment. Reflections start
+  one radius along the ray, so rays turning towards the camera (the lower rim mirroring the floor in front) converge.
+  Vane edges: reach fade 0.03, pole fade 0.72-0.8 of the height, side profile over half the thickness; 48 steps keep
+  edge-on vanes clean. Self tests unchanged and passing (IOR 1 still exactly invisible); checked visually by the user.
+

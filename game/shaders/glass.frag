@@ -42,28 +42,40 @@ float view_axis_distance(vec3 p)
     return dot(p - pc.frame.camera_position.xyz, forward);
 }
 
-// What the ray from `origin` (inside the view, on the marble's far side) along `direction` sees: find where it meets
-// the scene's depth by projecting it and correcting its length twice against the depth there, then read the scene
-// copy. The environment stands in where the copy can't show the answer: off screen, the sky, or a surface nearer than
-// the marble's front (`front_distance`), which hides what the ray would really hit.
-vec3 scene_behind(vec3 origin, vec3 direction, float front_distance)
+bool on_screen(vec4 screen)
+{
+    return screen.w > 0.0 && all(greaterThanEqual(screen.xy, vec2(0.0))) && all(lessThanEqual(screen.xy, vec2(1.0)));
+}
+
+// What the ray from `origin` along `direction` sees, read from the scene copy where it can tell. The ray point starts
+// `start` along the ray; its projection's scene depth corrects the ray length, three times. The copy is used only if
+// the ray then really lies at the scene's depth there (within 10%); otherwise, off screen, at the sky, or where the
+// answer is hidden behind nearer geometry, the environment stands in. Reflections use it too, so the rim mirrors the
+// floor rather than the environment's ground.
+vec3 trace_scene(vec3 origin, vec3 direction, float start)
 {
     const vec3 forward = -vec3(pc.frame.view[0][2], pc.frame.view[1][2], pc.frame.view[2][2]);
     const float along = dot(direction, forward);
     const float origin_distance = view_axis_distance(origin);
-    vec4 screen = project_to_screen(origin);
-    for (int i = 0; i < 2; ++i) {
+    float ray_length = start;
+    vec4 screen = project_to_screen(origin + direction * ray_length);
+    for (int i = 0; i < 3 && on_screen(screen); ++i) {
         const float scene_distance = view_depth(scene_depth_at(screen.xy));
-        // Sky or a ray turning towards the camera: aim far along the ray, the next lookup decides.
-        const float ray_length =
-            scene_distance < 1e29 && along > 1e-3 ? max((scene_distance - origin_distance) / along, 0.0) : 100.0;
+        // The sky, or a depth this ray can't reach: aim far along it; the next lookup decides.
+        float next = 100.0;
+        if (scene_distance < 1e29 && abs(along) > 1e-3) {
+            const float to_depth = (scene_distance - origin_distance) / along;
+            next = to_depth > 0.0 ? to_depth : next;
+        }
+        ray_length = next;
         screen = project_to_screen(origin + direction * ray_length);
     }
-    if (screen.w <= 0.0 || any(lessThan(screen.xy, vec2(0.0))) || any(greaterThan(screen.xy, vec2(1.0)))) {
+    if (!on_screen(screen)) {
         return environment(direction);
     }
-    const float hit_distance = view_depth(scene_depth_at(screen.xy));
-    if (hit_distance >= 1e29 || hit_distance < front_distance) {
+    const float scene_distance = view_depth(scene_depth_at(screen.xy));
+    const float ray_distance = origin_distance + along * ray_length;
+    if (scene_distance >= 1e29 || abs(scene_distance - ray_distance) > 0.1 * ray_distance) {
         return environment(direction);
     }
     return textureLod(scene_color, screen.xy, 0.0).rgb;
@@ -117,8 +129,9 @@ void main()
     const float n_dot_v = clamp(dot(n, -view_dir), 0.0, 1.0);
     const float fresnel = fresnel_dielectric(n_dot_v, ior);
 
-    // Reflection: the environment, mirror sharp, and the sun's highlight (GGX at the sun disk's width).
-    vec3 reflected = environment(reflect(view_dir, n)) * fresnel;
+    // Reflection: mirror sharp (the scene where the copy shows it, else the environment), and the sun's highlight
+    // (GGX at the sun disk's width).
+    vec3 reflected = trace_scene(hit, reflect(view_dir, n), radius) * fresnel;
     const vec3 l = pc.frame.sun_direction.xyz;
     const float n_dot_l = dot(n, l);
     if (n_dot_l > 0.0) {
@@ -150,9 +163,9 @@ void main()
             const float phi = atan(q.z, q.x);
             const float fade = 1.0 - smoothstep(0.75, 0.92, length(q)); // vanes and core stay inside the glass
             const float width = look.thickness * (1.0 - 0.5 * r / look.reach);
-            // Narrow twisted vanes: they end at `reach` from the axis and fade towards the poles.
-            const float extent = (1.0 - smoothstep(look.reach - 0.1, look.reach, r)) *
-                                 (1.0 - smoothstep(0.55, 0.85, abs(q.y))) * fade;
+            // Narrow twisted vanes with crisp edges: they end at `reach` from the axis and short of the poles.
+            const float extent = (1.0 - smoothstep(look.reach - 0.03, look.reach, r)) *
+                                 (1.0 - smoothstep(0.72, 0.8, abs(q.y))) * fade;
             // Ribbon light: the colored glass lit by the environment around it and by the sun (wrapped, through the
             // ball), from the direction of this point.
             const vec3 outward = normalize(mat3(pc.model) * q + 1e-6);
@@ -161,7 +174,7 @@ void main()
             for (uint ribbon = 0u; ribbon < look.ribbons; ++ribbon) {
                 const float sheet = look.angle + float(ribbon) * kPi / float(look.ribbons) + look.twist * q.y;
                 const float distance_to_sheet = r * abs(sin(phi - sheet));
-                const float vane = (1.0 - smoothstep(0.0, width, distance_to_sheet)) * extent; // soft edges
+                const float vane = (1.0 - smoothstep(0.5 * width, width, distance_to_sheet)) * extent;
                 const float alpha = 1.0 - exp(-vane * kRibbonDensity * step_length * strength);
                 gathered += transmittance * alpha * ribbon_color(look, ribbon) * light;
                 transmittance *= 1.0 - alpha;
@@ -177,7 +190,7 @@ void main()
     const vec3 exit_point = hit + inside_dir * chord;
     const vec3 exit_normal = normalize(centre - exit_point);
     const vec3 out_dir = refract(inside_dir, exit_normal, ior);
-    const vec3 behind = dot(out_dir, out_dir) > 0.0 ? scene_behind(exit_point, out_dir, view_axis_distance(hit))
+    const vec3 behind = dot(out_dir, out_dir) > 0.0 ? trace_scene(exit_point, out_dir, 0.0)
                                                      : environment(reflect(inside_dir, exit_normal));
     // The far side's Fresnel equals the near side's on a sphere, so the background is weighted by (1 - F)².
     const vec3 refracted = (1.0 - fresnel) * (gathered + transmittance * (1.0 - fresnel) * behind);

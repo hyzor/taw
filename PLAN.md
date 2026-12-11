@@ -523,10 +523,12 @@ other pass (a material-index check, ~100 draws).
 with the ball, changing the seed changes the marble; the self tests above pass; GPU cost of the copy and the glass
 draw logged (`transparent` pass); validation clean (incl. sync validation for the copy), zero steady-state heap
 allocations; resize and minimize/restore exercised (the copy target is recreated).
-- **Result so far** (HANDBOOK A-043, G-007, F-024): the frame order, capture and transparent pass as planned;
+- **Result** (HANDBOOK A-043, G-007, F-024, F-025): the frame order, capture and transparent pass as planned;
   `record_scene_color_capture()` and `test_support.hpp` shared by renderer and tests. `glass.frag` uses exact
-  dielectric Fresnel (Schlick left a rim at IOR 1) and 48 march steps with soft vanes (24 speckled). Vanes are narrow
-  (seeded reach 0.35-0.65 of the radius, faded towards the poles): full planes read as painted plastic. Self tests
+  dielectric Fresnel (Schlick left a rim at IOR 1) and 48 march steps (24 speckled). Vanes are narrow (seeded reach
+  0.35-0.65 of the radius, ending short of the poles) with crisp edges: full planes read as painted plastic, soft
+  edges as a blur face-on. Reflections and refractions both trace the scene copy (accepted where the ray's depth
+  matches the scene's), so the rim mirrors the wood instead of a grey environment ring (F-025). Self tests
   pass (Kiln: copy reproduces the opaque image, depth readable, transparent depth state; Taw: GPU decodes the CPU's
   MarbleLook, IOR 1 invisible with zero error, IOR 1.5 centre matches the point behind, F0 = 0.040, image flipped).
   `transparent` pass 0.225 ms (copy 0.135, glass ~0.09; Debug, 720p, clock not pinned). Validation clean, zero
