@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/taw-logo.jpg" alt="Taw — Marble Platformer" width="512">
+</p>
+
 # Taw
 
 [![CI](https://github.com/hyzor/taw/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hyzor/taw/actions/workflows/ci.yml)
