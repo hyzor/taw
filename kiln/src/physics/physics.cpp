@@ -32,6 +32,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdio>
@@ -39,6 +40,7 @@
 #include <cstring>
 #include <expected>
 #include <format>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -64,7 +66,9 @@ namespace {
 // hook isn't given the size).
 constexpr std::size_t kHeaderBytes = alignof(std::max_align_t); // keeps the payload aligned like operator new's
 constexpr std::size_t kSmallestCachedBlock = 16;
-constexpr std::size_t kClassCount = 7; // 16, 32, ..., 1024 bytes
+// 16 B to 16 KiB: the broadphase's per-step array is 4 bytes per moving body, so steps stay allocation-free up to
+// 4096 moving bodies.
+constexpr std::size_t kClassCount = 11;
 constexpr std::size_t kLargestCachedBlock = kSmallestCachedBlock << (kClassCount - 1);
 constexpr std::size_t kCachedBlocksPerClass = 32;
 constexpr std::size_t kUncached = kClassCount; // header value of a block too large to cache
@@ -160,12 +164,15 @@ void* jolt_reallocate(void* block, std::size_t old_size, std::size_t new_size)
 
 // AlignedFree() isn't given the alignment, but the aligned operator delete must get the one operator new was given.
 // So the block starts with `alignment` bytes of header (keeping the payload aligned) whose last word stores it.
+// Offset of that word before the payload, in bytes (the pointers here are std::byte*).
+constexpr std::ptrdiff_t kAlignmentWordOffset = sizeof(std::size_t);
+
 void* jolt_aligned_allocate(std::size_t size, std::size_t alignment)
 {
     const std::size_t align = std::max(alignment, alignof(std::max_align_t));
     auto* base = static_cast<std::byte*>(::operator new(size + align, std::align_val_t{align}));
     std::byte* payload = base + align;
-    std::memcpy(payload - sizeof(std::size_t), &align, sizeof(std::size_t));
+    std::memcpy(payload - kAlignmentWordOffset, &align, sizeof(align));
     return payload;
 }
 
@@ -176,7 +183,7 @@ void jolt_aligned_free(void* block)
     }
     auto* payload = static_cast<std::byte*>(block);
     std::size_t align = 0;
-    std::memcpy(&align, payload - sizeof(std::size_t), sizeof(std::size_t));
+    std::memcpy(&align, payload - kAlignmentWordOffset, sizeof(align));
     ::operator delete(payload - align, std::align_val_t{align});
 }
 
@@ -315,8 +322,20 @@ std::expected<JPH::RefConst<JPH::Shape>, std::string> create_shape(const StaticS
         for (const glm::vec3& p : shape.points) {
             points.push_back(to_jolt(p));
         }
-        return create_shape(
-            JPH::ConvexHullShapeSettings{points.data(), static_cast<int>(points.size()), shape.convex_radius});
+        JPH::ConvexHullShapeSettings hull{points.data(), static_cast<int>(points.size()), shape.convex_radius};
+        // Jolt lowers the radius where shrinking the hull moves a corner further than this (acute edges, such as a
+        // steep ramp's top). That shrinking is exact where three faces meet, as in procgen's prisms, and it is what
+        // rounded_prism() renders, so keep the requested radius.
+        hull.mMaxErrorConvexRadius = std::numeric_limits<float>::max();
+        auto created = create_shape(hull);
+        if (created) {
+            const float radius = static_cast<const JPH::ConvexHullShape&>(**created).GetConvexRadius();
+            if (std::abs(radius - shape.convex_radius) > 1e-6f) {
+                return std::unexpected(std::format("convex hull's radius became {} m instead of {} m", radius,
+                                                   shape.convex_radius));
+            }
+        }
+        return created;
     }
     }
     return std::unexpected("unknown shape kind");
@@ -360,12 +379,12 @@ Runtime::~Runtime()
 // Declaration order is destruction order reversed: the system references the layer objects, the allocator and
 // the job system, so they are declared first.
 struct World::Impl {
-    explicit Impl(const WorldConfig& config) : temp_allocator{config.temp_allocator_bytes}, jobs{kMaxJobs} {}
+    explicit Impl(const WorldConfig& config) : temp_allocator{static_cast<JPH::uint>(config.temp_allocator_bytes)}, jobs{kMaxJobs} {}
 
     BroadPhaseLayers broad_phase_layers;
     ObjectVsBroadPhase object_vs_broad_phase;
     ObjectPairs object_pairs;
-    JPH::TempAllocatorImpl temp_allocator;
+    JPH::TempAllocatorImplWithMallocFallback temp_allocator;
     JPH::JobSystemSingleThreaded jobs;
     JPH::PhysicsSystem system;
     bool reported_step_error = false;
@@ -382,6 +401,9 @@ std::expected<World, std::string> World::create(const WorldConfig& config)
     if (config.max_bodies == 0 || config.max_body_pairs == 0 || config.max_contact_constraints == 0 ||
         config.temp_allocator_bytes == 0) {
         return std::unexpected("physics world: limits must be positive");
+    }
+    if (config.temp_allocator_bytes > std::numeric_limits<JPH::uint>::max()) {
+        return std::unexpected("physics world: temp_allocator_bytes must fit 32 bits");
     }
     auto impl = std::make_unique<Impl>(config);
     impl->system.Init(config.max_bodies, 0, config.max_body_pairs, config.max_contact_constraints,

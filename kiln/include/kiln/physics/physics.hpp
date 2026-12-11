@@ -8,8 +8,9 @@
 // procgen::rounded_prism() (HANDBOOK A-041): the shape's sharp extents are given, and its edges and corners are rounded
 // by `convex_radius` inside them, so collision and rendered geometry agree exactly.
 //
-// Single-threaded: a World is stepped and queried from one thread. Stepping makes no heap allocations; its scratch
-// memory and limits are allocated up front (WorldConfig).
+// Single-threaded: a World is stepped and queried from one thread. Stepping makes no heap allocations (for up to 4096
+// moving bodies, and while its scratch memory suffices); its scratch memory and limits are allocated up front
+// (WorldConfig).
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
@@ -42,7 +43,9 @@ struct WorldConfig {
     std::uint32_t max_bodies = 1024;
     std::uint32_t max_body_pairs = 1024;          // broadphase pairs considered per step
     std::uint32_t max_contact_constraints = 1024; // contacts solved per step
-    std::size_t temp_allocator_bytes = std::size_t{1} << 20; // per-step scratch memory, allocated once
+    // Per-step scratch memory, allocated once. If a step needs more, the rest comes from the heap: it still works, but
+    // the allocation tracker reports allocations per frame, the sign to raise this.
+    std::size_t temp_allocator_bytes = std::size_t{1} << 20;
 };
 
 // A body in a World. Stays valid until the World is destroyed.
@@ -121,8 +124,9 @@ public:
                                                                      const BodyMaterial& material);
     [[nodiscard]] std::expected<BodyId, std::string> add_dynamic_sphere(const SphereBodyDesc& desc);
 
-    // Advances the simulation by `dt` seconds in one collision step. No heap allocations. False if Jolt ran out of
-    // a WorldConfig limit (logged); the step still happened, possibly with contacts missing.
+    // Advances the simulation by `dt` seconds in one collision step. No heap allocations up to 4096 moving bodies
+    // (HANDBOOK F-028) while the scratch memory suffices. False if the step exceeded max_body_pairs or
+    // max_contact_constraints (logged once); the step still happened, possibly with contacts missing.
     bool step(float dt) noexcept;
 
     [[nodiscard]] glm::vec3 position(BodyId body) const noexcept;

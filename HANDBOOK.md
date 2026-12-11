@@ -1060,7 +1060,8 @@ with the lit face 0.8 R behind the centre (cutting the ball) runs the shader's i
 `kiln/src/physics/*.cpp` (pimpl), so the public API is GLM types and a `BodyId` handle. `physics::Runtime` (one
 RAII object, declared first in `main.cpp`) installs Jolt's allocation, trace and assert hooks and owns its factory and
 registered types. `physics::World` owns a `PhysicsSystem` with two object layers (static, moving; static never collides
-with static) and one broadphase layer each, a preallocated 1 MiB `TempAllocatorImpl`, fixed body/pair/contact limits
+with static) and one broadphase layer each, a preallocated 1 MiB `TempAllocatorImplWithMallocFallback` (a step that
+needs more takes it from the heap, which the allocation tracker reports, instead of aborting), fixed body/pair/contact limits
 from `WorldConfig`, and a `JobSystemSingleThreaded`. `add_static_body()` makes one immovable body from boxes, spheres
 and rounded convex hulls (a `StaticCompoundShape` when there are two or more), so a level's pieces are one body and
 the marble's enhanced internal edge removal smooths the seams between them. `add_dynamic_sphere()` creates a sphere with
@@ -1087,6 +1088,11 @@ the simulation use the rounded shape.
 **Consequence:** `add_static_body()` rejects convex radii above `physics::kMaxConvexRadius` (static-asserted equal to
 Jolt's constant) so render and collision can't silently disagree; our bevels are 1.5 cm (planks) and 3 cm (blocks).
 `World::collide_sphere()` exposes contact queries for tests and gameplay that need the rounded surface.
+**Also:** `ConvexHullShapeSettings` treats the radius as a maximum and lowers it where shrinking the hull moves a corner
+more than `mMaxErrorConvexRadius` (0.05 m), e.g. a 45° ramp's acute top edge (to ~0.028 m, found by review). Where three
+faces meet, as at every corner of procgen's prisms, the shrunk hull is exact and is what `rounded_prism()` renders, so
+Kiln lifts that limit and checks the created hull's radius equals the requested one (an error otherwise). A
+1 m-rise-over-1 m ramp is in the self tests.
 
 ### F-028 · 2026-12-11 · Jolt's broadphase allocates on every step while a body moves; Jolt's small blocks are recycled
 **Finding:** With the allocation tracker, Release stepping made exactly one heap allocation per step. gdb (breaking on
@@ -1095,7 +1101,19 @@ whenever a moving body's bounds grow past its node's, the tree is marked dirty a
 and frees a small array. A rolling marble does this every tick, which would break the zero steady-state allocations
 rule (AGENTS.md) in the game.
 **Fix:** Jolt's `Allocate`/`Free` hooks keep a bounded cache of freed small blocks: power-of-two size classes from
-16 B to 1 KiB, up to 32 blocks each, behind a mutex (uncontended; ready for a thread pool). A 16-byte header holds the
+16 B to 16 KiB (the array is 4 bytes per moving body, so up to 4096 moving bodies), up to 32 blocks each, behind a
+mutex (uncontended; ready for a thread pool). A 16-byte header holds the
 block's class, since `Free` isn't given the size. Larger blocks and blocks beyond a full class go back to the heap;
-`Runtime`'s destructor drains the cache. 1000 steps now make 0 allocations. Blocks still come from `operator new`, so
+`Runtime`'s destructor drains the cache. 1000 steps now make 0 allocations, and so do steps with 300 moving spheres
+(past the first version's 1 KiB limit, found by review). Blocks still come from `operator new`, so
 the tracker counts them when first allocated and ASan/LSan cover them.
+
+### F-029 · 2026-12-11 · Jolt turns LTO on by itself, which broke the GCC Release link
+**Finding:** The `build (gcc release)` CI job failed to link with undefined `JPH::` symbols once Kiln called into Jolt
+(until Step 8.1 only Jolt's version macros were used). Kiln's `check_ipo_supported()` fails for GCC with lld (lld
+can't read GCC's LTO objects), so Kiln and the other dependencies build without LTO there; but Jolt runs its own check
+and its `INTERPROCEDURAL_OPTIMIZATION` option (default on) enabled `-flto` for Jolt alone, leaving an archive of GCC
+LTO bytecode that lld couldn't resolve.
+**Fix:** `cmake/KilnDependencies.cmake` sets Jolt's `INTERPROCEDURAL_OPTIMIZATION` to Kiln's `KILN_IPO_SUPPORTED`, so
+Jolt uses LTO exactly when the rest of the build does (clang: on, GCC + lld: off). Checked with a local GCC Release
+build: it links and the physics self tests pass.

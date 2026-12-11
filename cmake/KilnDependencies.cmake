@@ -71,6 +71,9 @@ set(ENABLE_OBJECT_STREAM OFF CACHE BOOL "" FORCE)
 set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
 set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
 set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
+# Jolt runs its own LTO check and turns LTO on when that passes, even where Kiln's check (KilnOptions.cmake) failed,
+# e.g. GCC with lld, which can't read GCC's LTO objects: follow Kiln's result instead (HANDBOOK F-029).
+set(INTERPROCEDURAL_OPTIMIZATION ${KILN_IPO_SUPPORTED} CACHE BOOL "" FORCE)
 # Jolt's own asserts in Debug (reported through Kiln's assert handler, kiln/src/physics/physics.cpp): they catch
 # misuse such as degenerate shapes or bodies outside the world. Single-config presets, so CMAKE_BUILD_TYPE decides.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")

@@ -717,7 +717,8 @@ comes to rest, and falls off open edges into a respawn. Split into two sub-steps
 - **Two object layers, two broadphase layers:** `Static` and `Moving`; static never collides with static.
 - **The whole level is one static body** (static = never moves itself; the marble rolls on, climbs and descends every
   piece of it): a `StaticCompoundShape` with one sub-shape per collision shape: a
-  `BoxShape` (half extents, convex radius = bevel radius) or a `ConvexHullShape` from the ramp's six sharp corners
+  `BoxShape` (half extents, convex radius = bevel radius) or a `ConvexHullShape` from the ramp's eight sharp corners
+  (`procgen::ramp_corners()`; the low end has a lip)
   with the same convex radius. Jolt rounds both as the Minkowski sum of the shrunk shape and a sphere, exactly what
   `rounded_prism()` renders (A-041). One body lets the marble's **enhanced internal edge removal** work across all
   pieces, so it doesn't catch on seams where a platform meets a ramp (ghost contacts).

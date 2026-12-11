@@ -23,6 +23,7 @@
 #include <numbers>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -177,7 +178,7 @@ struct RoundedFeature {
 };
 
 void check_features(Checker& c, const World& world, const MeshData& mesh, float convex_radius,
-                    std::span<const RoundedFeature> features, std::string_view shape)
+                    std::span<const RoundedFeature> features, const std::string& shape)
 {
     constexpr float kProbeRadius = 0.05f;
     // The mesh approximates arcs with chords of at most a quarter turn / 16 segments.
@@ -236,24 +237,29 @@ void test_rounded_shapes_match_meshes(Checker& c)
         };
         check_features(c, *world, mesh, kRadius, features, "box");
     }
-    {
+    // A gentle ramp, and a steep one whose acute top edge makes Jolt lower a hull's radius unless told not to.
+    constexpr std::array kRamps{
+        procgen::RampDesc{.width = 1.2f, .length = 2.4f, .rise = 0.6f, .low_height = 0.2f, .radius = 0.04f,
+                          .segments = kSegments},
+        procgen::RampDesc{.width = 1.0f, .length = 1.0f, .rise = 1.0f, .low_height = 0.2f, .radius = 0.04f,
+                          .segments = kSegments},
+    };
+    for (const procgen::RampDesc& ramp : kRamps) {
         auto world = make_world(c, "physics world created");
         if (!world) {
             return;
         }
-        constexpr procgen::RampDesc kRamp{
-            .width = 1.2f, .length = 2.4f, .rise = 0.6f, .low_height = 0.2f, .radius = 0.04f, .segments = kSegments};
-        const std::array corners = procgen::ramp_corners(kRamp);
+        const std::array corners = procgen::ramp_corners(ramp);
         if (!add_static(c, *world,
-                        {.kind = StaticShape::Kind::ConvexHull, .points = corners, .convex_radius = kRamp.radius},
+                        {.kind = StaticShape::Kind::ConvexHull, .points = corners, .convex_radius = ramp.radius},
                         "rounded ramp hull added")) {
             return;
         }
-        const MeshData mesh = procgen::ramp(kRamp);
+        const MeshData mesh = procgen::ramp(ramp);
         // The profile's faces in the YZ plane (x = 0, mid width), in order around it: outward normal and offset.
-        const float half_height = (kRamp.low_height + kRamp.rise) * 0.5f;
-        const float half_length = kRamp.length * 0.5f;
-        const glm::vec2 slope_normal = glm::normalize(glm::vec2{kRamp.length, kRamp.rise}); // (y, z)
+        const float half_height = (ramp.low_height + ramp.rise) * 0.5f;
+        const float half_length = ramp.length * 0.5f;
+        const glm::vec2 slope_normal = glm::normalize(glm::vec2{ramp.length, ramp.rise}); // (y, z)
         struct Face {
             glm::vec2 normal; // (y, z)
             float offset;
@@ -272,15 +278,16 @@ void test_rounded_shapes_match_meshes(Checker& c)
             const Face& b = faces[(i + 1) % faces.size()];
             // The core edge: where both faces, moved in by the radius, meet (Cramer's rule).
             const float det = (a.normal.x * b.normal.y) - (a.normal.y * b.normal.x);
-            const float da = a.offset - kRamp.radius;
-            const float db = b.offset - kRamp.radius;
+            const float da = a.offset - ramp.radius;
+            const float db = b.offset - ramp.radius;
             const glm::vec2 core{((da * b.normal.y) - (a.normal.y * db)) / det,
                                  ((a.normal.x * db) - (da * b.normal.x)) / det};
             const glm::vec2 bisector = glm::normalize(a.normal + b.normal);
             features[i] = {.name = kEdgeNames[i], .core = {0.0f, core.x, core.y},
                            .direction = {0.0f, bisector.x, bisector.y}};
         }
-        check_features(c, *world, mesh, kRamp.radius, features, "ramp");
+        check_features(c, *world, mesh, ramp.radius, features,
+                       std::format("ramp (rise {} over {})", ramp.rise, ramp.length));
     }
 }
 
@@ -366,6 +373,51 @@ void test_step_allocations_and_time(Checker& c)
               elapsed.count() / kSteps, kSteps);
 }
 
+// Steps stay allocation-free with more moving bodies too: Jolt's per-step broadphase array grows with them (F-028).
+void test_many_bodies_allocations(Checker& c)
+{
+    log::info("Self test: physics, heap allocations with 300 moving spheres");
+    auto world = make_world(c, "physics world created");
+    if (!world) {
+        return;
+    }
+    if (!add_static(c, *world,
+                    {.kind = StaticShape::Kind::Box, .position = {0.0f, -0.1f, 0.0f},
+                     .half_extents = {50.0f, 0.1f, 50.0f}, .convex_radius = 0.02f},
+                    "floor added")) {
+        return;
+    }
+    constexpr int kSide = 15; // 15 x 20 = 300 spheres: past the old 1 KiB cache limit (256 bodies)
+    bool added = true;
+    for (int i = 0; i < kSide * 20 && added; ++i) {
+        const int row = i / kSide;
+        const int column = i % kSide;
+        const glm::vec3 position{(static_cast<float>(column) * 2.0f) - 15.0f, 0.25f,
+                                 (static_cast<float>(row) * 2.0f) - 20.0f};
+        auto ball = world->add_dynamic_sphere({.position = position, .radius = 0.25f, .density = kGlassDensity,
+                                               .material = kGlass, .allow_sleeping = false});
+        added = ball.has_value();
+        if (added) {
+            world->set_linear_velocity(*ball, {1.0f, 0.0f, 0.5f});
+        }
+    }
+    c.check(added, "300 moving spheres added");
+    for (int i = 0; i < 240; ++i) {
+        world->step(kDt);
+    }
+    constexpr int kSteps = 240;
+    const std::uint64_t before = heap_allocation_count();
+    for (int i = 0; i < kSteps; ++i) {
+        world->step(kDt);
+    }
+    const std::uint64_t allocations = heap_allocation_count() - before;
+    if (heap_tracking_enabled()) {
+        c.check(allocations == 0, std::format("{} steps made {} heap allocations (expected 0)", kSteps, allocations));
+    } else {
+        log::info("  (allocation count not checked: tracking is off in this build; read {})", allocations);
+    }
+}
+
 } // namespace
 
 bool run_physics_self_test()
@@ -376,6 +428,7 @@ bool run_physics_self_test()
     test_rounded_shapes_match_meshes(checker);
     test_no_tunnelling(checker);
     test_step_allocations_and_time(checker);
+    test_many_bodies_allocations(checker);
     if (checker.failures() == 0) {
         log::info("Physics self test: all checks passed");
         return true;
