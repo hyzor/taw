@@ -56,6 +56,31 @@ wood; 6.8 with wood unlit, 2.0 with the lighting and coat but no pattern. So the
 coat. Hashing each noise lattice point once instead of once per axis made no clear difference. A cheaper grain is a
 PLAN "Later" item.
 
+
+### G-007 · 2026-12-11 · Glass marble: analytic sphere, refracted scene copy, seeded twisted vanes
+**Decision:** The marble is `game/shaders/glass.frag`, a transparent material (A-043) on a unit icosphere (5
+subdivisions) scaled to a 0.5 m radius. The shader intersects the view ray with the exact sphere (centre and uniform
+scale from the model matrix), so neither silhouette nor refraction shows facets. Exact dielectric Fresnel (F-024)
+splits a mirror-sharp environment reflection plus the sun's GGX highlight from the refracted ray, which crosses the
+interior in 48 jittered steps in object space (the swirl rolls with the ball), gathering the vanes, a milky core and
+Beer-Lambert absorption, then refracts out and reads the scene color copy where the exit ray meets the scene's depth
+(two projection refinements). Off screen, the sky, or a surface nearer than the marble's front fall back to the
+environment. Background light is weighted by (1 - F)² (a sphere's exit Fresnel equals its entry Fresnel, and it can't
+trap light by total internal reflection).
+**Look:** `taw::MarbleLook` from a 32-bit seed (lowbias32 streams, `game/src/hash.hpp` = `game/shaders/hash.glsl`):
+2-4 vanes through the axis, twisted about it (angle + twist × height), narrow (they end at a seeded `reach` of
+0.35-0.65 radius and fade towards the poles, so clear glass shows around them), soft edged and slightly translucent
+face-on; colors from 8 curated palettes; 4 glass tints; a core density. The shader decodes the same look from the
+seed in `MeshDraw::params.x` (exact as a float up to 2^24); a debug output lets the self tests compare GPU and CPU.
+Rolling: the marble turns by distance / radius about the horizontal axis across its movement. `--marble-seed N`, and
+`N` steps to the next seed.
+**Why:** exact silhouette and refraction at no mesh cost; the swirl stays fixed in the glass as it rolls; any number
+of distinct marbles without assets.
+**Rejected:** full-plane vanes (the first version): seen face-on they fill whole sectors with color, and the ball
+read as painted plastic rather than glass.
+**Cost:** `transparent` pass 0.225 ms, of which the copy (with its barriers and the rendering restart) 0.135 ms and
+the glass draw ~0.09 ms (Debug, 1280×720, uncapped, Radeon 780M, GPU clock not pinned).
+
 ---
 
 ## Architecture and tooling decisions
@@ -817,4 +842,33 @@ than ~15 minutes.
   across and 3 along the grain, ring wobble 3× larger. With that the grain covers whole planks and still fades in the
   distance. The floor's planks also became realistic boards (0.6 m × 3.25 m, staggered joints) instead of
   13 m strips.
+
+### A-043 · 2026-12-11 · Scene color copy and the transparent material pass
+- **What:** materials have a pass (`MaterialDesc::pass`): opaque (depth test and write) or transparent (depth test
+  only, no blending: the shader writes the final color). `Renderer::capture_scene_color()` ends the scene pass, copies
+  the HDR target into `scene_color_` (`vkCmdCopyImage`, same size and format, recreated with the swapchain), moves
+  depth to `DEPTH_READ_ONLY_OPTIMAL` and resumes rendering with load ops (depth store op `NONE`). `draw_meshes()`
+  draws the opaque materials' draws before a capture and the transparent ones after it, so the game passes the same
+  list twice. The lit set grows bindings 4 (scene color, bilinear) and 5 (scene depth, `texelFetch`), declared in
+  `scene_inputs.glsl` with helpers (world → screen, reverse-Z depth → view distance); only the transparent pass pushes
+  them. The copy and the transparent draws are timed as a GPU pass `transparent` (0 without a capture).
+- **Shared code:** `record_scene_color_capture()` (`kiln/render/scene_color.hpp`) records the barriers, copy and
+  resumed pass for the renderer and the self tests. `kiln/render/test_support.hpp` makes the self tests' check counter,
+  readback and offscreen rendering helpers public, so Taw tests its own shaders through the production pipelines.
+- **Synchronization:** the copy waits for the previous frame's sampling of `scene_color_` (write-after-read); the
+  depth target's per-frame barrier now also waits for fragment shader reads. The scene pass stores depth (it was
+  `DONT_CARE`) because a capture reloads it. Sync validation clean.
+- **Why:** refraction needs what lies behind the glass; one full-resolution copy per frame is simple and cheap
+  (0.135 ms at 720p, G-007), and keeping depth bound read-only lets glass be depth-tested against, and read, the
+  opaque scene in the same pass.
+- **Self test:** a transparent material that writes the copy at its own pixel reproduces the opaque image exactly and
+  reads the opaque depth (near box distance, sky); transparent markers show the depth test without depth writes.
+
+### F-024 · 2026-12-11 · Schlick's Fresnel doesn't vanish for matched indices; thin vanes alias in a coarse march
+- **Schlick:** with F0 = 0 (IOR 1) Schlick still gives (1 - cos θ)⁵ at grazing angles, so an "invisible" IOR 1 sphere
+  showed a bright rim (self test: 0.5 error on the rim pixels). `glass.frag` uses the exact unpolarized dielectric
+  Fresnel (Walter et al. 2007) instead: 0 at every angle for IOR 1, 0.04 at normal incidence for 1.5, a few more ALU
+  ops. The opaque BRDF keeps Schlick (F0 ≥ 0.04 there, where it is accurate).
+- **March aliasing:** with 24 steps a step (up to 0.083 object units) was longer than a vane is thick (0.05-0.14 at
+  first), so per-pixel jitter turned the vanes into visible speckle. 48 steps (≤ 0.042) and soft vane edges fixed it.
 

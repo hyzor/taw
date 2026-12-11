@@ -15,6 +15,7 @@
 // Lit by shade_surface() (Kiln's lighting.glsl) under a clear coat: the varnish.
 
 #include "lighting.glsl"
+#include "hash.glsl"
 
 layout(location = 0) in vec3 in_world_position;
 layout(location = 1) in vec3 in_world_normal;
@@ -30,23 +31,6 @@ const float kRingsPerMetre = 40.0;
 // Fibres: frequency across and along the grain (per metre).
 const float kFibreAcross = 140.0;
 const float kFibreAlong = 3.0;
-
-// lowbias32 (Wellons): a well-mixed 32-bit hash.
-uint hash(uint x)
-{
-    x ^= x >> 16u;
-    x *= 0x7feb352du;
-    x ^= x >> 15u;
-    x *= 0x846ca68bu;
-    x ^= x >> 16u;
-    return x;
-}
-
-// 0..1 from a seed and a stream index.
-float hash01(uint seed, uint stream)
-{
-    return float(hash(seed ^ (stream * 0x9e3779b9u)) >> 8u) * (1.0 / 16777216.0);
-}
 
 // Value noise in -1..1 with smooth (cubic) interpolation between hashed lattice values.
 float value_noise(vec3 p)

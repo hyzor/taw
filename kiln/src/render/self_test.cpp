@@ -14,8 +14,10 @@
 #include "kiln/render/mesh.hpp"
 #include "kiln/render/mesh_draw.hpp"
 #include "kiln/render/pipeline.hpp"
+#include "kiln/render/scene_color.hpp"
 #include "kiln/render/shadow.hpp"
 #include "kiln/render/sky_draw.hpp"
+#include "kiln/render/test_support.hpp"
 #include "kiln/render/upload.hpp"
 #include "kiln/scene/scene.hpp"
 
@@ -56,43 +58,10 @@
 namespace kiln {
 namespace {
 
-class Checker {
-public:
-    void check(bool ok, std::string_view what)
-    {
-        if (ok) {
-            log::info("  [pass] {}", what);
-        } else {
-            log::error("  [FAIL] {}", what);
-            ++failures_;
-        }
-    }
-
-    template <class T>
-    T* expect(std::expected<T, std::string>& result, std::string_view what)
-    {
-        check(result.has_value(), what);
-        if (!result) {
-            log::error("         {}", result.error());
-            return nullptr;
-        }
-        return &*result;
-    }
-
-    bool expect(const std::expected<void, std::string>& result, std::string_view what)
-    {
-        check(result.has_value(), what);
-        if (!result) {
-            log::error("         {}", result.error());
-        }
-        return result.has_value();
-    }
-
-    [[nodiscard]] int failures() const noexcept { return failures_; }
-
-private:
-    int failures_ = 0;
-};
+using testing::Checker;
+using testing::read_back;
+using testing::record_offscreen_scene_test;
+using testing::record_offscreen_test;
 
 void test_gpu_memory(const GpuContext& gpu, Checker& c)
 {
@@ -177,39 +146,6 @@ std::vector<std::byte> make_pattern(std::size_t size, std::uint32_t seed)
         b = static_cast<std::byte>(x >> 24);
     }
     return data;
-}
-
-// Records `record(cmd, readback)`, then makes the copy visible to the host, submits, waits and returns the
-// readback buffer's contents (empty on failure).
-template <class Record>
-std::vector<std::byte> read_back(const GpuContext& gpu, Checker& c, VkDeviceSize size, Record&& record)
-{
-    auto readback = Buffer::create(gpu, {.size = size,
-                                         .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                         .memory = MemoryUsage::Readback,
-                                         .debug_name = "self-test readback"});
-    auto one_shot = OneShotCommands::begin(gpu);
-    if (!c.expect(readback, "readback buffer created") || !c.expect(one_shot, "one-shot command buffer begun")) {
-        return {};
-    }
-    std::forward<Record>(record)(one_shot->cmd(), readback->handle());
-    const VkMemoryBarrier2 to_host{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-                                   .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-                                   .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                                   .dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT,
-                                   .dstAccessMask = VK_ACCESS_2_HOST_READ_BIT};
-    const VkDependencyInfo dependency{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-                                      .memoryBarrierCount = 1,
-                                      .pMemoryBarriers = &to_host};
-    vkCmdPipelineBarrier2(one_shot->cmd(), &dependency);
-    if (!c.expect(one_shot->submit_and_wait(), "readback submitted and finished")) {
-        return {};
-    }
-    if (readback->invalidate() != VK_SUCCESS) {
-        c.check(false, "readback buffer invalidate succeeds");
-        return {};
-    }
-    return {readback->mapped().begin(), readback->mapped().end()};
 }
 
 void test_upload(const GpuContext& gpu, Checker& c)
@@ -369,84 +305,6 @@ int to_srgb8(float linear)
     linear = std::clamp(linear, 0.0f, 1.0f);
     const float encoded = linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
     return static_cast<int>(std::lround(encoded * 255.0f));
-}
-
-// Image layout transition for the offscreen tests.
-void test_barrier(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect, VkImageLayout from, VkImageLayout to,
-                  VkPipelineStageFlags2 src_stage, VkAccessFlags2 src_access, VkPipelineStageFlags2 dst_stage,
-                  VkAccessFlags2 dst_access)
-{
-    const VkImageMemoryBarrier2 image_barrier{
-        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-        .srcStageMask = src_stage,
-        .srcAccessMask = src_access,
-        .dstStageMask = dst_stage,
-        .dstAccessMask = dst_access,
-        .oldLayout = from,
-        .newLayout = to,
-        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .image = image,
-        .subresourceRange = {.aspectMask = aspect, .levelCount = 1, .layerCount = 1},
-    };
-    const VkDependencyInfo dependency{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-                                      .imageMemoryBarrierCount = 1,
-                                      .pImageMemoryBarriers = &image_barrier};
-    vkCmdPipelineBarrier2(cmd, &dependency);
-}
-
-// Renders into `output` (cleared to 0) and, if given, `depth` (cleared to 0, the reverse-Z far plane), then copies
-// `output` into `dst` for readback. `draw(cmd)` binds a pipeline and records its draws. Mirrors the renderer's passes
-// with offscreen targets.
-template <class Draw>
-void record_offscreen_test(VkCommandBuffer cmd, VkBuffer dst, const Image& output, const Image* depth, Draw&& draw)
-{
-    const VkExtent2D extent = output.extent();
-    test_barrier(cmd, output.handle(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
-                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
-                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-    if (depth != nullptr) {
-        test_barrier(cmd, depth->handle(), VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
-                     VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
-                     VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
-    }
-
-    const VkRenderingAttachmentInfo color_attachment{.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-                                                     .imageView = output.view(),
-                                                     .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                                                     .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
-                                                     .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
-    const VkRenderingAttachmentInfo depth_attachment{.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-                                                     .imageView = depth != nullptr ? depth->view() : VK_NULL_HANDLE,
-                                                     .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-                                                     .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
-                                                     .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE};
-    const VkRenderingInfo rendering{.sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
-                                    .renderArea = {.extent = extent},
-                                    .layerCount = 1,
-                                    .colorAttachmentCount = 1,
-                                    .pColorAttachments = &color_attachment,
-                                    .pDepthAttachment = depth != nullptr ? &depth_attachment : nullptr};
-    vkCmdBeginRendering(cmd, &rendering);
-    const VkViewport viewport{.width = static_cast<float>(extent.width),
-                              .height = static_cast<float>(extent.height),
-                              .maxDepth = 1.0f};
-    const VkRect2D scissor{.extent = extent};
-    vkCmdSetViewport(cmd, 0, 1, &viewport);
-    vkCmdSetScissor(cmd, 0, 1, &scissor);
-    std::forward<Draw>(draw)(cmd);
-    vkCmdEndRendering(cmd);
-
-    // Rendered texels → copy source for the readback buffer (read_back() adds the host barrier).
-    test_barrier(cmd, output.handle(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
-    const VkBufferImageCopy region{
-        .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
-        .imageExtent = {.width = extent.width, .height = extent.height, .depth = 1},
-    };
-    vkCmdCopyImageToBuffer(cmd, output.handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, 1, &region);
 }
 
 // Tonemaps known HDR values with the real tonemap pipeline into an offscreen sRGB image and compares the result
@@ -1555,11 +1413,12 @@ std::optional<LitTestResources> create_lit_test_resources(const GpuContext& gpu,
                                            .debug_name = "self-test frame data"});
     auto output = Image::create(gpu, {.format = kFormat,
                                       .extent = extent,
-                                      .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                                      .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                               kSceneColorTargetUsage,
                                       .debug_name = "self-test lit output"});
     auto depth = Image::create(gpu, {.format = VK_FORMAT_D32_SFLOAT,
                                      .extent = extent,
-                                     .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+                                     .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | kSceneDepthTargetUsage,
                                      .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
                                      .debug_name = "self-test lit depth"});
     auto cache = PipelineCache::create(gpu, {});
@@ -1843,6 +1702,114 @@ void test_clear_coat(const GpuContext& gpu, Checker& c)
             c.check(change > 0.02f, std::format("the coat changes the result ({}: {:.1f}%)", test.name, change * 100.0f));
         }
     }
+}
+
+// The scene color capture through the production path: opaque boxes drawn by record_mesh_draws(), then
+// record_scene_color_capture(), then the transparent pass of the same draw list. A transparent box covering the whole
+// view with scene_copy_test.frag must reproduce the opaque image at every pixel (the copy, the resumed pass with color
+// loaded, bindings 4 and 5) and report the opaque depth (the near box's distance at the centre, the sky in a corner).
+// Two transparent markers check the depth state: one between the two opaque boxes shows (the opaque depth is tested,
+// the covering box wrote none), one behind the near box doesn't. The opaque pass must skip the transparent draws.
+void test_scene_color_capture(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: scene color capture and transparent pass");
+    constexpr VkExtent2D kExtent{.width = 33, .height = 33};
+    auto resources = create_lit_test_resources(gpu, c, kExtent);
+    if (!resources) {
+        return;
+    }
+    LitTestResources& r = *resources;
+    auto copy = Image::create(gpu, {.format = r.output.format(),
+                                    .extent = kExtent,
+                                    .usage = kSceneColorCopyUsage,
+                                    .debug_name = "self-test scene color copy"});
+    auto samplers = SceneSamplers::create(gpu);
+    auto material = add_lit_material(gpu, r.cache, r.pipelines,
+                                     {.fragment_shader = "scene_copy_test.frag",
+                                      .debug_name = "self-test scene copy",
+                                      .pass = MaterialPass::Transparent});
+    if (!c.expect(copy, "scene color copy created") || !c.expect(samplers, "scene samplers created") ||
+        !c.expect(material, "transparent material (scene_copy_test.frag) added")) {
+        return;
+    }
+    const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
+    const FrameData data =
+        make_frame_data(camera, 1.0f, SunLight{.direction = {0.0f, 0.3f, 1.0f}, .color = glm::vec3{3.0f}}, 0.0f);
+    if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+        c.check(false, "frame data written");
+        return;
+    }
+    const auto box_at = [](glm::vec3 position, glm::vec3 scale) {
+        return glm::scale(glm::translate(glm::mat4{1.0f}, position), scale);
+    };
+    constexpr glm::vec4 kMarker{1.0f, 0.0f, 1.0f, 1.0f};
+    // The visible marker sits at x = 1 in front of the far box (front face z = 0.2): pixel (22, 16).
+    constexpr std::size_t kMarkerPixel = (16 * 33) + 22;
+    const std::array draws{
+        // A transparent draw first: the opaque pass must skip it (it would otherwise write the copy of nothing).
+        MeshDraw{.model = box_at({0.0f, 0.0f, 2.5f}, {4.0f, 4.0f, 1.0f}), .mesh = r.box, .material = *material},
+        MeshDraw{.model = box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}), .mesh = r.box,
+                 .color = {0.8f, 0.1f, 0.1f, 1.0f}},
+        MeshDraw{.model = box_at({0.0f, 0.0f, -3.0f}, glm::vec3{1.5f}), .mesh = r.box,
+                 .color = {0.1f, 0.8f, 0.1f, 1.0f}},
+        MeshDraw{.model = box_at({1.0f, 0.0f, 0.0f}, glm::vec3{0.2f}), .mesh = r.box, .material = *material,
+                 .params = kMarker},
+        MeshDraw{.model = box_at({0.0f, 0.0f, -1.0f}, glm::vec3{0.2f}), .mesh = r.box, .material = *material,
+                 .params = kMarker},
+    };
+    const SceneInputs inputs = samplers->inputs(*copy, r.depth);
+    const std::size_t pixel_count = std::size_t{kExtent.width} * kExtent.height;
+    const auto render = [&](bool transparent) {
+        const auto opaque_pass = [&](VkCommandBuffer cmd) {
+            record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.shadow_map, r.frame_data.device_address(),
+                              draws);
+        };
+        const auto transparent_pass = [&](VkCommandBuffer cmd) {
+            if (transparent) {
+                record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.shadow_map,
+                                  r.frame_data.device_address(), draws, MaterialPass::Transparent, inputs);
+            }
+        };
+        const std::vector<std::byte> bytes =
+            read_back(gpu, c, pixel_count * sizeof(glm::vec4), [&](VkCommandBuffer cmd, VkBuffer dst) {
+                record_offscreen_scene_test(cmd, dst, r.output, r.depth, *copy, opaque_pass, transparent_pass);
+            });
+        std::vector<glm::vec4> pixels;
+        if (bytes.size() == pixel_count * sizeof(glm::vec4)) {
+            pixels.resize(pixel_count);
+            std::memcpy(pixels.data(), bytes.data(), bytes.size());
+        }
+        return pixels;
+    };
+    const std::vector<glm::vec4> opaque = render(false);
+    const std::vector<glm::vec4> composed = render(true);
+    if (opaque.empty() || composed.empty()) {
+        return;
+    }
+    // Every pixel but the visible marker's (a few pixels around kMarkerPixel) must be the opaque image.
+    std::size_t mismatches = 0;
+    std::size_t marker_pixels = 0;
+    for (std::size_t i = 0; i < pixel_count; ++i) {
+        if (glm::vec3{composed[i]} == glm::vec3{kMarker}) {
+            ++marker_pixels;
+        } else if (glm::vec3{composed[i]} != glm::vec3{opaque[i]}) {
+            ++mismatches;
+        }
+    }
+    c.check(mismatches == 0, std::format("the transparent pass reproduces the opaque image from the copy ({} of {} "
+                                         "pixels differ)", mismatches, pixel_count));
+    c.check(marker_pixels > 0 && marker_pixels < 16, std::format("only the visible marker differs ({} pixels)",
+                                                                 marker_pixels));
+    c.check(glm::vec3{opaque[pixel_count / 2]} != glm::vec3{0.0f} && glm::vec3{opaque[kMarkerPixel]} != glm::vec3{0.0f},
+            "the opaque pass drew the boxes (and skipped the transparent draws)");
+    const float centre_distance = composed[pixel_count / 2].a;
+    log::info("         centre: scene depth as distance {:.5f} (near box front face: 4.5)", centre_distance);
+    c.check(std::abs(centre_distance - 4.5f) < 1e-4f, "scene depth at the centre is the near box's distance");
+    c.check(composed[0].a > 1e29f, "scene depth where nothing was drawn is the sky");
+    c.check(glm::vec3{composed[kMarkerPixel]} == glm::vec3{kMarker},
+            "a transparent draw in front of opaque geometry shows (the covering transparent box wrote no depth)");
+    c.check(glm::vec3{composed[pixel_count / 2]} == glm::vec3{opaque[pixel_count / 2]},
+            "a transparent draw behind opaque geometry is depth-tested away");
 }
 
 // lit.frag reads the specular mip of its roughness (lod = roughness × (mips − 1)): the lit tests' uniform specular
@@ -2167,6 +2134,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_lit_meshes(gpu, checker);
     test_brdf(gpu, checker);
     test_clear_coat(gpu, checker);
+    test_scene_color_capture(gpu, checker);
     test_specular_mips(gpu, checker);
     test_shadows(gpu, checker);
     test_camera(checker);

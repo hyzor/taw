@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 6.3: Scene color copy and glass marble (Track X deferred for now).
+**Current step:** Step 6.4: Glass shadow (Track X deferred for now).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -29,7 +29,7 @@ A glass marble is mostly reflection and refraction, so lighting is a core engine
 | Shaders | GLSL → SPIR-V via `glslc` at build time | |
 | Physics | **Jolt Physics** | |
 | Profiling | **Tracy** (optional, `profile` preset) | CPU zones + GPU timestamps. |
-| Controls | **Keyboard only**: arrow keys roll, `R` resets | Mouse/gamepad later. |
+| Controls | **Keyboard only**: arrow keys roll, `R` resets (`N`: next marble look, for testing) | Mouse/gamepad later. |
 | Marble | **Glass sphere**, look generated in the shader | Plain sphere mesh; the swirl inside is computed by the shader. |
 | Levels | **Wooden** courses, wood grain generated in the shader | No texture files. |
 
@@ -418,7 +418,7 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
 - **Glass marble** (`game/shaders/glass.frag`, drawn on the icosphere mesh): the shader intersects the view ray with
   the analytic sphere (centre and radius from the model matrix), so the silhouette refraction is exact.
   Schlick Fresnel splits reflection (prefiltered environment, roughness 0, plus the sun's GGX highlight) from
-  refraction (IOR 1.5): the ray refracts in, marches a fixed number of steps (~24) through the interior in object
+  refraction (IOR 1.5): the ray refracts in, marches a fixed number of steps (48, F-024) through the interior in object
   space (so the swirl rolls with the ball), accumulates swirl ribbons and Beer–Lambert absorption, refracts out
   (total internal reflection falls back to the internal reflection direction), and the exit ray samples the scene
   color copy at its projected screen position. Samples off screen or whose scene depth lies in front of the marble
@@ -476,15 +476,62 @@ Split into sub-steps, **one PR each**, each building, running validation-clean a
   most of the increase (HANDBOOK G-006). Validation clean, zero steady-state heap allocations.
 
 
-#### 6.3 Scene color copy and glass marble · ⏳ planned
-- Kiln: `capture_scene_color()`, `scene_color` image, read-only depth for transparent draws, transparent material
-  mode, `transparent` GPU pass.
-- Taw: `glass.frag`, `MarbleLook` (`game/src/marble/marble_look.hpp`); the spinning cube is replaced by the marble
-  (icosphere, 5 subdivisions) resting on a plank; `--marble-seed N` and a key (`N`) to step to the next seed.
-- **Done when:** the wood is visible, distorted and flipped, through the glass, the swirl reads clearly and rotates
-  with the ball, changing the seed changes the marble; self tests: over a known scene copy, a glass sphere with IOR 1
-  and no absorption or swirl passes the scene through unchanged, and with IOR 1.5 the centre pixel shows the point
-  straight behind; Fresnel at the centre ≈ 0.04. GPU cost of the copy and the glass draw logged.
+#### 6.3 Scene color copy and glass marble · ✅ done (2026-12-11)
+**Frame order** (the game's `render()`): shadows → `begin_scene` → sky → `draw_meshes(draws)` (opaque materials
+only) → `capture_scene_color()` → `draw_meshes(draws)` again (now only transparent materials) → `end_scene` →
+tonemap. Calling `draw_meshes()` twice with the same list keeps the game side simple; each call skips the draws of the
+other pass (a material-index check, ~100 draws).
+
+**Kiln**
+- `MaterialDesc::pass` (`MaterialPass::Opaque` default, `MaterialPass::Transparent`): transparent pipelines test
+  depth without writing it and don't blend (the glass shader composes the background itself from the copy).
+- Lit descriptor set (push descriptors, set 0) grows two bindings: 4 `scene_color` (sampler2D), 5 `scene_depth`
+  (sampler2D). The opaque pass pushes bindings 0-3 only (unused bindings may stay unwritten); the transparent pass
+  pushes all six. Declared in a new `kiln/shaders/scene_inputs.glsl` with helpers: world → screen UV, reverse-Z
+  depth → view distance.
+- `Renderer::capture_scene_color(frame)`: ends rendering (depth now stored, not discarded), copies the HDR target into
+  `scene_color_` (`vkCmdCopyImage`, same size and format, recreated with the swapchain), moves depth to a read-only
+  layout (depth test + sampling at once) and resumes rendering with load ops. Depth gains `SAMPLED` usage.
+  Without a capture (no transparent draws), the frame is unchanged.
+- GPU pass `transparent` (copy + transparent draws): one more timestamp, `GpuTimes::transparent`, shown in the
+  frame stats line.
+- Self test (Kiln): a transparent test material that outputs `scene_color` at its own pixel reproduces the opaque
+  image exactly, and its sampled depth equals the depth written by the opaque pass.
+- `kiln/render/test_support.hpp`: the offscreen render + readback helpers that `self_test.cpp` already has, made
+  public, so Taw can test its own shaders through the production pipelines (Kiln still never includes game code).
+
+**Taw**
+- `game/shaders/glass.frag`: analytic sphere from the model matrix (centre, uniform scale); Schlick Fresnel
+  (F0 from the IOR) splits reflection (environment at roughness 0 + the sun's GGX highlight) from refraction:
+  refract in, march 48 steps through the interior in object space (so the swirl rolls with the ball), accumulate
+  swirl ribbons and Beer-Lambert absorption, refract out (total internal reflection → reflect inside, one bounce,
+  then environment). The exit ray's background: estimate its distance from the scene depth under the exit point,
+  project, refine once, sample `scene_color`; off screen, or depth in front of the marble → environment cube.
+  `params`: x = seed, y = IOR (1.5 in game), z = look strength (0 disables swirl and absorption, for tests).
+- `game/src/marble_look.hpp`: `MarbleLook` from a 32-bit seed (ribbon count 2-4, colors from curated palettes,
+  twist, thickness, tint, absorption), the same hash and decoding as `glass.frag` (CPU mirror for tests and logs).
+- The spinning cube becomes the marble: icosphere (5 subdivisions), radius 0.5 m, resting on the floor; it rolls
+  with its movement (rotation from displacement / radius) instead of spinning, so the swirl turns with the ball.
+  `--marble-seed N` (default 1) and `N` steps to the next seed (logged). It still casts an opaque shadow-map
+  shadow until 6.4.
+- `game/src/self_test.cpp`, run by `--self-test` after Kiln's tests: over a known scene copy (gradient + checker),
+  a glass sphere with IOR 1 and look strength 0 passes the scene through unchanged; with IOR 1.5 the centre pixel
+  shows the point straight behind; with a black copy, uniform white environment and no sun, the centre is ≈ 0.04
+  (Fresnel at normal incidence); `MarbleLook` decoding is deterministic per seed and seeds differ.
+
+**Done when:** the wood is visible, distorted and flipped, through the glass, the swirl reads clearly and rotates
+with the ball, changing the seed changes the marble; the self tests above pass; GPU cost of the copy and the glass
+draw logged (`transparent` pass); validation clean (incl. sync validation for the copy), zero steady-state heap
+allocations; resize and minimize/restore exercised (the copy target is recreated).
+- **Result so far** (HANDBOOK A-043, G-007, F-024): the frame order, capture and transparent pass as planned;
+  `record_scene_color_capture()` and `test_support.hpp` shared by renderer and tests. `glass.frag` uses exact
+  dielectric Fresnel (Schlick left a rim at IOR 1) and 48 march steps with soft vanes (24 speckled). Vanes are narrow
+  (seeded reach 0.35-0.65 of the radius, faded towards the poles): full planes read as painted plastic. Self tests
+  pass (Kiln: copy reproduces the opaque image, depth readable, transparent depth state; Taw: GPU decodes the CPU's
+  MarbleLook, IOR 1 invisible with zero error, IOR 1.5 centre matches the point behind, F0 = 0.040, image flipped).
+  `transparent` pass 0.225 ms (copy 0.135, glass ~0.09; Debug, 720p, clock not pinned). Validation clean, zero
+  steady-state heap allocations.
+
 
 #### 6.4 Glass shadow · ⏳ planned
 - `FrameData` sphere occluders; transmittance term in `shade_surface()`; `MeshDraw::casts_shadow`.

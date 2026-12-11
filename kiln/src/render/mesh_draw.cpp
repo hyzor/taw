@@ -29,6 +29,11 @@ static_assert(sizeof(MeshPushConstants) == 112, "MeshPushConstants must match me
 static_assert(sizeof(MeshPushConstants) <= 128, "push constants beyond the guaranteed 128 bytes");
 static_assert(offsetof(MeshPushConstants, frame_data) == 104, "std430 offset of mesh_push.glsl's frame reference");
 
+// Bindings of the lit set: the opaque pass pushes the first kOpaqueBindings, the transparent pass all of them.
+// Bindings a pass doesn't push stay unwritten, which is valid as long as its shaders don't use them.
+constexpr std::uint32_t kOpaqueBindings = 4;
+constexpr std::uint32_t kLitBindings = 6;
+
 // Below this |determinant| the model collapses (at least) one axis: nothing visible, and no normal matrix.
 constexpr float kMinDeterminant = 1e-12f;
 
@@ -73,6 +78,7 @@ std::expected<MaterialPipelines, std::string> create_material_pipelines(const Gp
         return std::unexpected(std::move(fragment.error()));
     }
     const VkDescriptorSetLayout set_layout = lit.inputs.handle();
+    const bool opaque = desc.pass == MaterialPass::Opaque;
     // Counter-clockwise front faces match the procgen winding with the projection's Y flip (HANDBOOK A-035).
     const auto create = [&](VkFrontFace front_face, std::string_view name) {
         return GraphicsPipeline::create(gpu, cache,
@@ -81,6 +87,7 @@ std::expected<MaterialPipelines, std::string> create_material_pipelines(const Gp
                                          .vertex_layout = kVertexLayout,
                                          .front_face = front_face,
                                          .depth_format = lit.depth_format,
+                                         .depth_write = opaque,
                                          .color_formats = std::span{&lit.color_format, 1},
                                          .push_constant_size = sizeof(MeshPushConstants),
                                          .set_layouts = std::span{&set_layout, 1},
@@ -95,7 +102,7 @@ std::expected<MaterialPipelines, std::string> create_material_pipelines(const Gp
     if (!mirrored) {
         return std::unexpected(std::move(mirrored.error()));
     }
-    return MaterialPipelines{.normal = std::move(*normal), .mirrored = std::move(*mirrored)};
+    return MaterialPipelines{.normal = std::move(*normal), .mirrored = std::move(*mirrored), .pass = desc.pass};
 }
 
 } // namespace
@@ -107,7 +114,8 @@ std::expected<LitPipelines, std::string> create_lit_pipelines(const GpuContext& 
     VkDescriptorSetLayoutBinding binding{.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                          .descriptorCount = 1,
                                          .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT};
-    std::array<VkDescriptorSetLayoutBinding, 4> bindings{}; // irradiance, specular, BRDF LUT, shadow map
+    // Irradiance, specular, BRDF LUT, shadow map, scene color, scene depth (lighting.glsl, scene_inputs.glsl).
+    std::array<VkDescriptorSetLayoutBinding, kLitBindings> bindings{};
     for (std::uint32_t i = 0; i < bindings.size(); ++i) {
         binding.binding = i;
         bindings[i] = binding;
@@ -141,7 +149,7 @@ std::expected<std::uint32_t, std::string> add_lit_material(const GpuContext& gpu
 
 void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const MeshPool& pool,
                        const Environment& environment, const ShadowMap& shadow_map, VkDeviceAddress frame_data,
-                       std::span<const MeshDraw> draws) noexcept
+                       std::span<const MeshDraw> draws, MaterialPass pass, const SceneInputs& scene) noexcept
 {
     if (draws.empty() || pipelines.materials.empty()) {
         return;
@@ -154,20 +162,34 @@ void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const
                                      .imageView = image.view(),
                                      .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     };
-    const std::array maps{map(environment.irradiance(), environment.sampler()),
-                          map(environment.specular(), environment.sampler()),
-                          map(environment.brdf_lut(), environment.sampler()),
-                          map(shadow_map.image(), shadow_map.sampler())};
-    std::array<VkWriteDescriptorSet, maps.size()> writes{};
-    for (std::uint32_t i = 0; i < writes.size(); ++i) {
+    const bool transparent = pass == MaterialPass::Transparent;
+    KILN_ASSERT(!transparent || (scene.color != VK_NULL_HANDLE && scene.depth != VK_NULL_HANDLE),
+                "the transparent pass needs the scene inputs");
+    if (transparent && (scene.color == VK_NULL_HANDLE || scene.depth == VK_NULL_HANDLE)) {
+        return;
+    }
+    const std::array<VkDescriptorImageInfo, kLitBindings> maps{
+        map(environment.irradiance(), environment.sampler()),
+        map(environment.specular(), environment.sampler()),
+        map(environment.brdf_lut(), environment.sampler()),
+        map(shadow_map.image(), shadow_map.sampler()),
+        VkDescriptorImageInfo{.sampler = scene.color_sampler,
+                              .imageView = scene.color,
+                              .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+        VkDescriptorImageInfo{.sampler = scene.depth_sampler,
+                              .imageView = scene.depth,
+                              .imageLayout = VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL},
+    };
+    const std::uint32_t binding_count = transparent ? kLitBindings : kOpaqueBindings;
+    std::array<VkWriteDescriptorSet, kLitBindings> writes{};
+    for (std::uint32_t i = 0; i < binding_count; ++i) {
         writes[i] = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                      .dstBinding = i,
                      .descriptorCount = 1,
                      .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                      .pImageInfo = &maps[i]};
     }
-    vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.materials.front().normal.layout(), 0,
-                              static_cast<std::uint32_t>(writes.size()), writes.data());
+    bool pushed = false; // only once a draw of this pass is found: a pass with no draws records nothing
     const GraphicsPipeline* bound = nullptr;
     for (const MeshDraw& draw : draws) {
         const float determinant = draw_determinant(draw);
@@ -179,6 +201,14 @@ void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const
             continue;
         }
         const MaterialPipelines& material = pipelines.materials[draw.material];
+        if (material.pass != pass) {
+            continue;
+        }
+        if (!pushed) {
+            vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                      pipelines.materials.front().normal.layout(), 0, binding_count, writes.data());
+            pushed = true;
+        }
         const GraphicsPipeline& pipeline = determinant > 0.0f ? material.normal : material.mirrored;
         if (&pipeline != bound) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.handle());

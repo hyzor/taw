@@ -21,6 +21,7 @@ add_library(kiln STATIC
     src/render/mesh_draw.cpp
     src/render/pipeline.cpp
     src/render/renderer.cpp
+    src/render/scene_color.cpp
     src/render/scene_draws.cpp
     src/render/self_test.cpp
     src/render/shadow.cpp
@@ -76,6 +77,7 @@ kiln_add_shaders(kiln SOURCES
     shaders/lit.frag
     shaders/lit_coated.frag
     shaders/mesh.vert
+    shaders/scene_copy_test.frag
     shaders/shadow.vert
     shaders/sky.frag
     shaders/specular.comp

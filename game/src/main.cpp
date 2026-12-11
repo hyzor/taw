@@ -1,3 +1,5 @@
+#include "marble_look.hpp"
+#include "self_test.hpp"
 #include "taw_game.hpp"
 
 #include <kiln/core/build_info.hpp>
@@ -13,6 +15,7 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <span>
@@ -26,6 +29,7 @@ struct Options {
     std::optional<std::uint32_t> max_fps;                 // override the frame cap; 0 = uncapped
     kiln::PresentMode present_mode = kiln::PresentMode::Mailbox;
     bool self_test = false; // run GPU self tests and exit
+    std::uint32_t marble_seed = 1;
 };
 
 template <class T>
@@ -43,7 +47,7 @@ std::optional<Options> parse_options(std::span<char*> args)
 {
     constexpr std::string_view kUsage =
         "Usage: taw [--run-for <seconds>] [--max-fps <n, 0 = uncapped>] [--present-mode mailbox|fifo|immediate] "
-        "[--self-test]";
+        "[--marble-seed <n>] [--self-test]";
     Options options;
     // A cursor rather than a for-loop counter: options with a value consume the next argument too.
     std::size_t next = 1;
@@ -63,6 +67,13 @@ std::optional<Options> parse_options(std::span<char*> args)
                 kiln::log::error("Invalid --max-fps value. {}", kUsage);
                 return std::nullopt;
             }
+        } else if (arg == "--marble-seed" && has_value) {
+            const auto seed = parse_number<std::uint32_t>(args[next++]);
+            if (!seed || *seed > taw::kMaxMarbleSeed) {
+                kiln::log::error("Invalid --marble-seed value (0 to {}). {}", taw::kMaxMarbleSeed, kUsage);
+                return std::nullopt;
+            }
+            options.marble_seed = *seed;
         } else if (arg == "--self-test") {
             options.self_test = true;
         } else if (arg == "--present-mode" && has_value) {
@@ -115,7 +126,10 @@ int main(int argc, char** argv)
         return 1;
     }
     if (options->self_test) {
-        return kiln::run_render_self_test(**gpu) ? 0 : 1;
+        // Both run even if Kiln's fail, so one run reports everything.
+        const bool kiln_passed = kiln::run_render_self_test(**gpu);
+        const bool taw_passed = taw::run_game_self_test(**gpu);
+        return kiln_passed && taw_passed ? 0 : 1;
     }
 
     // Without a writable preference directory the game still runs; pipelines are just compiled every time.
@@ -147,7 +161,7 @@ int main(int argc, char** argv)
                     loop_config.max_frame_rate > 0 ? std::to_string(loop_config.max_frame_rate) + " fps" : "off");
 
     kiln::Keyboard keyboard;
-    taw::TawGame game{**renderer};
+    taw::TawGame game{**renderer, options->marble_seed};
     if (auto loaded = game.load(); !loaded) {
         kiln::log::error("Loading failed: {}", loaded.error());
         return 1;
