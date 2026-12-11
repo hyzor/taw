@@ -9,6 +9,7 @@
 #include <glm/common.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/trigonometric.hpp>
 
 // toml++ is configured by the taw target: no exceptions (TOML_EXCEPTIONS=0), so parse errors come back as values.
 #include <toml++/toml.hpp>
@@ -480,8 +481,8 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
         return std::unexpected(p.error_at(parsed.error().source(), parsed.error().description()));
     }
     const toml::table& root = parsed.table();
-    if (auto ok = p.check_keys(root, {"name", "kill_height", "start", "goal", "platform", "ramp", "block"},
-                               "the level");
+    if (auto ok = p.check_keys(
+            root, {"name", "kill_height", "camera_yaw", "start", "goal", "platform", "ramp", "block"}, "the level");
         !ok) {
         return std::unexpected(std::move(ok.error()));
     }
@@ -500,6 +501,14 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
             return std::unexpected(std::move(value.error()));
         }
         level.kill_height = *value;
+    }
+    if (const toml::node* yaw = root.get("camera_yaw"); yaw != nullptr) {
+        // Degrees in the file: easier to write and read than radians.
+        auto value = p.number(*yaw, "camera_yaw", -360.0, 360.0);
+        if (!value) {
+            return std::unexpected(std::move(value.error()));
+        }
+        level.camera_yaw = glm::radians(*value);
     }
     auto start = parse_point(p, root, "start");
     if (!start) {

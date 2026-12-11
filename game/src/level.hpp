@@ -58,6 +58,7 @@ struct Level {
     glm::vec3 start{0.0f}; // on the surface: the marble's centre goes one radius above
     glm::vec3 goal{0.0f};  // centre of the goal pad, on the surface
     std::optional<float> kill_height; // below it the marble has fallen off; default: kKillDepth below the lowest piece
+    float camera_yaw = 0.0f; // radians: the follow camera's fixed heading (0 = looking along -Z, positive turns left)
     std::vector<Platform> platforms;
     std::vector<Ramp> ramps;
     std::vector<Block> blocks;

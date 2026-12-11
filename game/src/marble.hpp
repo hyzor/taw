@@ -1,7 +1,7 @@
 #pragma once
 
-// The marble as a physical body (PLAN Step 8, HANDBOOK G-009): a solid glass sphere rolling on varnished wood, and the
-// placeholder push the arrow keys give it until Step 9's controls. Its look is in marble_look.hpp.
+// The marble as a physical body (PLAN Steps 8 and 9, HANDBOOK G-009): a solid glass sphere rolling on varnished wood,
+// and the push the arrow keys give it. Its look is in marble_look.hpp.
 
 #include <kiln/physics/physics.hpp>
 
@@ -9,6 +9,7 @@
 #include <glm/vec3.hpp>
 
 #include <expected>
+#include <optional>
 #include <string>
 
 namespace taw {
@@ -35,11 +36,21 @@ inline constexpr float kBrakeMaxSlope = 0.105f; // radians, 6°
 // Spinning (about the contact normal, like a top) slows at this angular rate: the contact patch's drilling friction
 // (G-011), so a marble that glanced off something doesn't keep spinning in place.
 inline constexpr float kSpinDeceleration = 3.0f; // rad/s²
-// The placeholder push (until Step 9): how fast the arrow keys accelerate the marble on flat ground from rest, fading
-// to nothing at kPushTopSpeed along the push (with rolling resistance it levels off near 6 m/s). Pushing against the
-// motion always gets the full push. Below friction's limit of μ g ≈ 4.9 m/s², beyond which it would skid.
+// The push (HANDBOOK G-014): how fast the arrow keys accelerate the marble on flat ground from rest, fading to nothing
+// at kPushTopSpeed along the push (with rolling resistance it levels off near 6 m/s). Pushing against the motion always
+// gets the full push. Mostly a rolling torque, which needs grip: below friction's limit of μ g ≈ 4.9 m/s², beyond which
+// it would skid.
 inline constexpr float kPushAcceleration = 4.0f; // m/s²
 inline constexpr float kPushTopSpeed = 7.0f;     // m/s
+// The assist: this much of the push is a force at the centre, spinning the marble only as much as rolling needs, so it
+// uses no grip. On the ground it changes nothing (the total stays kPushAcceleration); in the air it is all the
+// steering there is, while the torque part only spins the marble.
+inline constexpr float kAssistAcceleration = 0.75f; // m/s²
+// Pushing against the motion on the ground brakes this much harder (grip-free, like the assist), so turning and
+// stopping are quicker without a higher top speed: from 6 m/s, ~6.5 m/s² instead of ~4.5. Faded in over the first
+// kReverseMinSpeed, so a marble at rest gets the plain push whichever way it is pushed.
+inline constexpr float kReverseAcceleration = 2.0f; // m/s²
+inline constexpr float kReverseMinSpeed = 0.5f;     // m/s
 
 // Adds the marble at rest with its centre at `centre`.
 [[nodiscard]] std::expected<kiln::physics::BodyId, std::string> add_marble(kiln::physics::World& world,
@@ -52,9 +63,22 @@ inline constexpr float kPushTopSpeed = 7.0f;     // m/s
 void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId marble, float mass, float dt,
                               bool braking);
 
-// The torque that rolls a marble of `mass` along `direction` (horizontal, length 0 to 1) at kPushAcceleration ×
-// |direction| without slipping (for a solid sphere, τ = a · m · r · 7/5 about the horizontal axis across it), fading
-// as the marble's `velocity` along the push nears kPushTopSpeed.
-[[nodiscard]] glm::vec3 push_torque(const glm::vec2& direction, float mass, const glm::vec3& velocity);
+// The surface the marble touches, as its normal (pointing up), or nothing while it is in the air.
+[[nodiscard]] std::optional<glm::vec3> ground_normal(const kiln::physics::World& world, kiln::physics::BodyId marble);
+
+// The push's direction in the level, (x, z), from arrow-key input (x right, y forward, each -1 to 1) seen by a camera
+// with heading `yaw` (kiln::yaw_pitch_orientation's convention). Diagonals are no stronger than straight pushes.
+[[nodiscard]] glm::vec2 camera_relative(const glm::vec2& input, float yaw);
+
+struct Push {
+    glm::vec3 force{0.0f};  // at the centre
+    glm::vec3 torque{0.0f};
+};
+
+// The push on a marble of `mass` moving at `velocity`, along `direction` ((x, z), length 0 to 1, from
+// camera_relative()): kPushAcceleration × |direction| fading as the speed along it nears kPushTopSpeed (of which
+// kAssistAcceleration grip-free), plus the reverse brake while `grounded`. Rolling without slipping, it accelerates the
+// marble by exactly that much.
+[[nodiscard]] Push push(const glm::vec2& direction, float mass, const glm::vec3& velocity, bool grounded);
 
 } // namespace taw

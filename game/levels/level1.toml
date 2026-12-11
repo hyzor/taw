@@ -3,11 +3,11 @@
 # Edit and restart the game to see changes (levels are copied next to the executable at build time; with
 # `taw --level <path>` you can also load a file straight from here).
 # Metres, Y up, -Z forward (away from the start). Sizes are full extents [x, y, z].
-# Edges are open: once physics is in (Step 8), a marble that rolls off one falls below `kill_height` and respawns
-# at the start. Until then the arrow keys only slide it at its start height.
+# Edges are open: a marble that rolls off one falls below `kill_height` and respawns at the start.
 
 name = "First steps"
 kill_height = -5.0
+camera_yaw = 0.0                # degrees: the camera's fixed heading (0 looks along -Z, positive turns left)
 
 [start]
 position = [0.0, 0.0, 0.0]      # on the surface; the marble sits on it

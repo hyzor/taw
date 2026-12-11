@@ -34,7 +34,7 @@ tonemapping), procedural wood, and a glass marble that refracts the scene behind
 
 | Key | Action |
 |---|---|
-| Arrow keys | Push the marble along the level's axes (placeholder until camera-relative controls); let go to brake on flat ground |
+| Arrow keys | Roll the marble in screen directions (push back to brake harder); let go to brake on flat ground |
 | `R` | Reset to start (falling off the level also respawns) |
 | `N` | Next marble (steps the marble's seed) |
 | `F` | Toggle the fly camera (debug): `W`/`S` forward/back, `A`/`D` strafe, `Q`/`E` down/up, arrow keys turn, `Shift` faster |
