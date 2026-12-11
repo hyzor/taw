@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 9: Gameplay, 9.1 controls and follow camera (Track X deferred for now).
+**Current step:** Step 9: Gameplay, 9.2 goal, timer, falls and a real course (Track X deferred for now).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -830,7 +830,7 @@ Split into two sub-steps, **one PR each** (like Steps 7 and 8).
   ~10 times a second, formatted into a fixed buffer (no heap allocation per update). Finishing also logs the result.
   `TawGame` gets the `Window&` it needs for this through its constructor.
 
-#### 9.1 Controls and follow camera · 🚧 in progress
+#### 9.1 Controls and follow camera · ✅ done (2026-12-11)
 - **Files:** `kiln/include/kiln/render/follow_camera.hpp` + `kiln/src/render/follow_camera.cpp` (new, with self tests:
   converges to the target, frame-rate independence across tick rates, floor clamp), `game/src/marble.{hpp,cpp}`
   (camera-relative direction, reverse boost, assist force), `game/src/taw_game.{hpp,cpp}` (follow camera replaces the
@@ -840,6 +840,9 @@ Split into two sub-steps, **one PR each** (like Steps 7 and 8).
 - **Done when:** the arrows roll the marble in screen directions at any `camera_yaw`, reversing visibly stops it
   sooner, the camera follows smoothly with no stutter at 240 Hz ticks and any refresh rate, zero steady-state heap
   allocations, `tools/verify.sh` passes. Manual check by the user: feel of steering, reversing, the camera.
+- **Result** (HANDBOOK G-014, A-050): as planned. Assist 0.75 m/s² (of the 4 m/s² push), reverse brake up to 2 m/s²
+  (from 4 m/s to 0.5 m/s in 0.56 s instead of 0.81 s), camera stiffness 10/s horizontally and 4/s vertically (trailing
+  1.2 m at 6 m/s). The user's playtest: feels good, no changes.
 
 #### 9.2 Goal, timer, falls and a real course · ⏳ planned
 - **Files:** `game/src/run.{hpp,cpp}` (new: run states, timer, falls), `game/src/taw_game.{hpp,cpp}` (goal check,
