@@ -15,8 +15,9 @@
 namespace kiln {
 namespace {
 
-// Timestamps: frame start, after the shadow pass, after the scene pass, after the tonemap pass.
-constexpr std::uint32_t kTimestampCount = 4;
+// Timestamps: frame start, after the shadow pass, after the scene (opaque) pass, after the transparent pass, after the
+// tonemap pass.
+constexpr std::uint32_t kTimestampCount = 5;
 
 struct Transition {
     VkImage image = VK_NULL_HANDLE;
@@ -83,6 +84,11 @@ std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create(GpuContex
     if (auto pipelines = renderer->create_pipelines(); !pipelines) {
         return std::unexpected(std::move(pipelines.error()));
     }
+    auto scene_samplers = SceneSamplers::create(gpu);
+    if (!scene_samplers) {
+        return std::unexpected(std::move(scene_samplers.error()));
+    }
+    renderer->scene_samplers_ = std::move(*scene_samplers);
     if (auto targets = renderer->create_targets(); !targets) {
         return std::unexpected(std::move(targets.error()));
     }
@@ -260,26 +266,35 @@ std::expected<void, std::string> Renderer::create_lit_pipeline()
 
 std::expected<void, std::string> Renderer::create_targets()
 {
-    // Called at startup and from recreate_swapchain(), which has already released the old pair.
+    // Called at startup and from recreate_swapchain(), which has already released the old ones.
     const VkExtent2D extent = swapchain_.extent();
     auto hdr = Image::create(gpu_, {.format = kHdrFormat,
                                     .extent = extent,
-                                    .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                    .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                                             kSceneColorTargetUsage,
                                     .debug_name = "HDR color"});
     if (!hdr) {
         return std::unexpected(std::move(hdr.error()));
     }
     auto depth = Image::create(gpu_, {.format = kDepthFormat,
                                       .extent = extent,
-                                      .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+                                      .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | kSceneDepthTargetUsage,
                                       .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
                                       .debug_name = "depth"});
     if (!depth) {
         return std::unexpected(std::move(depth.error()));
     }
+    auto scene_color = Image::create(gpu_, {.format = kHdrFormat,
+                                            .extent = extent,
+                                            .usage = kSceneColorCopyUsage,
+                                            .debug_name = "scene color copy"});
+    if (!scene_color) {
+        return std::unexpected(std::move(scene_color.error()));
+    }
     hdr_ = std::move(*hdr);
     depth_ = std::move(*depth);
-    log::debug("Render targets: {}x{} HDR RGBA16F + D32", extent.width, extent.height);
+    scene_color_ = std::move(*scene_color);
+    log::debug("Render targets: {}x{} HDR RGBA16F + D32 + scene color copy", extent.width, extent.height);
     return {};
 }
 
@@ -322,6 +337,7 @@ bool Renderer::recreate_swapchain()
     // their memory. Until create_targets() succeeds the swapchain stays dirty and no frame is rendered.
     hdr_ = {};
     depth_ = {};
+    scene_color_ = {};
     if (auto rebuilt = swapchain_.recreate(size); !rebuilt) {
         log::error("{}", rebuilt.error());
         return false;
@@ -373,7 +389,8 @@ void Renderer::read_timestamps(FrameSlot& slot) noexcept
             return static_cast<double>(elapsed) * timestamp_period_ns_ * 1e-9;
         };
         last_gpu_times_ =
-            GpuFrameTimes{.total = seconds(0, 3), .passes = {seconds(0, 1), seconds(1, 2), seconds(2, 3)}};
+            GpuFrameTimes{.total = seconds(0, 4),
+                          .passes = {seconds(0, 1), seconds(1, 2), seconds(2, 3), seconds(3, 4)}};
     }
     slot.timestamps_written = false;
 }
@@ -445,7 +462,8 @@ std::optional<Frame> Renderer::begin_frame()
     }
 
     // The HDR and depth targets are shared by all frames in flight. These barriers wait for the previous frame's
-    // use of them on the queue (scene writes, tonemap reads), then discard the old contents (UNDEFINED).
+    // use of them on the queue (scene writes, tonemap reads, transparent materials sampling depth), then discard the
+    // old contents (UNDEFINED). The scene color copy waits for its previous readers in record_scene_color_capture().
     transition_images(slot.cmd, std::array{
         Transition{.image = hdr_.handle(),
                    .from = VK_IMAGE_LAYOUT_UNDEFINED,
@@ -459,7 +477,7 @@ std::optional<Frame> Renderer::begin_frame()
                    .from = VK_IMAGE_LAYOUT_UNDEFINED,
                    .to = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                    .src_stage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-                                VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                                VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                    .src_access = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
                    .dst_stage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
                                 VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
@@ -469,6 +487,7 @@ std::optional<Frame> Renderer::begin_frame()
     });
 
     scene_recorded_ = false;
+    scene_captured_ = false;
     shadows_recorded_ = false;
     frame_data_written_ = false;
     return Frame{.cmd = slot.cmd,
@@ -508,7 +527,8 @@ void Renderer::begin_scene(const Frame& frame, const glm::vec4& clear_color) noe
         .imageView = depth_.view(),
         .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
         .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
-        .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, // depth isn't read after the scene pass
+        // Stored: a capture_scene_color() ends this pass and resumes with depth loaded (negligible on desktop GPUs).
+        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
         .clearValue = {.depthStencil = {.depth = 0.0f}}, // reverse-Z: 0 is the far plane
     };
     const VkRenderingInfo rendering{
@@ -533,7 +553,10 @@ void Renderer::end_scene(const Frame& frame) noexcept
 {
     KILN_ASSERT(in_scene_, "end_scene without begin_scene");
     vkCmdEndRendering(frame.cmd);
-    write_timestamp(frame.cmd, 2);
+    if (!scene_captured_) {
+        write_timestamp(frame.cmd, 2); // no transparent pass this frame: it takes no time
+    }
+    write_timestamp(frame.cmd, 3);
     in_scene_ = false;
     scene_recorded_ = true;
 }
@@ -568,7 +591,23 @@ void Renderer::draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) 
     if (draws.empty() || !frame_data_written_) {
         return;
     }
-    record_mesh_draws(frame.cmd, lit_, meshes_, environment_, shadow_map_, frame.frame_data, draws);
+    if (scene_captured_) {
+        record_mesh_draws(frame.cmd, lit_, meshes_, environment_, shadow_map_, frame.frame_data, draws,
+                          MaterialPass::Transparent, scene_samplers_.inputs(scene_color_, depth_));
+    } else {
+        record_mesh_draws(frame.cmd, lit_, meshes_, environment_, shadow_map_, frame.frame_data, draws);
+    }
+}
+
+void Renderer::capture_scene_color(const Frame& frame) noexcept
+{
+    KILN_ASSERT(in_scene_ && !scene_captured_, "capture_scene_color: once per frame, between begin_scene/end_scene");
+    if (!in_scene_ || scene_captured_) {
+        return;
+    }
+    write_timestamp(frame.cmd, 2); // inside the rendering pass: the opaque scene ends here
+    record_scene_color_capture(frame.cmd, hdr_, depth_, scene_color_);
+    scene_captured_ = true;
 }
 
 void Renderer::record_tonemap(const Frame& frame) noexcept
@@ -630,7 +669,7 @@ void Renderer::record_tonemap(const Frame& frame) noexcept
                        sizeof(exposure_), &exposure_);
     vkCmdDraw(frame.cmd, 3, 1, 0, 0);
     vkCmdEndRendering(frame.cmd);
-    write_timestamp(frame.cmd, 3);
+    write_timestamp(frame.cmd, 4);
 }
 
 void Renderer::end_frame(const Frame& frame)

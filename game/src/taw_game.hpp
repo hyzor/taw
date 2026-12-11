@@ -10,6 +10,7 @@
 
 #include <glm/vec3.hpp>
 
+#include <cstdint>
 #include <expected>
 #include <string>
 
@@ -21,13 +22,15 @@ enum class Action {
     RollLeft,
     RollRight,
     Reset,
+    NextMarble,
     Quit,
     Count,
 };
 
 class TawGame {
 public:
-    explicit TawGame(kiln::Renderer& renderer);
+    // `marble_seed` picks the marble's look (marble_look.hpp); N steps to the next seed.
+    TawGame(kiln::Renderer& renderer, std::uint32_t marble_seed);
 
     // Generates and uploads the game's meshes and builds the lighting test scene. Call once before the loop starts.
     [[nodiscard]] std::expected<void, std::string> load();
@@ -36,10 +39,15 @@ public:
     bool render(const kiln::FrameContext& ctx); // false when no frame was drawn
 
 private:
+    // Sets the marble's glass params from marble_seed_ and logs its look.
+    void apply_marble_seed();
+
     kiln::Renderer& renderer_;
     kiln::ActionMap<Action> actions_;
     kiln::Scene scene_;
     kiln::Entity marble_;
+    kiln::MeshRenderer marble_renderer_; // set at load; its params carry the seed
+    std::uint32_t marble_seed_ = 1;
     glm::vec3 spawn_position_{0.0f};
     double time_ = 0.0; // seconds of rendered time, for shaders
 };

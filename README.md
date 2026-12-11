@@ -11,8 +11,8 @@ The marble and the levels are generated procedurally: no textures and no hand-ma
 > *A taw is the shooter marble, the one you play with. Glass marbles are made in a kiln.*
 
 **Status:** early development. The engine renders a lighting test scene (spheres of varying roughness, dielectric
-and metal, on a floor of varnished procedural-wood planks with a walnut block and a ramp, plus a spinning placeholder
-cube) with physically based (GGX) sun lighting, soft sun shadows
+and metal, on a floor of varnished procedural-wood planks with a walnut block and a ramp, plus a seeded glass marble
+that refracts the scene behind it) with physically based (GGX) sun lighting, soft sun shadows
 (shadow map with PCF) and image-based lighting from a procedural environment generated on the GPU at startup (HDR,
 AgX tonemapping); see [PLAN.md](PLAN.md) for the roadmap.
 
@@ -34,6 +34,7 @@ AgX tonemapping); see [PLAN.md](PLAN.md) for the roadmap.
 |---|---|
 | Arrow keys | Roll the marble |
 | `R` | Reset to start |
+| `N` | Next marble (steps the marble's seed) |
 | `Esc` | Quit |
 
 ## Tech stack
@@ -69,7 +70,8 @@ cmake --build --preset release
 ```
 
 Options: `--present-mode mailbox|fifo|immediate`, `--max-fps <n>` (0 = uncapped), `--run-for <seconds>`,
-`--self-test` (run GPU self tests and exit with 0 on success).
+`--marble-seed <n>` (the marble's look, 0 to 16777215; default 1), `--self-test` (run Kiln's and Taw's GPU self
+tests and exit with 0 on success).
 
 Compiled shaders are loaded from `shaders/` next to the executable. The pipeline cache is kept in the per-user data
 directory (`~/.local/share/Taw/pipeline_cache.bin` on Linux, `%APPDATA%\Taw\` on Windows); deleting it is safe.

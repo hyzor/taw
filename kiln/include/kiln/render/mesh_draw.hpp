@@ -9,6 +9,11 @@
 // draw picks one by index. Draws are recorded in list order; the pipeline is rebound only when it changes, so sort
 // draws by material where that matters.
 //
+// Material passes (HANDBOOK A-043): an opaque material writes depth and is drawn before the scene color copy; a
+// transparent one (e.g. glass) is drawn after it, tests depth without writing it, and can read the copy and the scene
+// depth (bindings 4 and 5, scene_inputs.glsl) to compose what lies behind it. record_mesh_draws() draws one pass per
+// call, skipping the other pass's draws, so the same draw list can be passed to both.
+//
 // Each material has two pipelines with the same shaders: `normal` with counter-clockwise front faces, and
 // `mirrored` with clockwise ones for models with a negative determinant (a reflection reverses the screen-space
 // winding, so the normal pipeline would cull the outside faces). Draws whose model matrix is (nearly) singular, e.g. a
@@ -57,29 +62,49 @@ struct MeshDraw {
     glm::vec4 params{0.0f};
 };
 
+enum class MaterialPass : std::uint8_t {
+    Opaque,      // depth test and write; drawn before the scene color copy
+    Transparent, // depth test only; drawn after the copy, may read scene_color and scene_depth
+};
+
 // A material's fragment shader, by name (as for ShaderModule::load(), e.g. "wood.frag"). It must declare the inputs
 // mesh.vert writes that it uses (location 0 world position, 1 world normal, 2 color, 3 object position), write
 // location 0, and use the lit pipeline layout: push constants as in mesh_push.glsl and, if it lights the surface,
-// set 0 as declared by lighting.glsl.
+// set 0 as declared by lighting.glsl (transparent materials also scene_inputs.glsl). Neither pass blends: a
+// transparent material writes the final color, composing the background from scene_color itself.
 struct MaterialDesc {
     std::string_view fragment_shader;
     std::string_view debug_name;
+    MaterialPass pass = MaterialPass::Opaque;
 };
 
 struct MaterialPipelines {
     GraphicsPipeline normal;   // counter-clockwise front faces
     GraphicsPipeline mirrored; // clockwise front faces, for negative-determinant models
+    MaterialPass pass = MaterialPass::Opaque;
+};
+
+// What transparent materials read of the scene drawn before them: the color copy (SHADER_READ_ONLY_OPTIMAL, sampled
+// with `color_sampler`) and the depth target (DEPTH_READ_ONLY_OPTIMAL, read with texelFetch; `depth_sampler` must not
+// filter).
+struct SceneInputs {
+    VkImageView color = VK_NULL_HANDLE;
+    VkSampler color_sampler = VK_NULL_HANDLE;
+    VkImageView depth = VK_NULL_HANDLE;
+    VkSampler depth_sampler = VK_NULL_HANDLE;
 };
 
 struct LitPipelines {
-    DescriptorSetLayout inputs; // set 0: irradiance, specular cube, BRDF LUT and shadow map, pushed
+    // Set 0, pushed: irradiance, specular cube, BRDF LUT, shadow map; for the transparent pass also scene color and
+    // scene depth.
+    DescriptorSetLayout inputs;
     std::vector<MaterialPipelines> materials; // indexed by MeshDraw::material; [kDefaultMaterial] is lit.frag
     VkFormat color_format = VK_FORMAT_UNDEFINED;
     VkFormat depth_format = VK_FORMAT_UNDEFINED;
 };
 
-// Creates the set layout and the default material (lit.frag). All material pipelines use reverse-Z depth test and
-// write (GREATER) and cull back faces.
+// Creates the set layout and the default material (lit.frag). All material pipelines use the reverse-Z depth test
+// (GREATER) and cull back faces; opaque ones also write depth.
 [[nodiscard]] std::expected<LitPipelines, std::string>
 create_lit_pipelines(const GpuContext& gpu, PipelineCache& cache, VkFormat color_format, VkFormat depth_format,
                      std::string_view debug_name);
@@ -92,10 +117,12 @@ add_lit_material(const GpuContext& gpu, PipelineCache& cache, LitPipelines& pipe
 // Records `draws` inside an active rendering pass: binds the pool, pushes the environment's lighting maps and the
 // shadow map (all in SHADER_READ_ONLY_OPTIMAL layout) and, per draw, binds the pipeline of its material matching the
 // model's handedness, the push constants (model, material values, `frame_data`) and an indexed draw. Draws with a
-// material index that `pipelines` doesn't have are skipped (and assert in debug builds).
+// material index that `pipelines` doesn't have are skipped (and assert in debug builds). Only draws whose material
+// belongs to `pass` are recorded; the transparent pass also pushes `scene` (required for it, ignored otherwise).
 void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const MeshPool& pool,
                        const Environment& environment, const ShadowMap& shadow_map, VkDeviceAddress frame_data,
-                       std::span<const MeshDraw> draws) noexcept;
+                       std::span<const MeshDraw> draws, MaterialPass pass = MaterialPass::Opaque,
+                       const SceneInputs& scene = {}) noexcept;
 
 // Depth-only pipeline for the sun shadow map (shadow.vert, no fragment shader): reverse-Z depth test and write,
 // slope-scaled depth bias, no culling (meshes are closed, and either handedness then works with one pipeline).

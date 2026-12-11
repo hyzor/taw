@@ -1,15 +1,13 @@
 #include "taw_game.hpp"
 
+#include "marble_look.hpp"
 #include "wood.hpp"
 
 #include <kiln/core/log.hpp>
-#include <kiln/procgen/box.hpp>
 #include <kiln/procgen/icosphere.hpp>
 #include <kiln/procgen/rounded_prism.hpp>
 #include <kiln/render/scene_draws.hpp>
 #include <kiln/render/upload.hpp>
-
-#include <glm/gtc/color_space.hpp>
 
 #include <algorithm>
 #include <array>
@@ -27,16 +25,16 @@ constexpr float kTestMoveSpeed = 2.0f;
 // Placeholder camera until there is a level: fixed orientation, following the marble from behind and above, high
 // enough that the marble sits below the test spheres on screen instead of in front of them.
 // The offset is in camera space (rotated by the camera's orientation): the marble sits 9° below the view centre,
-// leaving the spinning cube's full extent inside the 60° view. In world space the camera is ~4 m up, ~5.5 m behind.
+// leaving the marble well inside the 60° view. In world space the camera is ~4 m up, ~5.5 m behind.
 constexpr float kCameraPitch = -0.47f;               // radians, looking down
 constexpr glm::vec3 kCameraOffset{0.0f, 1.1f, 6.7f}; // from the marble, in camera space (the camera looks along -Z)
 // Fixed in the world: high, behind the camera and to its right, so the faces turning towards the camera are lit.
 // Color = irradiance on a surface facing the sun.
 constexpr kiln::SunLight kSun{.direction = {0.5f, 0.6f, 0.6f}, .color = glm::vec3{1.0f, 0.9f, 0.75f} * 3.0f};
-// Placeholder marble until Step 6: a cube spinning about a tilted axis, so every face passes through the light.
-constexpr float kCubeSpinRate = 1.2f; // radians per second
-constexpr glm::vec3 kCubeSpinAxis{0.3f, 1.0f, 0.2f}; // normalized where used
-constexpr glm::vec3 kCubeColorSrgb{0.85f, 0.35f, 0.20f};
+// The glass marble (HANDBOOK G-007): a unit icosphere scaled to the radius; glass.frag intersects the exact sphere, so
+// the mesh only needs to cover it (inscribed, 20480 triangles keep the facets inside the silhouette's pixel).
+constexpr std::uint32_t kMarbleSubdivisions = 5;
+constexpr float kMarbleRadius = 0.5f;
 
 // Lighting test scene until levels exist (Step 7): a floor and two rows of spheres, dielectric in front and metal
 // behind, roughness rising from 0 (left) to 1 (right).
@@ -44,7 +42,7 @@ constexpr std::uint32_t kSphereSubdivisions = 4; // 5120 triangles: smooth silho
 constexpr int kSpheresPerRow = 6;
 constexpr float kSphereRadius = 0.6f;
 constexpr float kSphereSpacing = 1.5f; // between centres in a row
-constexpr float kFloorTop = -0.9f; // below the spinning cube's reach (half diagonal 0.87)
+constexpr float kFloorTop = -0.9f;
 constexpr glm::vec3 kFloorHalfExtents{6.0f, 0.1f, 6.5f}; // z from -9 to 4: past the view's bottom edge
 constexpr glm::vec3 kFloorCentre{0.0f, kFloorTop - kFloorHalfExtents.y, -2.5f};
 // The floor is laid from varnished maple planks running along Z, in rows of kPlanksPerRow planks end to end; their
@@ -78,28 +76,36 @@ constexpr std::array kSphereRows{
 
 } // namespace
 
-TawGame::TawGame(kiln::Renderer& renderer) : renderer_{renderer}
+TawGame::TawGame(kiln::Renderer& renderer, std::uint32_t marble_seed)
+    : renderer_{renderer}, marble_seed_{marble_seed & kMaxMarbleSeed},
+      spawn_position_{0.0f, kFloorTop + kMarbleRadius, 0.0f}
 {
     actions_.bind(Action::RollForward, kiln::Key::Up);
     actions_.bind(Action::RollBack, kiln::Key::Down);
     actions_.bind(Action::RollLeft, kiln::Key::Left);
     actions_.bind(Action::RollRight, kiln::Key::Right);
     actions_.bind(Action::Reset, kiln::Key::R);
+    actions_.bind(Action::NextMarble, kiln::Key::N);
     actions_.bind(Action::Quit, kiln::Key::Escape);
 
-    marble_ = scene_.create(kiln::Transform{.position = spawn_position_});
+    marble_ = scene_.create(kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
 }
 
 std::expected<void, std::string> TawGame::load()
 {
     kiln::UploadBatch upload{renderer_.gpu()};
-    auto cube = renderer_.meshes().add(upload, kiln::procgen::box(glm::vec3{0.5f}));
-    if (!cube) {
-        return std::unexpected("cube mesh: " + cube.error());
+    auto marble = renderer_.meshes().add(upload, kiln::procgen::icosphere(kMarbleSubdivisions));
+    if (!marble) {
+        return std::unexpected("marble mesh: " + marble.error());
     }
     auto sphere = renderer_.meshes().add(upload, kiln::procgen::icosphere(kSphereSubdivisions));
     if (!sphere) {
         return std::unexpected("sphere mesh: " + sphere.error());
+    }
+    auto glass = renderer_.add_material(
+        {.fragment_shader = "glass.frag", .debug_name = "glass", .pass = kiln::MaterialPass::Transparent});
+    if (!glass) {
+        return std::unexpected("glass material: " + glass.error());
     }
     auto wood = renderer_.add_material({.fragment_shader = "wood.frag", .debug_name = "wood"});
     if (!wood) {
@@ -133,17 +139,14 @@ std::expected<void, std::string> TawGame::load()
     if (!uploaded) {
         return std::unexpected("mesh upload: " + uploaded.error());
     }
-    kiln::log::info("Meshes: cube, sphere ({} vertices, {} triangles), full plank ({} vertices, {} triangles), block, "
-                    "ramp; {} bytes uploaded in {:.2f} ms",
-                    sphere->vertex_count, sphere->index_count / 3, planks[2].vertex_count, planks[2].index_count / 3,
-                    uploaded->bytes,
+    kiln::log::info("Meshes: marble ({} vertices, {} triangles), sphere ({} vertices, {} triangles), full plank ({} "
+                    "vertices, {} triangles), block, ramp; {} bytes uploaded in {:.2f} ms",
+                    marble->vertex_count, marble->index_count / 3, sphere->vertex_count, sphere->index_count / 3,
+                    planks[2].vertex_count, planks[2].index_count / 3, uploaded->bytes,
                     std::chrono::duration<double, std::milli>{uploaded->duration}.count());
 
-    scene_.set_mesh_renderer(marble_, kiln::MeshRenderer{
-                                          .mesh = *cube,
-                                          .color = glm::vec4{glm::convertSRGBToLinear(kCubeColorSrgb), 1.0f},
-                                          .roughness = 0.5f,
-                                      });
+    marble_renderer_ = kiln::MeshRenderer{.mesh = *marble, .material = *glass};
+    apply_marble_seed();
     // Wood takes its color and roughness from the shader; the draws only pick the material and seed.
     std::uint32_t plank_seed = 0;
     for (int row = 0; row < kPlankRows; ++row) {
@@ -195,8 +198,12 @@ void TawGame::tick(const kiln::TickContext& ctx)
         ctx.control.request_quit();
         return;
     }
+    if (actions_.pressed(ctx.keyboard, Action::NextMarble)) {
+        marble_seed_ = (marble_seed_ + 1) & kMaxMarbleSeed;
+        apply_marble_seed();
+    }
     if (actions_.pressed(ctx.keyboard, Action::Reset)) {
-        scene_.teleport(marble_, kiln::Transform{.position = spawn_position_});
+        scene_.teleport(marble_, kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
         kiln::log::info("Marble reset to spawn");
         return;
     }
@@ -205,10 +212,14 @@ void TawGame::tick(const kiln::TickContext& ctx)
     const float x = actions_.axis(ctx.keyboard, Action::RollLeft, Action::RollRight);
     const float z = actions_.axis(ctx.keyboard, Action::RollForward, Action::RollBack);
     kiln::Transform& transform = scene_.transform(marble_);
-    transform.position += glm::vec3{x, 0.0f, z} * (kTestMoveSpeed * static_cast<float>(ctx.dt));
-    transform.rotation =
-        glm::normalize(glm::angleAxis(kCubeSpinRate * static_cast<float>(ctx.dt), glm::normalize(kCubeSpinAxis)) *
-                       transform.rotation);
+    const glm::vec3 step = glm::vec3{x, 0.0f, z} * (kTestMoveSpeed * static_cast<float>(ctx.dt));
+    transform.position += step;
+    // Rolling without slipping: turn about the horizontal axis across the movement by distance / radius, so the swirl
+    // turns with the ball.
+    if (const float distance = glm::length(step); distance > 0.0f) {
+        const glm::vec3 axis = glm::cross(glm::vec3{0.0f, 1.0f, 0.0f}, step / distance);
+        transform.rotation = glm::normalize(glm::angleAxis(distance / kMarbleRadius, axis) * transform.rotation);
+    }
 
     if (ctx.tick % 240 == 0 && (x != 0.0f || z != 0.0f)) {
         kiln::log::info("Marble at ({:.2f}, {:.2f}, {:.2f})", transform.position.x, transform.position.y,
@@ -241,16 +252,29 @@ bool TawGame::render(const kiln::FrameContext& ctx)
     renderer_.set_frame_data(
         *frame, kiln::make_frame_data(camera, aspect, kSun, static_cast<float>(time_), kShadowBounds));
 
-    // The draw list lives in the frame arena: no heap allocation once warmed up. Everything casts a shadow.
+    // The draw list lives in the frame arena: no heap allocation once warmed up. Everything casts a shadow (the glass
+    // marble an opaque one until Step 6.4).
     std::pmr::vector<kiln::MeshDraw> draws{ctx.arena.resource()};
     kiln::append_mesh_draws(scene_, ctx.alpha, draws);
     renderer_.draw_shadows(*frame, draws);
     renderer_.begin_scene(*frame, glm::vec4{0.0f, 0.0f, 0.0f, 1.0f}); // fully covered by the sky
     renderer_.draw_sky(*frame);
-    renderer_.draw_meshes(*frame, draws);
+    renderer_.draw_meshes(*frame, draws); // opaque: wood, spheres
+    renderer_.capture_scene_color(*frame);
+    renderer_.draw_meshes(*frame, draws); // transparent: the glass marble, refracting the copy
     renderer_.end_scene(*frame);
     renderer_.end_frame(*frame);
     return !renderer_.failed(); // a failed submit drew nothing
+}
+
+void TawGame::apply_marble_seed()
+{
+    marble_renderer_.params = glass_params(marble_seed_);
+    scene_.set_mesh_renderer(marble_, marble_renderer_);
+    const MarbleLook look = marble_look(marble_seed_);
+    kiln::log::info("Marble seed {}: {} ribbons, {} palette, twist {:.2f}, thickness {:.3f}, {} glass, core {:.2f}",
+                    marble_seed_, look.ribbons, kMarblePalettes[look.palette].name, look.twist, look.thickness,
+                    kMarbleTints[look.tint].name, look.core);
 }
 
 } // namespace taw
