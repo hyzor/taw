@@ -124,8 +124,9 @@ float bessel_i0_scaled(float x)
 // `d` (in radii) behind its centre: the signed offset from the axis (negative: on the other side, past the crossing),
 // or a large value if it leaves too steeply to reach it. Entry at polar angle θi from the sun's direction, refracted
 // by θi - θt, out through the point at θi + π - 2θt, deviated 2(θi - θt) in all. Where the plane cuts the sphere before
-// the exit (a receiver beside the ball), the ring counts as unbent (b): its light hasn't left the glass there, and the
-// unbent rings' coverage, which the direct light subtracts, is given back.
+// the exit (a receiver beside the ball), the ring is where it is inside the glass at that plane: it moves on
+// continuously into its landing once it has left (placing it unbent instead jumped at its exit plane, a straight edge
+// across the shadow beside the ball). With n = 1 that is b, so the rings still give back the disc's coverage.
 float sphere_landing(float b, float ior, float d)
 {
     const float theta_i = asin(b);
@@ -134,7 +135,7 @@ float sphere_landing(float b, float ior, float d)
     const float exit_angle = theta_i + kPi - 2.0 * theta_t;
     const float to_plane = cos(exit_angle) + d; // along the axis, from the exit point to the plane
     if (to_plane <= 0.0) {
-        return b;
+        return b - tan(theta_i - theta_t) * (cos(theta_i) + d); // inside the glass: from the entry point at height cos θi
     }
     if (cos(deviation) <= 0.05) {
         return 1e6;

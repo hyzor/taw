@@ -1038,3 +1038,19 @@ wrapped, so the blend never takes the long way round. Taw maps keys in its Actio
 Toggling on starts at the follow camera's pose, so the view doesn't jump.
 **Why:** a debug aid to inspect levels from any angle (PLAN 7.2) while keeping keyboard-only controls (G-003's
 control decision); the generic part sits in Kiln, the bindings in the game.
+
+### F-026 · 2026-12-11 · Straight edge in the glass shadow beside the ball (refines A-044)
+**Finding:** On level 1 the marble's shadow ended in a straight edge next to the ball, where the floor runs into it
+(reported by the user). The cause was `sphere_landing()`: where a receiver's plane cuts the sphere before a ring of
+sunlight leaves the glass, the ring was placed unbent (at b), as if its light reached the receiver straight. Just past
+the plane of the ring's exit, it was traced properly and landed near the axis, so the light at a receiver beside the
+ball jumped from lit to dark across a plane perpendicular to the sun about one radius behind the centre. Where that
+plane meets the floor it drew a straight line. Plank joints, the marble's ribbons and the `d <= 0` skip were ruled
+out first (screenshots with the marble moved, two seeds, the skip disabled).
+**Fix:** a ring still inside the glass at the receiver's plane is placed where its refracted ray is there,
+b - tan(θi - θt) (cos θi + d), which equals its exit point at the exit plane, so it moves on continuously into its
+landing. With n = 1 that is b, so the IOR 1 checks (direct + transmitted light = 1 beside the ball) still hold.
+A new self test walks a receiver 0.8 R off the axis from 0.65 R to 1.3 R behind the centre (IOR 1.5): the largest
+change between neighbouring receivers 1.6 mm apart is 0.0006 (it was 0.85 with the old placement). A GPU/CPU comparison
+with the lit face 0.8 R behind the centre (cutting the ball) runs the shader's in-glass branch: worst difference
+0.46% (216% with the old shader).

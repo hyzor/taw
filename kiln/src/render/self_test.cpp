@@ -1364,7 +1364,7 @@ float sphere_landing_reference(float b, float ior, float d)
     const float exit_angle = theta_i + std::numbers::pi_v<float> - (2.0f * theta_t);
     const float to_plane = std::cos(exit_angle) + d;
     if (to_plane <= 0.0f) {
-        return b;
+        return b - (std::tan(theta_i - theta_t) * (std::cos(theta_i) + d));
     }
     if (std::cos(deviation) <= 0.05f) {
         return 1e6f;
@@ -2561,6 +2561,29 @@ void test_sun_occluders(const GpuContext& gpu, Checker& c)
         c.check(std::abs(visibility.g - 1.0f) < 1e-2f, "IOR 1 soft occluder: clear glass passes all the sun beside it");
     }
     {
+        // Beside a real glass ball the receiver's plane crosses each ring's exit: rings still inside the glass there
+        // must move on continuously into their landings. Placing them unbent made the light jump at that plane, a
+        // straight edge across the shadow beside the ball (seen on the floor next to the marble).
+        const SunOccluder glass_ball{.centre = centre, .radius = kRadius, .ior = 1.5f};
+        const FrameData data = make_frame_data(camera, 1.0f, sun, 0.0f, ShadowBounds{}, std::span{&glass_ball, 1});
+        constexpr int kSteps = 400;
+        float worst_jump = 0.0f;
+        float previous = -1.0f;
+        for (int i = 0; i <= kSteps; ++i) {
+            // 0.8 R off the axis, from just outside the ball (0.65 R behind its centre) to 1.3 R behind it.
+            const float behind = (0.65f + (0.65f * static_cast<float>(i) / kSteps)) * kRadius;
+            const glm::vec3 receiver = centre - (behind * l) + glm::vec3{0.8f * kRadius, 0.0f, 0.0f};
+            const float visibility = sun_occlusion_reference(data, receiver, l).g;
+            if (previous >= 0.0f) {
+                worst_jump = std::max(worst_jump, std::abs(visibility - previous));
+            }
+            previous = visibility;
+        }
+        log::info("         IOR 1.5, beside the ball: largest change between receivers 1.6 mm apart {:.4f}", worst_jump);
+        c.check(worst_jump < 0.02f, "IOR 1.5 occluder: the light beside the ball changes smoothly (no edge at the "
+                                    "rings' exit planes)");
+    }
+    {
         const auto result = run(SunOccluder{.centre = centre, .radius = kRadius, .ior = 1.5f});
         if (!result) {
             return;
@@ -2575,6 +2598,19 @@ void test_sun_occluders(const GpuContext& gpu, Checker& c)
         c.check(result->ring < 1.0f && result->ring < result->centre.g / 3.0f,
                 "IOR 1.5 occluder: a dimmer ring around the core (shadowed, lit only by the halo)");
         c.check(result->outside < 1e-3f, "IOR 1.5 occluder: no shadow outside its disc");
+    }
+    {
+        // The face 0.8 R behind the centre cuts the ball: beside it, rings are still inside the glass at the face's
+        // plane (sphere_landing()'s in-glass branch), so the GPU shader's branch is compared with the CPU's here.
+        // Pixels inside the ball's cross-section (0.6 R) are skipped by both.
+        const glm::vec3 near_face = glm::vec3{0.0f, 0.0f, -1.5f} + (0.8f * kRadius * l);
+        const auto result = run(SunOccluder{.centre = near_face, .radius = kRadius, .ior = 1.5f});
+        if (!result) {
+            return;
+        }
+        log::info("         IOR 1.5, face cutting the ball: worst GPU/CPU difference {:.2e}", result->worst_error);
+        c.check(result->worst_error < kFocusedTolerance,
+                "IOR 1.5 occluder cutting the face: lit pixels beside the ball match sun_occlusion_reference()");
     }
     {
         // The pattern's disc covers the whole sphere, so its only edge is the -X side's.
