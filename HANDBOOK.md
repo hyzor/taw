@@ -1117,3 +1117,13 @@ LTO bytecode that lld couldn't resolve.
 **Fix:** `cmake/KilnDependencies.cmake` sets Jolt's `INTERPROCEDURAL_OPTIMIZATION` to Kiln's `KILN_IPO_SUPPORTED`, so
 Jolt uses LTO exactly when the rest of the build does (clang: on, GCC + lld: off). Checked with a local GCC Release
 build: it links and the physics self tests pass.
+
+### F-030 · 2026-12-11 · GCC omits the allocation of an unescaping new-expression; the heap tracking test calls operator new
+**Finding:** In a GCC Release build, the self test "operator new calls are counted" failed: its
+`std::make_unique<std::vector<int>>(1000)`, created and destroyed in one scope, made no counted allocation. Since C++14
+([expr.new]) an implementation may omit or merge the allocations of new-expressions, and GCC does when the memory never
+escapes; clang didn't here. The tracker itself works (the physics self test counts Jolt's allocations in the same
+build). CI's GCC job only builds, so this wasn't caught there.
+**Fix:** the test stores its pointers through `volatile` globals, which makes the allocations observable, so they can't
+be omitted. (Calling `::operator new`/`delete` directly would work too, but CodeQL follows the call into our replacement
+`operator new`, sees `malloc`, and reports a malloc/delete mismatch.)
