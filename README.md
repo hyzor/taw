@@ -16,8 +16,8 @@ The marble and the levels are generated procedurally: no textures and no hand-ma
 
 **Status:** early development. The game loads level 1 from a hand-editable TOML file (wooden platforms, a ramp and
 a walnut block, merged into one draw) and drops a seeded glass marble on it: a Jolt rigid body that rolls, climbs and
-descends the ramp, and falls off open edges into a respawn. The arrow keys push it along the level's axes for now
-(camera-relative controls come next). Rendering: physically based (GGX) sun lighting, soft sun shadows (shadow map
+descends the ramp, and falls off open edges into a respawn. The arrow keys roll it in screen directions, seen by a
+smoothed follow camera with a fixed heading per level. Rendering: physically based (GGX) sun lighting, soft sun shadows (shadow map
 with PCF), image-based lighting from a procedural environment generated on the GPU at startup (HDR, AgX
 tonemapping), procedural wood, and a glass marble that refracts the scene behind it and casts a focused glass shadow.
 `--test-scene` shows the lighting test scene. See [PLAN.md](PLAN.md) for the roadmap.
@@ -38,7 +38,7 @@ tonemapping), procedural wood, and a glass marble that refracts the scene behind
 
 | Key | Action |
 |---|---|
-| Arrow keys | Push the marble along the level's axes (placeholder until camera-relative controls); let go to brake on flat ground |
+| Arrow keys | Roll the marble in screen directions (push back to brake harder); let go to brake on flat ground |
 | `R` | Reset to start (falling off the level also respawns) |
 | `N` | Next marble (steps the marble's seed) |
 | `F` | Toggle the fly camera (debug): `W`/`S` forward/back, `A`/`D` strafe, `Q`/`E` down/up, arrow keys turn, `Shift` faster |

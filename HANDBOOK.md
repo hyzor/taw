@@ -183,6 +183,22 @@ and reaches 1.470 m/s after 1 s (expected 1.468; G-012: 1.11); released at 3 m/s
 1.67 s (expected 2.20 m, 1.68 s), then sleeps; pushed for 0.5 s, 1.636 m/s (expected 1.633); glancing off the block it
 comes fully to rest.
 
+### G-014 · 2026-12-11 · Camera-relative controls with a fixed heading, an assist and a reverse brake (Step 9.1)
+**Decision** (chosen with the user): the follow camera keeps one heading per level (`camera_yaw` in the level file,
+degrees, default 0), so "relative to the camera" means the arrows always push in the same screen directions. A camera
+that swung round behind the marble's motion would rotate the controls under the player's fingers; turning with the
+course is a "Later" option. The timer (Step 9.2) starts on the first push. The push keeps G-013's model (4 m/s², fading
+to nothing at 7 m/s along it, the release brake on flat ground) with two additions, both a force at the centre plus
+the 2/5 m r a of torque that keeps the marble rolling, so they use no grip (a torque alone is limited by friction to
+μ g ≈ 4.9 m/s²):
+- **Assist:** 0.75 of the 4 m/s² is delivered this way. On the ground the total is unchanged; in the air it is the only
+  part that moves the marble (the torque part only spins it), so a jump can be corrected a little but stays committed.
+- **Reverse brake:** pushing against the motion on the ground adds up to 2 m/s² (scaled by how directly against the
+  motion the push is, faded in over the first 0.5 m/s so a marble at rest gets the plain push).
+**Measured** (self tests on level 1): pushing back at 4 m/s slows the marble to 0.5 m/s in 0.558 s (expected 0.554;
+0.813 s without the brake); in the air the assist gives 0.185 m/s after 0.25 s (expected 0.1875); the push from rest is
+unchanged (1.636 m/s after 0.5 s).
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -1229,3 +1245,16 @@ every few steps therefore never falls asleep. It showed up with G-012's rolling 
 torque restarted Jolt's 0.5 s sleep countdown, so it stayed awake indefinitely. **Fix:** `World::add_force()` and
 `add_torque()` pass `Activate` only when the body is asleep (`DontActivate` otherwise), so a sleeping body is still
 woken but an awake one's timer keeps running. The marble now falls asleep after stopping (self test).
+
+### A-050 · 2026-12-11 · `kiln::FollowCamera`: a critically damped spring, solved exactly per tick
+**Decision:** The follow camera is a generic Kiln type (`kiln/render/follow_camera.hpp`): fixed yaw, pitch and
+camera-space offset from a focus point that chases the target through a critically damped spring, with its own
+stiffness horizontally (10/s in Taw) and vertically (4/s), and a floor height the focus doesn't go below (Taw: the
+level's lowest surface, so a fall is watched from above, not chased down). Updated per tick and interpolated per frame
+like `FlyCamera` (A-047); a respawn `place()`s it (a cut instead of a sweep across the level).
+**Why:** a spring settles as fast as it can without overshooting and smooths sudden moves (a collision, a hop at the
+top of a ramp), while exponential smoothing alone jerks when the target starts moving. The spring is solved in closed
+form for each tick (x(t) = target + (c1 + c2 t) e^(-ω t), for a target that holds still during the tick) rather than
+integrated, so it is stable at any stiffness and the motion is the same at 50 Hz and 240 Hz (self test: 0 m apart after
+1 s). The cost is a trailing distance of 2 v / ω for a moving target: 1.2 m at 6 m/s in Taw, which reads as speed
+rather than lag; a velocity look-ahead could remove it if playtests want a tighter camera.

@@ -11,6 +11,7 @@
 #include "kiln/render/camera.hpp"
 #include "kiln/render/environment.hpp"
 #include "kiln/render/fly_camera.hpp"
+#include "kiln/render/follow_camera.hpp"
 #include "kiln/render/gpu_context.hpp"
 #include "kiln/render/gpu_memory.hpp"
 #include "kiln/render/mesh.hpp"
@@ -779,6 +780,93 @@ void test_fly_camera(Checker& c)
             "interpolated() blends the previous and current tick and keeps the lens");
     c.check(std::abs(glm::dot(half.orientation, yaw_pitch_orientation(kDt * 0.5f, 0.0f))) > 1.0f - 1e-6f,
             "interpolated() blends the orientation");
+}
+
+// FollowCamera: settles on a still target without overshooting, at the same pace whatever the tick rate; horizontal
+// motion settles faster than vertical; a moving target is trailed by 2 v / stiffness; the floor holds; the camera sits
+// at the offset from the focus, looking along the set heading.
+void test_follow_camera(Checker& c)
+{
+    log::info("Self test: follow camera");
+    const FollowSettings settings{.yaw = 0.3f, .pitch = -0.4f, .offset = {0.0f, 1.0f, 6.0f},
+                                  .horizontal_stiffness = 10.0f, .vertical_stiffness = 4.0f, .floor = -2.0f};
+    const glm::vec3 target{3.0f, 1.0f, -2.0f};
+
+    // Released at rest 3 m away, the distance only shrinks.
+    FollowCamera follow{settings};
+    follow.place(glm::vec3{0.0f});
+    float distance = glm::length(target);
+    bool shrinking = true;
+    for (int i = 0; i < 240; ++i) {
+        follow.update(target, 1.0f / 240.0f);
+        const float now = glm::length(target - follow.focus());
+        shrinking = shrinking && now <= distance + 1e-6f;
+        distance = now;
+    }
+    c.check(shrinking && distance < 0.1f,
+            std::format("settles on a still target without overshooting ({:.4f} m left after 1 s)", distance));
+
+    // The same second at 240 Hz and at 50 Hz ends in the same place.
+    FollowCamera fast{settings};
+    FollowCamera slow{settings};
+    fast.place(glm::vec3{0.0f});
+    slow.place(glm::vec3{0.0f});
+    for (int i = 0; i < 240; ++i) {
+        fast.update(target, 1.0f / 240.0f);
+    }
+    for (int i = 0; i < 50; ++i) {
+        slow.update(target, 1.0f / 50.0f);
+    }
+    const float apart = glm::length(fast.focus() - slow.focus());
+    c.check(apart < 1e-4f, std::format("the tick rate doesn't change the motion ({:.6f} m apart)", apart));
+
+    // After a quarter second, a 1 m step sideways is covered further than a 1 m step up.
+    follow.place(glm::vec3{0.0f});
+    for (int i = 0; i < 60; ++i) {
+        follow.update({1.0f, 1.0f, 0.0f}, 1.0f / 240.0f);
+    }
+    c.check(follow.focus().x > follow.focus().y + 0.2f,
+            std::format("horizontal motion settles faster than vertical ({:.3f} m vs {:.3f} m in 0.25 s)",
+                        follow.focus().x, follow.focus().y));
+
+    // A target moving steadily along X is trailed by 2 v / stiffness.
+    constexpr float kSpeed = 6.0f;
+    follow.place(glm::vec3{0.0f});
+    glm::vec3 moving{0.0f};
+    for (int i = 0; i < 3 * 240; ++i) {
+        moving.x += kSpeed / 240.0f;
+        follow.update(moving, 1.0f / 240.0f);
+    }
+    const float lag = moving.x - follow.focus().x;
+    const float expected_lag = 2.0f * kSpeed / settings.horizontal_stiffness;
+    c.check(std::abs(lag - expected_lag) < 0.03f * expected_lag,
+            std::format("a target moving at {} m/s is trailed by {:.3f} m (expected {:.3f})", kSpeed, lag,
+                        expected_lag));
+
+    // Falling far below the floor, the focus stops there.
+    follow.place(glm::vec3{0.0f});
+    float lowest = 0.0f;
+    for (int i = 0; i < 3 * 240; ++i) {
+        follow.update({0.0f, -50.0f * static_cast<float>(i) / 240.0f, 0.0f}, 1.0f / 240.0f);
+        lowest = std::min(lowest, follow.focus().y);
+    }
+    follow.place({0.0f, -10.0f, 0.0f});
+    c.check(lowest >= settings.floor && std::abs(lowest - settings.floor) < 1e-3f &&
+                std::abs(follow.focus().y - settings.floor) < 1e-6f,
+            std::format("a falling target is followed down to the floor and no further (lowest {:.4f})", lowest));
+
+    // The camera: at the offset from the focus in camera space, along the heading; interpolated between ticks.
+    follow.place(glm::vec3{0.0f});
+    follow.update(target, 1.0f / 240.0f);
+    const glm::quat orientation = yaw_pitch_orientation(settings.yaw, settings.pitch);
+    const Camera base{.vertical_fov = 1.0f};
+    const Camera end = follow.interpolated(1.0f, base);
+    const Camera half = follow.interpolated(0.5f, base);
+    c.check(glm::length(end.position - (follow.focus() + (orientation * settings.offset))) < 1e-5f &&
+                std::abs(glm::dot(end.orientation, orientation)) > 1.0f - 1e-6f && end.vertical_fov == 1.0f,
+            "the camera sits at the offset from the focus, along the heading, and keeps the lens");
+    c.check(glm::length(half.position - follow.at(follow.focus() * 0.5f).position) < 1e-5f,
+            "interpolated() blends the previous and current tick");
 }
 
 void test_camera(Checker& c)
@@ -2722,6 +2810,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_sun_occluders(gpu, checker);
     test_camera(checker);
     test_fly_camera(checker);
+    test_follow_camera(checker);
     test_sky(gpu, checker);
     test_environment(gpu, checker);
     test_ibl(gpu, checker);

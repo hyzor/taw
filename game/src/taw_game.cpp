@@ -25,12 +25,15 @@
 namespace taw {
 namespace {
 
-// Placeholder camera until there is a level: fixed orientation, following the marble from behind and above, high
-// enough that the marble sits below the test spheres on screen instead of in front of them.
-// The offset is in camera space (rotated by the camera's orientation): the marble sits 9° below the view centre,
-// leaving the marble well inside the 60° view. In world space the camera is ~4 m up, ~5.5 m behind.
+// The follow camera (HANDBOOK A-050): a fixed heading (the level's camera_yaw), behind and above the marble. The
+// offset is in camera space (rotated by the camera's orientation): the marble sits 9° below the view centre, well
+// inside the 60° view, and in world space the camera is ~4 m up, ~5.5 m behind. The focus trails the marble by
+// 2 v / stiffness: 1.2 m at 6 m/s horizontally; vertically it follows slopes and hops more slowly, so they don't bob
+// the view.
 constexpr float kCameraPitch = -0.47f;               // radians, looking down
 constexpr glm::vec3 kCameraOffset{0.0f, 1.1f, 6.7f}; // from the marble, in camera space (the camera looks along -Z)
+constexpr float kCameraHorizontalStiffness = 10.0f;  // 1/s
+constexpr float kCameraVerticalStiffness = 4.0f;     // 1/s
 // Fixed in the world: high, behind the camera and to its right, so the faces turning towards the camera are lit.
 // Color = irradiance on a surface facing the sun.
 constexpr kiln::SunLight kSun{.direction = {0.5f, 0.6f, 0.6f}, .color = glm::vec3{1.0f, 0.9f, 0.75f} * 3.0f};
@@ -85,11 +88,15 @@ constexpr std::array kSphereRows{
     SphereRow{.z = -7.4f, .albedo = {1.00f, 0.71f, 0.29f}, .metallic = 1.0f}, // gold (linear F0)
 };
 
-// The placeholder follow camera: fixed orientation, behind and above the marble.
-kiln::Camera follow_camera(const glm::vec3& marble)
+// The follow camera for a level with heading `yaw`: the focus stays above `floor`, so a fall is watched from above.
+kiln::FollowCamera follow_camera(float yaw, float floor)
 {
-    const glm::quat orientation = kiln::yaw_pitch_orientation(0.0f, kCameraPitch);
-    return {.position = marble + (orientation * kCameraOffset), .orientation = orientation};
+    return kiln::FollowCamera{{.yaw = yaw,
+                               .pitch = kCameraPitch,
+                               .offset = kCameraOffset,
+                               .horizontal_stiffness = kCameraHorizontalStiffness,
+                               .vertical_stiffness = kCameraVerticalStiffness,
+                               .floor = floor}};
 }
 
 } // namespace
@@ -164,6 +171,7 @@ std::expected<void, std::string> TawGame::load()
     marble_body_ = *body;
     marble_mass_ = physics().mass(marble_body_);
     scene_.teleport(marble_, kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
+    follow_camera_.place(spawn_position_);
     kiln::log::info("Marble: {:.0f} kg of glass, radius {} m", marble_mass_, kMarbleRadius);
     return {};
 }
@@ -197,6 +205,8 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
     }
     spawn_position_ = level->start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
     kill_height_ = geometry.kill_height;
+    // The marble's centre on the level's lowest surface would be about here (the bounds include the pieces' depth).
+    follow_camera_ = follow_camera(level->camera_yaw, geometry.bounds.min.y + kMarbleRadius);
     const glm::vec3 size = geometry.bounds.max - geometry.bounds.min;
     shadow_bounds_ = {.centre = (geometry.bounds.min + geometry.bounds.max) * 0.5f,
                       .radius = glm::length((size * 0.5f) + glm::vec3{kShadowMargin})};
@@ -246,6 +256,7 @@ std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upl
     }
     spawn_position_ = {0.0f, kFloorTop + kMarbleRadius, 0.0f};
     kill_height_ = kFloorTop - kKillDepth;
+    follow_camera_ = follow_camera(0.0f, spawn_position_.y);
     shadow_bounds_ = kTestShadowBounds;
     // Wood takes its color and roughness from the shader; the draws only pick the material and seed.
     std::uint32_t plank_seed = 0;
@@ -327,6 +338,7 @@ void TawGame::respawn()
     const glm::quat upright{1.0f, 0.0f, 0.0f, 0.0f};
     physics().reset(marble_body_, spawn_position_, upright);
     scene_.teleport(marble_, kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
+    follow_camera_.place(spawn_position_); // a cut, not a sweep across the level
 }
 
 void TawGame::sync_marble()
@@ -352,8 +364,8 @@ void TawGame::tick(const kiln::TickContext& ctx)
         flying_ = !flying_;
         if (flying_) {
             // Start where the follow camera is, so toggling doesn't jump.
-            const kiln::Camera follow = follow_camera(scene_.transform(marble_).position);
-            fly_camera_.place(follow.position, 0.0f, kCameraPitch);
+            const kiln::Camera follow = follow_camera_.interpolated(1.0f);
+            fly_camera_.place(follow.position, follow_camera_.settings().yaw, kCameraPitch);
         }
         kiln::log::info("{} camera", flying_ ? "Fly" : "Follow");
     }
@@ -373,19 +385,18 @@ void TawGame::tick(const kiln::TickContext& ctx)
         kiln::log::info("Marble reset to spawn");
     }
 
-    // The placeholder push (Step 9 replaces it): arrow keys roll the marble along the level's axes (x right,
-    // -z forward). Not while flying: then the arrows turn the camera.
+    // The arrow keys roll the marble in screen directions (G-014). Not while flying: then the arrows turn the camera.
     bool pushing = false;
     if (!flying_) {
-        glm::vec2 direction{actions_.axis(ctx.keyboard, Action::RollLeft, Action::RollRight),
-                            actions_.axis(ctx.keyboard, Action::RollForward, Action::RollBack)};
-        if (const float length = glm::length(direction); length > 1.0f) {
-            direction /= length; // diagonals aren't faster
-        }
-        if (direction != glm::vec2{0.0f}) {
+        const glm::vec2 input{actions_.axis(ctx.keyboard, Action::RollLeft, Action::RollRight),
+                              actions_.axis(ctx.keyboard, Action::RollBack, Action::RollForward)};
+        if (input != glm::vec2{0.0f}) {
             pushing = true;
-            physics().add_torque(marble_body_,
-                                 push_torque(direction, marble_mass_, physics().linear_velocity(marble_body_)));
+            const glm::vec2 direction = camera_relative(input, follow_camera_.settings().yaw);
+            const bool grounded = ground_normal(physics(), marble_body_).has_value();
+            const Push p = push(direction, marble_mass_, physics().linear_velocity(marble_body_), grounded);
+            physics().add_force(marble_body_, p.force);
+            physics().add_torque(marble_body_, p.torque);
         }
     }
 
@@ -410,6 +421,8 @@ void TawGame::tick(const kiln::TickContext& ctx)
     if (position.y < kill_height_) {
         kiln::log::info("Marble fell off at ({:.2f}, {:.2f}, {:.2f}): respawn", position.x, position.y, position.z);
         respawn();
+    } else {
+        follow_camera_.update(position, static_cast<float>(ctx.dt));
     }
 }
 
@@ -432,7 +445,7 @@ bool TawGame::render(const kiln::FrameContext& ctx)
     }
 
     const glm::vec3 marble = scene_.interpolated(marble_, ctx.alpha).position;
-    const kiln::Camera camera = flying_ ? fly_camera_.interpolated(ctx.alpha) : follow_camera(marble);
+    const kiln::Camera camera = flying_ ? fly_camera_.interpolated(ctx.alpha) : follow_camera_.interpolated(ctx.alpha);
     const float aspect = static_cast<float>(frame->extent.width) / static_cast<float>(frame->extent.height);
     const std::array occluders{kiln::SunOccluder{.centre = marble,
                                                  .radius = kMarbleRadius,

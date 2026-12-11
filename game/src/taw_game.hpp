@@ -7,6 +7,7 @@
 #include <kiln/physics/physics.hpp>
 #include <kiln/render/camera.hpp>
 #include <kiln/render/fly_camera.hpp>
+#include <kiln/render/follow_camera.hpp>
 #include <kiln/render/renderer.hpp>
 #include <kiln/scene/scene.hpp>
 
@@ -97,6 +98,7 @@ private:
     std::chrono::steady_clock::duration step_time_max_{};
     std::uint32_t step_count_ = 0;
     double time_ = 0.0; // seconds of rendered time, for shaders
+    kiln::FollowCamera follow_camera_; // set up at load, from the level's camera heading
     kiln::FlyCamera fly_camera_;
     bool flying_ = false; // the fly camera is active: arrows turn it, the marble stays put
 };

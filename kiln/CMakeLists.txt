@@ -19,6 +19,7 @@ add_library(kiln STATIC
     src/render/camera.cpp
     src/render/environment.cpp
     src/render/fly_camera.cpp
+    src/render/follow_camera.cpp
     src/render/gpu_context.cpp
     src/render/gpu_memory.cpp
     src/render/mesh.cpp

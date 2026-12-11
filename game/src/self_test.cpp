@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -410,8 +411,8 @@ void test_level_parsing(Checker& c)
     auto level = parse_level(kTestLevel, "test.toml");
     if (const Level* l = c.expect(level, "a valid level parses")) {
         c.check(l->name == "Test" && l->platforms.size() == 2 && l->ramps.size() == 4 && l->blocks.size() == 1 &&
-                    !l->kill_height.has_value(),
-                "the level's name and pieces are read");
+                    !l->kill_height.has_value() && l->camera_yaw == 0.0f,
+                "the level's name and pieces are read, with default kill height and camera heading");
         c.check(l->goal == glm::vec3{0.0f, 1.0f, -12.0f} && l->platforms[1].size == glm::vec3{9.5f, 0.2f, 2.0f},
                 "positions and sizes are read (integers as numbers)");
         c.check(l->ramps[0].direction == Direction::Forward && l->ramps[0].thickness == Ramp{}.thickness &&
@@ -461,6 +462,9 @@ void test_level_parsing(Checker& c)
                  .text = "[platform]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\n",
                  .expected = "must be written as [[platform]] tables"},
         BadLevel{.what = "no platforms", .text = "", .expected = "needs at least one [[platform]]"},
+        BadLevel{.what = "camera heading out of range",
+                 .text = "camera_yaw = 400\n[[platform]]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\n",
+                 .expected = "bad.toml:1:14: 'camera_yaw' = 400 is out of range"},
         BadLevel{.what = "too large",
                  .text = "[[platform]]\nposition = [0, 0, 0]\nsize = [200, 0.3, 200]\n",
                  .expected = "the level is too large"},
@@ -481,6 +485,11 @@ void test_level_parsing(Checker& c)
     c.check(!missing && missing.error().find("[goal]") == std::string::npos &&
                 missing.error().find("missing 'goal'") != std::string::npos,
             "rejected with a clear error: missing [goal]");
+    auto turned = parse_level("camera_yaw = -90\n[[platform]]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\n"
+                              "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, 0]\n",
+                              "turned.toml");
+    c.check(turned && std::abs(turned->camera_yaw + (std::numbers::pi_v<float> / 2.0f)) < 1e-6f,
+            "camera_yaw is read in degrees");
 
     // The shipped levels must load (they're copied next to the executable).
     auto directory = levels_directory();
@@ -642,12 +651,29 @@ void test_level_physics(Checker& c)
                 std::format("dropped at the start, the marble rests on the platform (centre {:.4f} m)", y));
     }
     {
-        // The push fades to nothing at its top speed, but pushing against the motion (braking) gets all of it.
-        const glm::vec3 full = push_torque({0.0f, -1.0f}, 1.0f, glm::vec3{0.0f});
-        const glm::vec3 at_top = push_torque({0.0f, -1.0f}, 1.0f, {0.0f, 0.0f, -kPushTopSpeed});
-        const glm::vec3 against = push_torque({0.0f, -1.0f}, 1.0f, {0.0f, 0.0f, kPushTopSpeed});
-        c.check(glm::length(at_top) == 0.0f && against == full && glm::length(full) > 0.0f,
-                std::format("the push fades out at {} m/s along it, and is whole against the motion", kPushTopSpeed));
+        // The push fades to nothing at its top speed, but pushing against the motion (braking) gets all of it, and on
+        // the ground the reverse brake on top.
+        const auto magnitude = [](const Push& p) { return glm::length(p.force) + glm::length(p.torque); };
+        const Push full = push({0.0f, -1.0f}, 1.0f, glm::vec3{0.0f}, true);
+        const Push at_top = push({0.0f, -1.0f}, 1.0f, {0.0f, 0.0f, -kPushTopSpeed}, true);
+        const Push against_air = push({0.0f, -1.0f}, 1.0f, {0.0f, 0.0f, kPushTopSpeed}, false);
+        const Push against_ground = push({0.0f, -1.0f}, 1.0f, {0.0f, 0.0f, kPushTopSpeed}, true);
+        c.check(magnitude(at_top) == 0.0f && against_air.force == full.force && against_air.torque == full.torque &&
+                    magnitude(full) > 0.0f && magnitude(against_ground) > magnitude(full),
+                std::format("the push fades out at {} m/s along it, is whole against the motion, and more on the "
+                            "ground", kPushTopSpeed));
+    }
+    {
+        // Arrow keys in screen directions: at heading 0 forward is -Z; turned 90° left (looking along -X), forward is
+        // -X and right is -Z. Diagonals are no stronger.
+        const auto near = [](glm::vec2 a, glm::vec2 b) { return glm::length(a - b) < 1e-6f; };
+        constexpr float kQuarter = std::numbers::pi_v<float> / 2.0f;
+        c.check(near(camera_relative({0.0f, 1.0f}, 0.0f), {0.0f, -1.0f}) &&
+                    near(camera_relative({1.0f, 0.0f}, 0.0f), {1.0f, 0.0f}) &&
+                    near(camera_relative({0.0f, 1.0f}, kQuarter), {-1.0f, 0.0f}) &&
+                    near(camera_relative({1.0f, 0.0f}, kQuarter), {0.0f, -1.0f}) &&
+                    std::abs(glm::length(camera_relative({1.0f, 1.0f}, 0.4f)) - 1.0f) < 1e-6f,
+                "the push follows the camera's heading, diagonals no stronger");
     }
     {
         // Beside the walnut block (x 0.2 to 1.0), so the marble passes it.
@@ -660,11 +686,14 @@ void test_level_physics(Checker& c)
         constexpr glm::vec2 kForward{0.0f, -1.0f};
         constexpr int kPushTicks = 120; // half a second, on the flat
         // As the game ticks: push, rolling resistance, step.
-        const auto tick = [&](bool push) {
-            if (push) {
-                s->world.add_torque(s->marble, push_torque(kForward, mass, s->world.linear_velocity(s->marble)));
+        const auto tick = [&](bool pushing) {
+            if (pushing) {
+                const bool grounded = ground_normal(s->world, s->marble).has_value();
+                const Push p = push(kForward, mass, s->world.linear_velocity(s->marble), grounded);
+                s->world.add_force(s->marble, p.force);
+                s->world.add_torque(s->marble, p.torque);
             }
-            apply_rolling_resistance(s->world, s->marble, mass, kDt, !push);
+            apply_rolling_resistance(s->world, s->marble, mass, kDt, !pushing);
             s->world.step(kDt);
         };
         for (int i = 0; i < kPushTicks; ++i) {
@@ -732,6 +761,83 @@ void test_level_physics(Checker& c)
             s->world.step(kDt);
         }
         c.check(!s->world.active(s->marble), "then it falls asleep: nothing keeps waking it");
+    }
+    {
+        // Rolling forward at 4 m/s on the start platform, the player pushes back: the reverse brake adds to the push
+        // and rolling resistance, dv/dt = -(A + k v), so slowing to kReverseMinSpeed (below which the brake fades)
+        // takes T = ln((A + k v0) / (A + k v1)) / k. Without the brake (as in the air) it takes longer.
+        constexpr float kSpeed = 4.0f;
+        const auto slow_down = [&](bool reverse_brake) -> std::optional<float> {
+            auto s = setup({-0.8f, kMarbleRadius, 1.0f});
+            if (!s) {
+                return std::nullopt;
+            }
+            const float mass = s->world.mass(s->marble);
+            s->world.set_linear_velocity(s->marble, {0.0f, 0.0f, -kSpeed});
+            s->world.set_angular_velocity(s->marble, {-kSpeed / kMarbleRadius, 0.0f, 0.0f});
+            int ticks = 0;
+            for (; ticks < 4 * 240 && -s->world.linear_velocity(s->marble).z > kReverseMinSpeed; ++ticks) {
+                const bool grounded = reverse_brake && ground_normal(s->world, s->marble).has_value();
+                const Push p = push({0.0f, 1.0f}, mass, s->world.linear_velocity(s->marble), grounded);
+                s->world.add_force(s->marble, p.force);
+                s->world.add_torque(s->marble, p.torque);
+                apply_rolling_resistance(s->world, s->marble, mass, kDt, false);
+                s->world.step(kDt);
+            }
+            return static_cast<float>(ticks) * kDt;
+        };
+        const std::optional<float> braked = slow_down(true);
+        const std::optional<float> plain = slow_down(false);
+        if (braked && plain) {
+            constexpr float kA = kPushAcceleration + kReverseAcceleration + kRollingResistance;
+            const float expected =
+                std::log((kA + (kRollingDrag * kSpeed)) / (kA + (kRollingDrag * kReverseMinSpeed))) / kRollingDrag;
+            c.check(std::abs(*braked - expected) < 0.05f * expected && *plain > 1.3f * *braked,
+                    std::format("pushing back at {} m/s, the reverse brake slows it in {:.3f} s (expected {:.3f}; "
+                                "{:.3f} s without it)", kSpeed, *braked, expected, *plain));
+        }
+    }
+    {
+        // In the air (beyond the start platform's near end, falling), only the assist moves the marble sideways.
+        auto s = setup({0.0f, 3.0f, 6.0f});
+        if (!s) {
+            return;
+        }
+        const float mass = s->world.mass(s->marble);
+        constexpr int kTicks = 60; // a quarter second
+        bool airborne = true;
+        for (int i = 0; i < kTicks; ++i) {
+            airborne = airborne && !ground_normal(s->world, s->marble).has_value();
+            const Push p = push({1.0f, 0.0f}, mass, s->world.linear_velocity(s->marble), false);
+            s->world.add_force(s->marble, p.force);
+            s->world.add_torque(s->marble, p.torque);
+            s->world.step(kDt);
+        }
+        const float sideways = s->world.linear_velocity(s->marble).x;
+        const float expected = kAssistAcceleration * kTicks * kDt;
+        c.check(airborne && std::abs(sideways - expected) < 0.02f * expected,
+                std::format("in the air, the assist steers it at {} m/s² ({:.4f} m/s after 0.25 s, expected {:.4f})",
+                            kAssistAcceleration, sideways, expected));
+    }
+    {
+        // On the steepest ramp a level allows (2:1, rising towards -Z from z 0 to -1), the touching marble's centre is
+        // r / cos θ = 1.12 m above the surface: the ground probe still finds it (it gates the reverse brake).
+        auto steep = parse_level("[[platform]]\nposition = [0, 0, 3]\nsize = [2, 0.3, 2]\n[[ramp]]\n"
+                                 "position = [0, 0, 0]\nwidth = 2\nlength = 1\nrise = 2\n"
+                                 "[start]\nposition = [0, 0, 3]\n[goal]\nposition = [0, 0, 3]\n",
+                                 "steep.toml");
+        auto world = kiln::physics::World::create();
+        if (c.expect(steep, "a level with a 2:1 ramp parses") && c.expect(world, "physics world created")) {
+            auto body = add_level_body(*world, build_level(*steep));
+            c.expect(body, "steep level body added");
+            const glm::vec3 normal = glm::normalize(glm::vec3{0.0f, 1.0f, 2.0f});
+            auto marble = add_marble(*world, glm::vec3{0.0f, 1.0f, -0.5f} + (normal * kMarbleRadius));
+            if (c.expect(marble, "marble added")) {
+                const std::optional<glm::vec3> ground = ground_normal(*world, *marble);
+                c.check(ground && glm::dot(*ground, normal) > 0.999f,
+                        "on a 2:1 ramp the marble touches the ground (the probe reaches the slope)");
+            }
+        }
     }
     {
         // Rolling into the walnut block's corner at a glancing angle (it stands on the upper platform, x 0.2 to 1.0,
