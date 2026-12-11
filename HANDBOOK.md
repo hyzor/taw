@@ -1127,3 +1127,11 @@ build). CI's GCC job only builds, so this wasn't caught there.
 **Fix:** the test stores its pointers through `volatile` globals, which makes the allocations observable, so they can't
 be omitted. (Calling `::operator new`/`delete` directly would work too, but CodeQL follows the call into our replacement
 `operator new`, sees `malloc`, and reports a malloc/delete mismatch.)
+
+### A-049 · 2026-12-11 · CI runs the Release self tests for clang and GCC
+**Decision:** The `build (clang release)` and `build (gcc release)` jobs run `taw --self-test` after building, on Mesa's
+lavapipe with SDL's offscreen driver (as the runtime job does). Job names are unchanged, so the required checks stay
+the same.
+**Why:** Release-only behaviour was only tested locally, on clang: allocation tracking (off in Debug with sanitizers)
+and compiler-specific optimizations. F-030 (GCC omitting a test's allocation) slipped through because the GCC job only
+built. The Debug self tests keep running in the runtime job with sanitizers and validation.
