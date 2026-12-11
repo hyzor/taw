@@ -12,6 +12,7 @@
 #include <Jolt/Core/Memory.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
@@ -556,21 +557,37 @@ void World::set_angular_velocity(BodyId body, const glm::vec3& velocity) noexcep
     impl_->bodies().SetAngularVelocity(to_jolt(body), to_jolt(velocity));
 }
 
+namespace {
+
+// Wake a sleeping body, but don't "activate" an awake one: Jolt's ActivateBodies() also resets the sleep timer of an
+// active body, so a small force applied every step (rolling resistance settling a marble) would keep it from ever
+// falling asleep (HANDBOOK F-031).
+JPH::EActivation wake_if_asleep(const JPH::BodyInterface& bodies, JPH::BodyID body) noexcept
+{
+    return bodies.IsActive(body) ? JPH::EActivation::DontActivate : JPH::EActivation::Activate;
+}
+
+} // namespace
+
 void World::add_force(BodyId body, const glm::vec3& force) noexcept
 {
-    impl_->bodies().AddForce(to_jolt(body), to_jolt(force), JPH::EActivation::Activate);
+    const JPH::BodyID id = to_jolt(body);
+    impl_->bodies().AddForce(id, to_jolt(force), wake_if_asleep(impl_->bodies(), id));
 }
 
 void World::add_torque(BodyId body, const glm::vec3& torque) noexcept
 {
-    impl_->bodies().AddTorque(to_jolt(body), to_jolt(torque), JPH::EActivation::Activate);
+    const JPH::BodyID id = to_jolt(body);
+    impl_->bodies().AddTorque(id, to_jolt(torque), wake_if_asleep(impl_->bodies(), id));
 }
 
-std::optional<RayHit> World::cast_ray(const glm::vec3& origin, const glm::vec3& direction) const noexcept
+std::optional<RayHit> World::cast_ray(const glm::vec3& origin, const glm::vec3& direction,
+                                      BodyId ignore) const noexcept
 {
     const JPH::RRayCast ray{to_jolt(origin), to_jolt(direction)};
     JPH::RayCastResult result;
-    if (!impl_->system.GetNarrowPhaseQuery().CastRay(ray, result)) {
+    const JPH::IgnoreSingleBodyFilter filter{to_jolt(ignore)}; // an invalid ID matches no body
+    if (!impl_->system.GetNarrowPhaseQuery().CastRay(ray, result, {}, {}, filter)) {
         return std::nullopt;
     }
     const JPH::RVec3 point = ray.GetPointOnRay(result.mFraction);

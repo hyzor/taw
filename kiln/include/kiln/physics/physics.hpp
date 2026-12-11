@@ -140,14 +140,17 @@ public:
     void reset(BodyId body, const glm::vec3& position, const glm::quat& rotation) noexcept;
     void set_linear_velocity(BodyId body, const glm::vec3& velocity) noexcept;
     void set_angular_velocity(BodyId body, const glm::vec3& velocity) noexcept;
-    // Applied during the next step only (Newtons, Newton-metres, world space), waking the body.
+    // Applied during the next step only (Newtons, Newton-metres, world space), waking the body if it sleeps. An awake
+    // body's sleep timer keeps running, so tiny forces every step don't keep it awake.
     void add_force(BodyId body, const glm::vec3& force) noexcept;
     void add_torque(BodyId body, const glm::vec3& torque) noexcept;
 
     // The closest surface hit along origin + t·direction for t in [0, 1] (`direction`'s length is the ray's length).
     // Jolt's casts (rays and swept shapes) see boxes and convex hulls sharp, ignoring their convex radius; the
     // rounding applies to contacts (collide_sphere(), and the simulation). Fine for flat faces, not for edges.
-    [[nodiscard]] std::optional<RayHit> cast_ray(const glm::vec3& origin, const glm::vec3& direction) const noexcept;
+    // `ignore` (if valid) is skipped, e.g. the body casting the ray.
+    [[nodiscard]] std::optional<RayHit> cast_ray(const glm::vec3& origin, const glm::vec3& direction,
+                                                 BodyId ignore = {}) const noexcept;
     // The deepest contact between a sphere at `centre` and the world's bodies, if any lies within `max_separation`
     // of touching. Uses the simulation's contact generation, so rounded shapes are seen rounded.
     [[nodiscard]] std::optional<SphereContact> collide_sphere(const glm::vec3& centre, float radius,

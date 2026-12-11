@@ -604,4 +604,28 @@ LevelGeometry build_level(const Level& level)
     return b.finish(level);
 }
 
+std::expected<kiln::physics::BodyId, std::string> add_level_body(kiln::physics::World& world,
+                                                                 const LevelGeometry& geometry)
+{
+    using kiln::physics::StaticShape;
+    // A ramp's hull points must outlive the call; load time only.
+    std::vector<std::array<glm::vec3, 8>> ramp_corners;
+    ramp_corners.reserve(geometry.shapes.size());
+    std::vector<StaticShape> shapes;
+    shapes.reserve(geometry.shapes.size());
+    for (const CollisionShape& shape : geometry.shapes) {
+        StaticShape body_shape{.position = shape.centre, .rotation = shape.rotation,
+                               .convex_radius = shape.convex_radius};
+        if (shape.kind == CollisionShape::Kind::Box) {
+            body_shape.kind = StaticShape::Kind::Box;
+            body_shape.half_extents = shape.half_extents;
+        } else {
+            body_shape.kind = StaticShape::Kind::ConvexHull;
+            body_shape.points = ramp_corners.emplace_back(kiln::procgen::ramp_corners(shape.ramp));
+        }
+        shapes.push_back(body_shape);
+    }
+    return world.add_static_body(shapes, kWoodMaterial);
+}
+
 } // namespace taw

@@ -98,6 +98,91 @@ pieces, and rails as a piece type.
 
 ---
 
+### G-009 · 2026-12-11 · The marble is a glass rigid body; falling below the kill height respawns it
+**Decision:** The marble is a Jolt dynamic sphere (`game/src/marble.{hpp,cpp}`): radius 0.5 m, soda-lime glass
+(2500 kg/m³, so 1309 kg), friction 0.5 and restitution 0.3 against varnished wood (`kWoodMaterial` in `level.hpp`),
+continuous collision on. The level's collision shapes are one static body (`add_level_body()`, A-048); the test scene
+gets one from its floor, block, ramp and spheres. Each tick: input, `step(1/240)`, then the body's pose is copied into
+the marble's scene transform, which the renderer interpolates. Below the level's kill height, or on `R`, the marble is
+put back at the start at rest (`World::reset()` plus `Scene::teleport()`, so it doesn't streak across the level).
+Rolling resistance is angular damping 0.2 (a rolling marble loses 2/7 × 0.2 ≈ 5.7 % of its speed per second); Jolt
+has no rolling friction, and whether damping reads right (it also slows a spin in the air) is for the user's playtest.
+If it doesn't, a contact-based rolling-resistance torque replaces it (PLAN Step 8). The arrow keys apply a placeholder
+torque about the level's axes for a 3 m/s² push on flat ground (τ = a · m · r · 7/5, below friction's μ g limit),
+until Step 9's camera-relative controls.
+**Measured** (level 1, `game/src/self_test.cpp`): dropped, the marble rests on the start platform at its radius
+(0.5000 m); the push gives 1.478 m/s after 0.5 s (expected 1.5); pushed forward it climbs the ramp onto the upper
+platform in 2.45 s, hopping about 7 cm over the crest; released halfway up the ramp it rolls down onto the start
+platform at 2.544 m/s against 2.607 m/s for lossless rolling without slipping (2.4 % lost at the sharp joint between
+ramp and platform, a real impact for a rigid ball; this check uses a marble without rolling resistance, so it measures
+only the energy lost elsewhere). In the game the step takes 5.8 µs on average, 76 µs at most (Release), with zero
+steady-state heap allocations.
+**Checked separately** (a manual run, not a self test): with a throwaway level whose start lies beside the platform,
+the marble falls, reaches the kill height in 1.09 s (free fall predicts 1.09 s) and respawns, every time.
+
+### G-010 · 2026-12-11 · Rolling resistance as a contact torque, 1.5 m/s² (supersedes G-009's angular damping)
+**Decision:** The user's playtest of G-009: the marble kept rolling far too long after the keys were released.
+Angular damping removes a fixed fraction of the speed per second (5.7 % at 0.2), so the marble slows exponentially
+and creeps on. More sliding friction wouldn't help: it is what makes the marble roll instead of skid, and it does no
+work on a marble rolling without slipping. As planned for this case (PLAN Step 8), `apply_rolling_resistance()`
+(`game/src/marble.cpp`) replaces the damping. Before each step it casts a ray down from the marble, ignoring the marble
+itself (`World::cast_ray()` gained an `ignore` body). If the marble touches the surface below (its centre within
+1 cm of one radius from the surface's plane), a torque opposes its rolling: the rolling part of its angular velocity
+(about axes in the surface; spin about the normal is left alone), for a deceleration of `kRollingDeceleration` =
+1.5 m/s² on the flat, scaled by cos θ (the normal force) on slopes, and capped so it stops the marble rather than
+reversing it. In the air, or asleep, nothing is applied, so the resting marble can sleep. The push rises from 3 to
+4 m/s² (net 2.5 m/s² while pushing; still below friction's μ g ≈ 4.9 m/s² skid limit).
+**Why these numbers:** real glass on varnished wood has a rolling resistance near 0.002 (≈ 0.02 m/s²) and would roll
+for minutes; 1.5 m/s² is a game value: from 3 m/s the marble stops in 2 s after 3 m. A consequence: a marble at rest
+stays put on slopes under about 12° (where 5/7 g sin θ < 1.5 cos θ), and on level 1's 14° ramp it rolls down slowly.
+**Measured** (self tests on level 1): released rolling at 3 m/s it stops after 2.99 m in 2.00 s (expected 3.00 m, 2 s)
+and then falls asleep; pushing gives 1.257 m/s after 0.5 s (net 2.5 m/s² expected: 1.25); pushed forward it climbs
+the ramp onto the upper platform in 2.63 s.
+
+### G-011 · 2026-12-11 · Spinning resistance: a stopped marble doesn't keep spinning (refines G-010)
+**Finding:** In the user's playtest the marble kept spinning about the vertical after it had stopped. Glancing off the
+walnut block (or an edge) sets it spinning like a top, and nothing slowed that: a sphere touches a plane at one point,
+so Jolt's contact friction can't resist spin about the contact normal, and G-010 left that spin alone on purpose. A self
+test reproduced it: rolled into the block's corner at 3 m/s, the marble stopped but kept 2.19 rad/s about the vertical.
+**Fix:** a real marble's contact patch rubs against the surface (drilling friction), so `apply_rolling_resistance()`
+also opposes spin about the contact normal, at the same angular deceleration as rolling (1.5 m/s² / r = 3 rad/s², about
+the centre: moment of inertia 2/5 m r²), scaled by the normal force and capped so it stops rather than reverses. The
+test now ends at 0.000 rad/s with the marble asleep; the 2.19 rad/s spin stops in about 0.7 s.
+
+### G-012 · 2026-12-11 · Rolling resistance: a small constant part plus a speed-proportional part (refines G-010)
+**Decision:** The user's third playtest: relax the rolling resistance slightly, and a marble stopped on the ramp took
+far too long to roll back down, barely gaining speed. Both came from G-010's single constant deceleration of
+1.5 m/s²: on level 1's 14° ramp it cancelled 1.46 of the 1.70 m/s² that rolling down the slope would give. Rolling
+resistance is now `kRollingResistance` + `kRollingDrag` × speed = 0.3 m/s² + 0.5/s × v (the constant part scaled by
+cos θ on slopes; spin about the normal slows by the same law at its surface speed, G-011). The constant part is small,
+so a stopped marble rolls off the ramp at 1.41 m/s² (it stays put only below ~2.5°). The speed-proportional part (real
+rolling losses and air drag grow with speed) still brings it to a stop on the flat, gently: from 3 m/s in 3.6 s after
+3.9 m (G-010: 2 s, 3 m). It also gives the placeholder push a top speed of (4 - 0.3) / 0.5 = 7.4 m/s on the flat.
+**Measured** (self tests on level 1, against the closed-form solution of dv/dt = A - k v): pushed for 0.5 s, 1.640 m/s
+(expected 1.637); released at 3 m/s it stops after 3.84 m in 3.56 s (expected 3.85 m, 3.58 s) and then falls asleep;
+stopped on the ramp it reaches 1.111 m/s after 1 s (expected 1.108); pushed forward it climbs onto the upper platform in
+2.78 s.
+
+### G-013 · 2026-12-11 · Near-real rolling resistance, a release brake on flat ground, a top speed for the push (refines G-012)
+**Decision:** The user's fourth playtest: much better, but rolling down a slope still didn't pick up speed fast enough.
+With G-012's 0.3 m/s² + 0.5/s × v, level 1's ramp took 3.0 s from rest to the bottom, ending at 2.2 m/s; lossless rolling
+takes 2.2 s and reaches 3.7 m/s. Most of the gap was the speed-proportional drag, and that drag was also what stopped the
+marble on the flat: one resistance law can't do both. Stronger gravity was offered (a 1 m marble at real gravity plays
+like a toy track in slow motion) and declined: falling feels right. Chosen with the user, three parts:
+- Rolling resistance close to real glass on varnished wood: `kRollingResistance` 0.2 m/s² + `kRollingDrag` 0.05/s × v.
+  The ramp from rest: about 2.4 s, 3.4 m/s at the bottom.
+- A release brake: while no push is given and the ground is near flat, rolling slows by a further 1.0 m/s² + 0.4/s × v,
+  full up to 4° and fading out by 6° (so it doesn't switch on with a jolt at the foot of a ramp). Letting go on the flat
+  stops the marble from 3 m/s in 1.7 s after 2.2 m; on slopes it rolls freely. It is player intent, not physics, and the
+  natural place for it once Step 9's controls exist.
+- A top speed for the push: it fades to nothing at 7 m/s along the push (pushing against the motion keeps all of it),
+  since the low drag no longer limits speed. With rolling resistance the push levels off near 6 m/s on the flat.
+Spinning resistance (G-011) keeps its own rate, 3 rad/s², no longer tied to the rolling law.
+**Measured** (self tests on level 1, against the closed-form solutions): stopped on the ramp it rolls off at 1.51 m/s²
+and reaches 1.470 m/s after 1 s (expected 1.468; G-012: 1.11); released at 3 m/s on the flat it stops after 2.19 m in
+1.67 s (expected 2.20 m, 1.68 s), then sleeps; pushed for 0.5 s, 1.636 m/s (expected 1.633); glancing off the block it
+comes fully to rest.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -1135,3 +1220,12 @@ the same.
 **Why:** Release-only behaviour was only tested locally, on clang: allocation tracking (off in Debug with sanitizers)
 and compiler-specific optimizations. F-030 (GCC omitting a test's allocation) slipped through because the GCC job only
 built. The Debug self tests keep running in the runtime job with sanitizers and validation.
+
+### F-031 · 2026-12-11 · Jolt: activating an awake body resets its sleep timer
+**Finding:** `BodyInterface::AddForce()`/`AddTorque()` with `EActivation::Activate` call `ActivateBodies()`, which calls
+`ResetSleepTimer()` on every non-static body passed in, awake or not (`BodyManager.cpp`). A body that gets a small force
+every few steps therefore never falls asleep. It showed up with G-012's rolling resistance: a stopped marble crept at
+4 mm/s, its rolling speed hovering around the 0.01 rad/s threshold below which no resistance torque is applied, and each
+torque restarted Jolt's 0.5 s sleep countdown, so it stayed awake indefinitely. **Fix:** `World::add_force()` and
+`add_torque()` pass `Activate` only when the body is asleep (`DontActivate` otherwise), so a sleeping body is still
+woken but an awake one's timer keeps running. The marble now falls asleep after stopping (self test).

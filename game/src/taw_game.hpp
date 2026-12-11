@@ -4,6 +4,7 @@
 
 #include <kiln/core/action_map.hpp>
 #include <kiln/core/game_loop.hpp>
+#include <kiln/physics/physics.hpp>
 #include <kiln/render/camera.hpp>
 #include <kiln/render/fly_camera.hpp>
 #include <kiln/render/renderer.hpp>
@@ -11,9 +12,11 @@
 
 #include <glm/vec3.hpp>
 
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 namespace kiln {
@@ -66,6 +69,14 @@ private:
                                                                     std::uint32_t wood_material);
     [[nodiscard]] std::expected<void, std::string> load_test_scene(kiln::UploadBatch& upload,
                                                                    std::uint32_t wood_material);
+    // The test scene's floor, block, ramp and spheres as one static body.
+    [[nodiscard]] std::expected<void, std::string> add_test_scene_body();
+    // The physics world (exists after load()).
+    [[nodiscard]] kiln::physics::World& physics() noexcept;
+    // Puts the marble back at the spawn point at rest, without interpolating across the level.
+    void respawn();
+    // Copies the marble body's pose into its scene transform (after a step).
+    void sync_marble();
 
     kiln::Renderer& renderer_;
     kiln::ActionMap<Action> actions_;
@@ -77,7 +88,14 @@ private:
     glm::vec3 marble_tint_{1.0f}; // the look's glass transmittance, for its sun occluder
     glm::vec3 spawn_position_{0.0f};
     kiln::ShadowBounds shadow_bounds_{};
-    float kill_height_ = 0.0f; // below it the marble has fallen off (used from Step 8)
+    float kill_height_ = 0.0f; // below it the marble has fallen off: respawn
+    std::optional<kiln::physics::World> physics_; // created at load
+    kiln::physics::BodyId marble_body_;
+    float marble_mass_ = 0.0f;
+    // Physics step time, logged every kStepReportTicks ticks.
+    std::chrono::steady_clock::duration step_time_total_{};
+    std::chrono::steady_clock::duration step_time_max_{};
+    std::uint32_t step_count_ = 0;
     double time_ = 0.0; // seconds of rendered time, for shaders
     kiln::FlyCamera fly_camera_;
     bool flying_ = false; // the fly camera is active: arrows turn it, the marble stays put
