@@ -646,7 +646,7 @@ Split into two sub-steps, **one PR each**.
   position = [0.0, 1.0, -14.0]
   ```
   Unknown keys and out-of-range values are load errors with the file, line and key (`std::expected`), so typos don't
-  silently do nothing. `wood` species/seed per piece are optional overrides.
+  silently do nothing.
 - **Kiln vs game:** the loader and level types live in the game (`game/src/level.{hpp,cpp}`, `namespace taw`).
   Kiln gains only a generic merge helper, `procgen::append(MeshData& dst, const MeshData& src, const glm::mat4&)`
   (positions by the matrix, normals by its inverse transpose, indices offset), in `kiln/procgen/mesh_merge.hpp`.

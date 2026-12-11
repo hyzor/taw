@@ -33,6 +33,9 @@ constexpr std::size_t kMaxLevelFileSize = std::size_t{1} << 20;
 // Coordinates and sizes are limited to a sane range, so a typo (an extra zero) fails instead of building a giant mesh.
 constexpr double kMaxCoordinate = 1000.0;
 constexpr double kMaxSize = 200.0;
+// Most planks and blocks in a level: ~600 indices and ~110 vertices each, so 1000 fit the renderer's mesh pool
+// (1 Mi indices, 256 Ki vertices) next to the marble. Level 1 has 45.
+constexpr std::int64_t kMaxLevelPieces = 1000;
 
 // Wood pieces (HANDBOOK A-041, G-006): bevel radii, plank sizes.
 constexpr float kPlankBevel = 0.015f;
@@ -350,8 +353,50 @@ private:
     bool open_ = false;
 };
 
-// A platform: maple planks along its longer horizontal side, `kTargetPlankWidth` wide, rows of planks no longer than
-// kMaxPlankLength with staggered joints (like the test scene's floor), meeting in shallow bevel grooves.
+// How a platform is laid: rows of planks along its longer horizontal side, `kTargetPlankWidth` wide, each row made
+// of `pieces` planks no longer than kMaxPlankLength, joints staggered by thirds of a plank.
+struct PlankLayout {
+    bool along_z = true;
+    float length = 0.0f; // along the planks
+    float across = 0.0f;
+    int rows = 1;
+    int pieces = 1;
+};
+
+PlankLayout plank_layout(const glm::vec3& size)
+{
+    PlankLayout l;
+    l.along_z = size.z >= size.x;
+    l.length = l.along_z ? size.z : size.x;
+    l.across = l.along_z ? size.x : size.z;
+    l.rows = std::max(1, static_cast<int>(std::lround(l.across / kTargetPlankWidth)));
+    l.pieces = std::max(1, static_cast<int>(std::ceil(l.length / kMaxPlankLength)));
+    return l;
+}
+
+// The row's shift in thirds of a plank (0 when the row is one plank).
+int row_shift(const PlankLayout& l, int row)
+{
+    return l.pieces > 1 ? kRowShiftThirds[static_cast<std::size_t>(row) % kRowShiftThirds.size()] : 0;
+}
+
+// Planks a platform is laid from: a shifted row has one more (cut short at both ends).
+int platform_plank_count(const glm::vec3& size)
+{
+    const PlankLayout l = plank_layout(size);
+    int count = 0;
+    for (int row = 0; row < l.rows; ++row) {
+        count += l.pieces + (row_shift(l, row) > 0 ? 1 : 0);
+    }
+    return count;
+}
+
+int ramp_plank_count(float width)
+{
+    return std::max(1, static_cast<int>(std::lround(width / kTargetPlankWidth)));
+}
+
+// A platform: maple planks (plank_layout()), meeting in shallow bevel grooves like the test scene's floor.
 void build_platform(Builder& b, const Platform& platform)
 {
     const glm::vec3 half = platform.size * 0.5f;
@@ -359,34 +404,30 @@ void build_platform(Builder& b, const Platform& platform)
     b.begin_shape({.kind = CollisionShape::Kind::Box, .centre = centre, .half_extents = half,
                    .convex_radius = kPlankBevel});
 
-    const bool along_z = platform.size.z >= platform.size.x;
-    const float length = along_z ? platform.size.z : platform.size.x;
-    const float across = along_z ? platform.size.x : platform.size.z;
-    const int rows = std::max(1, static_cast<int>(std::lround(across / kTargetPlankWidth)));
-    const float row_width = across / static_cast<float>(rows);
-    const int pieces = std::max(1, static_cast<int>(std::ceil(length / kMaxPlankLength)));
-    const float plank_length = length / static_cast<float>(pieces);
-    const GrainAxis axis = along_z ? GrainAxis::Z : GrainAxis::X;
+    const PlankLayout l = plank_layout(platform.size);
+    const float row_width = l.across / static_cast<float>(l.rows);
+    const int thirds = kStaggerThirds * l.pieces; // the row's length in thirds of a plank
+    const GrainAxis axis = l.along_z ? GrainAxis::Z : GrainAxis::X;
 
-    for (int row = 0; row < rows; ++row) {
-        const float offset_across = (-across * 0.5f) + ((static_cast<float>(row) + 0.5f) * row_width);
-        // Cut positions along the row, from -length/2: shifted by a multiple of a third of a plank when the row has
-        // several planks, so neighbouring rows never share a joint.
-        const int shift = pieces > 1 ? kRowShiftThirds[static_cast<std::size_t>(row) % kRowShiftThirds.size()] : 0;
-        float from = 0.0f;
-        float to = shift > 0 ? plank_length * static_cast<float>(shift) / kStaggerThirds : plank_length;
-        while (from < length - 1e-4f) {
-            to = std::min(to, length);
-            const float piece_length = to - from;
-            const float offset_along = (-length * 0.5f) + from + (piece_length * 0.5f);
-            const glm::vec3 piece_half = along_z ? glm::vec3{row_width * 0.5f, half.y, piece_length * 0.5f}
-                                                 : glm::vec3{piece_length * 0.5f, half.y, row_width * 0.5f};
-            const glm::vec3 offset = along_z ? glm::vec3{offset_across, 0.0f, offset_along}
-                                             : glm::vec3{offset_along, 0.0f, offset_across};
+    for (int row = 0; row < l.rows; ++row) {
+        const float offset_across = (-l.across * 0.5f) + ((static_cast<float>(row) + 0.5f) * row_width);
+        // Cuts along the row in whole thirds of a plank, from -length/2: the first plank is `shift` thirds long when
+        // the row is shifted, so neighbouring rows never share a joint. Integer cuts end exactly at the row's end.
+        const int shift = row_shift(l, row);
+        int from = 0;
+        while (from < thirds) {
+            const int to = std::min(from == 0 && shift > 0 ? shift : from + kStaggerThirds, thirds);
+            const float start = l.length * static_cast<float>(from) / static_cast<float>(thirds);
+            const float end = to == thirds ? l.length : l.length * static_cast<float>(to) / static_cast<float>(thirds);
+            const float piece_length = end - start;
+            const float offset_along = (-l.length * 0.5f) + start + (piece_length * 0.5f);
+            const glm::vec3 piece_half = l.along_z ? glm::vec3{row_width * 0.5f, half.y, piece_length * 0.5f}
+                                                   : glm::vec3{piece_length * 0.5f, half.y, row_width * 0.5f};
+            const glm::vec3 offset = l.along_z ? glm::vec3{offset_across, 0.0f, offset_along}
+                                               : glm::vec3{offset_along, 0.0f, offset_across};
             b.add(kiln::procgen::bevelled_box(piece_half, kPlankBevel), WoodSpecies::Maple, axis,
                   glm::translate(glm::mat4{1.0f}, centre + offset));
             from = to;
-            to = from + plank_length;
         }
     }
 }
@@ -408,7 +449,7 @@ void build_ramp(Builder& b, const Ramp& ramp)
                    .convex_radius = kPlankBevel});
 
     const bool along_z = ramp.direction == Direction::Forward || ramp.direction == Direction::Back;
-    const int rows = std::max(1, static_cast<int>(std::lround(ramp.width / kTargetPlankWidth)));
+    const int rows = ramp_plank_count(ramp.width);
     kiln::procgen::RampDesc plank = desc;
     plank.width = ramp.width / static_cast<float>(rows);
     const glm::mat4 to_level = glm::translate(glm::mat4{1.0f}, centre) * glm::mat4_cast(rotation);
@@ -505,7 +546,21 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
         return std::unexpected(std::move(blocks.error()));
     }
     if (level.platforms.empty()) {
-        return std::unexpected(std::format("{}: the level needs at least one [[platform]]", source));
+        return std::unexpected(p.error_at(root.source(), "the level needs at least one [[platform]]"));
+    }
+    // Bound the generated geometry before building it: a few huge platforms would otherwise generate millions of
+    // planks before the mesh pool could reject them.
+    auto pieces = static_cast<std::int64_t>(level.blocks.size());
+    for (const Platform& platform : level.platforms) {
+        pieces += platform_plank_count(platform.size);
+    }
+    for (const Ramp& ramp : level.ramps) {
+        pieces += ramp_plank_count(ramp.width);
+    }
+    if (pieces > kMaxLevelPieces) {
+        return std::unexpected(p.error_at(
+            root.source(), std::format("the level is too large: {} planks and blocks (at most {})", pieces,
+                                       kMaxLevelPieces)));
     }
     return level;
 }

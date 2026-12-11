@@ -1015,6 +1015,10 @@ extents, convex radius = bevel), plus each shape's rendered vertex bounds, which
 sharp shape. A platform's planks (0.5 m wide, rows of planks up to 3 m long with joints staggered by thirds, as on
 the test floor) and a ramp's planks are several render pieces but one collision shape. The goal is a 6 mm walnut
 pad on the surface with no collision (a placeholder look; Step 9 makes it a trigger).
+Plank cuts are whole thirds of a plank (the last one ends exactly at the platform's end), so float residue can't
+leave a sliver thinner than the bevel. The loader caps a level at 1000 planks and blocks, counted before any
+geometry is generated, so an oversized level fails with a message instead of exhausting memory before the mesh
+pool (1 Mi indices) could reject it.
 Level files are copied next to the executable at build time (`<build>/levels/`, like shaders); the lighting test
 scene moved behind `--test-scene`. The shadow map covers the level's bounds plus 1 m.
 **Why:** one draw call and one upload for all static geometry (PLAN: merge static geometry); wood.frag already works

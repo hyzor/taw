@@ -19,8 +19,9 @@ void append(MeshData& dst, const MeshData& src, const glm::mat4& transform)
     KILN_ASSERT(det != 0.0f, "procgen::append: the transform must be invertible");
     const glm::mat3 normal_matrix = glm::transpose(glm::inverse(linear));
     const auto base = static_cast<std::uint32_t>(dst.vertices.size());
+    // No exact reserve(): append() is called once per piece on the same mesh, and reserving the exact total each
+    // time would reallocate on every call (quadratic); push_back's geometric growth keeps merging linear.
 
-    dst.vertices.reserve(dst.vertices.size() + src.vertices.size());
     for (const Vertex& v : src.vertices) {
         Vertex out = v;
         out.position = glm::vec3{transform * glm::vec4{v.position, 1.0f}};
@@ -28,7 +29,6 @@ void append(MeshData& dst, const MeshData& src, const glm::mat4& transform)
         dst.vertices.push_back(out);
     }
 
-    dst.indices.reserve(dst.indices.size() + src.indices.size());
     const bool mirrored = det < 0.0f;
     for (std::size_t i = 0; i + 2 < src.indices.size(); i += 3) {
         dst.indices.push_back(base + src.indices[i]);

@@ -6,6 +6,7 @@
 #include <kiln/core/log.hpp>
 #include <kiln/procgen/box.hpp>
 #include <kiln/procgen/icosphere.hpp>
+#include <kiln/procgen/rounded_prism.hpp>
 #include <kiln/render/camera.hpp>
 #include <kiln/render/environment.hpp>
 #include <kiln/render/gpu_context.hpp>
@@ -457,12 +458,16 @@ void test_level_parsing(Checker& c)
                  .text = "[platform]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\n",
                  .expected = "must be written as [[platform]] tables"},
         BadLevel{.what = "no platforms", .text = "", .expected = "needs at least one [[platform]]"},
+        BadLevel{.what = "too large",
+                 .text = "[[platform]]\nposition = [0, 0, 0]\nsize = [200, 0.3, 200]\n",
+                 .expected = "the level is too large"},
     };
     for (const BadLevel& bad : bad_levels) {
         // The valid start/goal go last, so the broken part keeps its line numbers.
         const std::string text = std::string{bad.text} + std::string{kValid};
         auto parsed = parse_level(text, "bad.toml");
-        const bool ok = !parsed && parsed.error().find(bad.expected) != std::string::npos;
+        const bool ok = !parsed && parsed.error().starts_with("bad.toml:") &&
+                        parsed.error().find(bad.expected) != std::string::npos;
         c.check(ok, std::format("rejected with a clear error: {}", bad.what));
         if (!ok) {
             kiln::log::error("         got: {}", parsed ? std::string{"(parsed)"} : parsed.error());
@@ -560,6 +565,24 @@ void test_level_building(Checker& c)
     c.check(ramps_ok, "ramps start at their position and rise towards their direction");
     c.check(std::abs(g.kill_height - (g.bounds.min.y - kKillDepth)) < 1e-5f,
             "the default kill height lies below the level's lowest point");
+
+    // A length whose float cuts used to leave a sliver of a plank (0.1 mm, below the bevel's minimum; PR #34 review):
+    // plank cuts are whole thirds of a plank, and the last one ends exactly at the platform's end.
+    auto long_level = parse_level("[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, 0]\n[[platform]]\n"
+                                  "position = [0, 0, 0]\nsize = [0.5, 0.3, 159.01]\n",
+                                  "long.toml");
+    if (const Level* l = c.expect(long_level, "a long platform parses")) {
+        const LevelGeometry long_geometry = build_level(*l);
+        const Bounds sharp = sharp_bounds(long_geometry.shapes[0]);
+        const Bounds& rendered = long_geometry.piece_bounds[0];
+        // 54 planks of 2.94 m: the mesh is exactly 54 bevelled boxes.
+        const std::size_t box_vertices =
+            kiln::procgen::bevelled_box(glm::vec3{0.25f, 0.15f, 1.0f}, 0.015f).vertices.size();
+        c.check(glm::all(glm::lessThan(glm::abs(rendered.min - sharp.min), glm::vec3{1e-3f})) &&
+                    glm::all(glm::lessThan(glm::abs(rendered.max - sharp.max), glm::vec3{1e-3f})) &&
+                    long_geometry.mesh.vertices.size() == (54 + 1) * box_vertices,
+                "a long platform is laid from whole planks, without a sliver at its end");
+    }
 }
 
 } // namespace
