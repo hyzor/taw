@@ -40,6 +40,7 @@ jobs:
             cc: clang
             cxx: clang++
             pch_flags: -Xclang -fno-pch-timestamp
+            self_test: true
           # Keeps the code portable across compilers. LTO turns itself off here: lld can't link GCC LTO objects.
           - name: gcc release
             preset: release
@@ -47,6 +48,7 @@ jobs:
             cxx: g++
             pch_flags: ""
             extra: -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+            self_test: true
     env:
       BUILD_DIR: build/ci
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -62,7 +64,8 @@ jobs:
           pacman -Syu --noconfirm --needed \
             base-devel clang lld cmake ninja ccache git shaderc python \
             libx11 libxext libxrandr libxcursor libxi libxfixes libxss libxtst libxkbcommon \
-            wayland wayland-protocols libdecor mesa alsa-lib libpulse
+            wayland wayland-protocols libdecor mesa alsa-lib libpulse \
+            vulkan-icd-loader vulkan-swrast
           clang --version | head -1; gcc --version | head -1; cmake --version | head -1
 
       - name: Check out
@@ -100,6 +103,16 @@ jobs:
       - name: Compiler cache statistics
         if: always()
         run: ccache --show-stats --verbose
+
+      # Release self tests per compiler, on lavapipe without a display: code only built in Release (allocation
+      # tracking, optimizations such as GCC omitting allocations, HANDBOOK F-030) is otherwise only tested locally.
+      # The Debug self tests run in the runtime job, with sanitizers and validation.
+      - name: Self test (lavapipe)
+        if: matrix.self_test
+        env:
+          SDL_VIDEO_DRIVER: offscreen
+          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.json
+        run: '"$BUILD_DIR/taw" --self-test'
 
   # Static analysis with clang-tidy (.clang-tidy, tools/tidy.sh): Clang Static Analyzer (leaks, use-after-free,
   # use-after-move, null dereference), bugprone, performance, modernize and naming checks. Configure only; no build.
