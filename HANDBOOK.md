@@ -360,6 +360,30 @@ PR #53: no changes asked for. The spinner keeps `direction = "clockwise" | "coun
 (like ramps' `direction`), not a boolean flag: the user may later add other motion to it (for example rising
 and falling while it turns), which would be its own keys, or a separate piece.
 
+### G-029 · 2026-12-12 · Steel pegs: turned steel, livelier bounce; 10.2d split in two
+**Decision:** the first metal piece is the `[[peg]]` (Step 10.2d): a round post of turned steel
+(`position` on the surface, `radius` 0.05–1 m, default 0.15, `height` 0.1–3 m, default 0.6), a rounded
+cylinder (2 cm rims) in mesh and collision alike. The user asked that the glass marble bounce off steel
+differently, livelier than off wood, and that steel look properly shiny:
+- **Physics:** pegs are one static body of their own with `kSteelMaterial` (friction 0.3, restitution
+  0.7), separate from the wooden body (Jolt's friction and restitution are per body; the wood's single body,
+  A-048, keeps its seamless rolling). Jolt combines restitution by the maximum, so the marble keeps 0.7 of its
+  impact speed off steel against 0.3 off wood (measured by the self test: 0.700 and 0.300), and grips less
+  (combined friction 0.39 against 0.5), so a glancing marble slides round the peg. A real glass marble on
+  steel keeps more (~0.9); 0.7 is the starting point for the playtest.
+- **Look:** Kiln's new conductor model (A-053) through `game/shaders/metal.frag`: measured complex IOR → F0 and
+  F82 tint (steel from iron's constants: F0 0.53/0.51/0.50, grazing darker; brass from Cu-Zn, kept for the
+  movers' fittings later), anisotropic GGX for the lathe's marks, fine marks and chatter bands in object space
+  modulating roughness (no textures, pillar 5). Finish chosen from screenshots: roughness 0.12, anisotropy 0.4
+  (0.22/0.65 bent the reflections towards the sky and read as pale plastic, not shiny steel).
+- **Tangent:** derived analytically in the shader, not a new vertex attribute (PLAN left this open): the
+  marks run around the piece's local Y axis, so the direction across them is cross(around, n), from the object
+  position alone. Costs nothing in the vertex format (still 36 bytes) and covers the brass strip later (a
+  brushed mode along an object axis is the same few lines). Consequence: each peg is its own draw with its own
+  transform (the turning axis is the object's Y), not merged into one mesh; a dozen pegs are a dozen draws.
+- **Scope:** 10.2d is split: this PR is the peg and the metal material; the rail and the banked platform become
+  10.2e, so the material work gets its own review and playtest.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -690,6 +714,33 @@ Turning the camera would change what the arrows mean mid-roll (G-014), so the he
 framing changes. Of the options weighed (keep it and design around it; velocity framing; 90° heading
 snaps; a free orbit), the user chose velocity framing. Heading snaps and orbiting stay open (GAME_DESIGN
 §12, question 3).
+
+### A-053 · 2026-12-12 · Kiln conductors: anisotropic GGX, F82-tint Fresnel, a third BRDF LUT channel
+**Decision:** metals with a measured color and a brushed or turned finish get their own model in Kiln, next to
+the metallic/roughness `Material` (which stays as it is, so nothing that uses it changes):
+- `brdf.glsl`: `Conductor {f0, f82_tint, roughness, anisotropy}`, anisotropic GGX D and the matching
+  height-correlated anisotropic Smith visibility (Burley 2012, Heitz 2014; alphas α(1 ± anisotropy), Kulla and
+  Conty 2017), and F82-tint Fresnel (Hoffman 2019): Schlick minus a μ(1 − μ)⁶ term fitted so the reflectance
+  at μ̄ = 1/7 (82°) is tint × Schlick's. It follows the exact conductor Fresnel within 0.019 (steel) and 0.022
+  (brass) over every angle, against up to 0.06 for Schlick near grazing, at the cost of a few multiplies.
+- `brdf_lut.comp`: the LUT's free blue channel now integrates μ(1 − μ)⁶ (μ = v·h) with the same weights, so the
+  split sum stays exact for F82: f0 A + B − a C. The multiple-scattering compensation uses F82's
+  hemispherical average f0 + (1 − f0)/21 − a/126 (exact integrals). A white conductor (f0 1, tint 1) is
+  unchanged, so the white furnace still reflects everything.
+- `lighting.glsl`: `shade_conductor(m, position, n, t)` shares the sun's shadowing (`sun_light()`, factored out
+  of `shade_surface()`) and adds `image_based_light_conductor()`: the prefiltered cube is isotropic, so
+  anisotropic reflections read it along a bent reflection vector (McAuley 2019, as in Filament).
+- `lit_conductor.frag`: a uniform conductor for the self tests (games write their own shader on the functions).
+- The self tests check on the CPU that anisotropic D is normalized (∫D cos θh dω = 0.9995 over the slopes
+  sampled, the rest in the tail), that a white anisotropic conductor's albedo stays ≤ 1, F82's three anchor
+  properties and the white furnace; and on the GPU, through a custom material, every case against the CPU
+  reference (≤ 1e-3), tint 1 against `lit.frag`'s metal, and that anisotropy > 0 stretches the highlight along
+  the tangent.
+
+**Also:** `procgen::cylinder()` (a lathe with quarter-circle rims and radial normals; a `rounded_prism()` of a
+polygon would be faceted, which turned steel would show) and `StaticShape::Kind::Cylinder` (Jolt's
+`CylinderShape`; a rim rounder than the radius or half height is rejected rather than silently lowered, like
+F-027). The physics self test probes cap, rims and side: collision and rendered surface agree within 0.01 mm.
 
 ## Findings
 

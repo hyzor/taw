@@ -217,7 +217,7 @@ Status: ✅ exists · 🚧 Step 10 · ⏳ later. Cost is engine work, not level 
 | Mover / shuttle ✅ | Ride across a drop; timing | `travel` vector, period, phase, dwell at ends (smoothstep legs) | Kinematic body + separate entity/mesh; cherry wood (G-022) |
 | Lift ✅ | Ride up/down; timing, verticality | height, period, dwell | Same `[[mover]]`, vertical `travel` |
 | Spinner ✅ | Sweeping arm; wait or dash | `length`, `speed` (°/s), `direction` (clockwise or counterclockwise), `angle`, one or two `arms`; arm 0.6 m tall, over the marble's centre, so it sweeps instead of being ridden | Kinematic rotation; cherry arm on a walnut hub (G-027) |
-| Peg 🚧 | Round slalom, bumper deflection; **steel**, the metal fitting among the wood | radius, height, spacing | Cylinder mesh + collision shape, PBR metal material (anisotropic, turned steel) |
+| Peg 🚧 | Round slalom, bumper deflection; **steel**, the metal fitting among the wood | `radius` (0.15 m default), `height` (0.6 m), spacing ≥ 1.4 m clear for the 1 m marble; steel bounces livelier than wood (restitution 0.7 vs 0.3) and grips less | Rounded cylinder mesh + collision; turned-steel conductor material (G-029, A-053); awaiting playtest |
 | Rail 🚧 | Channel edge; catches slow, hops fast | height, side, length | Box mesh/collision (cheap) |
 | Checkpoint 🚧 | Respawn point; section boundaries | position, look | Run state + pad rendering |
 | Banked platform 🚧 | Banked turn, camber, funnel wall | tilt angle and axis | Rotated box (physics already supports) |
