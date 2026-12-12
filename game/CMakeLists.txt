@@ -1,6 +1,7 @@
 add_executable(taw
     src/level.cpp
     src/marble.cpp
+    src/metal.cpp
     src/main.cpp
     src/run.cpp
     src/self_test.cpp
@@ -17,6 +18,7 @@ kiln_add_shaders(taw SOURCES
     shaders/glass.frag
     shaders/glass_backdrop_test.frag
     shaders/glass_shadow.frag
+    shaders/metal.frag
     shaders/wood.frag
     INCLUDE_DIRS ${KILN_SHADER_INCLUDE_DIR})
 

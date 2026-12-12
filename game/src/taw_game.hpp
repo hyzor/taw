@@ -74,12 +74,20 @@ public:
 private:
     // Sets the marble's glass params from marble_seed_ and logs its look.
     void apply_marble_seed();
+    // The materials the scenes draw with (Renderer::add_material() indices).
+    struct Materials {
+        std::uint32_t wood = 0;
+        std::uint32_t metal = 0;
+    };
     // Scene contents, after the materials exist: the level file's merged mesh, or the lighting test scene.
     [[nodiscard]] std::expected<void, std::string> load_level_scene(kiln::UploadBatch& upload,
-                                                                    std::uint32_t wood_material);
+                                                                    const Materials& materials);
     [[nodiscard]] std::expected<void, std::string> load_test_scene(kiln::UploadBatch& upload,
-                                                                   std::uint32_t wood_material);
-    // The test scene's floor, block, ramp and spheres as one static body.
+                                                                   const Materials& materials);
+    // The level's steel pegs: one entity per peg (metal.frag turns its marks around each peg's own axis), one body.
+    [[nodiscard]] std::expected<void, std::string> load_pegs(kiln::UploadBatch& upload, const Level& level,
+                                                             const LevelGeometry& geometry, std::uint32_t metal);
+    // The test scene's floor, block, ramp and spheres as one static body (its pegs are their own, steel).
     [[nodiscard]] std::expected<void, std::string> add_test_scene_body();
     // The physics world (exists after load()).
     [[nodiscard]] kiln::physics::World& physics() noexcept;

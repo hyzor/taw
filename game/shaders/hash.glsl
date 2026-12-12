@@ -1,5 +1,5 @@
-// Integer hashing for Taw's procedural shaders (wood, glass). Mirrored on the CPU by game/src/hash.hpp: the marble's
-// look is decoded from its seed on both sides, so keep the two bit-identical.
+// Integer hashing for Taw's procedural shaders (wood, glass, metal). Mirrored on the CPU by game/src/hash.hpp: the
+// marble's look is decoded from its seed on both sides, so keep the two bit-identical.
 
 // lowbias32 (Wellons): a well-mixed 32-bit hash.
 uint hash(uint x)

@@ -3,6 +3,7 @@
 #include "level.hpp"
 #include "marble.hpp"
 #include "marble_look.hpp"
+#include "metal.hpp"
 #include "run.hpp"
 
 #include <kiln/core/log.hpp>
@@ -1120,6 +1121,207 @@ void test_spinners(Checker& c)
             std::format("it is pushed, not lifted onto the arm (centre at most {:.3f} m up)", highest));
 }
 
+// Pegs (Step 10.2d): parsing with defaults and rejection, the mesh and the collision cylinder from the same numbers,
+// a separate steel body, and steel's livelier bounce: a marble dropped onto a peg's cap rebounds with steel's
+// restitution, onto wood with wood's, measured as the rebound over the impact speed.
+void test_pegs(Checker& c)
+{
+    kiln::log::info("Taw self test: steel pegs");
+    constexpr std::string_view kPegLevel = "[[platform]]\nposition = [0, 0, 0]\nsize = [8, 0.3, 8]\n"
+                                           "[[peg]]\nposition = [1, 0, -1]\n"
+                                           "[[peg]]\nposition = [-2, 0, 2]\nradius = 0.6\nheight = 0.4\n"
+                                           "[start]\nposition = [0, 0, 3]\n[goal]\nposition = [0, 0, 3]\n";
+    auto level = parse_level(kPegLevel, "pegs.toml");
+    if (!c.expect(level, "a level with pegs parses")) {
+        return;
+    }
+    c.check(level->pegs.size() == 2 && level->pegs[0].radius == Peg{}.radius && level->pegs[0].height == Peg{}.height &&
+                level->pegs[1].radius == 0.6f && level->pegs[1].height == 0.4f,
+            "pegs are read, with a default radius and height");
+    const auto rejected = [](std::string_view peg) {
+        const std::string text = std::format("[[platform]]\nposition = [0, 0, 0]\nsize = [8, 0.3, 8]\n[[peg]]\n{}"
+                                             "[start]\nposition = [0, 0, 3]\n[goal]\nposition = [0, 0, 3]\n",
+                                             peg);
+        return !parse_level(text, "bad.toml").has_value();
+    };
+    c.check(rejected("radius = 0.2\n") && rejected("position = [0, 0, 0]\nradius = 0.01\n") &&
+                rejected("position = [0, 0, 0]\nheight = 0.05\n") && rejected("position = [0, 0, 0]\nwidth = 1\n"),
+            "a peg without a position, too thin, too short or with an unknown key is rejected");
+
+    const LevelGeometry geometry = build_level(*level);
+    c.check(geometry.pegs.size() == 2 && geometry.shapes.size() == 1,
+            "pegs are their own geometry, not part of the wooden body");
+    if (geometry.pegs.size() != 2) {
+        return;
+    }
+    bool agree = true;
+    for (std::size_t i = 0; i < geometry.pegs.size(); ++i) {
+        const Peg& peg = level->pegs[i];
+        const PegGeometry& g = geometry.pegs[i];
+        Bounds rendered = kEmptyBounds;
+        for (const kiln::Vertex& v : g.mesh.vertices) {
+            rendered.min = glm::min(rendered.min, v.position + peg.position);
+            rendered.max = glm::max(rendered.max, v.position + peg.position);
+        }
+        const glm::vec3 half{g.shape.radius, g.shape.half_height, g.shape.radius};
+        agree = agree && g.shape.kind == CollisionShape::Kind::Cylinder && g.shape.radius == peg.radius &&
+                std::abs((2.0f * g.shape.half_height) - peg.height) < 1e-6f &&
+                glm::all(glm::lessThan(glm::abs(rendered.min - (g.shape.centre - half)), glm::vec3{1e-4f})) &&
+                glm::all(glm::lessThan(glm::abs(rendered.max - (g.shape.centre + half)), glm::vec3{1e-4f})) &&
+                std::abs(rendered.min.y - peg.position.y) < 1e-5f;
+    }
+    c.check(agree, "each peg's mesh and collision cylinder agree, standing on its position");
+    c.check(geometry.bounds.max.y >= 0.6f - 1e-4f, "the level's bounds include the pegs");
+
+    // Drops onto a 0.6 m peg's cap and onto the bare wooden floor, from 0.8 m, at the game's tick.
+    constexpr float kDt = 1.0f / 240.0f;
+    const auto rebound = [&](bool onto_peg) -> std::optional<float> {
+        auto world = kiln::physics::World::create();
+        if (!world) {
+            return std::nullopt;
+        }
+        auto floor = add_level_body(*world, geometry);
+        auto pegs = add_peg_body(*world, geometry);
+        if (!floor || !pegs || !pegs->has_value()) {
+            return std::nullopt;
+        }
+        const glm::vec3 surface = onto_peg ? glm::vec3{-2.0f, 0.4f, 2.0f} : glm::vec3{2.0f, 0.0f, 2.0f};
+        auto marble = add_marble(*world, surface + glm::vec3{0.0f, kMarbleRadius + 0.8f, 0.0f});
+        if (!marble) {
+            return std::nullopt;
+        }
+        float impact = 0.0f;
+        float up = 0.0f;
+        for (int i = 0; i < 240; ++i) {
+            const float before = world->linear_velocity(*marble).y;
+            world->step(static_cast<float>(kDt));
+            const float after = world->linear_velocity(*marble).y;
+            if (before < 0.0f && after > 0.0f && impact == 0.0f) {
+                impact = -before;
+                up = after;
+            }
+        }
+        return impact > 0.0f ? std::optional{up / impact} : std::nullopt;
+    };
+    const std::optional<float> steel = rebound(true);
+    const std::optional<float> wood = rebound(false);
+    if (!steel || !wood) {
+        c.check(false, "marble dropped onto steel and onto wood, and both bounce");
+        return;
+    }
+    kiln::log::info("         rebound over impact speed: steel {:.3f}, wood {:.3f}", *steel, *wood);
+    c.check(std::abs(*steel - kSteelMaterial.restitution) < 0.05f &&
+                std::abs(*wood - std::max(kWoodMaterial.restitution, kGlassMaterial.restitution)) < 0.05f,
+            "the marble bounces off steel with steel's restitution, off wood with wood's");
+}
+
+// metal.frag through the production path, on a unit sphere in a white environment with no sun: each kind's Fresnel
+// constants (debug output) are taw::kMetalPresets', and those match the exact conductor Fresnel of the metal's
+// measured index; F82 follows the exact curve closely at every angle; shaded, polished steel reflects about its F0 at
+// the centre, brass is yellow, and a rough or anisotropic finish keeps the energy (furnace: at most the white
+// environment, and close to the polished result).
+void test_metal(const kiln::GpuContext& gpu, Checker& c)
+{
+    kiln::log::info("Self test: metal (presets from measured indices, metal.frag)");
+    for (const MetalPreset& preset : kMetalPresets) {
+        const MetalFresnel exact = metal_fresnel_from_ior(preset.ior);
+        c.check(glm::all(glm::lessThan(glm::abs(exact.f0 - preset.f0), glm::vec3{2e-4f})) &&
+                    glm::all(glm::lessThan(glm::abs(exact.f82_tint - preset.f82_tint), glm::vec3{2e-4f})),
+                std::format("{}: F0 and F82 tint are those of its measured complex index", preset.name));
+        // F82 against the exact Fresnel curve, over every angle.
+        float worst = 0.0f;
+        for (int i = 1; i <= 100; ++i) {
+            const float mu = static_cast<float>(i) / 100.0f;
+            const glm::vec3 schlick = preset.f0 + ((1.0f - preset.f0) * std::pow(1.0f - mu, 5.0f));
+            const float mu_bar = 1.0f / 7.0f;
+            const glm::vec3 schlick_bar = preset.f0 + ((1.0f - preset.f0) * std::pow(1.0f - mu_bar, 5.0f));
+            const glm::vec3 a = schlick_bar * (1.0f - preset.f82_tint) / (mu_bar * std::pow(1.0f - mu_bar, 6.0f));
+            const glm::vec3 f82 = schlick - (a * mu * std::pow(1.0f - mu, 6.0f));
+            const glm::vec3 error = glm::abs(f82 - conductor_reflectance(preset.ior, mu));
+            worst = std::max({worst, error.r, error.g, error.b});
+        }
+        kiln::log::info("         {}: F82 within {:.4f} of the exact Fresnel curve", preset.name, worst);
+        c.check(worst < 0.03f, std::format("{}: F82 Fresnel follows the exact curve at every angle", preset.name));
+    }
+
+    auto resources = create_glass_test_resources(gpu, c);
+    if (!resources) {
+        return;
+    }
+    GlassTestResources& r = *resources;
+    auto metal = kiln::add_lit_material(gpu, r.cache, r.pipelines,
+                                        {.fragment_shader = "metal.frag", .debug_name = "metal test"});
+    if (!c.expect(metal, "metal material added")) {
+        return;
+    }
+    const kiln::Camera camera{.position = kCameraPosition};
+    const kiln::FrameData data = kiln::make_frame_data(
+        camera, 1.0f, kiln::SunLight{.direction = {0.0f, 1.0f, 0.0f}, .color = glm::vec3{0.0f}}, 0.0f);
+    if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+        c.check(false, "frame data written");
+        return;
+    }
+    const auto centre = [&](MetalKind kind, const MetalFinish& finish, float debug) -> std::optional<glm::vec3> {
+        glm::vec4 params = metal_params(kind, 7, finish);
+        params.w = debug;
+        const std::array draws{kiln::MeshDraw{.model = glm::mat4{1.0f},
+                                              .mesh = r.sphere,
+                                              .roughness = finish.roughness,
+                                              .material = *metal,
+                                              .params = params}};
+        const VkDeviceAddress frame_data = r.frame_data.device_address();
+        const std::vector<std::byte> bytes =
+            kiln::testing::read_back(gpu, c, kPixelCount * sizeof(glm::vec4), [&](VkCommandBuffer cmd, VkBuffer dst) {
+                kiln::testing::record_offscreen_scene_test(
+                    cmd, dst, r.output, r.depth, r.copy,
+                    [&](VkCommandBuffer pass) {
+                        kiln::record_mesh_draws(pass, r.pipelines, r.pool, r.environment, r.shadow_map, frame_data,
+                                                draws);
+                    },
+                    [](VkCommandBuffer) {});
+            });
+        if (bytes.size() != kPixelCount * sizeof(glm::vec4)) {
+            return std::nullopt;
+        }
+        glm::vec4 pixel{0.0f};
+        std::memcpy(&pixel, bytes.data() + (kCentre * sizeof(glm::vec4)), sizeof(pixel));
+        return glm::vec3{pixel};
+    };
+    std::string a;
+    std::string b;
+    for (const MetalKind kind : {MetalKind::Steel, MetalKind::Brass}) {
+        const MetalPreset& preset = metal_preset(kind);
+        const auto f0 = centre(kind, {}, 1.0f);
+        const auto tint = centre(kind, {}, 2.0f);
+        if (!f0 || !tint) {
+            return;
+        }
+        c.check(close(*f0, preset.f0, 1e-4f) && close(*tint, preset.f82_tint, 1e-4f),
+                std::format("metal.frag's {} F0 and F82 tint are metal.hpp's", preset.name));
+    }
+    // Shaded: polished (near mirror) at normal incidence reflects F0 of the white environment, plus a little multiple
+    // scattering; rough and anisotropic finishes give back about as much (energy kept, none created).
+    const auto polished = centre(MetalKind::Steel, {.roughness = 0.0f, .anisotropy = 0.0f}, 0.0f);
+    const auto rough = centre(MetalKind::Steel, {.roughness = 0.6f, .anisotropy = 0.0f}, 0.0f);
+    const auto turned = centre(MetalKind::Steel, {.roughness = 0.3f, .anisotropy = 0.8f}, 0.0f);
+    const auto brass = centre(MetalKind::Brass, {.roughness = 0.0f, .anisotropy = 0.0f}, 0.0f);
+    if (!polished || !rough || !turned || !brass) {
+        return;
+    }
+    const glm::vec3 steel_f0 = metal_preset(MetalKind::Steel).f0;
+    kiln::log::info("         polished steel {}, F0 {}", format_vec(a, *polished), format_vec(b, steel_f0));
+    kiln::log::info("         rough {}, turned {}", format_vec(a, *rough), format_vec(b, *turned));
+    kiln::log::info("         polished brass {}", format_vec(a, *brass));
+    c.check(glm::all(glm::greaterThanEqual(*polished, steel_f0 * 0.98f)) &&
+                glm::all(glm::lessThanEqual(*polished, steel_f0 * 1.04f)),
+            "polished steel at normal incidence reflects its F0 of the environment (within the tool marks' 2%)");
+    c.check(glm::all(glm::lessThanEqual(*rough, glm::vec3{1.0f})) && glm::all(glm::lessThanEqual(*turned, glm::vec3{1.0f})) &&
+                close(*rough, *polished, 0.06f) && close(*turned, *polished, 0.06f),
+            "rough and turned steel keep the energy of polished steel (no loss, none created)");
+    c.check(brass->r > brass->g && brass->g > 1.5f * brass->b && brass->r > polished->r,
+            "brass reflects warm yellow, brighter than steel");
+}
+
 // The run: the clock starts on the first push and stops at the goal, falls count until then, R restarts; the goal
 // check; the title bar text.
 void test_run(Checker& c)
@@ -1195,8 +1397,10 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
     test_level_physics(checker);
     test_movers(checker);
     test_spinners(checker);
+    test_pegs(checker);
     test_marble_looks(checker);
     test_glass(gpu, checker);
+    test_metal(gpu, checker);
     if (checker.failures() == 0) {
         kiln::log::info("Taw self test: all checks passed");
         return true;
