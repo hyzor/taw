@@ -1117,19 +1117,15 @@ Concurrency group per PR cancels outdated runs.
   settings): all CI and CodeQL checks, CodeRabbit excluded; no force pushes or branch deletion.
 - ✅ AGENTS.md lists the required checks and the rule for renaming them; README has CI badges.
 
-### Track X: Cross-platform development (Linux + Windows) · ⏳ planned
+### Track X: Cross-platform development (Linux + Windows) · 🚧 in progress
 Goal: developers and agents can work on Arch Linux and Windows interchangeably. The same commands build, test
 and verify on both systems, and CI keeps both green. Runs alongside the main steps, one PR per sub-step. The
 Windows CI job (X.4) depends on Track C.1 (PR #8).
 
-**State today:** the engine code is already portable (SDL3, Vulkan through volk, `std::` only; the one
-platform-specific file, `sanitizer_support.cpp`, is guarded by `__linux__`). The gaps are in build configuration,
-tooling and CI:
-- Presets: the `clang` preset is Linux-only; there is no Windows preset.
-- `cmake/KilnOptions.cmake` uses `MSVC` to mean "the MSVC compiler", but CMake also sets `MSVC` for **clang-cl**.
-  clang-cl would get MSVC flags only: none of our clang warnings, no lld, no sanitizers.
-- `tools/verify.sh` is bash and greps logs; it doesn't run in a plain Windows shell.
-- No `.gitattributes`: a Windows checkout with `core.autocrlf=true` rewrites line endings in scripts and shaders.
+**State today:** X.1 (CTest verification, `verify.ps1`, LF hygiene) and X.2 (Windows presets with clang-cl,
+ASan-only Debug) are implemented; the remaining gaps are the Windows CI jobs (X.4, X.5) and the working
+conventions in X.3. The engine code was already portable (SDL3, Vulkan through volk, `std::` only; the one
+platform-specific file, `sanitizer_support.cpp`, is guarded by `__linux__`).
 
 **Toolchain on Windows (approved by the user 2026-12-10):** **clang-cl** (LLVM, same major version as on Linux) with the MSVC
 standard library and Windows SDK from Visual Studio Build Tools, plus **Ninja**, **CMake** and the **Vulkan SDK**
@@ -1139,7 +1135,7 @@ Linking uses `lld-link`. Runtime checking differs: ASan works with clang-cl, UBS
 runs provide undefined-behaviour coverage until X.2 shows it works), and LeakSanitizer doesn't exist on Windows: GPU leaks are still
 caught there (VMA leak check, validation layers), and host-memory leaks are caught on Linux, locally and in Linux CI (C.3).
 
-#### X.1 Repository hygiene and cross-platform verification · 🚧 in progress
+#### X.1 Repository hygiene and cross-platform verification · ✅ done (2026-12-12)
 - `.gitattributes`: `* text=auto eol=lf` (LF working trees on both systems), binary types marked `binary`.
   `.editorconfig` with the style from AGENTS.md (LF, UTF-8, 4 spaces, final newline).
 - Move the checks in `tools/verify.sh` into **CTest** tests registered in CMake, so verification is
@@ -1159,7 +1155,7 @@ caught there (VMA leak check, validation layers), and host-memory leaks are caug
 - **Done when:** `tools/verify.sh` reports the same results as today, through CTest; the planted-leak test
   (F-011) still fails it.
 
-#### X.2 Windows build configuration · ⏳ planned
+#### X.2 Windows build configuration · ✅ done (2026-12-13)
 - `CMakePresets.json`: `windows-debug`, `windows-release`, `windows-profile` configure presets (clang-cl, Ninja,
   `condition` on `hostSystemName == Windows`), plus matching build and test presets. Linux presets unchanged.
 - `cmake/KilnOptions.cmake`: tell the **compiler** (`CMAKE_CXX_COMPILER_ID`: `Clang` vs `MSVC`) apart from its
@@ -1224,3 +1220,8 @@ AGENTS.md gets a "Cross-platform" section:
 
 All current: GCC 16.2, clang/lld 23.1, CMake 4.5, Ninja 1.13, shaderc/glslc 2026.4, SPIRV-Tools 1.4.363,
 Vulkan loader/headers/validation layers 1.4.363, Mesa RADV 26.3, SDL3 3.4.22, gdb 18.1, RenderDoc 1.46, ccache 4.14.
+
+On Windows (checked 2026-12-13): clang-cl/lld-link/clang-tidy 23.1.7 (LLVM), Ninja 1.13.2, CMake 4.4.4,
+Vulkan SDK 1.4.363.0 (glslc shaderc 2026.4, validation layers 1.4.363), Visual Studio 2026 with MSVC
+14.52.37025 STL and Windows SDK (for clang-cl), Git + GitHub CLI 2.106. The LLVM installer does not add
+`C:\Program Files\LLVM\bin` to `PATH`; the Vulkan SDK installer sets `VULKAN_SDK` (machine).

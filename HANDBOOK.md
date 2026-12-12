@@ -829,6 +829,37 @@ not counting the chord inside the ball (the mirrored ray starts from its entry p
 marble stays within a short reach. Optically neutral sun occluders (index 1, untinted) are skipped by
 `local_reflection()`: they are invisible, so they never change what a reflection shows. The CPU reference matches.
 
+### A-058 · 2026-12-13 · Windows builds with clang-cl: compiler and front end keyed separately (Track X.2)
+**Decision:** Windows presets `windows-debug/release/profile` use **clang-cl** (LLVM 23.1.7, the same major
+version as Linux) with the MSVC STL/Windows SDK from Visual Studio Build Tools, Ninja, and the Vulkan SDK
+1.4.363.0 (for `glslc` and the validation layers). `cmake/KilnOptions.cmake` now keys toolchain choices off
+the compiler (`CMAKE_CXX_COMPILER_ID`: Clang vs MSVC) and the front end
+(`CMAKE_CXX_COMPILER_FRONTEND_VARIANT`: GNU vs MSVC) separately, because clang-cl is a Clang compiler with an
+MSVC front end and CMake sets `MSVC` for both. clang-cl gets `/W4 /permissive- /utf-8 /WX` plus our explicit
+Clang warning list (without `-Wall`, whose MSVC-front-end expansion is far larger than GNU `-Wall`; `/W4` is
+that front end's `-Wall`), with `-Wno-c++98-compat{,-pedantic}` silenced (`-Wpedantic` maps onto those groups
+under clang-cl; `/permissive-` is the pedantic mode) and the `-Wno-missing-...` suppressions placed after
+`/W4`, which otherwise re-enables them. LTO is on as on Linux; `KILN_PROFILE` adds `/Zi` (no `/DEBUG` at link, F-038);
+`KILN_NATIVE_ARCH` passes `-march=native` (accepted by clang-cl).
+**Sanitizers:** Windows Debug runs **AddressSanitizer only**. UBSan with clang-cl is untested, so
+undefined-behaviour coverage comes from the Linux Debug build; LeakSanitizer does not exist on Windows, so
+host leaks are caught on Linux (locally and in CI) while GPU leaks are still caught on Windows by the VMA
+check and validation layers in the ctest runs. Three clang-cl/CMake quirks shaped the implementation:
+CMake's Debug flags select the debug CRT (`/MDd`), which ASan refuses, so ASan builds set
+`CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL` build-wide; ASan's `annotate_string` mismatch
+(`/failifmismatch`) cannot link instrumented and non-instrumented objects, so dependencies are instrumented
+too in that build; and CMake links clang-cl executables through `lld-link` directly, bypassing the driver,
+so `-fsanitize=address` as a link option is dropped and `CMAKE_LINKER_TYPE=LLD` must not be set on this front
+end. The ASan runtime libraries (dynamic + thunk archives from the compiler's resource directory) are linked
+explicitly, incremental linking is disabled, and the ASan DLL is copied next to `taw.exe` by
+`game/CMakeLists.txt`.
+**Verified (2026-12-13, this machine):** `tools/verify.ps1` passes in full (Debug + Release build
+warning-free, clang-tidy clean, both ctest suites pass: self tests, game run, playground run; Debug
+validation clean, Release zero steady-state heap allocations), and `windows-profile` builds and passes its
+ctest suite. Two Windows-only engine bugs were fixed along the way (F-034, F-035), plus one printf
+attribute guard (`__GNUC__` → also `__clang__`), two exception-escape tidy fixes (F-037) and the
+loader-layer issue in F-036.
+
 ## Findings
 
 ### F-001 · 2026-12-10 · Toolchain baseline
@@ -1630,3 +1661,58 @@ otherwise shows a modal Debug Error dialog and hangs verification on an interact
 first Windows ctest run, 2026-12-12; the underlying Jolt assert is an X.2 finding). A clean Windows run
 still waits for X.2 (windows presets, clang-cl flags, and the fixes it needs); Linux behaviour is covered
 by the `runtime (lavapipe, sanitizers)` CI job, which drives `verify.sh`.
+
+### F-034 · 2026-12-13 · MSVC's monotonic_buffer_resource::release() does not rewind into the initial buffer
+**Finding:** On Windows (MSVC STL), `std::pmr::monotonic_buffer_resource::release()` after allocating from the
+initial buffer does not return to the buffer start: probing clang-cl/MSVC shows allocations continuing at
+offsets 0, 256, 512, 768, then upstream chunks (offset 5152) forever. `FrameArena::reset()` relied on
+`release()` rewinding, so on Windows the arena consumed its buffer within a few frames and then allocated
+through the counting upstream on the heap every frame (and the self test "the arena reuses its buffer after
+reset()" failed). libstdc++ rewinds, which is why Linux never showed it.
+**Fix:** `FrameArena::reset()` still calls `release()` (returns upstream blocks) and `upstream_.clear()`, then
+destroys and reconstructs the monotonic resource over the same buffer and capacity, guaranteeing the rewind
+on every standard library. The self test passes and Release steady-state heap allocations stay zero on
+Windows.
+
+### F-035 · 2026-12-13 · alignof(max_align_t) is 8 on Windows; Jolt's allocation hooks need default-new alignment (16)
+**Finding:** Kiln's Jolt allocation hooks sized their block header with `alignof(std::max_align_t)`, 8 on
+Windows, while `__STDCPP_DEFAULT_NEW_ALIGNMENT__` (and `operator new`'s guarantee) is 16. Jolt sees the
+default alignment as 16 and therefore assumes plain `Allocate()` results are 16-byte aligned — its
+`LockFreeHashMap` stores 16-byte-aligned bucket arrays and asserts `IsAligned(start, 16)` in `Clear()`. With
+an 8-byte header every payload sat at offset 8, tripping that assert (a CRT abort dialog in Debug) on the
+first Windows runs. (`malloc(64)` itself is 16-aligned on Windows; only our header offset was wrong.)
+**Fix:** `kHeaderBytes` and the aligned-alloc floor in `physics.cpp` use
+`__STDCPP_DEFAULT_NEW_ALIGNMENT__` instead of `alignof(std::max_align_t)`. Payloads are 16-aligned on both
+systems; Linux behaviour is unchanged in alignment terms (its default new alignment is also 16).
+
+### F-036 · 2026-12-13 · Stale implicit-layer registry entries make the Windows Vulkan loader log errors our validation check counts
+**Finding:** The Windows Vulkan loader enumerates every layer manifest registered under
+`HKLM\SOFTWARE\Khronos\Vulkan\ImplicitLayers`/`ExplicitLayers` on each instance creation — including
+unrelated overlays (Steam, Epic, Rockstar). Two stale values on this machine pointed at deleted files
+(Epic Online Services overlay, Rockstar Social Club), so every run logged two
+`loader_get_json: Failed to open JSON file …` errors, which Kiln's validation summary counts, failing the
+Debug ctest check for reasons unrelated to our code. `VK_LOADER_LAYERS_DISABLE` does not help: the loader
+reads those manifests before name filtering (probed with `*` and `implicit`).
+**Fix (machine state, not code):** delete the stale registry values (they are leftovers of uninstalled
+overlays; Steam's entries remain and are fine because their files exist). After that, Windows Debug runs are
+validation-clean. CI runners are unaffected (no such entries).
+
+### F-037 · 2026-12-13 · Windows clang-tidy flags exception escape in log::vwrite and main (MSVC STL throwing paths)
+**Finding:** The first full Windows `tools/verify.ps1` run failed clang-tidy with two
+`bugprone-exception-escape` errors that Linux tidy does not report: `kiln::log::detail::vwrite` (noexcept) and
+`main`. Through the MSVC STL headers the analyzer can see throwing paths Linux's do not expose the same way.
+Both were real, if minor: `vwrite`'s catch handler assigned to a `std::string` (which can throw again, out
+of a noexcept function), and `main` let allocation failures from STL calls escape as std::terminate.
+**Fix:** `vwrite` writes its fallback literal directly with `fwrite` from the catch handler (no string
+operations), and `main` became a function-try-block whose catch-all logs and returns 1. Linux tidy/builds are
+unaffected (the same code paths compile there; CI's tidy job re-checks). Lesson: run tidy on Windows too;
+`tools/tidy.ps1` exists for that.
+
+### F-038 · 2026-12-13 · lld-link's full PDB merge over LTO objects does not finish in reasonable time
+**Finding:** The first `windows-profile` build (Release + LTO + Tracy + `/Zi` + `/DEBUG`) compiled everything
+and then spent over 800 CPU-seconds in `lld-link` without finishing the link; it was killed. The Release
+build (LTO, no `/DEBUG`) links in minutes, so the full PDB generation over LTO objects is the problem.
+`/DEBUG:FASTLINK` is unsupported in lld-link (falls back to full, probed).
+**Fix:** the Windows profile keeps `/Zi` (CodeView in the objects) but drops `/DEBUG` at link. Consequence:
+no PDB is produced by default, so Tracy on Windows gets no symbols from the profile build unless linked
+manually with `/DEBUG`. Linux profile builds keep `-g` (no PDB merge there).

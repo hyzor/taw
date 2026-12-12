@@ -14,6 +14,15 @@ target_compile_definitions(taw PRIVATE TAW_VERSION="${PROJECT_VERSION}"
 
 kiln_configure_target(taw)
 
+# The clang-cl ASan build (Debug, KilnOptions) links LLVM's dynamic ASan runtime, whose DLL ships in the
+# compiler's resource directory rather than next to the linker: copy it beside the executable so the Debug
+# build runs without PATH surgery. (On ELF targets ASan is statically linked and there is nothing to copy.)
+if(kiln_frontend_is_msvc AND kiln_compiler_is_clang AND KILN_SANITIZE AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+    add_custom_command(TARGET taw POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${KILN_ASAN_RUNTIME_DLL} $<TARGET_FILE_DIR:taw>
+        COMMENT "Copying the ASan runtime DLL next to taw")
+endif()
+
 kiln_add_shaders(taw SOURCES
     shaders/glass.frag
     shaders/glass_backdrop_test.frag

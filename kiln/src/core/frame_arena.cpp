@@ -2,6 +2,8 @@
 
 #include "kiln/core/log.hpp"
 
+#include <new>
+
 namespace kiln {
 
 FrameArena::FrameArena(std::size_t capacity)
@@ -17,9 +19,14 @@ void FrameArena::reset() noexcept
         log::warn("Frame arena overflowed: {} bytes from the heap beyond its {} bytes; raise its capacity",
                   overflow, capacity_);
     }
-    // Returns the upstream blocks and rewinds to the start of the buffer (C++20 semantics of release()).
+    // Returns the upstream blocks, then rebuilds the resource over the same buffer. release() alone does not
+    // rewind into the initial buffer in the MSVC STL: it keeps bumping forward and falls back to upstream
+    // chunks, which would consume the buffer within a few frames and then allocate on the heap every frame
+    // (HANDBOOK F-035). Reconstructing guarantees the rewind on every standard library.
     arena_.release();
     upstream_.clear();
+    arena_.~monotonic_buffer_resource();
+    new (&arena_) std::pmr::monotonic_buffer_resource{buffer_.get(), capacity_, &upstream_};
 }
 
 void* FrameArena::CountingUpstream::do_allocate(std::size_t bytes, std::size_t alignment)

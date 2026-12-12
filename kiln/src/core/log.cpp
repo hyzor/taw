@@ -49,6 +49,7 @@ void detail::vwrite(Level level, std::string_view fmt, std::format_args args) no
     // Reused per thread: after the first few messages, no further allocations.
     thread_local std::string line;
 
+    std::FILE* out = level >= Level::Warn ? stderr : stdout;
     try {
         line.clear();
         const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - kStartTime;
@@ -56,10 +57,16 @@ void detail::vwrite(Level level, std::string_view fmt, std::format_args args) no
         std::vformat_to(std::back_inserter(line), fmt, args);
         line.push_back('\n');
     } catch (...) {
-        line = "[log] formatting failed\n";
+        // No string operations here: they could throw again out of this noexcept function. Write the
+        // fallback literal directly (also what clang-tidy's bugprone-exception-escape flagged on Windows).
+        constexpr std::string_view kFallback = "[log] formatting failed\n";
+        std::fwrite(kFallback.data(), 1, kFallback.size(), out);
+        if (level >= Level::Warn) {
+            std::fflush(out);
+        }
+        return;
     }
 
-    std::FILE* out = level >= Level::Warn ? stderr : stdout;
     std::fwrite(line.data(), 1, line.size(), out);
     if (level >= Level::Warn) {
         std::fflush(out);

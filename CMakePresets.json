@@ -40,16 +40,52 @@
         "CMAKE_BUILD_TYPE": "Release",
         "KILN_PROFILE": "ON"
       }
+    },
+    {
+      "name": "windows-clangcl",
+      "hidden": true,
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang-cl",
+        "CMAKE_CXX_COMPILER": "clang-cl"
+      }
+    },
+    {
+      "name": "windows-debug",
+      "displayName": "Windows Debug (clang-cl, validation, ASan)",
+      "inherits": ["base", "windows-clangcl"],
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "windows-release",
+      "displayName": "Windows Release (clang-cl, optimized, LTO)",
+      "inherits": ["base", "windows-clangcl"],
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "windows-profile",
+      "displayName": "Windows Profile (release + Tracy)",
+      "inherits": ["base", "windows-clangcl"],
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "KILN_PROFILE": "ON"
+      }
     }
   ],
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug" },
     { "name": "release", "configurePreset": "release" },
-    { "name": "profile", "configurePreset": "profile" }
+    { "name": "profile", "configurePreset": "profile" },
+    { "name": "windows-debug", "configurePreset": "windows-debug" },
+    { "name": "windows-release", "configurePreset": "windows-release" },
+    { "name": "windows-profile", "configurePreset": "windows-profile" }
   ],
   "testPresets": [
     { "name": "debug", "configurePreset": "debug" },
     { "name": "release", "configurePreset": "release" },
-    { "name": "profile", "configurePreset": "profile" }
+    { "name": "profile", "configurePreset": "profile" },
+    { "name": "windows-debug", "configurePreset": "windows-debug" },
+    { "name": "windows-release", "configurePreset": "windows-release" },
+    { "name": "windows-profile", "configurePreset": "windows-profile" }
   ]
 }
