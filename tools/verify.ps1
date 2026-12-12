@@ -46,6 +46,19 @@ $failures = 0
 function Pass($message) { Write-Host "  " -NoNewline; Write-Host "pass" -ForegroundColor Green -NoNewline; Write-Host " $message" }
 function Fail($message) { Write-Host "  " -NoNewline; Write-Host "FAIL" -ForegroundColor Red -NoNewline; Write-Host " $message"; $script:failures++ }
 
+# A missing command must fail the check, not pass it: with EAP=Continue a command-resolution error leaves
+# $LASTEXITCODE at whatever the previous native command set (often 0). Check $? right after each native call.
+function Test-NativeOk {
+    $ok = $?
+    return $ok -and ($LASTEXITCODE -eq 0)
+}
+foreach ($required in 'cmake', 'ctest') {
+    if (-not (Get-Command $required -ErrorAction SilentlyContinue)) {
+        Fail "$required not found on PATH"
+    }
+}
+if ($failures -gt 0) { Remove-Item $logs -Recurse -Force -ErrorAction SilentlyContinue; exit 1 }
+
 try {
     # Force the checks on: a build directory configured earlier with them disabled would otherwise keep the
     # cached values, and a build without sanitizers would "pass" the sanitizer check.
@@ -53,10 +66,10 @@ try {
         Write-Host "== Build $preset"
         cmake --preset $preset -DKILN_SANITIZE=ON -DKILN_WARNINGS_AS_ERRORS=ON -DKILN_TRACK_ALLOCATIONS=ON `
                 "-DKILN_VERIFY_RUN_SECONDS=$RunSeconds" *> "$logs/configure-$preset.log"
-        $configureOk = $LASTEXITCODE -eq 0
+        $configureOk = Test-NativeOk
         if ($configureOk) {
             cmake --build --preset $preset *> "$logs/build-$preset.log"
-            $configureOk = $LASTEXITCODE -eq 0
+            $configureOk = Test-NativeOk
         }
         if ($configureOk) {
             Pass "$preset builds without warnings"
@@ -71,7 +84,7 @@ try {
     if (-not $NoTidy) {
         Write-Host "== Static analysis"
         & "$PSScriptRoot/tidy.ps1" -Preset $DebugPreset *> "$logs/tidy.log"
-        if ($LASTEXITCODE -eq 0) {
+        if (Test-NativeOk) {
             Pass "clang-tidy: no findings"
         } else {
             Fail "clang-tidy findings (full log: $logs/tidy.log)"
@@ -83,7 +96,7 @@ try {
     Write-Host "== Run"
     foreach ($preset in $presets) {
         ctest --preset $preset --output-on-failure *> "$logs/ctest-$preset.log"
-        if ($LASTEXITCODE -eq 0) {
+        if (Test-NativeOk) {
             Pass "$preset ctest: self-test, game and playground runs clean"
         } else {
             Fail "$preset ctest (full log: $logs/ctest-$preset.log)"

@@ -1610,7 +1610,7 @@ for 10.2b, to decide by playtest: longer, gentler travel; a stronger brake on mo
 damps rolling relative to the surface while no push is given. Recorded here so that tuning starts from the
 physics, not from "the marble slides off".
 
-### A-051 · 2026-12-12 · Verification checks are CTest tests through one driver (Track X.1)
+### A-057 · 2026-12-12 · Verification checks are CTest tests through one driver (Track X.1)
 **Decision:** The log checks `tools/verify.sh` used to grep for are CTest tests now, registered in
 `game/CMakeLists.txt` (`self-test`, `run`, `playground-run`, label `gpu`), each running the game through
 `cmake/run_check.cmake` (`cmake -P`, every OS): non-zero exit, sanitizer patterns (`ERROR: AddressSanitizer`,
