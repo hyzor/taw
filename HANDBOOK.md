@@ -222,6 +222,22 @@ question is difficulty, not geometry: how narrow, how steep (level 2's final ram
 also surfaced the ordering constraint: without checkpoints, a longer level punishes a fall near the goal
 with a full restart, so checkpoints come before any level longer than these two, not after.
 
+### G-017 · 2026-12-12 · Static courses are too easy to crawl; difficulty needs commitment and timing
+**Finding:** The first versions of levels 2 and 3 (slalom, offset 1.1–1.2 m bridges, jogs, ramps) were
+playtested and were way too easy. With a 4 m/s² push, a release brake and reverse braking, any static
+section can be taken slowly and precisely; narrowing a bridge only makes that crawl more tedious, not
+more interesting. Level 1's difficulty worked because it was the first course, not because its geometry
+was demanding.
+**Decision:** Difficulty comes from commitment, speed and timing, in that order. Levels 2 and 3 were
+reworked in the same PR around moves that cannot be crawled: downhill gates taken at speed, holes, gaps
+that need about 4–4.5 m/s to cross (with a narrow side bridge as the slow alternative in level 2), small
+turning pads, speed bumps, and 26–27° climbs to small goal pads. Moving platforms and obstacles move up
+to Step 10.2, ahead of banked platforms: kinematic movers (shuttle, lift), a rotating spinner/gate, pegs
+and rails. A course with timing in it is the goal; static narrowing alone is not.
+**Why:** A marble game is about momentum. Sections that punish hesitation (a gap, a downhill gate) or
+require waiting for the right moment (a shuttle, a spinner) use the physics the game already simulates
+well, where a 0.9 m beam only tests patience.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)

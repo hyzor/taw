@@ -1,97 +1,146 @@
 # Level 2: Switchbacks.
 # Run it with: taw --level game/levels/level2.toml
 #
-# The course: a ramp up, a slalom between walnut blocks, a narrow bridge
-# offset to the left, a jog right and a ramp down, a drop onto a lower
-# landing offset to the left (steer in the air), then a steeper ramp up
-# to the goal. About 46 m, against level 1's 35 m.
+# Harder than level 1 in kind, not just length: a downhill gate slalom at
+# speed, a platform with a hole in it, a gap you must commit to (or take
+# the narrow side bridge), small turning pads, speed bumps on a bridge,
+# and a 26-degree climb to a small goal pad. About 56 m.
+# No checkpoints yet, so the gap is early, where a fall is cheap.
 
 name = "Switchbacks"
 kill_height = -6.0
 camera_yaw = 0.0
 
 [start]
-position = [0.0, 0.0, 0.0]
+position = [0.0, 2.0, 0.0]
 
 [goal]
-position = [-0.5, 0.5, -45.0]
+position = [2.0, 1.9, -53.5]
 
-# Start platform: top at y = 0, z = +1.5 to -5.5.
+# Start platform: top at y = 2, z = +1.5 to -5.5.
 [[platform]]
-position = [0.0, 0.0, -2.0]
+position = [0.0, 2.0, -2.0]
 size = [4.0, 0.3, 7.0]
 
-# Ramp up to y = 1 (14 degrees, as level 1).
+# Steep ramp down to y = 0.5: 1.5 m over 4 m (21 degrees). You arrive fast.
 [[ramp]]
-position = [0.0, 0.0, -5.5]
+position = [0.0, 0.5, -9.5]
 width = 3.0
-length = 4.0
-rise = 1.0
-thickness = 0.3
-direction = "forward"
-
-# Slalom platform: top at y = 1, z = -9.5 to -16.5. Weave between the blocks.
-[[platform]]
-position = [0.0, 1.0, -13.0]
-size = [5.0, 0.3, 7.0]
-
-[[block]]
-position = [-1.2, 1.0, -11.5]
-size = [0.8, 0.8, 0.8]
-
-[[block]]
-position = [1.2, 1.0, -13.5]
-size = [0.8, 0.8, 0.8]
-
-[[block]]
-position = [-1.2, 1.0, -15.5]
-size = [0.8, 0.8, 0.8]
-
-# Narrow bridge, offset left: 1.2 m wide at x = -1.8, z = -16.5 to -22.5.
-# Exit the slalom on the left or fall.
-[[platform]]
-position = [-1.8, 1.0, -19.5]
-size = [1.2, 0.3, 6.0]
-
-# Landing that jogs right: top at y = 1, z = -22.5 to -25.5.
-[[platform]]
-position = [0.0, 1.0, -24.0]
-size = [5.0, 0.3, 3.0]
-
-[[block]]
-position = [-1.5, 1.0, -24.0]
-size = [0.8, 0.8, 0.8]
-
-# Ramp down on the right, to y = 0 at z = -29.5.
-[[ramp]]
-position = [1.5, 0.0, -29.5]
-width = 2.0
-length = 4.0
-rise = 1.0
-thickness = 0.3
-direction = "back"
-
-# Lower platform: top at y = 0, z = -29.5 to -33.5. It ends in a drop.
-[[platform]]
-position = [1.5, 0.0, -31.5]
-size = [3.0, 0.3, 4.0]
-
-# Drop landing, 1 m below and offset left: top at y = -1, z = -33.5 to -38.5.
-# Roll off the edge and steer left in the air; the landing is wide on purpose.
-[[platform]]
-position = [-0.5, -1.0, -36.0]
-size = [5.0, 0.3, 5.0]
-
-# Steeper ramp up to the goal: 1.5 m over 4 m (21 degrees). Keep pushing.
-[[ramp]]
-position = [-0.5, -1.0, -38.5]
-width = 2.5
 length = 4.0
 rise = 1.5
 thickness = 0.3
+direction = "back"
+
+# Gate slalom at speed: top at y = 0.5, z = -9.5 to -19.5, 4 m wide.
+# Three gates, each leaving a 1.2 m gap, alternating centre, left, right.
+[[platform]]
+position = [0.0, 0.5, -14.5]
+size = [4.0, 0.3, 10.0]
+
+# Gate 1 (centre gap x = -0.6..0.6) at z = -12.
+[[block]]
+position = [-1.3, 0.5, -12.0]
+size = [1.4, 0.8, 0.6]
+
+[[block]]
+position = [1.3, 0.5, -12.0]
+size = [1.4, 0.8, 0.6]
+
+# Gate 2 (left gap x = -2..-0.8) at z = -15.
+[[block]]
+position = [0.6, 0.5, -15.0]
+size = [2.8, 0.8, 0.6]
+
+# Gate 3 (right gap x = 0.8..2) at z = -18.
+[[block]]
+position = [-0.6, 0.5, -18.0]
+size = [2.8, 0.8, 0.6]
+
+# Platform with a hole: top at y = 0.5, z = -19.5 to -25.5, built from
+# four slabs around a 1.6 x 2 m hole at x = -0.8..0.8, z = -21.5..-23.5.
+# A block on the right forces you close to the hole's left edge.
+[[platform]]
+position = [0.0, 0.5, -20.5]
+size = [5.0, 0.3, 2.0]
+
+[[platform]]
+position = [0.0, 0.5, -24.5]
+size = [5.0, 0.3, 2.0]
+
+[[platform]]
+position = [-1.65, 0.5, -22.5]
+size = [1.7, 0.3, 2.0]
+
+[[platform]]
+position = [1.65, 0.5, -22.5]
+size = [1.7, 0.3, 2.0]
+
+[[block]]
+position = [1.65, 0.5, -22.5]
+size = [0.8, 0.8, 0.8]
+
+# Two routes from here. Centre: a 2 m run-up to the gap, z = -25.5..-28.5.
+[[platform]]
+position = [0.0, 0.5, -27.0]
+size = [2.0, 0.3, 3.0]
+
+# Right: the slow way round, a 1 m side bridge at x = 2, z = -25.5..-30.3,
+# with a 0.5 m slot between it and the run-up. It drops onto the landing.
+[[platform]]
+position = [2.0, 0.5, -27.9]
+size = [1.0, 0.3, 4.8]
+
+# The gap: z = -28.5 to -30.3 (1.8 m), landing 0.8 m lower.
+# At about 4.5 m/s you cross it; hesitate and you fall.
+# Landing: top at y = -0.3, z = -30.3 to -34.3.
+[[platform]]
+position = [0.8, -0.3, -32.3]
+size = [4.4, 0.3, 4.0]
+
+# A 1 m bridge at x = -1, z = -34.3..-38.3, off the landing's left side.
+[[platform]]
+position = [-1.0, -0.3, -36.3]
+size = [1.0, 0.3, 4.0]
+
+# Small turning pad: 1.8 x 1.8 at x = 0.5, z = -38.3..-40.1.
+# The bridge arrives at its left edge; cross it diagonally.
+[[platform]]
+position = [0.5, -0.3, -39.2]
+size = [1.8, 0.3, 1.8]
+
+# Bridge with speed bumps: 1.6 m wide at x = 1.2, z = -40.1..-46.1.
+[[platform]]
+position = [1.2, -0.3, -43.1]
+size = [1.6, 0.3, 6.0]
+
+[[block]]
+position = [1.2, -0.3, -41.7]
+size = [1.6, 0.18, 0.3]
+
+[[block]]
+position = [1.2, -0.3, -43.7]
+size = [1.6, 0.18, 0.3]
+
+[[block]]
+position = [1.2, -0.3, -45.2]
+size = [1.6, 0.18, 0.3]
+
+# Landing before the climb: top at y = -0.3, z = -46.1..-48.1.
+[[platform]]
+position = [2.0, -0.3, -47.1]
+size = [3.0, 0.3, 2.0]
+
+# Steep climb to the goal: 2.2 m over 4.5 m (26 degrees), 1.6 m wide.
+# Roll back down and you have to line up again.
+[[ramp]]
+position = [2.0, -0.3, -48.1]
+width = 1.6
+length = 4.5
+rise = 2.2
+thickness = 0.3
 direction = "forward"
 
-# Goal platform: top at y = 0.5, z = -42.5 to -46.5.
+# Small goal pad: top at y = 1.9, z = -52.6..-55.1. Overshoot and fall.
 [[platform]]
-position = [-0.5, 0.5, -44.5]
-size = [3.5, 0.3, 4.0]
+position = [2.0, 1.9, -53.85]
+size = [2.2, 0.3, 2.5]
