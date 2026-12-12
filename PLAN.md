@@ -944,7 +944,7 @@ The rendering test scene (`--test-scene`) stays separate and grows with new mate
   velocity), `game/src/wood.hpp` (mover tint), `game/src/self_test.cpp`, `game/levels/playground.toml` (new
   stations: shuttle over a short drop, then a long one, a lift up to a ledge), README, GAME_DESIGN, HANDBOOK.
 
-**10.2c Spinner** · 🚧 in progress (playtest pending; G-027)
+**10.2c Spinner** · ✅ done (2026-12-12, PR #53; playtested, G-027)
 - `[[spinner]]` in TOML: an arm (`position` = pivot on the surface, `length`, `width`, `height`) in the
   movers' cherry, not walnut, which reads as a static block (GAME_DESIGN §6, §8), rotating about Y at `speed`
   (degrees/s) in a `direction` (`"clockwise"` or `"counterclockwise"` seen from above; user request) from a start `angle` (degrees; instead of the planned `phase` in seconds,

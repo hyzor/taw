@@ -354,6 +354,12 @@ is wrapped at 720°, not 360°: a quaternion changes sign over one turn, and a j
 ticks could read as a whole turn in Jolt's kinematic velocity or the renderer's slerp. Playground station: two
 2.8 m arms at 45°/s over a 6 × 6 m pad behind the hub (tips 2.2 m/s, a pass every 4 s).
 
+### G-028 · 2026-12-12 · Playtest: the spinner is done
+**Finding:** the user playtested the playground's spinner station (two 2.8 m arms at 45°/s) after merging
+PR #53: no changes asked for. The spinner keeps `direction = "clockwise" | "counterclockwise"` as a string
+(like ramps' `direction`), not a boolean flag: the user may later add other motion to it (for example rising
+and falling while it turns), which would be its own keys, or a separate piece.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
