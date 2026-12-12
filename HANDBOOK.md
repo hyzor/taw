@@ -310,6 +310,13 @@ playtest, not final.
 **Why:** one piece with a vector covers shuttles, lifts and diagonals with no extra code; easing and dwell
 make boarding readable (GAME_DESIGN §6 mover rules: prefer dwell, carried by friction, not glued).
 
+### G-023 · 2026-12-12 · Playtest: movers and the playground feel right
+**Finding:** the user's first playtest of the playground with movers (PR #51): everything feels nice; the
+movers behave as expected; the extra grip on movers (`kMoverGrip` = 2.0 m/s², G-022) is liked — a released
+marble rides a shuttle or lift with it, without the player having to push and balance it.
+**Consequence:** keep the grip and the current mover numbers (peaks up to 3.3 m/s² on the riding shuttles,
+4.5 m/s² on the sideways one) as the baseline for level 4. Tuning them now needs a playtest reason.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
