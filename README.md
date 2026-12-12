@@ -19,7 +19,9 @@ walnut blocks, merged into one draw): Level 1 "First steps" (an easy introductio
 1.6 m to 1.2 m, a wide slalom, a small drop, a speed bump and a hole to roll round), Level 2 "Switchbacks"
 and Level 3 "The Gauntlet" (harder and longer, with downhill gates, holes, gaps and steep climbs; play them
 with `--level game/levels/level2.toml` or `--level game/levels/level3.toml`
-until level progression lands, PLAN Step 10). A seeded glass marble rolls on them: a Jolt rigid body that rolls,
+until level progression lands, PLAN Step 10), and a playground (`--playground`): every piece laid out as
+test stations (slope and bridge ladders, gates, bumps, a hole, jump lanes, stairs, a steep climb) for
+trying the marble's physics and handling. A seeded glass marble rolls on them: a Jolt rigid body that rolls,
 climbs and descends ramps, and falls off open edges into a respawn. The arrow keys roll it in screen directions, seen
 by a smoothed follow camera with a fixed heading per level. Reaching the goal pad ends the run; the time (from the
 first push) and the falls show in the title bar. Rendering: physically based (GGX) sun lighting, soft sun shadows
@@ -83,7 +85,7 @@ cmake --build --preset release
 
 Options: `--present-mode mailbox|fifo|immediate`, `--max-fps <n>` (0 = uncapped), `--run-for <seconds>`,
 `--marble-seed <n>` (the marble's look, 0 to 16777215; default 1), `--level <file.toml>` (load a level file; default
-`levels/level1.toml` next to the executable), `--test-scene` (the lighting test scene instead of a level),
+`levels/level1.toml` next to the executable), `--playground` (the physics and handling playground, `levels/playground.toml`), `--test-scene` (the lighting test scene instead of a level),
 `--self-test` (run Kiln's and Taw's GPU self tests and exit with 0 on success).
 
 Levels are data: `game/levels/*.toml` lists a level's platforms, ramps and blocks, its start and goal (the format is
