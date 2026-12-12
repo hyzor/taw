@@ -924,8 +924,8 @@ building, running and showing a result:
   course: shuttle over a short drop, then a long one, a lift up to a ledge), README, GAME_DESIGN, HANDBOOK.
 
 **10.2c Spinner**
-- `[[spinner]]` in TOML: a walnut arm (`position` = pivot on the surface, `length`, `width`, `height`)
-  rotating about Y at `speed` (degrees/s, sign = direction) with `phase`, optionally with two arms
+- `[[spinner]]` in TOML: an arm (`position` = pivot on the surface, `length`, `width`, `height`) in the
+  movers' tint, not walnut, which reads as a static block (GAME_DESIGN §6, §8), rotating about Y at `speed` (degrees/s, sign = direction) with `phase`, optionally with two arms
   (`arms = 1 | 2`). Same kinematic machinery, rotation instead of translation; a sweep at constant angular
   speed (no dwell: the gap between passes is the timing window).
 - A pivot hub (short walnut cylinder, from 10.2d's mesh, or a block until then) so the axis is readable.
