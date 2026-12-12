@@ -8,9 +8,11 @@ The marble and the levels are procedurally generated.
 
 > **Live document.** Update step status, scope and order as work progresses (see [AGENTS.md](AGENTS.md)).
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
+> Game design, level design and aesthetics live in [GAME_DESIGN.md](GAME_DESIGN.md); this plan is the
+> implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 10 in progress (more levels, then new pieces). Track X remains planned.
+**Current step:** Step 10 in progress (levels 1–3, then moving platforms and obstacles). Track X remains planned.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
