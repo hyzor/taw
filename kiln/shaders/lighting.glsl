@@ -7,6 +7,7 @@
 //     (prefiltered cube times the BRDF LUT's f0 scale and bias), with multiple-scattering energy compensation
 //     (Fdez-Aguera 2019), so rough metals don't lose the energy single-scattering GGX drops. Not shadowed (no ambient
 //     occlusion yet).
+// Conductors (brdf.glsl's Conductor: anisotropic, F82 Fresnel) get the same light through shade_conductor().
 // Mirrored on the CPU by the self tests (lit_reference()).
 //
 // Declares the lit pipelines' descriptor set (set 0, pushed by record_mesh_draws()) and uses the per-draw push
@@ -253,13 +254,58 @@ vec3 image_based_light(Material m, ClearCoat coat, vec3 n, vec3 v)
     return base * (1.0 - coat_reflectance) + coat_reflectance * coat_radiance;
 }
 
+// Sunlight reaching the surface point `position` (unit normal `n`) along l: its color past the shadow map and the sun
+// occluders.
+vec3 sun_light(vec3 position, vec3 n, vec3 l)
+{
+    return pc.frame.sun_color.rgb * sun_visibility(position, n, l) * sun_occlusion(position, l);
+}
+
 // Light leaving the surface point `position` (world space, unit normal `n`) towards the camera: the sun, shadowed by
 // the shadow map and the sun occluders, plus image-based ambient light.
 vec3 shade_surface(Material m, ClearCoat coat, vec3 position, vec3 n)
 {
     const vec3 l = pc.frame.sun_direction.xyz;
     const vec3 v = normalize(pc.frame.camera_position.xyz - position);
-    const vec3 direct = brdf_directional_coated(m, coat, n, v, l, kSunSinRadius) * pc.frame.sun_color.rgb *
-                        sun_visibility(position, n, l) * sun_occlusion(position, l);
+    const vec3 direct = brdf_directional_coated(m, coat, n, v, l, kSunSinRadius) * sun_light(position, n, l);
     return direct + image_based_light(m, coat, n, v);
+}
+
+// Ambient light a conductor reflects towards v (brdf.glsl's Conductor, tangent `t`). The split sum with F82: the
+// single-scattering integral is f0 A + B - a C (the BRDF LUT's third channel), the multiple scattering compensation
+// uses its hemispherical average f0 + (1 - f0) / 21 - a / 126. Anisotropy reads the prefiltered (isotropic)
+// environment along a bent reflection vector (McAuley 2019, Filament): the normal leans towards the plane of the
+// smoother direction and v, by up to |anisotropy|, so reflections stretch along the rougher direction like the sun's
+// highlight. The LUT and the mip use the base roughness.
+vec3 image_based_light_conductor(Conductor m, vec3 n, vec3 t, vec3 v)
+{
+    const float n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
+    const float roughness = clamp(m.roughness, kMinRoughness, 1.0);
+    const float anisotropy = clamp(m.anisotropy, -1.0, 1.0);
+    const vec3 smooth_direction = anisotropy >= 0.0 ? cross(n, t) : t;
+    const vec3 across = cross(smooth_direction, v);
+    const vec3 anisotropic_normal = cross(across, smooth_direction);
+    const float bend = abs(anisotropy) * clamp(5.0 * roughness, 0.0, 1.0);
+    const vec3 bent = length(anisotropic_normal) > 1e-4 ? normalize(mix(n, normalize(anisotropic_normal), bend)) : n;
+    const vec3 r = reflect(-v, bent);
+
+    const vec3 abc = textureLod(brdf_lut, vec2(n_dot_v, roughness), 0.0).rgb;
+    const float mips = float(textureQueryLevels(specular_cube));
+    const vec3 radiance = textureLod(specular_cube, r, roughness * (mips - 1.0)).rgb;
+    const vec3 irradiance = textureLod(irradiance_cube, n, 0.0).rgb;
+    const vec3 a = f82_factor(m.f0, m.f82_tint);
+    const vec3 single = m.f0 * abc.x + abc.y - a * abc.z;
+    const float missing = 1.0 - (abc.x + abc.y);
+    const vec3 f_average = m.f0 + (1.0 - m.f0) / 21.0 - a / 126.0;
+    const vec3 multiple = single * f_average / (1.0 - missing * f_average) * missing;
+    return single * radiance + multiple * irradiance;
+}
+
+// shade_surface() for a conductor with unit tangent `t` perpendicular to `n`.
+vec3 shade_conductor(Conductor m, vec3 position, vec3 n, vec3 t)
+{
+    const vec3 l = pc.frame.sun_direction.xyz;
+    const vec3 v = normalize(pc.frame.camera_position.xyz - position);
+    const vec3 direct = brdf_directional_conductor(m, n, t, v, l, kSunSinRadius) * sun_light(position, n, l);
+    return direct + image_based_light_conductor(m, n, t, v);
 }

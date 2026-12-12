@@ -13,6 +13,7 @@ add_library(kiln STATIC
     src/physics/physics.cpp
     src/physics/self_test.cpp
     src/procgen/box.cpp
+    src/procgen/cylinder.cpp
     src/procgen/icosphere.cpp
     src/procgen/mesh_merge.cpp
     src/procgen/rounded_prism.cpp
@@ -81,6 +82,7 @@ kiln_add_shaders(kiln SOURCES
     shaders/fullscreen.vert
     shaders/lit.frag
     shaders/lit_coated.frag
+    shaders/lit_conductor.frag
     shaders/mesh.vert
     shaders/scene_copy_test.frag
     shaders/shadow.vert
