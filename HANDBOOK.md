@@ -233,7 +233,8 @@ reworked in the same PR around moves that cannot be crawled: downhill gates take
 that need about 4–4.5 m/s to cross (with a narrow side bridge as the slow alternative in level 2), small
 turning pads, speed bumps, and 26–27° climbs to small goal pads. Moving platforms and obstacles move up
 to Step 10.2, ahead of banked platforms: kinematic movers (shuttle, lift), a rotating spinner/gate, pegs
-and rails. A course with timing in it is the goal; static narrowing alone is not.
+and rails. This supersedes the piece ordering in G-016 (rails and pegs first); G-016's levels-first
+decision itself stands. A course with timing in it is the goal; static narrowing alone is not.
 **Why:** A marble game is about momentum. Sections that punish hesitation (a gap, a downhill gate) or
 require waiting for the right moment (a shuttle, a spinner) use the physics the game already simulates
 well, where a 0.9 m beam only tests patience.

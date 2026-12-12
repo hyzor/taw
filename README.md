@@ -18,7 +18,7 @@ The marble and the levels are generated procedurally: no textures and no hand-ma
 walnut blocks, merged into one draw): Level 1 "First steps" (an easy introduction: bridges narrowing from
 1.6 m to 1.2 m, a wide slalom, a small drop, a speed bump and a hole to roll round), Level 2 "Switchbacks"
 and Level 3 "The Gauntlet" (harder and longer, with downhill gates, holes, gaps and steep climbs; play them
-with `--level levels/level2.toml` or `--level levels/level3.toml`
+with `--level game/levels/level2.toml` or `--level game/levels/level3.toml`
 until level progression lands, PLAN Step 10). A seeded glass marble rolls on them: a Jolt rigid body that rolls,
 climbs and descends ramps, and falls off open edges into a respawn. The arrow keys roll it in screen directions, seen
 by a smoothed follow camera with a fixed heading per level. Reaching the goal pad ends the run; the time (from the
