@@ -384,6 +384,17 @@ differently, livelier than off wood, and that steel look properly shiny:
 - **Scope:** 10.2d is split: this PR is the peg and the metal material; the rail and the banked platform become
   10.2e, so the material work gets its own review and playtest.
 
+### G-030 · 2026-12-12 · Playtest: the pegs' sides were too dark; reflections see the floor and the marble
+**Finding:** the user looked at the first steel pegs (PR #54): the caps looked good, but the sides were far too
+dark, not shiny enough, and should show the glass marble. The cause: a vertical side mirrors directions at and
+below the horizon, and the environment cube holds only the procedural sky, whose ground half is a dark
+grey-brown; the maple floor and the marble the peg stands among weren't there to reflect.
+**Decision:** reflections trace analytic local proxies (A-054): the maple floor through the peg's base, lit by
+the real sun and shadows, and the frame's glass spheres (the marble, with Fresnel, a sun glint and its tint).
+The peg's finish goes shinier, roughness 0.12 → 0.08 and anisotropy 0.4 → 0.3 (supersedes G-029's finish).
+Screenshots: the sides now mirror the warm floor below the horizon and the sky above, and the marble shows as a
+squeezed glass ball with the sun's glint on the side facing it. Awaiting the user's next look.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -741,6 +752,28 @@ the metallic/roughness `Material` (which stays as it is, so nothing that uses it
 polygon would be faceted, which turned steel would show) and `StaticShape::Kind::Cylinder` (Jolt's
 `CylinderShape`; a rim rounder than the radius or half height is rejected rather than silently lowered, like
 F-027). The physics self test probes cap, rims and side: collision and rendered surface agree within 0.01 mm.
+
+### A-054 · 2026-12-12 · Local reflection proxies: the frame's glass spheres and a ground plane
+**Decision:** sharp reflections (conductors, for now) don't read only the environment cube, which holds the sky
+and not the scene (G-030). `lighting.glsl`'s `local_reflection()` traces the reflection ray against analytic
+proxies, nearest first:
+- the frame's sun occluders, glass spheres already in the frame data (no new data): a smooth dielectric ball
+  with exact Fresnel, the sun's glint (GGX at the minimum roughness, shadow-mapped), the environment or ground
+  mirrored in it, and what lies behind it (straight through; the ball's lens inversion isn't traced) tinted over
+  the refracted chord like its shadow;
+- a horizontal `GroundProxy` given by the material (height, Lambertian albedo, reach): lit by the sun through
+  the shadow map and the sun occluders (so shadows and the marble's caustic appear in the reflection) and the
+  ambient irradiance; faded back to the environment between half the reach and the reach, since the real floor
+  may end.
+The spheres' sharp image fades out between roughness 0.25 and 0.6, where a blurred ball would barely show.
+`shade_conductor()` takes the ground (`kNoGround` for none). Taw's `metal.frag` puts the floor through the
+object's origin (a peg's base), maple at wood.frag's average over its rings (0.9 × the early wood albedo), reach
+3 m (`kFloorReach`). Cost: a ray against at most 4 spheres and one plane per conductor pixel, only on metal.
+Alternatives not taken: screen-space reflections (the floor under a peg is mostly visible, but the marble and
+anything off screen wouldn't be; much more machinery) and drawing metal in the transparent pass to sample the
+scene copy (then the marble's refraction, taken before that pass, wouldn't show the pegs). The self test renders a
+face turned down to the ground, with and without a glass sphere on its reflection ray, and matches the CPU
+reference exactly.
 
 ## Findings
 

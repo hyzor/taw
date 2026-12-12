@@ -88,7 +88,7 @@ constexpr glm::vec3 kRampCentre{2.8f, kFloorTop + ((kRamp.low_height + kRamp.ris
 constexpr glm::vec3 kSteelPegBase{-1.2f, kFloorTop, -0.6f};
 constexpr glm::vec3 kBrassPegBase{1.2f, kFloorTop, -0.6f};
 // Turned steel pegs: a fine lathe finish, the marks stretching the highlight up and down the side.
-constexpr MetalFinish kPegFinish{.roughness = 0.12f, .anisotropy = 0.4f};
+constexpr MetalFinish kPegFinish{.roughness = 0.08f, .anisotropy = 0.3f};
 // The shadow map also covers this much around the level's bounds, so a marble on an edge still casts its shadow.
 constexpr float kShadowMargin = 1.0f;
 // The sun's shadow map covers the test floor and everything on it: the floor's half diagonal is 8.85 m.

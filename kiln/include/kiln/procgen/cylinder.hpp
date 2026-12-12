@@ -20,7 +20,7 @@ inline constexpr std::uint32_t kMaxCylinderSegments = 256;
 struct CylinderDesc {
     float radius = 0.5f;
     float height = 1.0f;
-    float rim_radius = 0.02f;                               // > 0, at most radius and height / 2
+    float rim_radius = 0.02f;                               // > 0, below radius, at most height / 2
     std::uint32_t segments = kDefaultCylinderSegments;      // around the axis, clamped to 3..kMaxCylinderSegments
     std::uint32_t rim_segments = kDefaultBevelSegments;     // per rim (a quarter circle), clamped to 1..kMaxBevelSegments
 };

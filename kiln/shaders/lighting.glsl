@@ -271,13 +271,123 @@ vec3 shade_surface(Material m, ClearCoat coat, vec3 position, vec3 n)
     return direct + image_based_light(m, coat, n, v);
 }
 
+// ---- Local reflections ---------------------------------------------------------------------------------------------
+// The environment cube holds the sky, not the scene, so a mirror-like surface would reflect a dark, empty ground where
+// it should see the floor it stands on and the marble beside it (HANDBOOK A-054). Sharp reflections (conductors) trace
+// their reflection ray against two analytic proxies instead, nearest first:
+//   - the frame's glass spheres (the sun occluders): a smooth dielectric ball, reflecting the environment with exact
+//     Fresnel and a glint of the sun, and passing the rest, tinted over its chord, from behind it (straight through:
+//     the ball's lens inversion isn't traced);
+//   - a horizontal ground plane given by the material (height, Lambertian albedo, reach): lit by the sun through the
+//     shadow map and the sun occluders (so shadows and the marble's caustic show in the reflection) and by the
+//     ambient irradiance, fading back to the environment towards `reach`, past which the floor may have ended.
+// Rays that hit neither see the environment as before.
+
+struct GroundProxy {
+    float height; // world Y of the plane
+    vec3 albedo;  // linear, Lambertian
+    float reach;  // metres from the reflecting point the plane is trusted to; <= 0: no ground
+};
+
+const GroundProxy kNoGround = GroundProxy(0.0, vec3(0.0), 0.0);
+
+// Distance along the unit ray origin + t r to the ground plane, or a negative value if it doesn't reach it.
+float ground_distance(GroundProxy g, vec3 origin, vec3 r)
+{
+    if (g.reach <= 0.0 || r.y > -1e-4 || origin.y < g.height) {
+        return -1.0;
+    }
+    return (g.height - origin.y) / r.y;
+}
+
+// Radiance leaving the ground plane at `p` (diffuse, towards any direction).
+vec3 ground_radiance(GroundProxy g, vec3 p)
+{
+    const vec3 up = vec3(0.0, 1.0, 0.0);
+    const vec3 l = pc.frame.sun_direction.xyz;
+    const vec3 sun = sun_light(p, up, l) * max(l.y, 0.0) / kPi;
+    return g.albedo * (sun + textureLod(irradiance_cube, up, 0.0).rgb);
+}
+
+// What the ray origin + t r sees past the spheres: the ground (faded towards its reach) or `environment`.
+vec3 ground_or_environment(GroundProxy g, vec3 origin, vec3 r, float travelled, vec3 environment)
+{
+    const float t = ground_distance(g, origin, r);
+    if (t < 0.0) {
+        return environment;
+    }
+    const float fade = 1.0 - smoothstep(0.5 * g.reach, g.reach, travelled + t);
+    return mix(environment, ground_radiance(g, origin + t * r), fade);
+}
+
+// Radiance a glass sphere (centre `centre`, radius `radius`, transmittance per diameter `tint`, index `ior`) sends
+// back along -r from the point `p` where the ray origin + t r meets it.
+vec3 glass_sphere_radiance(vec3 centre, float radius, vec3 tint, float ior, vec3 p, vec3 r, float travelled,
+                           GroundProxy g)
+{
+    const vec3 ns = normalize(p - centre);
+    const float cos_i = clamp(-dot(r, ns), 0.0, 1.0);
+    const float fresnel = fresnel_dielectric(cos_i, ior);
+    const vec3 reflected = reflect(r, ns);
+    const vec3 l = pc.frame.sun_direction.xyz;
+    // Smooth glass: the sun's glint through the specular BRDF (dielectric, no diffuse), the environment mirrored.
+    const vec3 glint = brdf_directional(Material(vec3(0.0), kMinRoughness, 0.0), ns, -r, l, kSunSinRadius) *
+                       pc.frame.sun_color.rgb * sun_visibility(p, ns, l);
+    const vec3 mirrored =
+        fresnel * ground_or_environment(g, p, reflected, travelled, textureLod(specular_cube, reflected, 0.0).rgb);
+    // Through the ball: two surfaces, the tint over the refracted chord (2 R cos θt; tint is per diameter), and what
+    // lies behind it along the unbent ray.
+    const float sin_t = sqrt(1.0 - cos_i * cos_i) / ior;
+    const float cos_t = sqrt(max(1.0 - sin_t * sin_t, 0.0));
+    const float straight = 2.0 * max(dot(centre - p, r), 0.0);
+    const vec3 behind =
+        ground_or_environment(g, p + r * straight, r, travelled + straight, textureLod(specular_cube, r, 0.0).rgb);
+    return glint + mirrored + (1.0 - fresnel) * (1.0 - fresnel) * pow(tint, vec3(cos_t)) * behind;
+}
+
+// Radiance reaching `origin` along the unit reflection ray r: the nearest glass sphere or the ground, else
+// `environment` (the prefiltered cube's value for r at the surface's perceptual `roughness`). The spheres' sharp image
+// fades out from roughness 0.25 to 0.6, where a blurred ball would barely show; the ground is smooth enough already.
+vec3 local_reflection(vec3 origin, vec3 r, float roughness, GroundProxy g, vec3 environment)
+{
+    float nearest = 1e30;
+    int hit = -1;
+    const int count = min(int(pc.frame.shadow.y), kMaxSunOccluders);
+    for (int i = 0; i < count; ++i) {
+        const vec4 sphere = pc.frame.occluder_spheres[i];
+        const vec3 to_centre = sphere.xyz - origin;
+        const float along = dot(to_centre, r);
+        const float miss2 = dot(to_centre, to_centre) - along * along;
+        const float r2 = sphere.w * sphere.w;
+        if (sphere.w <= 0.0 || along <= 0.0 || miss2 >= r2 || dot(to_centre, to_centre) <= r2) {
+            continue; // empty, behind, missed, or around the origin
+        }
+        const float t = along - sqrt(r2 - miss2);
+        if (t < nearest) {
+            nearest = t;
+            hit = i;
+        }
+    }
+    const float ground = ground_distance(g, origin, r);
+    const vec3 past_spheres = ground_or_environment(g, origin, r, 0.0, environment);
+    const float sharpness = 1.0 - smoothstep(0.25, 0.6, roughness);
+    if (hit >= 0 && (ground < 0.0 || nearest < ground) && sharpness > 0.0) {
+        const vec4 sphere = pc.frame.occluder_spheres[hit];
+        const vec4 glass = pc.frame.occluder_glass[hit];
+        const vec3 ball =
+            glass_sphere_radiance(sphere.xyz, sphere.w, glass.rgb, glass.a, origin + nearest * r, r, nearest, g);
+        return mix(past_spheres, ball, sharpness);
+    }
+    return past_spheres;
+}
+
 // Ambient light a conductor reflects towards v (brdf.glsl's Conductor, tangent `t`). The split sum with F82: the
 // single-scattering integral is f0 A + B - a C (the BRDF LUT's third channel), the multiple scattering compensation
 // uses its hemispherical average f0 + (1 - f0) / 21 - a / 126. Anisotropy reads the prefiltered (isotropic)
 // environment along a bent reflection vector (McAuley 2019, Filament): the normal leans towards the plane of the
 // smoother direction and v, by up to |anisotropy|, so reflections stretch along the rougher direction like the sun's
-// highlight. The LUT and the mip use the base roughness.
-vec3 image_based_light_conductor(Conductor m, vec3 n, vec3 t, vec3 v)
+// highlight. The LUT and the mip use the base roughness. The reflection ray then meets the local proxies (above).
+vec3 image_based_light_conductor(Conductor m, vec3 position, vec3 n, vec3 t, vec3 v, GroundProxy ground)
 {
     const float n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
     const float roughness = clamp(m.roughness, kMinRoughness, 1.0);
@@ -291,7 +401,8 @@ vec3 image_based_light_conductor(Conductor m, vec3 n, vec3 t, vec3 v)
 
     const vec3 abc = textureLod(brdf_lut, vec2(n_dot_v, roughness), 0.0).rgb;
     const float mips = float(textureQueryLevels(specular_cube));
-    const vec3 radiance = textureLod(specular_cube, r, roughness * (mips - 1.0)).rgb;
+    const vec3 radiance =
+        local_reflection(position, r, roughness, ground, textureLod(specular_cube, r, roughness * (mips - 1.0)).rgb);
     const vec3 irradiance = textureLod(irradiance_cube, n, 0.0).rgb;
     const vec3 a = f82_factor(m.f0, m.f82_tint);
     const vec3 single = m.f0 * abc.x + abc.y - a * abc.z;
@@ -301,11 +412,12 @@ vec3 image_based_light_conductor(Conductor m, vec3 n, vec3 t, vec3 v)
     return single * radiance + multiple * irradiance;
 }
 
-// shade_surface() for a conductor with unit tangent `t` perpendicular to `n`.
-vec3 shade_conductor(Conductor m, vec3 position, vec3 n, vec3 t)
+// shade_surface() for a conductor with unit tangent `t` perpendicular to `n`. Its reflections see the frame's glass
+// spheres and `ground` (kNoGround for none) as local proxies.
+vec3 shade_conductor(Conductor m, vec3 position, vec3 n, vec3 t, GroundProxy ground)
 {
     const vec3 l = pc.frame.sun_direction.xyz;
     const vec3 v = normalize(pc.frame.camera_position.xyz - position);
     const vec3 direct = brdf_directional_conductor(m, n, t, v, l, kSunSinRadius) * sun_light(position, n, l);
-    return direct + image_based_light_conductor(m, n, t, v);
+    return direct + image_based_light_conductor(m, position, n, t, v, ground);
 }

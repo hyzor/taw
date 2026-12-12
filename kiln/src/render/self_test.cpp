@@ -637,13 +637,20 @@ void test_rounded_prism(Checker& c)
         const MeshData mesh = procgen::cylinder(d);
         const std::string name = std::format("cylinder r {} h {}", d.radius, d.height);
         check_rounded_mesh(c, name, mesh, cylinder_planes(d), d.rim_radius, d.rim_segments);
-        bool radial = true; // side normals point straight out: smooth, not faceted
+        // The straight side's two rings (at the rims' inner heights): on the circle, normals straight out.
+        bool radial = true;
+        std::size_t side_vertices = 0;
         for (const Vertex& v : mesh.vertices) {
-            if (std::abs(v.position.y) < (d.height * 0.5f) - d.rim_radius - 1e-5f) {
+            if (std::abs(std::abs(v.position.y) - ((d.height * 0.5f) - d.rim_radius)) < 1e-5f) {
+                ++side_vertices;
                 radial = radial && std::abs(v.normal.y) < 1e-6f &&
-                         glm::length(glm::vec2{v.position.x, v.position.z} - (d.radius * glm::vec2{v.normal.x, v.normal.z})) < 1e-5f;
+                         glm::length(glm::vec2{v.position.x, v.position.z} -
+                                     (d.radius * glm::vec2{v.normal.x, v.normal.z})) < 1e-5f;
             }
         }
+        // Two rings, or one where the rims meet (no straight side).
+        const std::size_t rings = d.height > 2.0f * d.rim_radius ? 2 : 1;
+        radial = radial && side_vertices >= rings * std::size_t{d.segments};
         c.check(radial, std::format("{}: side vertices on the circle with radial normals", name));
     }
 
@@ -1776,14 +1783,117 @@ glm::vec3 conductor_ibl_reference(const ConductorParams& m, glm::vec3 n, glm::ve
     return (single * radiance) + (multiple * irradiance);
 }
 
-// CPU copy of shade_conductor() in the lit tests' setup (no shadow map, no occluders, uniform environment).
-glm::vec3 conductor_lit_reference(const FrameData& frame, const ConductorParams& m, glm::vec3 position, glm::vec3 n,
-                                  glm::vec3 t)
+// lighting.glsl's GroundProxy.
+struct GroundParams {
+    float height = 0.0f;
+    glm::vec3 albedo{0.0f};
+    float reach = 0.0f;
+};
+
+// CPU copies of lighting.glsl's local reflection proxies in the lit tests' setup (uniform environment kLitAmbient at
+// every mip, no shadow map).
+float ground_distance_reference(const GroundParams& g, glm::vec3 origin, glm::vec3 r)
 {
+    if (g.reach <= 0.0f || r.y > -1e-4f || origin.y < g.height) {
+        return -1.0f;
+    }
+    return (g.height - origin.y) / r.y;
+}
+
+glm::vec3 ground_or_environment_reference(const FrameData& frame, const GroundParams& g, glm::vec3 origin,
+                                          glm::vec3 r, float travelled)
+{
+    const float t = ground_distance_reference(g, origin, r);
+    if (t < 0.0f) {
+        return kLitAmbient;
+    }
+    const glm::vec3 p = origin + (t * r);
+    const glm::vec3 l{frame.sun_direction};
+    const glm::vec3 sun =
+        glm::vec3{frame.sun_color} * sun_occlusion_reference(frame, p, l) * std::max(l.y, 0.0f) / std::numbers::pi_v<float>;
+    const glm::vec3 ground = g.albedo * (sun + kLitAmbient);
+    const float x = std::clamp((travelled + t - (0.5f * g.reach)) / (0.5f * g.reach), 0.0f, 1.0f);
+    const float fade = 1.0f - (x * x * (3.0f - (2.0f * x)));
+    return glm::mix(kLitAmbient, ground, fade);
+}
+
+glm::vec3 glass_sphere_reference(const FrameData& frame, glm::vec3 centre, glm::vec3 tint, float ior, glm::vec3 p,
+                                 glm::vec3 r, float travelled, const GroundParams& g)
+{
+    constexpr float kMinRoughness = 0.045f;
+    const glm::vec3 ns = glm::normalize(p - centre);
+    const float cos_i = std::clamp(-glm::dot(r, ns), 0.0f, 1.0f);
+    const float fresnel = fresnel_dielectric_reference(cos_i, ior);
+    const glm::vec3 reflected = glm::reflect(r, ns);
+    const glm::vec3 l{frame.sun_direction};
+    const glm::vec3 glint =
+        brdf_reference(MaterialParams{.albedo = glm::vec3{0.0f}, .roughness = kMinRoughness}, ns, -r, l, kSunSinRadius) *
+        glm::vec3{frame.sun_color};
+    const glm::vec3 mirrored = fresnel * ground_or_environment_reference(frame, g, p, reflected, travelled);
+    const float sin_t = std::sqrt(1.0f - (cos_i * cos_i)) / ior;
+    const float cos_t = std::sqrt(std::max(1.0f - (sin_t * sin_t), 0.0f));
+    const float straight = 2.0f * std::max(glm::dot(centre - p, r), 0.0f);
+    const glm::vec3 behind = ground_or_environment_reference(frame, g, p + (r * straight), r, travelled + straight);
+    return glint + mirrored + ((1.0f - fresnel) * (1.0f - fresnel) * glm::pow(tint, glm::vec3{cos_t}) * behind);
+}
+
+glm::vec3 local_reflection_reference(const FrameData& frame, glm::vec3 origin, glm::vec3 r, float roughness,
+                                     const GroundParams& g)
+{
+    float nearest = 1e30f;
+    int hit = -1;
+    const int count = std::min(static_cast<int>(frame.shadow.y), static_cast<int>(kMaxSunOccluders));
+    for (int i = 0; i < count; ++i) {
+        const glm::vec4 sphere = frame.occluder_spheres[static_cast<std::size_t>(i)];
+        const glm::vec3 to_centre = glm::vec3{sphere} - origin;
+        const float along = glm::dot(to_centre, r);
+        const float miss2 = glm::dot(to_centre, to_centre) - (along * along);
+        const float r2 = sphere.w * sphere.w;
+        if (sphere.w <= 0.0f || along <= 0.0f || miss2 >= r2 || glm::dot(to_centre, to_centre) <= r2) {
+            continue;
+        }
+        const float t = along - std::sqrt(r2 - miss2);
+        if (t < nearest) {
+            nearest = t;
+            hit = i;
+        }
+    }
+    const float ground = ground_distance_reference(g, origin, r);
+    const glm::vec3 past_spheres = ground_or_environment_reference(frame, g, origin, r, 0.0f);
+    const float x = std::clamp((roughness - 0.25f) / 0.35f, 0.0f, 1.0f);
+    const float sharpness = 1.0f - (x * x * (3.0f - (2.0f * x)));
+    if (hit >= 0 && (ground < 0.0f || nearest < ground) && sharpness > 0.0f) {
+        const auto i = static_cast<std::size_t>(hit);
+        const glm::vec4 sphere = frame.occluder_spheres[i];
+        const glm::vec4 glass = frame.occluder_glass[i];
+        const glm::vec3 ball = glass_sphere_reference(frame, glm::vec3{sphere}, glm::vec3{glass}, glass.a,
+                                                      origin + (nearest * r), r, nearest, g);
+        return glm::mix(past_spheres, ball, sharpness);
+    }
+    return past_spheres;
+}
+
+// CPU copy of shade_conductor() in the lit tests' setup (no shadow map, uniform environment), with the bent
+// reflection vector and the local reflection proxies (the frame's spheres, `ground`).
+glm::vec3 conductor_lit_reference(const FrameData& frame, const ConductorParams& m, glm::vec3 position, glm::vec3 n,
+                                  glm::vec3 t, const GroundParams& ground = {})
+{
+    constexpr float kMinRoughness = 0.045f;
     const glm::vec3 v = glm::normalize(glm::vec3{frame.camera_position} - position);
     const glm::vec3 l{frame.sun_direction};
-    return (conductor_brdf_reference(m, n, t, v, l, kSunSinRadius) * glm::vec3{frame.sun_color}) +
-           conductor_ibl_reference(m, n, v, kLitAmbient, kLitAmbient, kLitLutSize);
+    const float roughness = std::clamp(m.roughness, kMinRoughness, 1.0f);
+    const float anisotropy = std::clamp(m.anisotropy, -1.0f, 1.0f);
+    const glm::vec3 smooth = anisotropy >= 0.0f ? glm::cross(n, t) : t;
+    const glm::vec3 anisotropic_normal = glm::cross(glm::cross(smooth, v), smooth);
+    const float bend = std::abs(anisotropy) * std::clamp(5.0f * roughness, 0.0f, 1.0f);
+    const glm::vec3 bent = glm::length(anisotropic_normal) > 1e-4f
+                               ? glm::normalize(glm::mix(n, glm::normalize(anisotropic_normal), bend))
+                               : n;
+    const glm::vec3 r = glm::reflect(-v, bent);
+    const glm::vec3 radiance = local_reflection_reference(frame, position, r, roughness, ground);
+    return (conductor_brdf_reference(m, n, t, v, l, kSunSinRadius) * glm::vec3{frame.sun_color} *
+            sun_occlusion_reference(frame, position, l)) +
+           conductor_ibl_reference(m, n, v, kLitAmbient, radiance, kLitLutSize);
 }
 
 // A + B on the BRDF LUT's smoothest row (roughness 1/64): Smith masking is negligible there (measured >= 0.9995).
@@ -2491,6 +2601,54 @@ void test_conductor(const GpuContext& gpu, Checker& c)
     const auto ambient = render(turn, mirror, 0.0f, brushed);
     if (!along_t || !along_b || !ambient) {
         return;
+    }
+    // Local reflection proxies (A-054): the face turned to look down (normal (0, -sin, cos)), so its reflection ray
+    // (0, -sin 2a, cos 2a) meets lit_conductor.frag's ground at y = -1, once directly and once through a glass sphere
+    // placed on the ray; the ground and the ball must change the result clearly from the environment alone.
+    {
+        constexpr float kTilt = 0.4f;
+        const glm::vec3 tilted_normal{0.0f, -std::sin(kTilt), std::cos(kTilt)};
+        const glm::vec3 tilted_position{0.0f, 0.0f, 0.5f / std::cos(kTilt)};
+        const glm::vec3 ray{0.0f, -std::sin(2.0f * kTilt), std::cos(2.0f * kTilt)};
+        const GroundParams ground{.height = -1.0f, .albedo = {0.6f, 0.5f, 0.4f}, .reach = 4.0f};
+        const ConductorParams steel_like{.f0 = steel, .tint = steel_tint, .roughness = 0.1f, .anisotropy = 0.3f};
+        const SunLight sun{.direction = {0.3f, 1.0f, 0.6f}, .color = glm::vec3{3.0f}};
+        const std::array ball{SunOccluder{.centre = tilted_position + (0.8f * ray) + glm::vec3{0.05f, 0.0f, 0.0f},
+                                          .radius = 0.3f,
+                                          .transmittance = {0.9f, 0.6f, 0.3f},
+                                          .ior = 1.5f}};
+        for (const bool with_ball : {false, true}) {
+            const FrameData data = make_frame_data(camera, 1.0f, sun, 0.0f, {},
+                                                   with_ball ? std::span<const SunOccluder>{ball}
+                                                             : std::span<const SunOccluder>{});
+            if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+                c.check(false, "frame data written");
+                return;
+            }
+            const glm::mat4 model =
+                glm::scale(glm::rotate(glm::mat4{1.0f}, kTilt, glm::vec3{1.0f, 0.0f, 0.0f}), glm::vec3{3.0f, 3.0f, 0.5f});
+            const MaterialParams params{.albedo = steel_like.f0, .roughness = steel_like.roughness,
+                                        .metallic = ground.reach, .material = *conductor,
+                                        .params = glm::vec4{steel_like.tint, steel_like.anisotropy}};
+            const auto pixels = render_lit_boxes(gpu, c, r, kExtent, model, params);
+            if (!pixels) {
+                return;
+            }
+            const glm::vec3 actual = (*pixels)[0];
+            const glm::vec3 expected =
+                conductor_lit_reference(data, steel_like, tilted_position, tilted_normal, {1.0f, 0.0f, 0.0f}, ground);
+            const glm::vec3 sky_only = conductor_lit_reference(data, steel_like, tilted_position, tilted_normal, {1.0f, 0.0f, 0.0f});
+            const std::string_view name = with_ball ? "reflecting a glass ball" : "reflecting the ground";
+            log::info("         {:24}: centre ({:.4f}, {:.4f}, {:.4f}), reference ({:.4f}, {:.4f}, {:.4f}), "
+                      "environment only ({:.4f}, {:.4f}, {:.4f})",
+                      name, actual.r, actual.g, actual.b, expected.r, expected.g, expected.b, sky_only.r, sky_only.g,
+                      sky_only.b);
+            const glm::vec3 error = glm::abs(actual - expected) / glm::max(expected, glm::vec3{0.05f});
+            c.check(glm::all(glm::lessThan(error, glm::vec3{1e-3f})),
+                    std::format("conductor matches the CPU reference ({})", name));
+            c.check(glm::length(expected - sky_only) > 0.05f * glm::length(sky_only),
+                    std::format("the local proxy changes the reflection ({})", name));
+        }
     }
     log::info("         sun off the peak along the tangent: {:.4f}, along the bitangent: {:.4f} (ambient {:.4f})",
               along_t->g, along_b->g, ambient->g);

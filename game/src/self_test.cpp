@@ -1164,7 +1164,7 @@ void test_pegs(Checker& c)
             rendered.max = glm::max(rendered.max, v.position + peg.position);
         }
         const glm::vec3 half{g.shape.radius, g.shape.half_height, g.shape.radius};
-        agree = agree && g.shape.kind == CollisionShape::Kind::Cylinder && g.shape.radius == peg.radius &&
+        agree = agree && g.shape.kind == CollisionShape::Kind::Cylinder && std::abs(g.shape.radius - peg.radius) < 1e-6f &&
                 std::abs((2.0f * g.shape.half_height) - peg.height) < 1e-6f &&
                 glm::all(glm::lessThan(glm::abs(rendered.min - (g.shape.centre - half)), glm::vec3{1e-4f})) &&
                 glm::all(glm::lessThan(glm::abs(rendered.max - (g.shape.centre + half)), glm::vec3{1e-4f})) &&
@@ -1263,7 +1263,7 @@ void test_metal(const kiln::GpuContext& gpu, Checker& c)
     }
     const auto centre = [&](MetalKind kind, const MetalFinish& finish, float debug) -> std::optional<glm::vec3> {
         glm::vec4 params = metal_params(kind, 7, finish);
-        params.w = debug;
+        params.w = -debug; // debug outputs are negative; 0: no floor in the reflections
         const std::array draws{kiln::MeshDraw{.model = glm::mat4{1.0f},
                                               .mesh = r.sphere,
                                               .roughness = finish.roughness,
@@ -1283,9 +1283,9 @@ void test_metal(const kiln::GpuContext& gpu, Checker& c)
         if (bytes.size() != kPixelCount * sizeof(glm::vec4)) {
             return std::nullopt;
         }
-        glm::vec4 pixel{0.0f};
-        std::memcpy(&pixel, bytes.data() + (kCentre * sizeof(glm::vec4)), sizeof(pixel));
-        return glm::vec3{pixel};
+        std::vector<glm::vec4> pixels(kPixelCount);
+        std::memcpy(pixels.data(), bytes.data(), bytes.size());
+        return glm::vec3{pixels[kCentre]};
     };
     std::string a;
     std::string b;
@@ -1298,6 +1298,9 @@ void test_metal(const kiln::GpuContext& gpu, Checker& c)
         }
         c.check(close(*f0, preset.f0, 1e-4f) && close(*tint, preset.f82_tint, 1e-4f),
                 std::format("metal.frag's {} F0 and F82 tint are metal.hpp's", preset.name));
+    }
+    if (const auto floor = centre(MetalKind::Steel, {}, 3.0f)) {
+        c.check(close(*floor, kFloorAlbedo, 1e-4f), "metal.frag's floor albedo is metal.hpp's (maple)");
     }
     // Shaded: polished (near mirror) at normal incidence reflects F0 of the white environment, plus a little multiple
     // scattering; rough and anisotropic finishes give back about as much (energy kept, none created).

@@ -29,8 +29,9 @@ MeshData cylinder(const CylinderDesc& desc)
     const float radius = desc.radius;
     const float half_height = desc.height * 0.5f;
     const float rim = desc.rim_radius;
-    KILN_ASSERT(rim > 0.0f && rim <= radius && rim <= half_height,
-                "cylinder: rim_radius must be > 0 and at most the radius and half the height");
+    // A rim as round as the radius would shrink the caps to a point, which the ring and fan topology doesn't handle.
+    KILN_ASSERT(rim > 0.0f && rim < radius && rim <= half_height,
+                "cylinder: rim_radius must be > 0, below the radius and at most half the height");
     const std::uint32_t around = std::clamp(desc.segments, 3U, kMaxCylinderSegments);
     const std::uint32_t rim_steps = std::clamp(desc.rim_segments, 1U, kMaxBevelSegments);
 
