@@ -10,7 +10,7 @@
 //     roughness, the anisotropy and, slightly, the reflectance, fading out where it gets finer than a pixel (then the
 //     anisotropy alone carries their effect).
 // Reflections see the marble and the floor the piece stands on (Kiln's local reflection proxies, HANDBOOK A-054): the
-// floor is a plane through the object's origin, maple (kFloorAlbedo), trusted out to the draw's reach.
+// floor is a plane through the object's origin, maple (kFloorAlbedo), shown out to the draw's reach (short: a flat colour only reads as a reflection near the contact).
 // Per draw: pc.params.x = metal kind (taw::MetalKind), y = anisotropy (-1..1), z = seed (tool marks), w = the floor's
 // reach in metres (0: no floor), or a debug output when negative (self tests: -1 = the kind's F0, -2 = its F82 tint,
 // -3 = kFloorAlbedo); pc.roughness = perceptual roughness; pc.color (times the vertex color) scales F0. Kinds and their Fresnel: taw::kMetalPresets (game/src/metal.hpp), which the self tests check

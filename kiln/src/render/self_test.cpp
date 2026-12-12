@@ -1818,7 +1818,7 @@ glm::vec3 ground_or_environment_reference(const FrameData& frame, const GroundPa
 }
 
 glm::vec3 glass_sphere_reference(const FrameData& frame, glm::vec3 centre, glm::vec3 tint, float ior, glm::vec3 p,
-                                 glm::vec3 r, float travelled, const GroundParams& g)
+                                 glm::vec3 r, const GroundParams& g)
 {
     constexpr float kMinRoughness = 0.045f;
     const glm::vec3 ns = glm::normalize(p - centre);
@@ -1839,11 +1839,11 @@ glm::vec3 glass_sphere_reference(const FrameData& frame, glm::vec3 centre, glm::
                 fresnel_dielectric_reference(std::max(glm::dot(-r, h), 0.0f), ior) * n_dot_l *
                 glm::vec3{frame.sun_color};
     }
-    const glm::vec3 mirrored = fresnel * ground_or_environment_reference(frame, g, p, reflected, travelled);
+    const glm::vec3 mirrored = fresnel * ground_or_environment_reference(frame, g, p, reflected, 0.0f);
     const float sin_t = std::sqrt(1.0f - (cos_i * cos_i)) / ior;
     const float cos_t = std::sqrt(std::max(1.0f - (sin_t * sin_t), 0.0f));
     const float straight = 2.0f * std::max(glm::dot(centre - p, r), 0.0f);
-    const glm::vec3 behind = ground_or_environment_reference(frame, g, p + (r * straight), r, travelled + straight);
+    const glm::vec3 behind = ground_or_environment_reference(frame, g, p + (r * straight), r, straight);
     return glint + mirrored + ((1.0f - fresnel) * (1.0f - fresnel) * glm::pow(tint, glm::vec3{cos_t}) * behind);
 }
 
@@ -1877,7 +1877,7 @@ glm::vec3 local_reflection_reference(const FrameData& frame, glm::vec3 origin, g
         const glm::vec4 sphere = frame.occluder_spheres[i];
         const glm::vec4 glass = frame.occluder_glass[i];
         const glm::vec3 ball = glass_sphere_reference(frame, glm::vec3{sphere}, glm::vec3{glass}, glass.a,
-                                                      origin + (nearest * r), r, nearest, g);
+                                                      origin + (nearest * r), r, g);
         return glm::mix(past_spheres, ball, sharpness);
     }
     return past_spheres;

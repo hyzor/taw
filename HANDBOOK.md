@@ -417,6 +417,16 @@ steel wears a thin oxide skin that greys it. `MetalFinish::tone` scales F0 throu
 0.7 (F0 about 0.37). Lowering F0 keeps it reading as metal (no diffuse is added), unlike a roughness change, which
 would blur away the marble's reflection.
 
+### G-033 · 2026-12-12 · Playtest: the floor reflection only tinted the steel tan; it now shows only at the contact
+**Finding:** the user found the floor's reflection in the pegs didn't look like a reflection at all: it turned the
+steel tan, and short pegs seen from above were tan up to a line near the top. A vertical side mirrors everything below
+the horizon, and A-054's ground proxy fills that with one flat maple colour, without the planks' grain, so over a
+3 m reach it read as a tint, not as a reflected floor.
+**Decision:** the floor shows in the steel only within 0.4 m (`kFloorReach`, was 3 m): a thin warm reflection where a
+peg meets the floor, the rest of the side steel grey (the environment). Screenshots compared reach 3, 0 and 0.4; 0.4
+read best. Through and in the reflected marble the reach counts from the marble, which rests on the floor (A-055),
+so it still shows what lies behind it.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -796,6 +806,11 @@ anything off screen wouldn't be; much more machinery) and drawing metal in the t
 scene copy (then the marble's refraction, taken before that pass, wouldn't show the pegs). The self test renders a
 face turned down to the ground, with and without a glass sphere on its reflection ray, and matches the CPU
 reference exactly.
+
+### A-055 · 2026-12-12 · Local reflections: the ground's reach counts from a reflected sphere
+**Decision:** amends A-054. In `glass_sphere_radiance()` the ground seen in or through a sphere fades by the distance
+from the sphere, not from the reflecting surface: a marble rests on the floor, so what lies behind it is near even when
+the reflecting peg uses a short reach (G-033). The CPU reference matches.
 
 ## Findings
 

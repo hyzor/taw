@@ -280,7 +280,9 @@ vec3 shade_surface(Material m, ClearCoat coat, vec3 position, vec3 n)
 //     the ball's lens inversion isn't traced);
 //   - a horizontal ground plane given by the material (height, Lambertian albedo, reach): lit by the sun through the
 //     shadow map and the sun occluders (so shadows and the marble's caustic show in the reflection) and by the
-//     ambient irradiance, fading back to the environment towards `reach`, past which the floor may have ended.
+//     ambient irradiance, fading back to the environment towards `reach`. The proxy is a flat colour with none of the
+//     floor's detail, so keep the reach short: it reads as a reflection only near the contact. Seen through or in a
+//     sphere, the reach counts from the sphere (a marble rests on the floor), not from the reflecting surface.
 // Rays that hit neither see the environment as before.
 
 struct GroundProxy {
@@ -322,8 +324,7 @@ vec3 ground_or_environment(GroundProxy g, vec3 origin, vec3 r, float travelled, 
 
 // Radiance a glass sphere (centre `centre`, radius `radius`, transmittance per diameter `tint`, index `ior`) sends
 // back along -r from the point `p` where the ray origin + t r meets it.
-vec3 glass_sphere_radiance(vec3 centre, float radius, vec3 tint, float ior, vec3 p, vec3 r, float travelled,
-                           GroundProxy g)
+vec3 glass_sphere_radiance(vec3 centre, float radius, vec3 tint, float ior, vec3 p, vec3 r, GroundProxy g)
 {
     const vec3 ns = normalize(p - centre);
     const float cos_i = clamp(-dot(r, ns), 0.0, 1.0);
@@ -342,14 +343,14 @@ vec3 glass_sphere_radiance(vec3 centre, float radius, vec3 tint, float ior, vec3
                 sun_visibility(p, ns, l);
     }
     const vec3 mirrored =
-        fresnel * ground_or_environment(g, p, reflected, travelled, textureLod(specular_cube, reflected, 0.0).rgb);
+        fresnel * ground_or_environment(g, p, reflected, 0.0, textureLod(specular_cube, reflected, 0.0).rgb);
     // Through the ball: two surfaces, the tint over the refracted chord (2 R cos θt; tint is per diameter), and what
     // lies behind it along the unbent ray.
     const float sin_t = sqrt(1.0 - cos_i * cos_i) / ior;
     const float cos_t = sqrt(max(1.0 - sin_t * sin_t, 0.0));
     const float straight = 2.0 * max(dot(centre - p, r), 0.0);
     const vec3 behind =
-        ground_or_environment(g, p + r * straight, r, travelled + straight, textureLod(specular_cube, r, 0.0).rgb);
+        ground_or_environment(g, p + r * straight, r, straight, textureLod(specular_cube, r, 0.0).rgb);
     return glint + mirrored + (1.0 - fresnel) * (1.0 - fresnel) * pow(tint, vec3(cos_t)) * behind;
 }
 
@@ -383,7 +384,7 @@ vec3 local_reflection(vec3 origin, vec3 r, float roughness, GroundProxy g, vec3 
         const vec4 sphere = pc.frame.occluder_spheres[hit];
         const vec4 glass = pc.frame.occluder_glass[hit];
         const vec3 ball =
-            glass_sphere_radiance(sphere.xyz, sphere.w, glass.rgb, glass.a, origin + nearest * r, r, nearest, g);
+            glass_sphere_radiance(sphere.xyz, sphere.w, glass.rgb, glass.a, origin + nearest * r, r, g);
         return mix(past_spheres, ball, sharpness);
     }
     return past_spheres;

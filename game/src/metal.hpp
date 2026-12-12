@@ -79,9 +79,10 @@ struct MetalFinish {
 
 // The floor metal.frag's reflections see below a piece (HANDBOOK A-054): maple at wood.frag's average over its rings.
 inline constexpr glm::vec3 kFloorAlbedo = species_albedo(WoodSpecies::Maple) * 0.9f;
-// How far from a piece its reflections trust the floor to extend (beyond, they fade to the sky): about a platform's
-// half width around a peg.
-inline constexpr float kFloorReach = 3.0f;
+// How far from a piece its reflections see the floor (beyond, they fade to the sky; HANDBOOK G-033). The floor proxy
+// is a flat colour without the planks' grain, so it only reads as a reflection near the contact: further out it just
+// tints the steel tan.
+inline constexpr float kFloorReach = 0.4f;
 
 // MeshRenderer::params for a metal draw: kind, anisotropy, a per-draw `seed` (< 2^24, exact as a float) for the tool
 // marks, and how far the floor through the object's origin reaches (0 = no floor in its reflections); the roughness
