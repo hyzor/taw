@@ -82,7 +82,7 @@ try {
 
     Write-Host "== Run"
     foreach ($preset in $presets) {
-        ctest --preset $preset *> "$logs/ctest-$preset.log"
+        ctest --preset $preset --output-on-failure *> "$logs/ctest-$preset.log"
         if ($LASTEXITCODE -eq 0) {
             Pass "$preset ctest: self-test, game and playground runs clean"
         } else {

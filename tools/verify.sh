@@ -63,7 +63,7 @@ fi
 
 echo "== Run"
 for preset in "${presets[@]}"; do
-    if ctest --preset "$preset" >"$logs/ctest-$preset.log" 2>&1; then
+    if ctest --preset "$preset" --output-on-failure >"$logs/ctest-$preset.log" 2>&1; then
         pass "$preset ctest: self-test, game and playground runs clean"
     else
         fail "$preset ctest (full log: $logs/ctest-$preset.log)"
