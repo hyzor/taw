@@ -2,7 +2,8 @@
 
 // Rigid body physics: a thin wrapper over Jolt Physics (PLAN Step 8, HANDBOOK A-048). The public API uses GLM types
 // and small handles only; Jolt's headers are included by kiln/src/physics/ alone, so users don't pay their compile
-// cost. Game-agnostic: static bodies built from boxes, spheres and rounded convex hulls, and dynamic spheres.
+// cost. Game-agnostic: static and kinematic bodies built from boxes, spheres and rounded convex hulls, and dynamic
+// spheres.
 //
 // Conventions: metres, kilograms, seconds; Y up. Rounded shapes follow the convex radius model of
 // procgen::rounded_prism() (HANDBOOK A-041): the shape's sharp extents are given, and its edges and corners are rounded
@@ -67,7 +68,7 @@ struct BodyMaterial {
 // shape sharper than the rendered piece, so add_static_body() rejects them (HANDBOOK F-027).
 inline constexpr float kMaxConvexRadius = 0.05f;
 
-// One piece of a static body, placed in the body's (world) space.
+// One piece of a static or kinematic body, placed in the body's space (world space for a static body).
 struct StaticShape {
     enum class Kind : std::uint8_t { Box, Sphere, ConvexHull };
     Kind kind = Kind::Box;
@@ -123,6 +124,13 @@ public:
     [[nodiscard]] std::expected<BodyId, std::string> add_static_body(std::span<const StaticShape> shapes,
                                                                      const BodyMaterial& material);
     [[nodiscard]] std::expected<BodyId, std::string> add_dynamic_sphere(const SphereBodyDesc& desc);
+    // A body moved by the caller (a moving platform, a spinner): made of `shapes` (at least one) in its own space,
+    // placed at `position` and `rotation`. Gravity and contacts don't move it, but it pushes and carries dynamic
+    // bodies, which see its real velocity (friction carries a sphere resting on it). Move it with move_kinematic().
+    [[nodiscard]] std::expected<BodyId, std::string> add_kinematic_body(std::span<const StaticShape> shapes,
+                                                                        const BodyMaterial& material,
+                                                                        const glm::vec3& position,
+                                                                        const glm::quat& rotation);
 
     // Advances the simulation by `dt` seconds in one collision step. No heap allocations up to 4096 moving bodies
     // (HANDBOOK F-028) while the scratch memory suffices. False if the step exceeded max_body_pairs or
@@ -136,7 +144,16 @@ public:
     [[nodiscard]] float mass(BodyId body) const noexcept;                 // 0 for static bodies
     [[nodiscard]] bool active(BodyId body) const noexcept;                // simulating (not asleep, not static)
 
-    // Moves a dynamic body there at rest (zero velocities) and wakes it: a respawn.
+    // Moves a kinematic body so that it reaches `position` and `rotation` at the end of the next step of `dt`
+    // seconds: it gets the velocity that takes it there, so what rests on it is carried. Call before each step, with
+    // that step's dt; a body not moved keeps its velocity. `dt` must be positive.
+    void move_kinematic(BodyId body, const glm::vec3& position, const glm::quat& rotation, float dt) noexcept;
+    // The velocity of the body's material at a world-space `point` (linear plus angular): zero for static bodies.
+    // What a sphere rolling on the body moves relative to.
+    [[nodiscard]] glm::vec3 point_velocity(BodyId body, const glm::vec3& point) const noexcept;
+
+    // Moves a dynamic or kinematic body there at rest (zero velocities) and wakes it: a respawn, or a kinematic
+    // body's teleport (move_kinematic() would give it the velocity to jump there in one step).
     void reset(BodyId body, const glm::vec3& position, const glm::quat& rotation) noexcept;
     void set_linear_velocity(BodyId body, const glm::vec3& velocity) noexcept;
     void set_angular_velocity(BodyId body, const glm::vec3& velocity) noexcept;

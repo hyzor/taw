@@ -418,6 +418,262 @@ void test_many_bodies_allocations(Checker& c)
     }
 }
 
+// A kinematic slab: 4 x 0.2 x 4 m with its top face at the body's origin, so body position = surface height.
+std::optional<BodyId> add_slab(Checker& c, World& world, const glm::vec3& position, std::string_view what)
+{
+    const StaticShape slab{.kind = StaticShape::Kind::Box, .position = {0.0f, -0.1f, 0.0f},
+                           .half_extents = {2.0f, 0.1f, 2.0f}, .convex_radius = 0.02f};
+    auto body = world.add_kinematic_body(std::span{&slab, 1}, kWood, position, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+    if (!c.expect(body, what)) {
+        return std::nullopt;
+    }
+    return *body;
+}
+
+std::optional<BodyId> add_ball(Checker& c, World& world, const glm::vec3& centre, std::string_view what)
+{
+    auto ball = world.add_dynamic_sphere({.position = centre, .radius = 0.5f, .density = kGlassDensity,
+                                          .material = kGlass});
+    if (!c.expect(ball, what)) {
+        return std::nullopt;
+    }
+    return *ball;
+}
+
+// Smoothstep from 0 to 1 over t in [0, 1]: a mover's eased travel.
+float smoothstep(float t)
+{
+    t = std::clamp(t, 0.0f, 1.0f);
+    return t * t * (3.0f - (2.0f * t));
+}
+
+// A kinematic slab moving sideways carries a sphere through friction, with the slab's real velocity: one moving with
+// it stays on it, and one at rest when the slab starts (and free to roll) gets 2/7 of the slab's velocity, the rest
+// rolling back across it (a solid sphere's rolling inertia), whatever the slab's speed profile. A sphere that has
+// fallen asleep on it is woken when it moves.
+void test_kinematic_carry(Checker& c)
+{
+    log::info("Self test: physics, a kinematic slab carrying a sphere sideways");
+    auto world = make_world(c, "physics world created");
+    if (!world) {
+        return;
+    }
+    auto slab = add_slab(c, *world, {0.0f, 0.0f, 0.0f}, "kinematic slab added");
+    auto ball = slab ? add_ball(c, *world, {0.0f, 0.5f, 0.0f}, "sphere added on it") : std::nullopt;
+    if (!ball) {
+        return;
+    }
+    c.check(world->mass(*slab) == 0.0f, "a kinematic body reports no mass, like a static one");
+    for (int i = 0; i < 4 * 240 && world->active(*ball); ++i) {
+        world->step(kDt);
+    }
+    c.check(!world->active(*ball), "the sphere falls asleep on the slab at rest");
+
+    // Eased travel of 1.5 m in 2 s (peak speed 1.125 m/s, peak acceleration 2.25 m/s²: below friction's limit).
+    constexpr float kTravel = 1.5f;
+    constexpr int kSteps = 2 * 240;
+    bool woke = false;
+    float worst_ratio_error = 0.0f;
+    for (int i = 1; i <= kSteps; ++i) {
+        const float x = kTravel * smoothstep(static_cast<float>(i) / kSteps);
+        world->move_kinematic(*slab, {x, 0.0f, 0.0f}, glm::quat{1.0f, 0.0f, 0.0f, 0.0f}, kDt);
+        world->step(kDt);
+        woke = woke || world->active(*ball);
+        const float slab_v = world->linear_velocity(*slab).x;
+        if (slab_v > 0.2f) {
+            const float ratio = world->linear_velocity(*ball).x / slab_v;
+            worst_ratio_error = std::max(worst_ratio_error, std::abs(ratio - (2.0f / 7.0f)));
+        }
+    }
+    c.check(woke, "moving the slab wakes the sphere asleep on it");
+    c.check(worst_ratio_error < 0.02f,
+            std::format("the free sphere keeps 2/7 of the slab's velocity (worst error {:.4f})", worst_ratio_error));
+    const glm::vec3 ball_end = world->position(*ball);
+    c.check(std::abs(ball_end.x - ((2.0f / 7.0f) * kTravel)) < 0.03f && std::abs(ball_end.y - 0.5f) < 0.005f,
+            std::format("it ends 2/7 of the way ({:.3f} m of {:.3f}), still resting on the slab (y {:.4f})",
+                        ball_end.x, (2.0f / 7.0f) * kTravel, ball_end.y));
+    // Holding it in place for a step stops it (a body not moved keeps its velocity).
+    world->move_kinematic(*slab, {kTravel, 0.0f, 0.0f}, glm::quat{1.0f, 0.0f, 0.0f, 0.0f}, kDt);
+    world->step(kDt);
+    const float slab_x = world->position(*slab).x;
+    c.check(std::abs(slab_x - kTravel) < 1e-4f && glm::length(world->linear_velocity(*slab)) < 1e-6f,
+            std::format("the slab arrives exactly (x {:.5f} m) and stops when held", slab_x));
+
+    // At constant speed, a sphere moving with the slab (rolling neither way relative to it) stays put on it.
+    constexpr float kSpeed = 1.0f;
+    world->reset(*slab, {0.0f, 0.0f, 0.0f}, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+    world->reset(*ball, {0.0f, 0.5f, 0.0f}, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+    world->set_linear_velocity(*slab, {kSpeed, 0.0f, 0.0f});
+    world->set_linear_velocity(*ball, {kSpeed, 0.0f, 0.0f});
+    float worst_offset = 0.0f;
+    float worst_height = 0.0f;
+    for (int i = 1; i <= 240; ++i) {
+        world->move_kinematic(*slab, {kSpeed * static_cast<float>(i) * kDt, 0.0f, 0.0f},
+                              glm::quat{1.0f, 0.0f, 0.0f, 0.0f}, kDt);
+        world->step(kDt);
+        const glm::vec3 offset = world->position(*ball) - world->position(*slab);
+        worst_offset = std::max(worst_offset, std::abs(offset.x));
+        worst_height = std::max(worst_height, std::abs(offset.y - 0.5f));
+    }
+    c.check(worst_offset < 0.005f && worst_height < 0.005f,
+            std::format("a sphere moving with the slab stays on its spot (drift {:.4f} m, height {:.4f} m)",
+                        worst_offset, worst_height));
+    const glm::vec3 surface_v = world->point_velocity(*slab, world->position(*slab));
+    c.check(glm::length(surface_v - glm::vec3{kSpeed, 0.0f, 0.0f}) < 1e-4f,
+            std::format("point_velocity on the slab is its velocity ({:.4f}, {:.4f}, {:.4f})", surface_v.x,
+                        surface_v.y, surface_v.z));
+}
+
+// A lift: a sphere resting on a kinematic slab rises and sinks with it, without bouncing or losing contact.
+void test_kinematic_lift(Checker& c)
+{
+    log::info("Self test: physics, a kinematic lift");
+    auto world = make_world(c, "physics world created");
+    if (!world) {
+        return;
+    }
+    auto slab = add_slab(c, *world, {0.0f, 0.0f, 0.0f}, "kinematic slab added");
+    auto ball = slab ? add_ball(c, *world, {0.0f, 0.5f, 0.0f}, "sphere added on it") : std::nullopt;
+    if (!ball) {
+        return;
+    }
+    for (int i = 0; i < 240; ++i) {
+        world->step(kDt);
+    }
+    // Up 2 m and back down, eased, 2 s each way (peak speed 1.5 m/s, peak acceleration 3 m/s², below g).
+    constexpr float kHeight = 2.0f;
+    constexpr int kLeg = 2 * 240;
+    float worst_gap = 0.0f;
+    for (int i = 1; i <= 2 * kLeg; ++i) {
+        const float t = i <= kLeg ? static_cast<float>(i) / kLeg : 2.0f - (static_cast<float>(i) / kLeg);
+        world->move_kinematic(*slab, {0.0f, kHeight * smoothstep(t), 0.0f}, glm::quat{1.0f, 0.0f, 0.0f, 0.0f}, kDt);
+        world->step(kDt);
+        const float gap = world->position(*ball).y - world->position(*slab).y - 0.5f;
+        worst_gap = std::max(worst_gap, std::abs(gap));
+    }
+    const glm::vec3 end = world->position(*ball);
+    c.check(worst_gap < 0.01f,
+            std::format("it rides up and down in contact (worst gap {:.4f} m)", worst_gap));
+    c.check(std::abs(end.x) < 0.01f && std::abs(end.z) < 0.01f,
+            std::format("and doesn't wander off its spot ({:.4f}, {:.4f})", end.x, end.z));
+}
+
+// A turntable: a kinematic slab spinning about Y has surface velocity ω × r. A sphere rolling on it without slipping
+// doesn't fly off: it orbits at 2/7 of the table's spin (its centre accelerates at 2/7 of what the contact point
+// does), here on a circle round the axis at its starting distance.
+void test_kinematic_turntable(Checker& c)
+{
+    log::info("Self test: physics, a kinematic turntable");
+    auto world = make_world(c, "physics world created");
+    if (!world) {
+        return;
+    }
+    auto slab = add_slab(c, *world, {0.0f, 0.0f, 0.0f}, "kinematic slab added");
+    constexpr float kRadius = 1.2f;
+    auto ball = slab ? add_ball(c, *world, {kRadius, 0.5f, 0.0f}, "sphere added off-centre") : std::nullopt;
+    if (!ball) {
+        return;
+    }
+    constexpr float kSpin = 3.0f; // rad/s
+    float worst_radius_error = 0.0f;
+    for (int i = 1; i <= 4 * 240; ++i) {
+        const float angle = kSpin * static_cast<float>(i) * kDt;
+        world->move_kinematic(*slab, glm::vec3{0.0f}, glm::angleAxis(angle, glm::vec3{0.0f, 1.0f, 0.0f}), kDt);
+        world->step(kDt);
+        const glm::vec3 p = world->position(*ball);
+        worst_radius_error = std::max(worst_radius_error, std::abs(std::hypot(p.x, p.z) - kRadius));
+        if (i == 240) {
+            const glm::vec3 v = world->point_velocity(*slab, {1.0f, 0.0f, 0.0f});
+            c.check(glm::length(v - glm::vec3{0.0f, 0.0f, -kSpin}) < 1e-3f,
+                    std::format("point_velocity 1 m from the axis is ω × r ({:.4f}, {:.4f}, {:.4f})", v.x, v.y, v.z));
+        }
+    }
+    const glm::vec3 p = world->position(*ball);
+    const float orbit_speed = glm::length(world->linear_velocity(*ball)) / kRadius;
+    c.check(worst_radius_error < 0.05f && std::abs(p.y - 0.5f) < 0.005f,
+            std::format("the sphere stays on, circling the axis (worst radius error {:.4f} m)", worst_radius_error));
+    c.check(std::abs(orbit_speed - ((2.0f / 7.0f) * kSpin)) < 0.03f * kSpin,
+            std::format("at 2/7 of the table's spin ({:.3f} rad/s, expected {:.3f})", orbit_speed,
+                        (2.0f / 7.0f) * kSpin));
+}
+
+// A spinner: a kinematic arm sweeping over a static floor knocks a resting sphere away.
+void test_kinematic_sweep(Checker& c)
+{
+    log::info("Self test: physics, a kinematic arm sweeping a sphere");
+    auto world = make_world(c, "physics world created");
+    if (!world) {
+        return;
+    }
+    if (!add_static(c, *world,
+                    {.kind = StaticShape::Kind::Box, .position = {0.0f, -0.1f, 0.0f},
+                     .half_extents = {10.0f, 0.1f, 10.0f}, .convex_radius = 0.02f},
+                    "floor added")) {
+        return;
+    }
+    // An arm from the pivot (the origin) out to 3 m along its +X, 0.05 to 0.65 m above the floor, clear of it.
+    const StaticShape arm{.kind = StaticShape::Kind::Box, .position = {1.5f, 0.35f, 0.0f},
+                          .half_extents = {1.5f, 0.3f, 0.1f}, .convex_radius = 0.02f};
+    auto spinner = world->add_kinematic_body(std::span{&arm, 1}, kWood, glm::vec3{0.0f},
+                                             glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+    if (!c.expect(spinner, "kinematic arm added")) {
+        return;
+    }
+    // Turning about +Y swings the arm's +X towards -Z: the sphere is in its path, 2.24 m out, 27° ahead.
+    const glm::vec3 start{2.0f, 0.5f, -1.0f};
+    auto ball = add_ball(c, *world, start, "sphere added in the arm's path");
+    if (!ball) {
+        return;
+    }
+    constexpr float kSpin = 2.0f; // rad/s: the arm moves at ~4.5 m/s where it hits
+    float top_speed = 0.0f;
+    for (int i = 1; i <= 2 * 240; ++i) {
+        const float angle = kSpin * static_cast<float>(i) * kDt;
+        world->move_kinematic(*spinner, glm::vec3{0.0f}, glm::angleAxis(angle, glm::vec3{0.0f, 1.0f, 0.0f}), kDt);
+        world->step(kDt);
+        top_speed = std::max(top_speed, glm::length(world->linear_velocity(*ball)));
+    }
+    const float moved = glm::length(world->position(*ball) - start);
+    c.check(top_speed > 2.0f && moved > 1.0f,
+            std::format("the arm knocks it away (top speed {:.2f} m/s, moved {:.2f} m)", top_speed, moved));
+}
+
+// Moving kinematic bodies every step makes no steady-state heap allocations.
+void test_kinematic_allocations(Checker& c)
+{
+    log::info("Self test: physics, heap allocations with moving kinematic bodies");
+    auto world = make_world(c, "physics world created");
+    if (!world) {
+        return;
+    }
+    auto slab = add_slab(c, *world, {0.0f, 0.0f, 0.0f}, "kinematic slab added");
+    auto lift = slab ? add_slab(c, *world, {6.0f, 0.0f, 0.0f}, "second kinematic slab added") : std::nullopt;
+    auto ball = lift ? add_ball(c, *world, {0.0f, 0.5f, 0.0f}, "sphere added") : std::nullopt;
+    if (!ball) {
+        return;
+    }
+    const auto move = [&](int i) {
+        const float t = static_cast<float>(i) * kDt;
+        world->move_kinematic(*slab, {0.5f * std::sin(t), 0.0f, 0.0f}, glm::quat{1.0f, 0.0f, 0.0f, 0.0f}, kDt);
+        world->move_kinematic(*lift, {6.0f, std::sin(t), 0.0f}, glm::angleAxis(t, glm::vec3{0.0f, 1.0f, 0.0f}), kDt);
+        world->step(kDt);
+    };
+    for (int i = 0; i < 240; ++i) {
+        move(i);
+    }
+    constexpr int kSteps = 480;
+    const std::uint64_t before = heap_allocation_count();
+    for (int i = 240; i < 240 + kSteps; ++i) {
+        move(i);
+    }
+    const std::uint64_t allocations = heap_allocation_count() - before;
+    if (heap_tracking_enabled()) {
+        c.check(allocations == 0, std::format("{} steps made {} heap allocations (expected 0)", kSteps, allocations));
+    } else {
+        log::info("  (allocation count not checked: tracking is off in this build; read {})", allocations);
+    }
+}
+
 } // namespace
 
 bool run_physics_self_test()
@@ -429,6 +685,11 @@ bool run_physics_self_test()
     test_no_tunnelling(checker);
     test_step_allocations_and_time(checker);
     test_many_bodies_allocations(checker);
+    test_kinematic_carry(checker);
+    test_kinematic_lift(checker);
+    test_kinematic_turntable(checker);
+    test_kinematic_sweep(checker);
+    test_kinematic_allocations(checker);
     if (checker.failures() == 0) {
         log::info("Physics self test: all checks passed");
         return true;
