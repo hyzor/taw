@@ -843,6 +843,61 @@ void test_follow_camera(Checker& c)
             std::format("a target moving at {} m/s is trailed by {:.3f} m (expected {:.3f})", kSpeed, lag,
                         expected_lag));
 
+    // Without framing settings, velocity changes nothing (the look-ahead and backing-up framing are off by default).
+    FollowCamera plain{settings};
+    plain.place(glm::vec3{0.0f});
+    plain.update(target, 1.0f / 240.0f, {0.0f, 0.0f, 5.0f});
+    c.check(plain.lead() == glm::vec3{0.0f} && plain.framing() == 0.0f, "framing is off by default");
+
+    // With framing: yaw 0 looks along -Z, so +Z is towards the camera.
+    FollowSettings framed = settings;
+    framed.yaw = 0.0f;
+    framed.lead_time = 0.5f;
+    framed.max_lead = 2.0f;
+    framed.back_speed = 1.5f;
+    framed.back_pitch = -0.85f;
+    framed.back_offset = {0.0f, 1.0f, 7.0f};
+    const auto run = [&](const glm::vec3& velocity, float rate, float seconds) {
+        FollowCamera camera{framed};
+        camera.place(glm::vec3{0.0f});
+        glm::vec3 p{0.0f};
+        const int ticks = static_cast<int>(std::lround(seconds * rate));
+        for (int i = 0; i < ticks; ++i) {
+            p += velocity / rate;
+            camera.update(p, 1.0f / rate, velocity);
+        }
+        return camera;
+    };
+    // Rolling forward at 2 m/s: the view leads by 1 m, no backing-up framing.
+    const FollowCamera forward = run({0.0f, 0.0f, -2.0f}, 240.0f, 4.0f);
+    c.check(std::abs(forward.lead().z + 1.0f) < 0.01f && forward.framing() < 1e-4f,
+            std::format("rolling forward, the view leads by v x lead time ({:.3f} m), no backing-up framing ({:.4f})",
+                        -forward.lead().z, forward.framing()));
+    // Rolling towards the camera at 6 m/s: the lead caps at 2 m, the framing is full: pitch and offset are the
+    // backing-up ones.
+    const FollowCamera back = run({0.0f, 0.0f, 6.0f}, 240.0f, 4.0f);
+    const Camera back_camera = back.at(back.focus());
+    const Camera expected_back = [&] {
+        Camera cam;
+        cam.orientation = yaw_pitch_orientation(0.0f, framed.back_pitch);
+        cam.position = back.focus() + back.lead() + (cam.orientation * framed.back_offset);
+        return cam;
+    }();
+    c.check(std::abs(back.lead().z - 2.0f) < 0.01f && back.framing() > 0.999f &&
+                glm::length(back_camera.position - expected_back.position) < 1e-3f,
+            std::format("rolling towards the camera, the lead caps at {} m and it frames from above (framing {:.4f})",
+                        framed.max_lead, back.framing()));
+    // Sideways motion leads but doesn't trigger the backing-up framing.
+    const FollowCamera sideways = run({3.0f, 0.0f, 0.0f}, 240.0f, 4.0f);
+    c.check(sideways.framing() < 1e-4f && sideways.lead().x > 1.4f, "sideways, it leads without the backing-up framing");
+    // The framing springs don't depend on the tick rate either.
+    const FollowCamera back_slow = run({0.0f, 0.0f, 1.0f}, 50.0f, 1.0f);
+    const FollowCamera back_fast = run({0.0f, 0.0f, 1.0f}, 240.0f, 1.0f);
+    c.check(std::abs(back_slow.framing() - back_fast.framing()) < 1e-4f &&
+                glm::length(back_slow.lead() - back_fast.lead()) < 1e-4f,
+            std::format("the framing is the same at 50 and 240 Hz (framing {:.5f} vs {:.5f})", back_slow.framing(),
+                        back_fast.framing()));
+
     // Falling far below the floor, the focus stops there.
     follow.place(glm::vec3{0.0f});
     float lowest = 0.0f;

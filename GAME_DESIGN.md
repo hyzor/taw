@@ -93,6 +93,11 @@ back towards it, and a turn should be a jog the player can see, not a hairpin th
 section. A camera that turns with the course is a later option, to be decided only if a course design
 needs it — and then controls, not just rendering, must be re-playtested.
 
+The camera does frame by velocity (A-052): it aims a little ahead of the rolling marble, and while the
+marble rolls back towards it, it looks down more steeply from further back so the track behind stays in
+view. Short backward sections (backing up to a turn, a return leg on a pad) are fine; a long section that
+travels towards the camera is still a design smell.
+
 **Future input.** Gamepad is a natural fit (analogue push direction and strength) and should come before
 mouse camera. Keyboard remains supported and is the tuning baseline: a course must be beatable, and
 interesting, on arrows alone.
