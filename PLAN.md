@@ -883,20 +883,21 @@ is tuned by playtest before new code depends on it.
   difficulty from commitment and speed (gaps, holes, downhill gates, small pads), not just narrower bridges.
   If they are still too easy, the answer is 10.2's moving pieces, not narrower static geometry.
 
-#### 10.2 Moving platforms and obstacles · ⏳ planned (plan refined 2026-12-12, awaiting review)
+#### 10.2 Moving platforms and obstacles · 🚧 in progress (plan reviewed 2026-12-12, PR #48)
 Static geometry alone is not interesting difficulty (G-017): the marble can crawl it. This step adds timing
 pieces (GAME_DESIGN.md §6) and the cheap static pieces that make a wooden track read as one. Four PRs, each
 building, running and showing a result:
 
-**10.2a Kinematic bodies in Kiln physics** (engine only)
+**10.2a Kinematic bodies in Kiln physics** (engine only) · 🚧 in progress
 - `kiln::physics::World`: `add_kinematic_body(shapes, material, position, rotation)` (same `StaticShape` list
   as static bodies, in body-local space, on the moving layer with Jolt's `EMotionType::Kinematic`),
   `move_kinematic(body, position, rotation, dt)` (Jolt `BodyInterface::MoveKinematic`, so the body gets a real
   velocity for the step and friction carries what rests on it), and `point_velocity(body, point)` (Jolt's
   `GetPointVelocity`), which the marble needs to brake relative to a moving surface.
-- Self tests: a kinematic slab carries a resting sphere sideways without it slipping off, lifts it up and
-  lowers it without it bouncing, a rotating slab spins a sphere off its edge, and stepping with kinematic
-  bodies makes no steady-state heap allocations.
+- Self tests: a kinematic slab carries a sphere moving with it, gives a free rolling sphere 2/7 of its
+  velocity when it accelerates (rolling inertia, F-033), wakes a sphere asleep on it, lifts and lowers one
+  in contact; a turntable keeps a free sphere orbiting at 2/7 of its spin; a sweeping arm knocks a sphere
+  away; stepping with kinematic bodies makes no steady-state heap allocations.
 - **Files:** `kiln/include/kiln/physics/physics.hpp`, `kiln/src/physics/physics.cpp`,
   `kiln/src/physics/self_test.cpp`, HANDBOOK (A- entry).
 
@@ -912,6 +913,8 @@ building, running and showing a result:
   brake, the reverse brake and the push's top speed use the marble's velocity **relative to the surface
   point under it** (`point_velocity`). Without this, standing still on a shuttle fights friction and the
   marble slides off (GAME_DESIGN §6 mover rules: carried by friction, not glued; leaving keeps the velocity).
+  An accelerating platform gives a free rolling marble only 2/7 of its velocity (F-033), so mover
+  accelerations and the brake/grip on movers are tuned together; options are listed in F-033.
 - Look: movers must not be mistaken for static track (GAME_DESIGN §8). First pass: a distinct wood tint
   (cherry/darker maple via vertex colour); a brass edge strip once the metal material exists (10.2d); refined in Step 11.
 - `R` resets mover time with the run, so a restart sees the same phases; a fall does not (the clock keeps
