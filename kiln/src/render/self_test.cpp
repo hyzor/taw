@@ -45,6 +45,7 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <initializer_list>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -852,51 +853,90 @@ void test_follow_camera(Checker& c)
     // With framing: yaw 0 looks along -Z, so +Z is towards the camera.
     FollowSettings framed = settings;
     framed.yaw = 0.0f;
-    framed.lead_time = 0.5f;
-    framed.max_lead = 2.0f;
+    framed.lead_time = 0.15f;
+    framed.max_lead = 1.0f;
     framed.back_speed = 1.5f;
     framed.back_pitch = -0.85f;
     framed.back_offset = {0.0f, 1.0f, 7.0f};
-    const auto run = [&](const glm::vec3& velocity, float rate, float seconds) {
-        FollowCamera camera{framed};
-        camera.place(glm::vec3{0.0f});
-        glm::vec3 p{0.0f};
-        const int ticks = static_cast<int>(std::lround(seconds * rate));
-        for (int i = 0; i < ticks; ++i) {
-            p += velocity / rate;
-            camera.update(p, 1.0f / rate, velocity);
-        }
-        return camera;
+    framed.velocity_smoothing = 4.0f;
+    // Moves a target at `velocity` (m/s, per segment) for `seconds`, at `rate` Hz, starting from `camera`'s state.
+    struct Segment {
+        glm::vec3 velocity;
+        float seconds;
     };
-    // Rolling forward at 2 m/s: the view leads by 1 m, no backing-up framing.
-    const FollowCamera forward = run({0.0f, 0.0f, -2.0f}, 240.0f, 4.0f);
-    c.check(std::abs(forward.lead().z + 1.0f) < 0.01f && forward.framing() < 1e-4f,
-            std::format("rolling forward, the view leads by v x lead time ({:.3f} m), no backing-up framing ({:.4f})",
-                        -forward.lead().z, forward.framing()));
-    // Rolling towards the camera at 6 m/s: the lead caps at 2 m, the framing is full: pitch and offset are the
-    // backing-up ones.
-    const FollowCamera back = run({0.0f, 0.0f, 6.0f}, 240.0f, 4.0f);
-    const Camera back_camera = back.at(back.focus());
-    const Camera expected_back = [&] {
-        Camera cam;
-        cam.orientation = yaw_pitch_orientation(0.0f, framed.back_pitch);
-        cam.position = back.focus() + back.lead() + (cam.orientation * framed.back_offset);
-        return cam;
-    }();
-    c.check(std::abs(back.lead().z - 2.0f) < 0.01f && back.framing() > 0.999f &&
+    struct Trace {
+        FollowCamera camera;
+        glm::vec3 target{0.0f};
+        float peak_acceleration = 0.0f; // of the focus, horizontal, during the last segment
+        float most_past = 0.0f;         // furthest the focus got past the target forward (-Z), during the last segment
+        float most_framing = 0.0f;      // during the last segment
+    };
+    const auto run = [&](std::initializer_list<Segment> segments, float rate) {
+        Trace t{.camera = FollowCamera{framed}};
+        t.camera.place(glm::vec3{0.0f});
+        std::size_t index = 0;
+        for (const Segment& segment : segments) {
+            const bool last = ++index == segments.size();
+            const int ticks = static_cast<int>(std::lround(segment.seconds * rate));
+            for (int i = 0; i < ticks; ++i) {
+                const glm::vec3 before = t.camera.velocity();
+                t.target += segment.velocity / rate;
+                t.camera.update(t.target, 1.0f / rate, segment.velocity);
+                if (last) {
+                    const glm::vec3 change = (t.camera.velocity() - before) * rate;
+                    t.peak_acceleration = std::max(t.peak_acceleration, glm::length(glm::vec2{change.x, change.z}));
+                    t.most_past = std::max(t.most_past, t.target.z - t.camera.focus().z);
+                    t.most_framing = std::max(t.most_framing, t.camera.framing());
+                }
+            }
+        }
+        return t;
+    };
+    // Rolling forward at 2 m/s: no look-ahead and no backing-up framing, so the focus trails by 2 v / stiffness.
+    const Trace forward = run({{.velocity = glm::vec3{0.0f, 0.0f, -2.0f}, .seconds = 4.0f}}, 240.0f);
+    const float behind = forward.camera.focus().z - forward.target.z;
+    c.check(forward.camera.lead() == glm::vec3{0.0f} && forward.camera.framing() < 1e-4f &&
+                std::abs(behind - 0.4f) < 0.005f,
+            std::format("rolling forward there is no look-ahead or backing-up framing (trailing {:.3f} m)", behind));
+    // Hitting a block at 6 m/s (to a dead stop in one tick): the camera eases in like the plain follow, peaking at
+    // ω v / e (22 m/s²), and never swings past the target and back.
+    const Trace hit = run({{.velocity = glm::vec3{0.0f, 0.0f, -6.0f}, .seconds = 3.0f},
+                           {.velocity = glm::vec3{0.0f}, .seconds = 2.0f}},
+                          240.0f);
+    const float plain_peak = settings.horizontal_stiffness * 6.0f / std::numbers::e_v<float>;
+    c.check(hit.peak_acceleration < 1.05f * plain_peak && hit.most_past < 1e-4f,
+            std::format("a dead stop from 6 m/s eases the camera in (peak {:.1f} m/s², plain follow {:.1f}) without "
+                        "swinging past", hit.peak_acceleration, plain_peak));
+    // Bouncing back off the block at 1.8 m/s for a quarter second barely starts the backing-up framing.
+    const Trace bounce = run({{.velocity = glm::vec3{0.0f, 0.0f, -6.0f}, .seconds = 3.0f},
+                              {.velocity = glm::vec3{0.0f, 0.0f, 1.8f}, .seconds = 0.25f},
+                              {.velocity = glm::vec3{0.0f}, .seconds = 2.0f}},
+                             240.0f);
+    c.check(bounce.most_framing < 0.1f,
+            std::format("a bounce back doesn't flip the view (framing up to {:.3f})", bounce.most_framing));
+    // Rolling towards the camera at 8 m/s: the framing is full, the look-ahead caps at 1 m, and the camera has the
+    // backing-up pitch and offset.
+    const Trace back = run({{.velocity = glm::vec3{0.0f, 0.0f, 8.0f}, .seconds = 4.0f}}, 240.0f);
+    const Camera back_camera = back.camera.at(back.camera.focus());
+    Camera expected_back;
+    expected_back.orientation = yaw_pitch_orientation(0.0f, framed.back_pitch);
+    expected_back.position = back.camera.focus() + (expected_back.orientation * framed.back_offset);
+    c.check(std::abs(back.camera.lead().z - framed.max_lead) < 0.01f && back.camera.framing() > 0.999f &&
                 glm::length(back_camera.position - expected_back.position) < 1e-3f,
-            std::format("rolling towards the camera, the lead caps at {} m and it frames from above (framing {:.4f})",
-                        framed.max_lead, back.framing()));
-    // Sideways motion leads but doesn't trigger the backing-up framing.
-    const FollowCamera sideways = run({3.0f, 0.0f, 0.0f}, 240.0f, 4.0f);
-    c.check(sideways.framing() < 1e-4f && sideways.lead().x > 1.4f, "sideways, it leads without the backing-up framing");
-    // The framing springs don't depend on the tick rate either.
-    const FollowCamera back_slow = run({0.0f, 0.0f, 1.0f}, 50.0f, 1.0f);
-    const FollowCamera back_fast = run({0.0f, 0.0f, 1.0f}, 240.0f, 1.0f);
-    c.check(std::abs(back_slow.framing() - back_fast.framing()) < 1e-4f &&
-                glm::length(back_slow.lead() - back_fast.lead()) < 1e-4f,
-            std::format("the framing is the same at 50 and 240 Hz (framing {:.5f} vs {:.5f})", back_slow.framing(),
-                        back_fast.framing()));
+            std::format("rolling towards the camera, it frames from above and the look-ahead caps at {} m (framing "
+                        "{:.4f})", framed.max_lead, back.camera.framing()));
+    // Sideways: neither.
+    const Trace sideways = run({{.velocity = glm::vec3{3.0f, 0.0f, 0.0f}, .seconds = 4.0f}}, 240.0f);
+    c.check(sideways.camera.framing() < 1e-4f && glm::length(sideways.camera.lead()) < 1e-4f,
+            "sideways, neither the look-ahead nor the backing-up framing");
+    // Nearly independent of the tick rate: each spring is exact for a target held during a tick, and the framing's
+    // target follows the smoothed velocity, which changes every tick.
+    const Trace back_slow = run({{.velocity = glm::vec3{0.0f, 0.0f, 1.0f}, .seconds = 1.0f}}, 50.0f);
+    const Trace back_fast = run({{.velocity = glm::vec3{0.0f, 0.0f, 1.0f}, .seconds = 1.0f}}, 240.0f);
+    c.check(std::abs(back_slow.camera.framing() - back_fast.camera.framing()) < 0.01f &&
+                glm::length(back_slow.camera.focus() - back_fast.camera.focus()) < 0.01f,
+            std::format("the framing is nearly the same at 50 and 240 Hz (framing {:.5f} vs {:.5f})",
+                        back_slow.camera.framing(), back_fast.camera.framing()));
 
     // Falling far below the floor, the focus stops there.
     follow.place(glm::vec3{0.0f});

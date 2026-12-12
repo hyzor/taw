@@ -35,16 +35,18 @@ constexpr float kCameraPitch = -0.47f;               // radians, looking down
 constexpr glm::vec3 kCameraOffset{0.0f, 1.1f, 6.7f}; // from the marble, in camera space (the camera looks along -Z)
 constexpr float kCameraHorizontalStiffness = 10.0f;  // 1/s
 constexpr float kCameraVerticalStiffness = 4.0f;     // 1/s
-// Framing from the marble's velocity (HANDBOOK A-052): aim ahead of it (the focus spring lags 2 v / stiffness = 0.2 s
-// behind, so 0.5 s puts the view 0.3 s ahead), and while it rolls towards the camera look down more steeply from a
-// little further back, so the track behind it stays in view. Starting points for a playtest.
-constexpr float kCameraLeadTime = 0.5f;                     // s
-constexpr float kCameraMaxLead = 2.0f;                      // m
-constexpr float kCameraLeadStiffness = 3.0f;                // 1/s
+// Framing from the marble's velocity (HANDBOOK A-052, G-024, G-025): while it rolls towards the camera, the view looks
+// down more steeply from a little further back, eased in slowly, and aims 0.15 s ahead of it, cancelling most of the
+// focus spring's 0.2 s lag so the marble sits higher on screen with the track behind it in view. Rolling forward
+// there is no look-ahead, so the camera behaves as before (a hard stop against a block eases in, peaking near
+// 22 m/s² at 6 m/s). A smoothed velocity drives it all, so a bounce off a block doesn't flip the view.
+constexpr float kCameraLeadTime = 0.15f;                    // s
+constexpr float kCameraMaxLead = 1.0f;                      // m
+constexpr float kCameraVelocitySmoothing = 4.0f;            // 1/s
 constexpr float kCameraBackSpeed = 1.5f;                    // m/s towards the camera for the full backing-up framing
-constexpr float kCameraBackPitch = -0.85f;                  // radians (49° down, from 27°)
+constexpr float kCameraBackPitch = -0.77f;                  // radians (44° down, from 27°)
 constexpr glm::vec3 kCameraBackOffset{0.0f, 1.1f, 7.4f};    // camera space
-constexpr float kCameraBackStiffness = 3.0f;                // 1/s
+constexpr float kCameraBackStiffness = 2.0f;                // 1/s
 // Fixed in the world: high, behind the camera and to its right, so the faces turning towards the camera are lit.
 // Color = irradiance on a surface facing the sun.
 constexpr kiln::SunLight kSun{.direction = {0.5f, 0.6f, 0.6f}, .color = glm::vec3{1.0f, 0.9f, 0.75f} * 3.0f};
@@ -108,11 +110,11 @@ kiln::FollowCamera follow_camera(float yaw, float floor)
                                .floor = floor,
                                .lead_time = kCameraLeadTime,
                                .max_lead = kCameraMaxLead,
-                               .lead_stiffness = kCameraLeadStiffness,
                                .back_speed = kCameraBackSpeed,
                                .back_pitch = kCameraBackPitch,
                                .back_offset = kCameraBackOffset,
-                               .back_stiffness = kCameraBackStiffness}};
+                               .back_stiffness = kCameraBackStiffness,
+                               .velocity_smoothing = kCameraVelocitySmoothing}};
 }
 
 } // namespace

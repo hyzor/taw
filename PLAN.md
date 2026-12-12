@@ -886,11 +886,12 @@ is tuned by playtest before new code depends on it.
 #### 10.1b Camera framing from velocity · 🚧 in progress (user request 2026-12-12, A-052)
 Rolling back towards the fixed-heading camera showed little of the track behind the marble (playground
 playtest). Keep the heading (arrows stay screen directions, G-014) and frame by velocity instead:
-`kiln::FollowCamera` gains a look-ahead along the target's horizontal velocity (capped) and a backing-up
-framing (steeper pitch, longer offset) blended in while the target moves towards the camera; both
-spring-smoothed, off by default. Taw turns them on (`kCameraLead*`, `kCameraBack*` in `taw_game.cpp`).
-- **Done when:** self tests cover the look-ahead, the cap, the backing-up blend, sideways motion and tick-rate
-  independence; `tools/verify.sh` passes; the user has playtested rolling back in the playground.
+`kiln::FollowCamera` gains a backing-up framing (steeper pitch, longer offset, and a capped look-ahead added to
+the focus spring's aim) blended in while the target moves towards the camera, driven by a smoothed velocity so
+collisions don't jerk it; off by default. Rolling forward the camera is the plain follow (G-024, G-025). Taw turns
+it on (`kCamera*` in `taw_game.cpp`).
+- **Done when:** self tests cover the backing-up blend and look-ahead cap, no framing forward or sideways, a dead
+  stop as smooth as the plain follow, a bounce that doesn't flip the view, and tick rates; `tools/verify.sh` passes; the user has playtested rolling back in the playground.
 - Later, only if a course needs it: heading snaps (Q/E or level triggers) or a free orbit with a gamepad
   (GAME_DESIGN §12, question 3).
 
