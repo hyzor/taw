@@ -888,7 +888,13 @@ Static geometry alone is not interesting difficulty (G-017): the marble can craw
 pieces (GAME_DESIGN.md §6) and the cheap static pieces that make a wooden track read as one. Four PRs, each
 building, running and showing a result:
 
-**10.2a Kinematic bodies in Kiln physics** (engine only) · 🚧 in progress
+**Playground** · 🚧 in progress (user request 2026-12-12, G-021): `game/levels/playground.toml`, run with
+`taw --playground`, every piece as a test station round a start hub (slope ladder 10–33°, bridge ladder
+2.0–0.9 m, gates 1.8–1.05 m, bumps, a hole, jump lanes 1.0–1.8 m, stairs with a missing step, a 26° climb).
+Each following PR adds its piece as a station, so feel is tuned by playtest there before level 4 uses it.
+The rendering test scene (`--test-scene`) stays separate and grows with new materials (steel in 10.2d).
+
+**10.2a Kinematic bodies in Kiln physics** (engine only) · ✅ done (2026-12-12, PR #49)
 - `kiln::physics::World`: `add_kinematic_body(shapes, material, position, rotation)` (same `StaticShape` list
   as static bodies, in body-local space, on the moving layer with Jolt's `EMotionType::Kinematic`),
   `move_kinematic(body, position, rotation, dt)` (Jolt `BodyInterface::MoveKinematic`, so the body gets a real
@@ -923,8 +929,8 @@ building, running and showing a result:
   builds, a marble resting on a shuttle stays on it for a full period, and leaves with its velocity.
 - **Files:** `game/src/level.{hpp,cpp}` (parse, build mesh/shape per mover, motion function),
   `game/src/taw_game.{hpp,cpp}` (entities, bodies, tick update), `game/src/marble.{hpp,cpp}` (relative
-  velocity), `game/src/wood.hpp` (mover tint), `game/src/self_test.cpp`, `game/levels/movers.toml` (a test
-  course: shuttle over a short drop, then a long one, a lift up to a ledge), README, GAME_DESIGN, HANDBOOK.
+  velocity), `game/src/wood.hpp` (mover tint), `game/src/self_test.cpp`, `game/levels/playground.toml` (new
+  stations: shuttle over a short drop, then a long one, a lift up to a ledge), README, GAME_DESIGN, HANDBOOK.
 
 **10.2c Spinner**
 - `[[spinner]]` in TOML: an arm (`position` = pivot on the surface, `length`, `width`, `height`) in the
@@ -932,7 +938,7 @@ building, running and showing a result:
   (`arms = 1 | 2`). Same kinematic machinery, rotation instead of translation; a sweep at constant angular
   speed (no dwell: the gap between passes is the timing window).
 - A pivot hub (short walnut cylinder, from 10.2d's mesh, or a block until then) so the axis is readable.
-- Test course section: a spinner sweeping a 3 m pad that the marble must cross between passes.
+- Playground station: a spinner sweeping a 3 m pad that the marble must cross between passes.
 
 **10.2d Static pieces and metal: steel peg, rail, banked platform**
 - **Peg** `[[peg]]` (`position`, `radius`, `height`): a round **steel** post for slaloms and deflection,
@@ -964,9 +970,9 @@ building, running and showing a result:
 - **Banked platform**, pulled forward from 10.4 because it is cheap: `bank` (degrees, tilt about the
   platform's long axis) on `[[platform]]`. Rotated box in both mesh and collision (physics already supports
   rotated boxes).
-- Test course extended with a peg slalom, a railed bridge and a banked turn.
+- Playground extended with a peg slalom, a railed bridge and a banked turn.
 
-**Done when** (whole step): the test course with shuttle, lift, spinner, pegs, rails and a banked turn is
+**Done when** (whole step): the playground with shuttle, lift, spinner, pegs, rails and a banked turn is
 playable start to finish; a marble rides a mover without slipping or jitter; mover motion is identical across
 frame rates (tick-time driven); every piece's mesh and collision agree (self tests); `tools/verify.sh` passes;
 the user has playtested each PR's pieces. Level 4 (10.4) is then built from these pieces.
@@ -983,7 +989,7 @@ the user has playtested each PR's pieces. Level 4 (10.4) is then built from thes
   cover the checkpoint and progression behaviour.
 
 #### 10.4 Banked platforms and a level that uses movers and obstacles · ⏳ planned
-- The banked platform moved to 10.2d (cheap, and the test course wants it); this step is level 4.
+- The banked platform moved to 10.2d (cheap, and the playground wants it); this step is level 4.
 - Level 4 built from movers, a spinner, pegs, rails, a checkpoint and a banked turn, tuned by playtest
   like 10.1. This is the first course that cannot be crawled: timing is part of it.
 - **Done when:** the banked piece renders and collides from the same numbers, level 4 is playable start to

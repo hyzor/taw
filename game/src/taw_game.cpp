@@ -71,8 +71,6 @@ constexpr glm::vec3 kBlockCentre{-2.8f, kFloorTop + kBlockHalfExtents.y, -1.8f};
 constexpr kiln::procgen::RampDesc kRamp{.width = 1.2f, .length = 2.4f, .rise = 0.6f, .low_height = 0.1f,
                                         .radius = kBevelRadius};
 constexpr glm::vec3 kRampCentre{2.8f, kFloorTop + ((kRamp.low_height + kRamp.rise) * 0.5f), -1.8f};
-// The level file loaded when none is given.
-constexpr std::string_view kDefaultLevel = "level1.toml";
 // The shadow map also covers this much around the level's bounds, so a marble on an edge still casts its shadow.
 constexpr float kShadowMargin = 1.0f;
 // The sun's shadow map covers the test floor and everything on it: the floor's half diagonal is 8.85 m.
@@ -186,7 +184,7 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
         if (!directory) {
             return std::unexpected("levels directory: " + directory.error());
         }
-        path = *directory / kDefaultLevel;
+        path = *directory / options_.shipped_level;
     }
     auto level = taw::load_level(path);
     if (!level) {

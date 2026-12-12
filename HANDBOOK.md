@@ -278,6 +278,18 @@ the test course stays short and level 4 waits for 10.3.
 track is the craftsman's-marble-run look (GAME_DESIGN §1) and reads at once as a hard, round deflector;
 isotropic `lit.frag` would make it look like grey plastic, against the physically based preference.
 
+### G-021 · 2026-12-12 · A playground level for physics and handling; two test scenes
+**Decision:** `game/levels/playground.toml` (`taw --playground`) lays out every piece as a test station round
+a start hub — slope ladder (10, 14, 21, 27, 33°), bridge ladder (2.0, 1.4, 1.2, 1.0, 0.9 m), gates (1.8, 1.4,
+1.2, 1.05 m), speed bumps (0.18 and 0.3 m), a hole, three jump lanes (1.0, 1.4, 1.8 m gaps, 0.8 m drop),
+stairs with a missing step and a 26° climb — using the difficulty numbers of GAME_DESIGN §4. Each new piece
+in Step 10.2 gets a station there in the PR that adds it (this replaces the planned `movers.toml`). It is a
+shipped level file, so it loads in the self test and can be edited without a rebuild. There are now two test
+scenes with separate jobs: `--test-scene` for rendering and materials, `--playground` for physics and feel.
+**Why:** user request: mover feel (F-033) and the existing numbers are to be tuned by playtesting, and a
+course mixes too many things to compare one slope or width against the next. Side-by-side stations make the
+difficulty table something the player can feel in a minute.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)

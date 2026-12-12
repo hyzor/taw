@@ -501,6 +501,13 @@ void test_level_parsing(Checker& c)
         c.expect(shipped2, "level2.toml loads");
         auto shipped3 = load_level(*dir / "level3.toml");
         c.expect(shipped3, "level3.toml loads");
+        auto playground = load_level(*dir / "playground.toml");
+        if (c.expect(playground, "playground.toml loads")) {
+            const LevelGeometry g = build_level(*playground);
+            c.check(g.shapes.size() == playground->platforms.size() + playground->ramps.size() +
+                                           playground->blocks.size(),
+                    "the playground builds one collision shape per piece");
+        }
     }
 }
 

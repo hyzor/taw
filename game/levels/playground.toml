@@ -1,0 +1,266 @@
+# Playground: a test ground for physics and handling, not a course (run `taw --playground`).
+#
+# Every piece the game has, laid out as stations round a start hub, so the marble's feel can be tried and
+# tuned quickly (GAME_DESIGN.md §3, §4). Each new piece (movers, spinner, pegs, rails, banked platforms) gets
+# a station here in the PR that adds it. The rendering test scene is separate (`taw --test-scene`).
+#
+# Layout, seen from the start (the camera looks along -Z):
+#   right (+X):   a slope ladder, five ramps side by side at 10, 14, 21, 27 and 33 degrees, each to a pad
+#   left (-X):    five parallel bridges 2.0, 1.4, 1.2, 1.0 and 0.9 m wide, to a shared far pad
+#   ahead (-Z):   an avenue: gates 1.8 / 1.4 / 1.2 / 1.05 m on the left, speed bumps on the right, a hole,
+#                 three jump lanes (gaps 1.0 / 1.4 / 1.8 m, drop 0.8 m), a staircase with a missing step,
+#                 a 26 degree climb to the goal
+# A fall respawns at the start (until checkpoints exist, Step 10.3); R restarts.
+#
+# Metres, Y up, -Z forward. Platform and ramp positions are on their top surface; block positions are the
+# centre of their bottom face. Sizes are full extents [x, y, z].
+
+name = "Playground"
+kill_height = -7.0
+camera_yaw = 0.0
+
+[start]
+position = [0.0, 0.0, 2.0]
+
+[goal]
+position = [0.0, 0.0, -52.1]
+
+# ---- The hub: 10 x 10 m at y = 0, x -5..5, z -5..5 ---------------------------------------------------
+
+[[platform]]
+position = [0.0, 0.0, 0.0]
+size = [10.0, 0.3, 10.0]
+
+# ---- Right: the slope ladder ------------------------------------------------------------------------------
+# Five 1.8 m wide ramps rising towards +X over 4 m, from the hub's edge (x = 5) to pads at x 9..12.
+# Climb each from a standstill and with a run-up; let go halfway to feel the rollback; roll back down to
+# feel the descent and where braking stops working. Rolling up decelerates at about 5/7 g sin(theta):
+# 1.2 m/s2 at 10, 1.7 at 14, 2.5 at 21, 3.2 at 27, 3.8 at 33 degrees, against a 4 m/s2 push.
+
+# 10 degrees: rise 4 tan(10) = 0.71 m.
+[[ramp]]
+position = [5.0, 0.0, 4.0]
+width = 1.8
+length = 4.0
+rise = 0.71
+thickness = 0.3
+direction = "right"
+
+[[platform]]
+position = [10.5, 0.71, 4.0]
+size = [3.0, 0.3, 1.8]
+
+# 14 degrees (level 1's climb): rise 1.0 m.
+[[ramp]]
+position = [5.0, 0.0, 2.0]
+width = 1.8
+length = 4.0
+rise = 1.0
+thickness = 0.3
+direction = "right"
+
+[[platform]]
+position = [10.5, 1.0, 2.0]
+size = [3.0, 0.3, 1.8]
+
+# 21 degrees (medium climb): rise 1.54 m.
+[[ramp]]
+position = [5.0, 0.0, 0.0]
+width = 1.8
+length = 4.0
+rise = 1.54
+thickness = 0.3
+direction = "right"
+
+[[platform]]
+position = [10.5, 1.54, 0.0]
+size = [3.0, 0.3, 1.8]
+
+# 27 degrees (hard climb, levels 2 and 3): rise 2.04 m.
+[[ramp]]
+position = [5.0, 0.0, -2.0]
+width = 1.8
+length = 4.0
+rise = 2.04
+thickness = 0.3
+direction = "right"
+
+[[platform]]
+position = [10.5, 2.04, -2.0]
+size = [3.0, 0.3, 1.8]
+
+# 33 degrees (beyond the difficulty table: the push barely wins): rise 2.6 m.
+[[ramp]]
+position = [5.0, 0.0, -4.0]
+width = 1.8
+length = 4.0
+rise = 2.6
+thickness = 0.3
+direction = "right"
+
+[[platform]]
+position = [10.5, 2.6, -4.0]
+size = [3.0, 0.3, 1.8]
+
+# ---- Left: the bridge ladder ------------------------------------------------------------------------------
+# Five 8 m bridges from the hub's edge (x = -5) to a shared pad at x -13..-16. Widths from the difficulty
+# table (GAME_DESIGN §4): 2.0 easy, 1.4 medium, 1.2 hard, 1.0 zero margin, 0.9 expert. Try each slowly, then
+# at speed, then with a turn onto it.
+
+[[platform]]
+position = [-9.0, 0.0, 3.8]     # 2.0 m
+size = [8.0, 0.3, 2.0]
+
+[[platform]]
+position = [-9.0, 0.0, 1.5]     # 1.4 m
+size = [8.0, 0.3, 1.4]
+
+[[platform]]
+position = [-9.0, 0.0, -0.6]    # 1.2 m
+size = [8.0, 0.3, 1.2]
+
+[[platform]]
+position = [-9.0, 0.0, -2.5]    # 1.0 m
+size = [8.0, 0.3, 1.0]
+
+[[platform]]
+position = [-9.0, 0.0, -4.3]    # 0.9 m
+size = [8.0, 0.3, 0.9]
+
+[[platform]]
+position = [-14.5, 0.0, 0.0]    # the far pad
+size = [3.0, 0.3, 10.0]
+
+# ---- Ahead: the avenue, 6 m wide (x -3..3), z -5..-20 at y = 0 ----------------------------------------------
+
+[[platform]]
+position = [0.0, 0.0, -12.5]
+size = [6.0, 0.3, 15.0]
+
+# Gates in the left lane (x -3..0), each gap centred on x = -1.5: 1.8, 1.4, 1.2 and 1.05 m (GAME_DESIGN §4).
+# The right lane is open, so the avenue never blocks the way on.
+
+# 1.8 m
+[[block]]
+position = [-2.7, 0.0, -8.0]
+size = [0.6, 0.8, 0.8]
+
+[[block]]
+position = [-0.3, 0.0, -8.0]
+size = [0.6, 0.8, 0.8]
+
+# 1.4 m
+[[block]]
+position = [-2.6, 0.0, -11.0]
+size = [0.8, 0.8, 0.8]
+
+[[block]]
+position = [-0.4, 0.0, -11.0]
+size = [0.8, 0.8, 0.8]
+
+# 1.2 m
+[[block]]
+position = [-2.55, 0.0, -14.0]
+size = [0.9, 0.8, 0.8]
+
+[[block]]
+position = [-0.45, 0.0, -14.0]
+size = [0.9, 0.8, 0.8]
+
+# 1.05 m
+[[block]]
+position = [-2.5125, 0.0, -17.0]
+size = [0.975, 0.8, 0.8]
+
+[[block]]
+position = [-0.4875, 0.0, -17.0]
+size = [0.975, 0.8, 0.8]
+
+# Speed bumps in the right lane (x 0..3): three low ones (0.18 m, as in the levels), then a taller 0.3 m.
+# Take them slowly and at top speed.
+
+[[block]]
+position = [1.5, 0.0, -9.0]
+size = [3.0, 0.18, 0.6]
+
+[[block]]
+position = [1.5, 0.0, -11.0]
+size = [3.0, 0.18, 0.6]
+
+[[block]]
+position = [1.5, 0.0, -13.0]
+size = [3.0, 0.18, 0.6]
+
+[[block]]
+position = [1.5, 0.0, -16.5]
+size = [3.0, 0.3, 0.6]
+
+# ---- A hole: 1.5 x 1.5 m centred at (0, -23), in a slab from z -20 to -28 -----------------------------------
+# Roll round it, or straight at it to feel how much speed carries the marble across (a 1.5 m hole is
+# roughly a gap of 1.5 - 2 x 0.5 = 0.5 m for the marble's centre, but it dips in).
+
+[[platform]]
+position = [0.0, 0.0, -21.125]  # before the hole
+size = [6.0, 0.3, 2.25]
+
+[[platform]]
+position = [-1.875, 0.0, -23.0] # left of it
+size = [2.25, 0.3, 1.5]
+
+[[platform]]
+position = [1.875, 0.0, -23.0]  # right of it
+size = [2.25, 0.3, 1.5]
+
+[[platform]]
+position = [0.0, 0.0, -25.875]  # after it: also the run-up to the jumps
+size = [6.0, 0.3, 4.25]
+
+# ---- Jump lanes: the slab ends at z = -28; landings 0.8 m lower ---------------------------------------------
+# Three 2 m lanes, each with its own gap: left 1.0 m (~2.5 m/s), middle 1.4 m (~3.5 m/s), right 1.8 m
+# (~4.5 m/s). They join on a shared landing pad. The run-up from the hole is about 5 m; from the hub, the
+# whole avenue.
+
+[[platform]]
+position = [-2.0, -0.8, -30.0]  # left: gap 1.0 m (landing starts at z = -29.0)
+size = [2.0, 0.3, 2.0]
+
+[[platform]]
+position = [0.0, -0.8, -30.2]   # middle: gap 1.4 m (from z = -29.4)
+size = [2.0, 0.3, 1.6]
+
+[[platform]]
+position = [2.0, -0.8, -30.4]   # right: gap 1.8 m (from z = -29.8)
+size = [2.0, 0.3, 1.2]
+
+[[platform]]
+position = [0.0, -0.8, -33.5]   # shared landing, z -31..-36
+size = [6.0, 0.3, 5.0]
+
+# ---- Staircase: two 0.3 m steps down, then a missing step (a 0.6 m drop), 3 m wide ------------------------
+
+[[platform]]
+position = [0.0, -1.1, -36.75]
+size = [3.0, 0.3, 1.5]
+
+[[platform]]
+position = [0.0, -1.4, -38.25]
+size = [3.0, 0.3, 1.5]
+
+# The missing step: from y = -1.4 straight down to -2.0, then a flat run-up, z -39..-46.
+[[platform]]
+position = [0.0, -2.0, -42.5]
+size = [3.0, 0.3, 7.0]
+
+# ---- The climb: 26 degrees (2.0 m over 4.1 m), the hard climb of the levels, to the goal ----------------
+
+[[ramp]]
+position = [0.0, -2.0, -46.0]
+width = 3.0
+length = 4.1
+rise = 2.0
+thickness = 0.3
+direction = "forward"
+
+[[platform]]
+position = [0.0, 0.0, -52.1]    # the goal pad's platform, z -50.1..-54.1
+size = [3.0, 0.3, 4.0]

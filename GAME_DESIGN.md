@@ -328,6 +328,8 @@ with wood texture applied.
 
 Every course and piece goes through the same loop:
 
+0. **Try the piece in the playground** (`taw --playground`, G-021): every piece has a station there, so
+   its feel and numbers are tuned in isolation before a course depends on them.
 1. **Build the section** in a level file, with comments stating the intended move and numbers.
 2. **Crawl test:** take it as slowly as possible. If it trivialises, redesign (§4).
 3. **First-try test:** a fresh run should fail in explainable places, not everywhere. Record where

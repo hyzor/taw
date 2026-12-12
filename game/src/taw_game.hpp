@@ -53,7 +53,8 @@ enum class Action {
 
 struct GameOptions {
     std::uint32_t marble_seed = 1;     // the marble's look (marble_look.hpp); N steps to the next seed
-    std::filesystem::path level_path;  // the level file to load; empty = level 1 from the levels directory
+    std::filesystem::path level_path;  // the level file to load; empty = `shipped_level` from the levels directory
+    std::string shipped_level = "level1.toml"; // a file in the levels directory (level_path empty)
     bool test_scene = false;           // the lighting test scene instead of a level (tests and debugging)
 };
 
