@@ -87,9 +87,10 @@ private:
     void respawn();
     // Copies the marble body's pose into its scene transform (after a step).
     void sync_marble();
-    // Moves every mover to where it is at the end of the coming tick (call before the physics step), and its entity.
+    // Moves every mover and spinner to where it is at the end of the coming tick (call before the physics step), and
+    // its entity.
     void move_movers(double dt);
-    // Puts every mover back at its run-time-0 position at rest (R restarts the run, and the movers with it).
+    // Puts every mover and spinner back at its run-time-0 pose at rest (R restarts the run, and them with it).
     void reset_movers();
     // Shows the run in the title bar if its text changed.
     void update_title();
@@ -122,7 +123,14 @@ private:
         kiln::physics::BodyId body;
     };
     std::vector<ActiveMover> movers_;
-    std::uint64_t mover_ticks_ = 0; // ticks of mover time: reset by R, not by a fall
+    // Spinners (Step 10.2c): the same, turning instead of travelling.
+    struct ActiveSpinner {
+        Spinner spinner;
+        kiln::Entity entity;
+        kiln::physics::BodyId body;
+    };
+    std::vector<ActiveSpinner> spinners_;
+    std::uint64_t mover_ticks_ = 0; // ticks of mover and spinner time: reset by R, not by a fall
     // Physics step time, logged every kStepReportTicks ticks.
     std::chrono::steady_clock::duration step_time_total_{};
     std::chrono::steady_clock::duration step_time_max_{};

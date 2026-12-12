@@ -1015,6 +1015,111 @@ void test_movers(Checker& c)
     c.check(contact && contact->moving, "the ground contact reports a moving surface");
 }
 
+// Spinners (Step 10.2c): parsing, the motion function, geometry, and a marble swept off its spot by one.
+void test_spinners(Checker& c)
+{
+    kiln::log::info("Taw self test: spinners");
+    // Two arms of 2 m at 60 degrees/s: a quarter turn in 1.5 s, a pass every 3 s.
+    constexpr std::string_view kSpinnerLevel = "[[platform]]\nposition = [0, 0, 0]\nsize = [8, 0.3, 8]\n"
+                                               "[[spinner]]\nposition = [0, 0, 0]\nlength = 2\nspeed = 60\narms = 2\n"
+                                               "[start]\nposition = [0, 0, 3]\n[goal]\nposition = [0, 0, 3]\n";
+    auto level = parse_level(kSpinnerLevel, "spinner.toml");
+    if (!c.expect(level, "a level with a spinner parses")) {
+        return;
+    }
+    c.check(level->spinners.size() == 1 && level->spinners.front().arms == 2, "it has one two-armed spinner");
+    if (level->spinners.size() != 1) {
+        return;
+    }
+    const Spinner& s = level->spinners.front();
+    const auto near = [](const glm::vec3& a, const glm::vec3& b) { return glm::length(a - b) < 1e-4f; };
+    const glm::vec3 arm{1.0f, 0.0f, 0.0f};
+    c.check(near(spinner_rotation(s, 0.0) * arm, arm) && near(spinner_rotation(s, 1.5) * arm, {0.0f, 0.0f, -1.0f}),
+            "a spinner starts along +X and turns counterclockwise seen from above (+X towards -Z)");
+    auto clockwise = parse_level(std::string{kSpinnerLevel}.replace(kSpinnerLevel.find("arms = 2"), 8,
+                                                                    "arms = 2\ndirection = \"clockwise\"\nangle = 90"),
+                                 "clockwise.toml");
+    c.check(clockwise && clockwise->spinners.size() == 1 && clockwise->spinners.front().clockwise &&
+                near(spinner_rotation(clockwise->spinners.front(), 0.0) * arm, {0.0f, 0.0f, -1.0f}) &&
+                near(spinner_rotation(clockwise->spinners.front(), 1.5) * arm, arm),
+            "angle sets where it starts, direction = \"clockwise\" turns it the other way");
+    // Across the 720 degree wrap (12 s at 60 degrees/s) and after a long run, consecutive ticks stay close as
+    // quaternions, not just as rotations: no sign flip that the physics would read as a whole extra turn.
+    constexpr double kDt = 1.0 / 240.0;
+    bool continuous = true;
+    for (const double t : {12.0, 24.0, 3600.0 * 12.0}) {
+        continuous = continuous && glm::dot(spinner_rotation(s, t - kDt), spinner_rotation(s, t)) > 0.99f;
+    }
+    c.check(continuous, "its rotation is continuous over the wrap, also after hours");
+    const SpinnerPeaks peaks = spinner_peaks(s);
+    c.check(std::abs(peaks.tip_speed - (glm::radians(60.0f) * 2.0f)) < 1e-4f &&
+                std::abs(peaks.pass_interval - 3.0f) < 1e-4f,
+            std::format("tip speed {:.2f} m/s, a pass every {:.1f} s", peaks.tip_speed, peaks.pass_interval));
+    const auto rejected = [](std::string_view spinner) {
+        const std::string text = std::format("[[platform]]\nposition = [0, 0, 0]\nsize = [8, 0.3, 8]\n[[spinner]]\n{}"
+                                             "[start]\nposition = [0, 0, 3]\n[goal]\nposition = [0, 0, 3]\n",
+                                             spinner);
+        return !parse_level(text, "bad.toml").has_value();
+    };
+    c.check(rejected("position = [0, 0, 0]\nlength = 2\nspeed = 1\n") &&
+                rejected("position = [0, 0, 0]\nlength = 2\nspeed = 60\narms = 3\n") &&
+                rejected("position = [0, 0, 0]\nlength = 2\nspeed = 60\narms = 1.5\n") &&
+                rejected("position = [0, 0, 0]\nlength = 0.5\nwidth = 1\nspeed = 60\n") &&
+                rejected("position = [0, 0, 0]\nlength = 2\nspeed = -60\n") &&
+                rejected("position = [0, 0, 0]\nlength = 2\nspeed = 60\ndirection = \"left\"\n") &&
+                rejected("position = [0, 0, 0]\nspeed = 60\n"),
+            "a spinner too slow to read, with a negative speed or an unknown direction, with 3 or 1.5 arms, wider "
+            "than long, or without a length is rejected");
+
+    const LevelGeometry geometry = build_level(*level);
+    c.check(geometry.spinners.size() == 1 && geometry.spinners.front().shapes.size() == 2 &&
+                geometry.shapes.size() == 1,
+            "a spinner is its own geometry (arm and hub), not part of the static body");
+    if (geometry.spinners.size() != 1 || geometry.spinners.front().shapes.size() != 2) {
+        return;
+    }
+    const CollisionShape& arm_shape = geometry.spinners.front().shapes.front();
+    c.check(near(arm_shape.half_extents, {2.0f, s.height * 0.5f, s.width * 0.5f}) &&
+                std::abs((arm_shape.centre.y - arm_shape.half_extents.y) - kSpinnerClearance) < 1e-5f &&
+                arm_shape.centre.y + arm_shape.half_extents.y > kMarbleRadius,
+            "two arms make one bar through the axis, clear of the surface and above the marble's centre");
+
+    // A marble resting in the arm's path, ticked like the game (rolling resistance and brake, move, step), is swept
+    // along: it ends up moving away, and never ends up inside or on top of the arm.
+    auto world = kiln::physics::World::create();
+    if (!c.expect(world, "physics world created")) {
+        return;
+    }
+    const glm::vec3 rest{1.5f * std::numbers::sqrt2_v<float> / 2.0f, kMarbleRadius,
+                         -1.5f * std::numbers::sqrt2_v<float> / 2.0f}; // 45 degrees round, 1.5 m out
+    auto floor = add_level_body(*world, geometry);
+    auto spinner = floor ? add_spinner_body(*world, s, geometry.spinners.front())
+                         : std::expected<kiln::physics::BodyId, std::string>{std::unexpected("no floor")};
+    auto marble = spinner ? add_marble(*world, rest)
+                          : std::expected<kiln::physics::BodyId, std::string>{std::unexpected("no spinner")};
+    if (!c.expect(floor, "floor added") || !c.expect(spinner, "spinner body added") ||
+        !c.expect(marble, "marble added in its path")) {
+        return;
+    }
+    const float mass = world->mass(*marble);
+    float fastest = 0.0f;
+    float highest = 0.0f;
+    for (int i = 0; i < 2 * 240; ++i) {
+        apply_rolling_resistance(*world, *marble, mass, static_cast<float>(kDt), true);
+        world->move_kinematic(*spinner, s.position, spinner_rotation(s, static_cast<double>(i + 1) * kDt),
+                              static_cast<float>(kDt));
+        world->step(static_cast<float>(kDt));
+        fastest = std::max(fastest, glm::length(world->linear_velocity(*marble)));
+        highest = std::max(highest, world->position(*marble).y);
+    }
+    const glm::vec3 end = world->position(*marble);
+    c.check(fastest > 1.0f && glm::length(end - rest) > 0.5f,
+            std::format("the arm sweeps a resting marble along (up to {:.2f} m/s, {:.2f} m from its spot)", fastest,
+                        glm::length(end - rest)));
+    c.check(highest < kMarbleRadius + 0.1f,
+            std::format("it is pushed, not lifted onto the arm (centre at most {:.3f} m up)", highest));
+}
+
 // The run: the clock starts on the first push and stops at the goal, falls count until then, R restarts; the goal
 // check; the title bar text.
 void test_run(Checker& c)
@@ -1089,6 +1194,7 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
     test_level_building(checker);
     test_level_physics(checker);
     test_movers(checker);
+    test_spinners(checker);
     test_marble_looks(checker);
     test_glass(gpu, checker);
     if (checker.failures() == 0) {

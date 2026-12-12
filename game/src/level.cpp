@@ -322,6 +322,73 @@ std::expected<Mover, std::string> parse_mover(const Parser& p, const toml::table
     return mover;
 }
 
+// Fastest a spinner may turn: quicker reads as random, not timing (GAME_DESIGN §4); slower is a static bar.
+constexpr double kMaxSpinnerSpeed = 360.0; // degrees per second
+constexpr double kMinSpinnerSpeed = 5.0;
+
+std::expected<Spinner, std::string> parse_spinner(const Parser& p, const toml::table& t)
+{
+    constexpr std::string_view kWhat = "a [[spinner]]";
+    if (auto ok = p.check_keys(t, {"position", "length", "width", "height", "speed", "direction", "angle", "arms"},
+                               kWhat);
+        !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
+    if (!position) {
+        return std::unexpected(std::move(position.error()));
+    }
+    auto length = p.number(t, "length", kWhat, 0.5, 20.0);
+    if (!length) {
+        return std::unexpected(std::move(length.error()));
+    }
+    auto speed = p.number(t, "speed", kWhat, kMinSpinnerSpeed, kMaxSpinnerSpeed);
+    if (!speed) {
+        return std::unexpected(std::move(speed.error()));
+    }
+    Spinner spinner{.position = *position, .length = *length, .speed = *speed};
+    if (const toml::node* direction = t.get("direction"); direction != nullptr) {
+        const std::optional<std::string_view> text = direction->value<std::string_view>();
+        if (text == "clockwise") {
+            spinner.clockwise = true;
+        } else if (text != "counterclockwise") {
+            return std::unexpected(
+                p.error_at(direction->source(), R"('direction' must be "clockwise" or "counterclockwise")"));
+        }
+    }
+    // The optional numbers: key, range, destination.
+    struct Optional {
+        std::string_view key;
+        double min;
+        double max;
+        float* value;
+    };
+    const std::array<Optional, 3> optionals{
+        {{.key = "width", .min = 0.1, .max = 2.0, .value = &spinner.width},
+         {.key = "height", .min = 0.2, .max = 3.0, .value = &spinner.height},
+         {.key = "angle", .min = -360.0, .max = 360.0, .value = &spinner.angle}}};
+    for (const Optional& o : optionals) {
+        if (const toml::node* node = t.get(o.key); node != nullptr) {
+            auto value = p.number(*node, o.key, o.min, o.max);
+            if (!value) {
+                return std::unexpected(std::move(value.error()));
+            }
+            *o.value = *value;
+        }
+    }
+    if (const toml::node* arms = t.get("arms"); arms != nullptr) {
+        const std::optional<std::int64_t> count = arms->is_integer() ? arms->value<std::int64_t>() : std::nullopt;
+        if (count != 1 && count != 2) {
+            return std::unexpected(p.error_at(arms->source(), "'arms' must be 1 or 2"));
+        }
+        spinner.arms = static_cast<int>(*count);
+    }
+    if (spinner.length < spinner.width) {
+        return std::unexpected(p.error_at(t.source(), "a spinner's arm must be longer than it is wide"));
+    }
+    return spinner;
+}
+
 // [start] / [goal]: a table with only a position.
 std::expected<glm::vec3, std::string> parse_point(const Parser& p, const toml::table& root, std::string_view key)
 {
@@ -380,8 +447,9 @@ public:
 
     void end_shape() { close_shape(); }
 
-    // `movers` extends the bounds (and so the default kill height) by where the movers go.
-    [[nodiscard]] LevelGeometry finish(const Level& level, std::vector<MoverGeometry> movers)
+    // `movers` and `spinners` extend the bounds (and so the default kill height) by where they go.
+    [[nodiscard]] LevelGeometry finish(const Level& level, std::vector<MoverGeometry> movers,
+                                       std::vector<SpinnerGeometry> spinners)
     {
         close_shape();
         geometry_.bounds = vertex_bounds(geometry_.mesh.vertices);
@@ -392,7 +460,20 @@ public:
                 geometry_.bounds.max = glm::max(geometry_.bounds.max, local.max + end);
             }
         }
+        for (std::size_t i = 0; i < spinners.size(); ++i) {
+            // Whatever the rotation, the spinner stays within the circle of its farthest vertex from the axis.
+            const Spinner& spinner = level.spinners[i];
+            float reach = 0.0f;
+            float top = 0.0f;
+            for (const kiln::Vertex& v : spinners[i].mesh.vertices) {
+                reach = std::max(reach, glm::length(glm::vec2{v.position.x, v.position.z}));
+                top = std::max(top, v.position.y);
+            }
+            geometry_.bounds.min = glm::min(geometry_.bounds.min, spinner.position - glm::vec3{reach, 0.0f, reach});
+            geometry_.bounds.max = glm::max(geometry_.bounds.max, spinner.position + glm::vec3{reach, top, reach});
+        }
         geometry_.movers = std::move(movers);
+        geometry_.spinners = std::move(spinners);
         geometry_.kill_height = level.kill_height.value_or(geometry_.bounds.min.y - kKillDepth);
         return std::move(geometry_);
     }
@@ -530,6 +611,43 @@ void build_block(Builder& b, const Block& block)
           glm::translate(glm::mat4{1.0f}, centre));
 }
 
+// A spinner at the origin: a cherry arm along +X (both ways with two arms) on a taller walnut hub, both clearing the
+// surface by kSpinnerClearance.
+void build_spinner(Builder& b, const Spinner& spinner)
+{
+    const float arm_length = spinner.arms == 2 ? 2.0f * spinner.length : spinner.length;
+    const glm::vec3 arm_half{arm_length * 0.5f, spinner.height * 0.5f, spinner.width * 0.5f};
+    const glm::vec3 arm_centre{spinner.arms == 2 ? 0.0f : spinner.length * 0.5f, kSpinnerClearance + arm_half.y, 0.0f};
+    b.begin_shape({.kind = CollisionShape::Kind::Box, .centre = arm_centre, .half_extents = arm_half,
+                   .convex_radius = kBlockBevel});
+    b.add(kiln::procgen::bevelled_box(arm_half, kBlockBevel), WoodSpecies::Cherry, GrainAxis::X,
+          glm::translate(glm::mat4{1.0f}, arm_centre));
+    // The hub stands a little wider and taller than the arm, so the axis reads.
+    constexpr float kHubRise = 0.1f;
+    const float hub_half_width = std::max(spinner.width * 0.8f, 0.15f);
+    const glm::vec3 hub_half{hub_half_width, (spinner.height + kHubRise) * 0.5f, hub_half_width};
+    const glm::vec3 hub_centre{0.0f, kSpinnerClearance + hub_half.y, 0.0f};
+    b.begin_shape({.kind = CollisionShape::Kind::Box, .centre = hub_centre, .half_extents = hub_half,
+                   .convex_radius = kBlockBevel});
+    b.add(kiln::procgen::bevelled_box(hub_half, kBlockBevel), WoodSpecies::Walnut, GrainAxis::Y,
+          glm::translate(glm::mat4{1.0f}, hub_centre));
+}
+
+// A kinematic body's box shapes, as the physics world takes them.
+std::vector<kiln::physics::StaticShape> box_shapes(std::span<const CollisionShape> shapes)
+{
+    std::vector<kiln::physics::StaticShape> out;
+    out.reserve(shapes.size());
+    for (const CollisionShape& shape : shapes) {
+        out.push_back({.kind = kiln::physics::StaticShape::Kind::Box,
+                       .position = shape.centre,
+                       .rotation = shape.rotation,
+                       .half_extents = shape.half_extents,
+                       .convex_radius = shape.convex_radius});
+    }
+    return out;
+}
+
 } // namespace
 
 std::expected<Level, std::string> parse_level(std::string_view text, std::string_view source)
@@ -540,9 +658,10 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
         return std::unexpected(p.error_at(parsed.error().source(), parsed.error().description()));
     }
     const toml::table& root = parsed.table();
-    if (auto ok = p.check_keys(
-            root, {"name", "kill_height", "camera_yaw", "start", "goal", "platform", "ramp", "block", "mover"},
-            "the level");
+    if (auto ok = p.check_keys(root,
+                               {"name", "kill_height", "camera_yaw", "start", "goal", "platform", "ramp", "block",
+                                "mover", "spinner"},
+                               "the level");
         !ok) {
         return std::unexpected(std::move(ok.error()));
     }
@@ -625,12 +744,23 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     if (!movers) {
         return std::unexpected(std::move(movers.error()));
     }
+    auto spinners = p.each(root, "spinner", [&](const toml::table& t) -> std::expected<void, std::string> {
+        auto spinner = parse_spinner(p, t);
+        if (!spinner) {
+            return std::unexpected(std::move(spinner.error()));
+        }
+        level.spinners.push_back(*spinner);
+        return {};
+    });
+    if (!spinners) {
+        return std::unexpected(std::move(spinners.error()));
+    }
     if (level.platforms.empty()) {
         return std::unexpected(p.error_at(root.source(), "the level needs at least one [[platform]]"));
     }
     // Bound the generated geometry before building it: a few huge platforms would otherwise generate millions of
     // planks before the mesh pool could reject them.
-    auto pieces = static_cast<std::int64_t>(level.blocks.size());
+    auto pieces = static_cast<std::int64_t>(level.blocks.size() + (2 * level.spinners.size())); // arm and hub
     for (const Platform& platform : level.platforms) {
         pieces += platform_plank_count(platform.size);
     }
@@ -690,10 +820,18 @@ LevelGeometry build_level(const Level& level)
     for (const Mover& mover : level.movers) {
         Builder mb;
         build_platform(mb, Platform{.position = glm::vec3{0.0f}, .size = mover.size}, WoodSpecies::Cherry);
-        LevelGeometry built = mb.finish(Level{}, {});
+        LevelGeometry built = mb.finish(Level{}, {}, {});
         movers.push_back({.mesh = std::move(built.mesh), .shape = built.shapes.front()});
     }
-    return b.finish(level, std::move(movers));
+    std::vector<SpinnerGeometry> spinners;
+    spinners.reserve(level.spinners.size());
+    for (const Spinner& spinner : level.spinners) {
+        Builder sb;
+        build_spinner(sb, spinner);
+        LevelGeometry built = sb.finish(Level{}, {}, {});
+        spinners.push_back({.mesh = std::move(built.mesh), .shapes = std::move(built.shapes)});
+    }
+    return b.finish(level, std::move(movers), std::move(spinners));
 }
 
 std::expected<kiln::physics::BodyId, std::string> add_level_body(kiln::physics::World& world,
@@ -754,13 +892,32 @@ MoverPeaks mover_peaks(const Mover& mover) noexcept
 std::expected<kiln::physics::BodyId, std::string> add_mover_body(kiln::physics::World& world, const Mover& mover,
                                                                 const MoverGeometry& geometry)
 {
-    const kiln::physics::StaticShape shape{.kind = kiln::physics::StaticShape::Kind::Box,
-                                           .position = geometry.shape.centre,
-                                           .rotation = geometry.shape.rotation,
-                                           .half_extents = geometry.shape.half_extents,
-                                           .convex_radius = geometry.shape.convex_radius};
-    return world.add_kinematic_body(std::span{&shape, 1}, kWoodMaterial, mover.position + mover_offset(mover, 0.0),
-                                    glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+    return world.add_kinematic_body(box_shapes(std::span{&geometry.shape, 1}), kWoodMaterial,
+                                    mover.position + mover_offset(mover, 0.0), glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+}
+
+glm::quat spinner_rotation(const Spinner& spinner, double seconds) noexcept
+{
+    // The angle wrapped in double precision first, so a long run doesn't lose float precision. Wrapped at 720°, not
+    // 360°: a quaternion's sign flips over one turn, and a jump from -q to q between ticks would read as a whole turn.
+    const double speed = spinner.clockwise ? -static_cast<double>(spinner.speed) : static_cast<double>(spinner.speed);
+    const double turned = static_cast<double>(spinner.angle) + (speed * seconds);
+    const double degrees = std::fmod(turned, 720.0);
+    return glm::angleAxis(glm::radians(static_cast<float>(degrees)), glm::vec3{0.0f, 1.0f, 0.0f});
+}
+
+SpinnerPeaks spinner_peaks(const Spinner& spinner) noexcept
+{
+    const float speed = spinner.speed;
+    return {.tip_speed = glm::radians(speed) * spinner.length,
+            .pass_interval = 360.0f / (speed * static_cast<float>(spinner.arms))};
+}
+
+std::expected<kiln::physics::BodyId, std::string> add_spinner_body(kiln::physics::World& world, const Spinner& spinner,
+                                                                  const SpinnerGeometry& geometry)
+{
+    return world.add_kinematic_body(box_shapes(geometry.shapes), kWoodMaterial, spinner.position,
+                                    spinner_rotation(spinner, 0.0));
 }
 
 bool reached_goal(const glm::vec3& goal, const glm::vec3& centre, float radius) noexcept

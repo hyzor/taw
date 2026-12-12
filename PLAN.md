@@ -919,7 +919,7 @@ The rendering test scene (`--test-scene`) stays separate and grows with new mate
 - **Files:** `kiln/include/kiln/physics/physics.hpp`, `kiln/src/physics/physics.cpp`,
   `kiln/src/physics/self_test.cpp`, HANDBOOK (A- entry).
 
-**10.2b Movers in levels: shuttle and lift** · 🚧 in progress
+**10.2b Movers in levels: shuttle and lift** · ✅ done (2026-12-12, PR #51)
 - `[[mover]]` in TOML: a maple platform (`position`, `size`) that travels from `position` to
   `position + travel` (a vec3, so one piece covers shuttles, lifts and diagonal movers) with `period`,
   `phase` and `dwell` (seconds paused at each end; motion between is smoothstep-eased so boarding and
@@ -944,13 +944,18 @@ The rendering test scene (`--test-scene`) stays separate and grows with new mate
   velocity), `game/src/wood.hpp` (mover tint), `game/src/self_test.cpp`, `game/levels/playground.toml` (new
   stations: shuttle over a short drop, then a long one, a lift up to a ledge), README, GAME_DESIGN, HANDBOOK.
 
-**10.2c Spinner**
+**10.2c Spinner** · 🚧 in progress (playtest pending; G-027)
 - `[[spinner]]` in TOML: an arm (`position` = pivot on the surface, `length`, `width`, `height`) in the
-  movers' tint, not walnut, which reads as a static block (GAME_DESIGN §6, §8), rotating about Y at `speed` (degrees/s, sign = direction) with `phase`, optionally with two arms
-  (`arms = 1 | 2`). Same kinematic machinery, rotation instead of translation; a sweep at constant angular
-  speed (no dwell: the gap between passes is the timing window).
-- A pivot hub (short walnut cylinder, from 10.2d's mesh, or a block until then) so the axis is readable.
-- Playground station: a spinner sweeping a 3 m pad that the marble must cross between passes.
+  movers' cherry, not walnut, which reads as a static block (GAME_DESIGN §6, §8), rotating about Y at `speed`
+  (degrees/s) in a `direction` (`"clockwise"` or `"counterclockwise"` seen from above; user request) from a start `angle` (degrees; instead of the planned `phase` in seconds,
+  which is harder to picture for a rotation), with one or two arms (`arms = 1 | 2`). Same kinematic machinery,
+  rotation instead of translation; a sweep at constant angular speed (no dwell: the gap between passes is the
+  timing window).
+- A pivot hub (a walnut block until 10.2d's cylinder mesh) so the axis is readable.
+- Playground station: two arms sweeping a 6 × 6 m pad behind the hub, between an approach and a far pad.
+- **Done when:** self tests cover parsing and rejection, the rotation (direction, start angle, reverse, long
+  runs), the direction, geometry, and an arm sweeping a resting marble without lifting it; the playground runs it with no
+  validation errors and no steady-state allocations; the user has playtested it.
 
 **10.2d Static pieces and metal: steel peg, rail, banked platform**
 - **Peg** `[[peg]]` (`position`, `radius`, `height`): a round **steel** post for slaloms and deflection,
