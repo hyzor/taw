@@ -1826,9 +1826,19 @@ glm::vec3 glass_sphere_reference(const FrameData& frame, glm::vec3 centre, glm::
     const float fresnel = fresnel_dielectric_reference(cos_i, ior);
     const glm::vec3 reflected = glm::reflect(r, ns);
     const glm::vec3 l{frame.sun_direction};
-    const glm::vec3 glint =
-        brdf_reference(MaterialParams{.albedo = glm::vec3{0.0f}, .roughness = kMinRoughness}, ns, -r, l, kSunSinRadius) *
-        glm::vec3{frame.sun_color};
+    glm::vec3 glint{0.0f};
+    const float n_dot_l = glm::dot(ns, l);
+    if (n_dot_l > 0.0f) {
+        const glm::vec3 h = glm::normalize(l - r);
+        const float alpha = std::max(kMinRoughness * kMinRoughness, kSunSinRadius);
+        const float a2 = alpha * alpha;
+        const float n_dot_h = std::max(glm::dot(ns, h), 0.0f);
+        const float denominator = (n_dot_h * n_dot_h * (a2 - 1.0f)) + 1.0f;
+        const float d = a2 / (std::numbers::pi_v<float> * denominator * denominator);
+        glint = d * v_smith_reference(std::max(cos_i, 1e-4f), n_dot_l, alpha) *
+                fresnel_dielectric_reference(std::max(glm::dot(-r, h), 0.0f), ior) * n_dot_l *
+                glm::vec3{frame.sun_color};
+    }
     const glm::vec3 mirrored = fresnel * ground_or_environment_reference(frame, g, p, reflected, travelled);
     const float sin_t = std::sqrt(1.0f - (cos_i * cos_i)) / ior;
     const float cos_t = std::sqrt(std::max(1.0f - (sin_t * sin_t), 0.0f));
@@ -1838,7 +1848,7 @@ glm::vec3 glass_sphere_reference(const FrameData& frame, glm::vec3 centre, glm::
 }
 
 glm::vec3 local_reflection_reference(const FrameData& frame, glm::vec3 origin, glm::vec3 r, float roughness,
-                                     const GroundParams& g)
+                                     const GroundParams& g, bool trace_spheres)
 {
     float nearest = 1e30f;
     int hit = -1;
@@ -1862,7 +1872,7 @@ glm::vec3 local_reflection_reference(const FrameData& frame, glm::vec3 origin, g
     const glm::vec3 past_spheres = ground_or_environment_reference(frame, g, origin, r, 0.0f);
     const float x = std::clamp((roughness - 0.25f) / 0.35f, 0.0f, 1.0f);
     const float sharpness = 1.0f - (x * x * (3.0f - (2.0f * x)));
-    if (hit >= 0 && (ground < 0.0f || nearest < ground) && sharpness > 0.0f) {
+    if (trace_spheres && hit >= 0 && (ground < 0.0f || nearest < ground) && sharpness > 0.0f) {
         const auto i = static_cast<std::size_t>(hit);
         const glm::vec4 sphere = frame.occluder_spheres[i];
         const glm::vec4 glass = frame.occluder_glass[i];
@@ -1874,9 +1884,9 @@ glm::vec3 local_reflection_reference(const FrameData& frame, glm::vec3 origin, g
 }
 
 // CPU copy of shade_conductor() in the lit tests' setup (no shadow map, uniform environment), with the bent
-// reflection vector and the local reflection proxies (the frame's spheres, `ground`).
+// reflection vector and the local reflection proxies (the frame's spheres unless `trace_spheres` is false, `ground`).
 glm::vec3 conductor_lit_reference(const FrameData& frame, const ConductorParams& m, glm::vec3 position, glm::vec3 n,
-                                  glm::vec3 t, const GroundParams& ground = {})
+                                  glm::vec3 t, const GroundParams& ground = {}, bool trace_spheres = true)
 {
     constexpr float kMinRoughness = 0.045f;
     const glm::vec3 v = glm::normalize(glm::vec3{frame.camera_position} - position);
@@ -1890,7 +1900,7 @@ glm::vec3 conductor_lit_reference(const FrameData& frame, const ConductorParams&
                                ? glm::normalize(glm::mix(n, glm::normalize(anisotropic_normal), bend))
                                : n;
     const glm::vec3 r = glm::reflect(-v, bent);
-    const glm::vec3 radiance = local_reflection_reference(frame, position, r, roughness, ground);
+    const glm::vec3 radiance = local_reflection_reference(frame, position, r, roughness, ground, trace_spheres);
     return (conductor_brdf_reference(m, n, t, v, l, kSunSinRadius) * glm::vec3{frame.sun_color} *
             sun_occlusion_reference(frame, position, l)) +
            conductor_ibl_reference(m, n, v, kLitAmbient, radiance, kLitLutSize);
@@ -2637,16 +2647,21 @@ void test_conductor(const GpuContext& gpu, Checker& c)
             const glm::vec3 actual = (*pixels)[0];
             const glm::vec3 expected =
                 conductor_lit_reference(data, steel_like, tilted_position, tilted_normal, {1.0f, 0.0f, 0.0f}, ground);
-            const glm::vec3 sky_only = conductor_lit_reference(data, steel_like, tilted_position, tilted_normal, {1.0f, 0.0f, 0.0f});
+            // The proxy under test removed, the rest unchanged: no ground in the ground case, no sphere reflection (still
+            // shading the sun) in the ball case.
+            const glm::vec3 baseline =
+                with_ball ? conductor_lit_reference(data, steel_like, tilted_position, tilted_normal, {1.0f, 0.0f, 0.0f},
+                                                    ground, false)
+                          : conductor_lit_reference(data, steel_like, tilted_position, tilted_normal, {1.0f, 0.0f, 0.0f});
             const std::string_view name = with_ball ? "reflecting a glass ball" : "reflecting the ground";
             log::info("         {:24}: centre ({:.4f}, {:.4f}, {:.4f}), reference ({:.4f}, {:.4f}, {:.4f}), "
-                      "environment only ({:.4f}, {:.4f}, {:.4f})",
-                      name, actual.r, actual.g, actual.b, expected.r, expected.g, expected.b, sky_only.r, sky_only.g,
-                      sky_only.b);
+                      "without it ({:.4f}, {:.4f}, {:.4f})",
+                      name, actual.r, actual.g, actual.b, expected.r, expected.g, expected.b, baseline.r, baseline.g,
+                      baseline.b);
             const glm::vec3 error = glm::abs(actual - expected) / glm::max(expected, glm::vec3{0.05f});
             c.check(glm::all(glm::lessThan(error, glm::vec3{1e-3f})),
                     std::format("conductor matches the CPU reference ({})", name));
-            c.check(glm::length(expected - sky_only) > 0.05f * glm::length(sky_only),
+            c.check(glm::length(expected - baseline) > 0.05f * glm::length(baseline),
                     std::format("the local proxy changes the reflection ({})", name));
         }
     }

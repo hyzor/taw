@@ -1165,6 +1165,7 @@ void test_pegs(Checker& c)
         }
         const glm::vec3 half{g.shape.radius, g.shape.half_height, g.shape.radius};
         agree = agree && g.shape.kind == CollisionShape::Kind::Cylinder && std::abs(g.shape.radius - peg.radius) < 1e-6f &&
+                std::abs(g.shape.convex_radius - kPegRimRadius) < 1e-6f &&
                 std::abs((2.0f * g.shape.half_height) - peg.height) < 1e-6f &&
                 glm::all(glm::lessThan(glm::abs(rendered.min - (g.shape.centre - half)), glm::vec3{1e-4f})) &&
                 glm::all(glm::lessThan(glm::abs(rendered.max - (g.shape.centre + half)), glm::vec3{1e-4f})) &&

@@ -330,9 +330,17 @@ vec3 glass_sphere_radiance(vec3 centre, float radius, vec3 tint, float ior, vec3
     const float fresnel = fresnel_dielectric(cos_i, ior);
     const vec3 reflected = reflect(r, ns);
     const vec3 l = pc.frame.sun_direction.xyz;
-    // Smooth glass: the sun's glint through the specular BRDF (dielectric, no diffuse), the environment mirrored.
-    const vec3 glint = brdf_directional(Material(vec3(0.0), kMinRoughness, 0.0), ns, -r, l, kSunSinRadius) *
-                       pc.frame.sun_color.rgb * sun_visibility(p, ns, l);
+    // Smooth glass: the sun's glint (GGX at the minimum roughness, widened to the sun's disk, with the sphere's own
+    // exact Fresnel, so a clear ior-1 sphere stays invisible), the environment mirrored.
+    vec3 glint = vec3(0.0);
+    const float n_dot_l = dot(ns, l);
+    if (n_dot_l > 0.0) {
+        const vec3 h = normalize(l - r);
+        const float alpha = max(kMinRoughness * kMinRoughness, kSunSinRadius);
+        glint = d_ggx(max(dot(ns, h), 0.0), alpha) * v_smith_ggx_correlated(max(cos_i, 1e-4), n_dot_l, alpha) *
+                fresnel_dielectric(max(dot(-r, h), 0.0), ior) * n_dot_l * pc.frame.sun_color.rgb *
+                sun_visibility(p, ns, l);
+    }
     const vec3 mirrored =
         fresnel * ground_or_environment(g, p, reflected, travelled, textureLod(specular_cube, reflected, 0.0).rgb);
     // Through the ball: two surfaces, the tint over the refracted chord (2 R cos θt; tint is per diameter), and what
