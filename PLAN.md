@@ -883,30 +883,90 @@ is tuned by playtest before new code depends on it.
   difficulty from commitment and speed (gaps, holes, downhill gates, small pads), not just narrower bridges.
   If they are still too easy, the answer is 10.2's moving pieces, not narrower static geometry.
 
-#### 10.2 Moving platforms and obstacles · ⏳ planned
-Static geometry alone is not interesting difficulty (G-017): the marble can crawl it. This step adds timing.
-- **Kinematic bodies in Kiln physics:** `add_kinematic_body(shapes, material)` and
-  `move_kinematic(body, position, rotation, dt)` in `kiln::physics::World`, using Jolt's
-  `EMotionType::Kinematic` on the moving layer and `BodyInterface::MoveKinematic`, so the body's velocity is
-  real and friction carries a marble standing on it. Self tests: a kinematic platform carries a resting
-  sphere sideways and lifts it, at 240 Hz, with no steady-state allocations.
-- **Movers in levels:** a `[[mover]]` piece in TOML — a platform (position, size) that travels along one
-  axis (`axis`, `amplitude`, `period`, `phase`), e.g. a lateral shuttle over a drop, a lift, a bridge that
-  only lines up periodically. Movers are not part of the merged static mesh or the static body: each is its
-  own scene entity and kinematic body, updated in `tick()` before the physics step from a deterministic
-  function of tick time (so a run is reproducible), interpolated for rendering like the marble.
-- **Spinner / gate:** a rotating walnut arm over a platform (a mover with angular motion), sweeping the
-  marble off if it mistimes the crossing. Same kinematic machinery, rotation instead of translation.
-- **Peg:** a round walnut dowel (`[[peg]]`) for slalom and bumpers, so deflection is round instead of a
-  block's corner. Needs a cylinder mesh in `kiln/procgen/` and a collision shape for it: Jolt's cylinder in
-  the physics wrapper, or a convex-hull prism if that keeps the wrapper smaller. Record the choice in HANDBOOK.
-- **Rail:** a low walnut lip along a platform edge (`[[rail]]`), the channel edge of a wooden track.
-  Reuses the bevelled-box mesh and box collision; a slow marble is caught, a fast one can still hop it.
-- Split into PRs as needed (kinematic physics first, then movers in levels, then spinner/peg/rail), each
-  building, running and showing a result.
-- **Done when:** a test course with a shuttle, a lift and a spinner is playable, a marble rides a mover
-  without slipping off or jittering, mover motion is deterministic across tick rates, and `tools/verify.sh`
-  passes.
+#### 10.2 Moving platforms and obstacles · ⏳ planned (plan refined 2026-12-12, awaiting review)
+Static geometry alone is not interesting difficulty (G-017): the marble can crawl it. This step adds timing
+pieces (GAME_DESIGN.md §6) and the cheap static pieces that make a wooden track read as one. Four PRs, each
+building, running and showing a result:
+
+**10.2a Kinematic bodies in Kiln physics** (engine only)
+- `kiln::physics::World`: `add_kinematic_body(shapes, material, position, rotation)` (same `StaticShape` list
+  as static bodies, in body-local space, on the moving layer with Jolt's `EMotionType::Kinematic`),
+  `move_kinematic(body, position, rotation, dt)` (Jolt `BodyInterface::MoveKinematic`, so the body gets a real
+  velocity for the step and friction carries what rests on it), and `point_velocity(body, point)` (Jolt's
+  `GetPointVelocity`), which the marble needs to brake relative to a moving surface.
+- Self tests: a kinematic slab carries a resting sphere sideways without it slipping off, lifts it up and
+  lowers it without it bouncing, a rotating slab spins a sphere off its edge, and stepping with kinematic
+  bodies makes no steady-state heap allocations.
+- **Files:** `kiln/include/kiln/physics/physics.hpp`, `kiln/src/physics/physics.cpp`,
+  `kiln/src/physics/self_test.cpp`, HANDBOOK (A- entry).
+
+**10.2b Movers in levels: shuttle and lift**
+- `[[mover]]` in TOML: a maple platform (`position`, `size`) that travels from `position` to
+  `position + travel` (a vec3, so one piece covers shuttles, lifts and diagonal movers) with `period`,
+  `phase` and `dwell` (seconds paused at each end; motion between is smoothstep-eased so boarding and
+  arrival are gentle). Position is a pure function of tick time (`run` time, reset on restart), so runs are
+  reproducible and independent of frame rate.
+- Each mover is its own scene entity (own mesh, interpolated like the marble) and kinematic body, moved in
+  `tick()` before `physics().step()`. Not merged into the static mesh or body.
+- Marble on a moving surface: `ground_normal()` also returns the touched body; rolling resistance, the release
+  brake, the reverse brake and the push's top speed use the marble's velocity **relative to the surface
+  point under it** (`point_velocity`). Without this, standing still on a shuttle fights friction and the
+  marble slides off (GAME_DESIGN §6 mover rules: carried by friction, not glued; leaving keeps the velocity).
+- Look: movers must not be mistaken for static track (GAME_DESIGN §8). First pass: a distinct wood tint
+  (cherry/darker maple via vertex colour); a brass edge strip once the metal material exists (10.2d); refined in Step 11.
+- `R` resets mover time with the run, so a restart sees the same phases; a fall does not (the clock keeps
+  running, and phases are tuned so a respawn doesn't soft-lock the rhythm, GAME_DESIGN §6).
+- Self tests: mover position at known tick times (ends, dwell, mid-travel), a level with a mover loads and
+  builds, a marble resting on a shuttle stays on it for a full period, and leaves with its velocity.
+- **Files:** `game/src/level.{hpp,cpp}` (parse, build mesh/shape per mover, motion function),
+  `game/src/taw_game.{hpp,cpp}` (entities, bodies, tick update), `game/src/marble.{hpp,cpp}` (relative
+  velocity), `game/src/wood.hpp` (mover tint), `game/src/self_test.cpp`, `game/levels/movers.toml` (a test
+  course: shuttle over a short drop, then a long one, a lift up to a ledge), README, GAME_DESIGN, HANDBOOK.
+
+**10.2c Spinner**
+- `[[spinner]]` in TOML: a walnut arm (`position` = pivot on the surface, `length`, `width`, `height`)
+  rotating about Y at `speed` (degrees/s, sign = direction) with `phase`, optionally with two arms
+  (`arms = 1 | 2`). Same kinematic machinery, rotation instead of translation; a sweep at constant angular
+  speed (no dwell: the gap between passes is the timing window).
+- A pivot hub (short walnut cylinder, from 10.2d's mesh, or a block until then) so the axis is readable.
+- Test course section: a spinner sweeping a 3 m pad that the marble must cross between passes.
+
+**10.2d Static pieces and metal: steel peg, rail, banked platform**
+- **Peg** `[[peg]]` (`position`, `radius`, `height`): a round **steel** post for slaloms and deflection,
+  the metal fitting among the wood (user decision 2026-12-12). `procgen::cylinder()` mesh (small rounded rim,
+  UVs/tangents along the circumference) and a collision cylinder: Jolt's `CylinderShape` added as a
+  `StaticShape::Kind::Cylinder` (smaller than generating a convex hull, and exact). Steel on glass gets its own
+  `kSteelMaterial` (lower friction than wood, a harder knock: restitution tuned by playtest).
+- **Metal material and shading** (new, the bulk of 10.2d's work): a physically based metal shader,
+  `game/shaders/metal.frag`, sharing Kiln's `lighting.glsl`:
+  - Conductor Fresnel from measured complex IOR (steel, brass), via the F0/F82 tint model (Hoffman 2019)
+    rather than plain Schlick, so grazing highlights have the right colour.
+  - **Anisotropic GGX** for the sun (Kiln gains `D_GGX_aniso` + anisotropic Smith visibility in
+    `brdf.glsl`) and an anisotropic IBL approximation (bent reflection vector, Revie/McAuley style) on the
+    existing prefiltered environment, so a lathe-turned peg shows the stretched highlight of real turned steel.
+  - Procedural micro detail in object space: fine turning/brushing streaks modulating roughness, no texture
+    assets (pillar 5). Per-draw params: metal kind, roughness, anisotropy, seed.
+  - The vertex layout needs a tangent direction (brushing direction): either a new vertex attribute in
+    `kiln::Vertex` or derived analytically per piece in the shader (cylinder axis → circumferential tangent).
+    Decide in the PR by cost; record in HANDBOOK.
+  - Kiln/game split: anisotropic BRDF and IBL helpers are generic → `kiln/shaders/`; steel/brass presets and
+    the streak pattern are Taw's look → `game/shaders/metal.frag` + `game/src/metal.hpp`.
+  - Verified against references: screenshots of a peg under the sun and in shade next to the marble, and a
+    furnace-style self test (a white rough metal under a uniform environment reflects ≈ its F0, anisotropy
+    conserves energy).
+  - The same material later gives the movers' brass edge strip (10.2b ships with a tint first) and the
+    brass fittings of GAME_DESIGN §8.
+- **Rail** `[[rail]]` (`position`, `length`, `height` (default 0.15 m), `direction`): a low walnut lip,
+  bevelled box mesh + box collision; catches a slow marble, a fast one can hop it.
+- **Banked platform**, pulled forward from 10.4 because it is cheap: `bank` (degrees, tilt about the
+  platform's long axis) on `[[platform]]`. Rotated box in both mesh and collision (physics already supports
+  rotated boxes).
+- Test course extended with a peg slalom, a railed bridge and a banked turn.
+
+**Done when** (whole step): the test course with shuttle, lift, spinner, pegs, rails and a banked turn is
+playable start to finish; a marble rides a mover without slipping or jitter; mover motion is identical across
+frame rates (tick-time driven); every piece's mesh and collision agree (self tests); `tools/verify.sh` passes;
+the user has playtested each PR's pieces. Level 4 (10.4) is then built from these pieces.
 
 #### 10.3 Checkpoints and level progression · ⏳ planned
 - A checkpoint pad in the level file: falling respawns at the last checkpoint reached, falls still counted,
@@ -920,8 +980,7 @@ Static geometry alone is not interesting difficulty (G-017): the marble can craw
   cover the checkpoint and progression behaviour.
 
 #### 10.4 Banked platforms and a level that uses movers and obstacles · ⏳ planned
-- A platform with a tilt (bank/camber): a rotated slab for banked turns. A sideways ramp cannot fake this —
-  its side is a step — so it is its own piece; physics already supports rotated boxes.
+- The banked platform moved to 10.2d (cheap, and the test course wants it); this step is level 4.
 - Level 4 built from movers, a spinner, pegs, rails, a checkpoint and a banked turn, tuned by playtest
   like 10.1. This is the first course that cannot be crawled: timing is part of it.
 - **Done when:** the banked piece renders and collides from the same numbers, level 4 is playable start to
