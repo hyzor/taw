@@ -580,6 +580,22 @@ completion wasn't subscribed at all. The agent then waited silently until the us
 - **Timings:** three timestamps per frame (start, after scene, after tonemap) → `GpuFrameTimes{total, passes}`;
   `FrameStats` logs `gpu avg X ms (scene a, tonemap b ms)`, formatting into a fixed buffer (no allocation).
 
+### A-051 · 2026-12-12 · Kinematic bodies in kiln::physics (Step 10.2a)
+**Decision:** `World` gains `add_kinematic_body(shapes, material, position, rotation)`,
+`move_kinematic(body, position, rotation, dt)` and `point_velocity(body, point)`. Kinematic bodies take the
+same `StaticShape` list as static ones, in body space; a single shape placed off the body origin is wrapped
+in Jolt's `RotatedTranslatedShape` (a `StaticCompoundShape` needs two or more), so the body's position is
+always the caller's pivot. They live on the moving layer with `EMotionType::Kinematic`.
+`move_kinematic()` is Jolt's `MoveKinematic()`: the body gets the velocity that reaches the pose at the end
+of the step, so contacts see a real surface velocity and friction carries what rests on it. A body not
+moved keeps that velocity, so a mover must be moved (to its own pose, when dwelling) every tick. A teleport
+(restart) uses `reset()`, which now applies to kinematic bodies too.
+**Why:** movers, lifts and spinners (Step 10.2) need bodies the game drives along a deterministic path
+while the marble interacts with them physically. Setting positions directly would give contacts zero
+velocity (the marble would not be carried, and would be hit by penetration recovery instead).
+`point_velocity()` is what the marble's rolling resistance and brakes need in 10.2b to act relative to a
+moving surface.
+
 ## Findings
 
 ### F-001 · 2026-12-10 · Toolchain baseline
@@ -1346,3 +1362,17 @@ is on. **Handling:** `Window::set_title()` no longer builds a `std::string` (a s
 formats the title into a fixed buffer each tick and calls `set_title()` only when the text changed. SDL's copy is
 accepted until the on-screen HUD (PLAN "Later") replaces the title bar display; it never happens while the run is
 Ready or Finished, so the steady-state allocation checks in `tools/verify.sh` see none.
+
+### F-033 · 2026-12-12 · A free rolling sphere is not carried by an accelerating platform
+**Finding:** the kinematic self tests match rigid-body theory: when the surface under a solid sphere that
+rolls without slipping accelerates, the sphere's centre accelerates at only 2/7 of it (the rest goes into
+rolling, 2/5 m r² of inertia). From rest, an eased 1.5 m shuttle carries a free sphere 0.43 m; the
+sphere rolls 1.07 m back across the platform. On a turntable a free sphere does not fly off: it orbits at
+2/7 of the table's spin on a circle (0.863 rad/s measured against 0.857 expected at 3 rad/s).
+**Consequence for 10.2b:** the marble would roll off a shuttle unless something resists rolling *relative
+to the surface*. The game's release brake and rolling resistance must therefore use the velocity relative
+to `point_velocity()` under the marble, and shuttle accelerations must stay within what the brake can hold
+(about 1 m/s² plus 0.4/s × v today, so a 3 m shuttle in 2 s, peak 4.5 m/s², is far beyond it). Options
+for 10.2b, to decide by playtest: longer, gentler travel; a stronger brake on movers; or a grip term that
+damps rolling relative to the surface while no push is given. Recorded here so that tuning starts from the
+physics, not from "the marble slides off".

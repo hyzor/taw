@@ -22,6 +22,7 @@
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
@@ -49,6 +50,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -419,46 +421,94 @@ World& World::operator=(World&& other) noexcept = default;
 // Destroying the PhysicsSystem destroys the bodies still in it.
 World::~World() = default;
 
-std::expected<BodyId, std::string> World::add_static_body(std::span<const StaticShape> shapes,
-                                                          const BodyMaterial& material)
-{
-    if (shapes.empty()) {
-        return std::unexpected("static body: no shapes");
-    }
-    // A compound needs two or more sub-shapes; a single shape is placed by the body's own transform instead.
+namespace {
+
+// One Jolt shape from a body's pieces, in the body's space.
+struct BodyShape {
     JPH::RefConst<JPH::Shape> shape;
+    // Where the single piece's origin is in the body's space (identity for a compound, which places its pieces).
     JPH::Vec3 position = JPH::Vec3::sZero();
     JPH::Quat rotation = JPH::Quat::sIdentity();
+};
+
+// A compound needs two or more sub-shapes; a single shape keeps its own placement, which the caller applies.
+std::expected<BodyShape, std::string> create_body_shape(std::span<const StaticShape> shapes, std::string_view what)
+{
+    if (shapes.empty()) {
+        return std::unexpected(std::format("{}: no shapes", what));
+    }
     if (shapes.size() == 1) {
         auto single = create_shape(shapes.front());
         if (!single) {
-            return std::unexpected("static body shape: " + single.error());
+            return std::unexpected(std::format("{} shape: {}", what, single.error()));
         }
-        shape = *single;
-        position = to_jolt(shapes.front().position);
-        rotation = to_jolt(shapes.front().rotation);
-    } else {
-        JPH::StaticCompoundShapeSettings compound;
-        for (std::size_t i = 0; i < shapes.size(); ++i) {
-            auto sub_shape = create_shape(shapes[i]);
-            if (!sub_shape) {
-                return std::unexpected(std::format("static body shape {}: {}", i, sub_shape.error()));
-            }
-            compound.AddShape(to_jolt(shapes[i].position), to_jolt(shapes[i].rotation), sub_shape->GetPtr());
-        }
-        auto created = create_shape(compound);
-        if (!created) {
-            return std::unexpected("static body: " + created.error());
-        }
-        shape = *created;
+        return BodyShape{.shape = *single,
+                         .position = to_jolt(shapes.front().position),
+                         .rotation = to_jolt(shapes.front().rotation)};
     }
+    JPH::StaticCompoundShapeSettings compound;
+    for (std::size_t i = 0; i < shapes.size(); ++i) {
+        auto sub_shape = create_shape(shapes[i]);
+        if (!sub_shape) {
+            return std::unexpected(std::format("{} shape {}: {}", what, i, sub_shape.error()));
+        }
+        compound.AddShape(to_jolt(shapes[i].position), to_jolt(shapes[i].rotation), sub_shape->GetPtr());
+    }
+    auto created = create_shape(compound);
+    if (!created) {
+        return std::unexpected(std::format("{}: {}", what, created.error()));
+    }
+    return BodyShape{.shape = *created};
+}
 
-    JPH::BodyCreationSettings settings{shape, position, rotation, JPH::EMotionType::Static, kStaticLayer};
+} // namespace
+
+std::expected<BodyId, std::string> World::add_static_body(std::span<const StaticShape> shapes,
+                                                          const BodyMaterial& material)
+{
+    auto shape = create_body_shape(shapes, "static body");
+    if (!shape) {
+        return std::unexpected(shape.error());
+    }
+    // The body sits at the single piece's placement (or the origin for a compound).
+    JPH::BodyCreationSettings settings{shape->shape, shape->position, shape->rotation, JPH::EMotionType::Static,
+                                       kStaticLayer};
     settings.mFriction = material.friction;
     settings.mRestitution = material.restitution;
     const JPH::BodyID body = impl_->bodies().CreateAndAddBody(settings, JPH::EActivation::DontActivate);
     if (body.IsInvalid()) {
         return std::unexpected("static body: the world's body limit is reached");
+    }
+    return to_kiln(body);
+}
+
+std::expected<BodyId, std::string> World::add_kinematic_body(std::span<const StaticShape> shapes,
+                                                             const BodyMaterial& material, const glm::vec3& position,
+                                                             const glm::quat& rotation)
+{
+    auto shape = create_body_shape(shapes, "kinematic body");
+    if (!shape) {
+        return std::unexpected(shape.error());
+    }
+    // The body's origin is `position`, so move_kinematic() moves what the caller placed. A single piece placed off
+    // that origin is wrapped in a rotated/translated shape to keep its offset.
+    JPH::RefConst<JPH::Shape> body_shape = shape->shape;
+    if (shapes.size() == 1 && (shape->position != JPH::Vec3::sZero() || shape->rotation != JPH::Quat::sIdentity())) {
+        auto offset = create_shape(JPH::RotatedTranslatedShapeSettings{shape->position, shape->rotation,
+                                                                       shape->shape.GetPtr()});
+        if (!offset) {
+            return std::unexpected("kinematic body: " + offset.error());
+        }
+        body_shape = *offset;
+    }
+    JPH::BodyCreationSettings settings{body_shape, to_jolt(position), to_jolt(rotation), JPH::EMotionType::Kinematic,
+                                       kMovingLayer};
+    settings.mFriction = material.friction;
+    settings.mRestitution = material.restitution;
+    settings.mMaxAngularVelocity = kMaxAngularVelocity;
+    const JPH::BodyID body = impl_->bodies().CreateAndAddBody(settings, JPH::EActivation::Activate);
+    if (body.IsInvalid()) {
+        return std::unexpected("kinematic body: the world's body limit is reached");
     }
     return to_kiln(body);
 }
@@ -545,6 +595,17 @@ void World::reset(BodyId body, const glm::vec3& position, const glm::quat& rotat
     const JPH::BodyID id = to_jolt(body);
     impl_->bodies().SetPositionAndRotation(id, to_jolt(position), to_jolt(rotation), JPH::EActivation::Activate);
     impl_->bodies().SetLinearAndAngularVelocity(id, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+}
+
+void World::move_kinematic(BodyId body, const glm::vec3& position, const glm::quat& rotation, float dt) noexcept
+{
+    KILN_ASSERT(dt > 0.0f, "move_kinematic needs a positive time step");
+    impl_->bodies().MoveKinematic(to_jolt(body), to_jolt(position), to_jolt(rotation), dt);
+}
+
+glm::vec3 World::point_velocity(BodyId body, const glm::vec3& point) const noexcept
+{
+    return to_glm(impl_->bodies().GetPointVelocity(to_jolt(body), to_jolt(point)));
 }
 
 void World::set_linear_velocity(BodyId body, const glm::vec3& velocity) noexcept
