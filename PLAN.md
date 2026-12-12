@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 9 done. Next: to be chosen, Track X or items from "Later".
+**Current step:** Step 10 in progress (more levels, then new pieces). Track X remains planned.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -859,6 +859,72 @@ Split into two sub-steps, **one PR each** (like Steps 7 and 8).
   (F-032), accepted until the HUD. The user's playtest: "a good start"; difficulty tuning and more levels come later
   (seeded level generation, multiple levels and a HUD are in "Later").
 
+### Step 10: More levels and new pieces · 🚧 in progress
+Goal: a small set of courses worth replaying for a time, with the pieces a wooden marble track wants: rails,
+round pegs, checkpoints and banked surfaces. Split into sub-steps, **one PR each**, levels first so difficulty
+is tuned by playtest before new code depends on it.
+
+#### 10.1 Levels 2 and 3 with the existing pieces · 🚧 in progress
+- **Files:** `game/levels/level1.toml` ("First steps" fleshed out as the introduction: ~48 m, bridges
+  narrowing 1.6 m → 1.4 m → 1.2 m, a wide slalom, a small drop, a speed bump, a hole to roll round; easy
+  throughout, no speed or timing asked), `game/levels/level2.toml` ("Switchbacks", ~57 m: a downhill gate slalom at speed, a platform
+  with a hole, a 1.8 m gap with a narrow side-bridge alternative, small turning pads, speed bumps on a
+  bridge, a 26° climb to a small goal pad), `game/levels/level3.toml` ("The Gauntlet", ~63 m: a steep drop
+  into a downhill chicane with 1.05 m gaps, a 0.9 m beam, a gap with a short run-up, a guarded hole, a
+  staircase with a missing step, a gated narrow bridge, a 27° climb),
+  `game/CMakeLists.txt` (ship all three levels), `game/src/self_test.cpp` (every shipped level loads),
+  README, PLAN, HANDBOOK (G-016).
+- No progression yet: levels 2 and 3 are played with `--level`. A fall respawns at the start, as in level 1.
+- **Done when:** both levels load in the self test, CI is green, and the user has playtested both start to
+  finish. First playtest (2026-12-12, HANDBOOK G-017): the first versions were way too easy — with a strong
+  push and a release brake, every static section could be crawled. The levels above are the rework:
+  difficulty from commitment and speed (gaps, holes, downhill gates, small pads), not just narrower bridges.
+  If they are still too easy, the answer is 10.2's moving pieces, not narrower static geometry.
+
+#### 10.2 Moving platforms and obstacles · ⏳ planned
+Static geometry alone is not interesting difficulty (G-017): the marble can crawl it. This step adds timing.
+- **Kinematic bodies in Kiln physics:** `add_kinematic_body(shapes, material)` and
+  `move_kinematic(body, position, rotation, dt)` in `kiln::physics::World`, using Jolt's
+  `EMotionType::Kinematic` on the moving layer and `BodyInterface::MoveKinematic`, so the body's velocity is
+  real and friction carries a marble standing on it. Self tests: a kinematic platform carries a resting
+  sphere sideways and lifts it, at 240 Hz, with no steady-state allocations.
+- **Movers in levels:** a `[[mover]]` piece in TOML — a platform (position, size) that travels along one
+  axis (`axis`, `amplitude`, `period`, `phase`), e.g. a lateral shuttle over a drop, a lift, a bridge that
+  only lines up periodically. Movers are not part of the merged static mesh or the static body: each is its
+  own scene entity and kinematic body, updated in `tick()` before the physics step from a deterministic
+  function of tick time (so a run is reproducible), interpolated for rendering like the marble.
+- **Spinner / gate:** a rotating walnut arm over a platform (a mover with angular motion), sweeping the
+  marble off if it mistimes the crossing. Same kinematic machinery, rotation instead of translation.
+- **Peg:** a round walnut dowel (`[[peg]]`) for slalom and bumpers, so deflection is round instead of a
+  block's corner. Needs a cylinder mesh in `kiln/procgen/` and a collision shape for it: Jolt's cylinder in
+  the physics wrapper, or a convex-hull prism if that keeps the wrapper smaller. Record the choice in HANDBOOK.
+- **Rail:** a low walnut lip along a platform edge (`[[rail]]`), the channel edge of a wooden track.
+  Reuses the bevelled-box mesh and box collision; a slow marble is caught, a fast one can still hop it.
+- Split into PRs as needed (kinematic physics first, then movers in levels, then spinner/peg/rail), each
+  building, running and showing a result.
+- **Done when:** a test course with a shuttle, a lift and a spinner is playable, a marble rides a mover
+  without slipping off or jittering, mover motion is deterministic across tick rates, and `tools/verify.sh`
+  passes.
+
+#### 10.3 Checkpoints and level progression · ⏳ planned
+- A checkpoint pad in the level file: falling respawns at the last checkpoint reached, falls still counted,
+  the clock still running. Without this, longer and harder levels punish a late fall with a full restart.
+- Progression: finishing a level offers the next shipped level (no command-line flag needed for levels 2
+  and 3), with the level list in one place in game code.
+- **Done when:** a fall after a checkpoint respawns there, finishing level 1 leads to level 2, and the run
+  state machine's self tests cover both.
+
+#### 10.4 Banked platforms and a level that uses movers and obstacles · ⏳ planned
+- A platform with a tilt (bank/camber): a rotated slab for banked turns. A sideways ramp cannot fake this —
+  its side is a step — so it is its own piece; physics already supports rotated boxes.
+- Level 4 built from movers, a spinner, pegs, rails, a checkpoint and a banked turn, tuned by playtest
+  like 10.1. This is the first course that cannot be crawled: timing is part of it.
+- **Done when:** the banked piece renders and collides from the same numbers, level 4 is playable start to
+  finish, and `tools/verify.sh` passes.
+- Later, if playtests want them: curved channel turns, a funnel/bowl, a seesaw (a dynamic or
+  torque-driven kinematic piece), and surface types (felt that slows the marble, polished varnish
+  that lets it slide).
+
 ### Track C: Continuous integration · ✅ done (2026-12-10)
 Runs alongside the main steps, one PR per sub-step. Goal: every PR to `main` is built, statically analyzed and
 (from C.3) leak-tested automatically, so problems surface in review instead of later.
@@ -1025,8 +1091,8 @@ AGENTS.md gets a "Cross-platform" section:
 - Cheaper wood grain (HANDBOOK G-006): the procedural pattern roughly doubles the scene pass at 720p. Options: fewer
   noise octaves where the pattern is faded anyway, a baked 3D grain texture, or deriving the fibres from the rings'
   noise. Measure with a pinned GPU clock first.
-- Seeded level generation (a generator producing level pieces), multiple levels, checkpoints, rails as a piece type,
-  level hot reload.
+- Seeded level generation (a generator producing level pieces) and level hot reload. (Multiple levels,
+  checkpoints and rails moved to Step 10.)
 - Audio (glass rolling on wood, tied to speed), gamepad, mouse camera; a follow camera that turns with the course
   (auto-yaw, Step 9 keeps the yaw fixed per level).
 - macOS via MoltenVK (Windows is Track X).

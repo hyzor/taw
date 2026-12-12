@@ -210,6 +210,47 @@ check per tick after the physics step, no sensor body. Until there is a HUD, the
 is logged. Level 1 became a course: the old start, ramp and block, then a bridge narrowing to 1.2 m, a landing that
 jogs right round a block, a second 1.2 m bridge and a ramp down to the goal platform (35 m long).
 
+### G-016 · 2026-12-12 · Levels first, then pieces (Step 10)
+**Decision:** More courses come before new piece types. Levels 2 ("Switchbacks") and 3 ("The Gauntlet") are
+built only from platforms, ramps and blocks, so their difficulty can be playtested and tuned before rails,
+pegs, checkpoints or banked platforms add code that depends on how hard a course should feel. The new pieces
+then land in that order — rail, peg, checkpoint and progression, banked platform — each with a level or test
+course that shows it, as Step 10 in PLAN.md.
+**Why:** Level 1 proved the pieces and the feel (35 m, 1.2 m bridges against a 1 m marble). The open design
+question is difficulty, not geometry: how narrow, how steep (level 2's final ramp is 21°, against level 1's
+14°) and how much a late fall should cost. Playtesting answers that cheaper than building pieces first. It
+also surfaced the ordering constraint: without checkpoints, a longer level punishes a fall near the goal
+with a full restart, so checkpoints come before any level longer than these two, not after.
+
+### G-017 · 2026-12-12 · Static courses are too easy to crawl; difficulty needs commitment and timing
+**Finding:** The first versions of levels 2 and 3 (slalom, offset 1.1–1.2 m bridges, jogs, ramps) were
+playtested and were way too easy. With a 4 m/s² push, a release brake and reverse braking, any static
+section can be taken slowly and precisely; narrowing a bridge only makes that crawl more tedious, not
+more interesting. Level 1's difficulty worked because it was the first course, not because its geometry
+was demanding.
+**Decision:** Difficulty comes from commitment, speed and timing, in that order. Levels 2 and 3 were
+reworked in the same PR around moves that cannot be crawled: downhill gates taken at speed, holes, gaps
+that need about 4–4.5 m/s to cross (with a narrow side bridge as the slow alternative in level 2), small
+turning pads, speed bumps, and 26–27° climbs to small goal pads. Moving platforms and obstacles move up
+to Step 10.2, ahead of banked platforms: kinematic movers (shuttle, lift), a rotating spinner/gate, pegs
+and rails. This supersedes the piece ordering in G-016 (rails and pegs first); G-016's levels-first
+decision itself stands. A course with timing in it is the goal; static narrowing alone is not.
+**Why:** A marble game is about momentum. Sections that punish hesitation (a gap, a downhill gate) or
+require waiting for the right moment (a shuttle, a spinner) use the physics the game already simulates
+well, where a 0.9 m beam only tests patience.
+
+### G-018 · 2026-12-12 · Level 1 is the introduction: easy, one idea at a time
+**Decision:** The reworked levels 2 and 3 (G-017) are moving in the right direction, and level 1 should
+always be easy and act as an introduction. "First steps" is fleshed out from 35 m to about 48 m so it
+teaches the game's ideas one at a time, safely: a wide start, a gentle 14° ramp, a block to pass, bridges
+that narrow as you go (1.6 m, then 1.4 m, then the 1.2 m that level 2 starts from), a wide slalom, a
+0.5 m drop onto a wide landing, a speed bump, a hole placed off to the side so it can be noticed and
+rolled round, and a gentle ramp down to a wide goal platform. Nothing in level 1 needs speed or timing;
+commitment arrives in level 2.
+**Why:** An introduction that is merely short teaches little, and one that is hard teaches frustration.
+Each later course can then assume the player has seen bridges, blocks, drops, bumps and holes in a form
+where failure was cheap, and can ask for them at speed.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
