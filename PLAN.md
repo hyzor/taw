@@ -1139,7 +1139,7 @@ Linking uses `lld-link`. Runtime checking differs: ASan works with clang-cl, UBS
 runs provide undefined-behaviour coverage until X.2 shows it works), and LeakSanitizer doesn't exist on Windows: GPU leaks are still
 caught there (VMA leak check, validation layers), and host-memory leaks are caught on Linux, locally and in Linux CI (C.3).
 
-#### X.1 Repository hygiene and cross-platform verification · ⏳ planned
+#### X.1 Repository hygiene and cross-platform verification · 🚧 in progress
 - `.gitattributes`: `* text=auto eol=lf` (LF working trees on both systems), binary types marked `binary`.
   `.editorconfig` with the style from AGENTS.md (LF, UTF-8, 4 spaces, final newline).
 - Move the checks in `tools/verify.sh` into **CTest** tests registered in CMake, so verification is

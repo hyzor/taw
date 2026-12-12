@@ -1609,3 +1609,24 @@ to `point_velocity()` under the marble, and shuttle accelerations must stay with
 for 10.2b, to decide by playtest: longer, gentler travel; a stronger brake on movers; or a grip term that
 damps rolling relative to the surface while no push is given. Recorded here so that tuning starts from the
 physics, not from "the marble slides off".
+
+### A-051 · 2026-12-12 · Verification checks are CTest tests through one driver (Track X.1)
+**Decision:** The log checks `tools/verify.sh` used to grep for are CTest tests now, registered in
+`game/CMakeLists.txt` (`self-test`, `run`, `playground-run`, label `gpu`), each running the game through
+`cmake/run_check.cmake` (`cmake -P`, every OS): non-zero exit, sanitizer patterns (`ERROR: AddressSanitizer`,
+`ERROR: LeakSanitizer`, `runtime error:`), the required `GPU memory: no leaked allocations` line, the
+`Vulkan validation: no errors or warnings` line in Debug, and in Release game runs the zero steady-state
+heap-allocation summary (self tests exempt, as before). Run length is `KILN_VERIFY_RUN_SECONDS` (default 5);
+the wrappers pass their seconds argument there. `tools/verify.sh` and the new `tools/verify.ps1` are thin
+wrappers with the same steps and flags (forced `KILN_SANITIZE`/`KILN_WARNINGS_AS_ERRORS`/
+`KILN_TRACK_ALLOCATIONS`, tidy, build, `ctest --preset`), plus `tools/tidy.ps1` as `tidy.sh`'s pair.
+`CMakePresets.json` gains matching test presets. `.gitattributes` (`* text=auto eol=lf`) and `.editorconfig`
+keep working trees LF on Windows (where `core.autocrlf=true` converted the whole checkout to CRLF).
+**Why:** one definition of the checks, run identically on Linux and Windows (`ctest --preset <preset>`),
+instead of two scripts re-implementing the greps. Exit codes could not be left to CTest's
+`PASS_REGULAR_EXPRESSION` (it ignores them), which is why the driver owns the checks.
+**Windows note:** `verify.ps1` sets `SEM_NOGPFAULTERRORBOX` for its children: a CRT abort in a test run
+otherwise shows a modal Debug Error dialog and hangs verification on an interactive desktop (seen in the
+first Windows ctest run, 2026-12-12; the underlying Jolt assert is an X.2 finding). A clean Windows run
+still waits for X.2 (windows presets, clang-cl flags, and the fixes it needs); Linux behaviour is covered
+by the `runtime (lavapipe, sanitizers)` CI job, which drives `verify.sh`.

@@ -17,6 +17,10 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # which adds a step per file and puts build-time .modmap files into compile_commands.json (breaks clang-tidy).
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
+# Verification tests (PLAN Track X.1, registered in game/CMakeLists.txt): `ctest --preset <preset>` runs the
+# self test and short game runs with the log checks in cmake/run_check.cmake, on every OS.
+enable_testing()
+
 # Executable and compiled shaders land next to each other in the build dir.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
 

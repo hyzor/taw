@@ -46,5 +46,10 @@
     { "name": "debug", "configurePreset": "debug" },
     { "name": "release", "configurePreset": "release" },
     { "name": "profile", "configurePreset": "profile" }
+  ],
+  "testPresets": [
+    { "name": "debug", "configurePreset": "debug", "outputOnFailure": true },
+    { "name": "release", "configurePreset": "release", "outputOnFailure": true },
+    { "name": "profile", "configurePreset": "profile", "outputOnFailure": true }
   ]
 }

@@ -7,6 +7,9 @@ option(KILN_NATIVE_ARCH "Optimize for the build machine's CPU (not for distribut
 # Counts every C++ heap allocation to catch allocations in the frame loop (HANDBOOK A-032). Not in sanitizer
 # builds: ASan provides its own operator new.
 option(KILN_TRACK_ALLOCATIONS "Count heap allocations (all builds except Debug with sanitizers)" ON)
+# Seconds each `taw --run-for` verification test (ctest, PLAN Track X.1) runs the game for. tools/verify.sh and
+# tools/verify.ps1 pass their seconds argument here.
+set(KILN_VERIFY_RUN_SECONDS "5" CACHE STRING "Seconds the ctest run/playground-run tests run the game for")
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)

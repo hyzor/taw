@@ -2,16 +2,16 @@
 # Builds Debug and Release and runs the automated checks every change must pass before a PR (see AGENTS.md):
 #   - zero warnings in our code (warnings are errors, so a warning fails the build)
 #   - no clang-tidy findings (tools/tidy.sh, .clang-tidy)
-#   - self tests pass on the GPU (Debug and Release)
-#   - Debug runs exit cleanly: no AddressSanitizer/LeakSanitizer reports (host memory),
-#     "GPU memory: no leaked allocations" (VMA), and zero Vulkan validation errors or warnings
-#     (validation also reports Vulkan objects that were never destroyed)
-#   - a Release game run makes zero heap allocations per steady-state frame (allocation tracker)
+#   - the CTest verification tests (self tests, short game and playground runs; exit codes, no
+#     AddressSanitizer/LeakSanitizer reports, "GPU memory: no leaked allocations", zero Vulkan validation
+#     errors or warnings in Debug, zero steady-state heap allocations in Release game runs) - the checks
+#     live in cmake/run_check.cmake, so they are the same on every OS (PLAN Track X.1)
 #
 # Usage: tools/verify.sh [--debug-only] [--no-tidy] [seconds to run the game, default 5]
-#   --debug-only  skip the Release build and Release self test (CI runs Release elsewhere)
+#   --debug-only  skip the Release build and Release tests (CI runs Release elsewhere)
 #   --no-tidy     skip clang-tidy (CI runs it in its own job)
 # Needs a display, or SDL_VIDEO_DRIVER=offscreen (used in CI with Mesa's lavapipe software Vulkan driver).
+# The Windows counterpart is tools/verify.ps1, with the same behaviour.
 
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -36,55 +36,12 @@ trap '[[ $failures -eq 0 ]] && rm -rf "$logs"' EXIT
 pass() { printf '  \033[32mpass\033[0m %s\n' "$1"; }
 fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; failures=$((failures + 1)); }
 
-# Runs the game with the given arguments and checks exit code, sanitizer output and GPU leak/validation lines.
-check_run() {
-    local name="$1" binary="$2" log="$logs/$1.log"
-    shift 2
-    "$binary" "$@" >"$log" 2>&1
-    local status=$?
-    # Which device the run used (the real GPU locally, lavapipe in CI).
-    grep -m1 -oE "GPU: [^(]+\([^)]*\)" "$log" | sed "s/^/  info $name: /" || true
-    [[ $status -eq 0 ]] && pass "$name: exit code 0" || fail "$name: exit code $status (see output below)"
-    if grep -qE "ERROR: (AddressSanitizer|LeakSanitizer)|runtime error:" "$log"; then
-        fail "$name: sanitizer report"
-    else
-        pass "$name: no sanitizer reports"
-    fi
-    grep -q "GPU memory: no leaked allocations" "$log" && pass "$name: no leaked GPU allocations" \
-        || fail "$name: GPU allocations leaked or leak check missing"
-    # Release game runs (the configure step forces heap tracking on) must not allocate in steady-state frames,
-    # and must have run past the warm-up. Debug runs use sanitizers, which replace operator new, so they aren't tracked.
-    if [[ "$binary" == *release* && "$name" == *game* ]]; then
-        local summary steady frames
-        summary=$(grep -oE "Heap allocations in the frame loop: [0-9]+ in steady state over [0-9]+ frames" "$log")
-        steady=$(sed -E 's/.*loop: ([0-9]+) in.*/\1/' <<<"$summary")
-        frames=$(sed -E 's/.*over ([0-9]+) frames/\1/' <<<"$summary")
-        if [[ -z "$summary" ]]; then
-            fail "$name: heap allocation summary missing (tracking off?)"
-        elif [[ "$frames" -eq 0 ]]; then
-            fail "$name: no steady-state frames (run longer than the 1 s warm-up)"
-        elif [[ "$steady" -eq 0 ]]; then
-            pass "$name: zero heap allocations over $frames steady-state frames"
-        else
-            fail "$name: $steady heap allocation(s) in steady-state frames"
-        fi
-    fi
-    if [[ "$binary" == *debug* ]]; then
-        grep -q "Vulkan validation: no errors or warnings" "$log" && pass "$name: Vulkan validation clean" \
-            || fail "$name: Vulkan validation messages"
-    fi
-    if [[ $status -ne 0 ]] || grep -qE "error |FAIL|ERROR:|runtime error:" "$log"; then
-        echo "---- $name: last 80 lines (full log: $log) ----"
-        tail -n 80 "$log"
-        echo "----"
-    fi
-}
-
 # Force the checks on: a build directory configured earlier with them disabled would otherwise keep the cached
 # values, and a build without sanitizers would "pass" the sanitizer check.
 for preset in "${presets[@]}"; do
     echo "== Build $preset"
     if cmake --preset "$preset" -DKILN_SANITIZE=ON -DKILN_WARNINGS_AS_ERRORS=ON -DKILN_TRACK_ALLOCATIONS=ON \
+            -DKILN_VERIFY_RUN_SECONDS="$run_seconds" \
             >"$logs/configure-$preset.log" 2>&1 \
         && cmake --build --preset "$preset" >"$logs/build-$preset.log" 2>&1; then
         pass "$preset builds without warnings"
@@ -105,15 +62,17 @@ if [[ $run_tidy -eq 1 ]]; then
 fi
 
 echo "== Run"
-check_run "debug self-test" ./build/debug/taw --self-test
-check_run "debug game (${run_seconds}s)" ./build/debug/taw --run-for "$run_seconds"
-# The playground has every piece, movers included (kinematic bodies moved every tick).
-check_run "debug playground game (${run_seconds}s)" ./build/debug/taw --playground --run-for "$run_seconds"
-if [[ " ${presets[*]} " == *" release "* ]]; then
-    check_run "release self-test" ./build/release/taw --self-test
-    check_run "release game (${run_seconds}s)" ./build/release/taw --run-for "$run_seconds"
-    check_run "release playground game (${run_seconds}s)" ./build/release/taw --playground --run-for "$run_seconds"
-fi
+for preset in "${presets[@]}"; do
+    if ctest --preset "$preset" >"$logs/ctest-$preset.log" 2>&1; then
+        pass "$preset ctest: self-test, game and playground runs clean"
+    else
+        fail "$preset ctest (full log: $logs/ctest-$preset.log)"
+        grep -E "FAIL|tests passed|tests failed|Failed" "$logs/ctest-$preset.log" | head -40
+        echo "---- $preset ctest: last 80 lines ----"
+        tail -n 80 "$logs/ctest-$preset.log"
+        echo "----"
+    fi
+done
 
 echo
 if [[ $failures -eq 0 ]]; then
