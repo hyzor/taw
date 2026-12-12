@@ -263,6 +263,21 @@ pieces, what a course asks, how it looks — and they need one current, tunable 
 archaeology across timestamped entries. The first version is grounded in G-001 to G-018 and ends with
 seven open questions for the user, starting with how hard Taw really is.
 
+### G-020 · 2026-12-12 · Step 10.2 plan: movers first; pegs are steel
+**Decision:** Step 10.2 is split into four PRs: kinematic bodies in Kiln physics (10.2a), shuttles and
+lifts as a `[[mover]]` piece with a `travel` vector, period, phase and dwell (10.2b), a spinner (10.2c),
+then pegs, rails and banked platforms (10.2d, banked moved forward from 10.4). The marble's rolling
+resistance, brakes and push top speed become relative to the surface under it, so a mover carries it by
+friction. Pegs are **steel**, not walnut (user decision): a physically based metal material with
+conductor Fresnel and anisotropic GGX (sun and IBL) for turned steel, which later also gives the brass
+fittings. Pieces are tuned on a test course (`movers.toml`) before level 4 uses them. This supersedes the
+piece order of G-016 and G-017 (banked platforms after checkpoints): banked platforms now come in 10.2d,
+before checkpoints (10.3). G-016's constraint still holds — checkpoints come before any longer level — because
+the test course stays short and level 4 waits for 10.3.
+**Why:** timing is what the static levels lacked (G-017), so movers lead. A round steel post among wooden
+track is the craftsman's-marble-run look (GAME_DESIGN §1) and reads at once as a hard, round deflector;
+isotropic `lit.frag` would make it look like grey plastic, against the physically based preference.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
