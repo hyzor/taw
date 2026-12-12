@@ -63,8 +63,9 @@ finish → time + falls → next course, or retry for a cleaner run
 - **Falling** respawns at the start, or at the last checkpoint once checkpoints exist (Step 10.3). Falls
   are counted and the clock keeps running: a fall is a time penalty, not a life. There are no lives and
   no game over.
-- **Finishing** shows time and falls, records a best (time, then falls) per course locally, and offers
-  the next course. Par times and medals come once courses are stable (see §9).
+- **Finishing** currently shows time and falls and logs the result. Planned (Step 10.3): record a best
+  (time, then falls) per course locally and offer the next course. Par times and medals come once
+  courses are stable (see §9).
 - **Retry is free and instant.** Any design that makes retrying slow — long unskippable intros, slow
   respawn, a camera sweep back to the start — is rejected. Respawn is a cut, not a sweep.
 
@@ -78,10 +79,10 @@ playtest reason, recorded in HANDBOOK, because every level's difficulty numbers 
 | Quantity | Value | Design consequence |
 |---|---|---|
 | Marble radius | 0.5 m (1 m across) | A 1.2 m bridge leaves 10 cm a side; 1.0 m is zero margin; 0.9 m is expert |
-| Push | 4 m/s², fading to nothing at 7 m/s along the push | Top speed on the flat is about 6 m/s; a gap needing more than that is impossible |
+| Push | 4 m/s², fading to nothing at 7 m/s along the push | Top speed from a flat run-up is about 6 m/s, so a gap needing more is impossible from the flat; a downhill run-up can exceed it, gravity is not capped |
 | Assist | 0.75 m/s² of the push acts in the air | A jump can be corrected a little; it stays committed |
 | Reverse brake | up to +2 m/s² against the motion | Stopping and turning are quick; downhill gates are about braking points |
-| Release brake | 1.0 m/s² + 0.4/s × v, near-flat ground only | Letting go stops the marble on the flat, never on a slope |
+| Release brake | 1.0 m/s² + 0.4/s × v, full up to 4°, fading out by 6° | Letting go stops the marble on the flat and on shallow slopes; steeper than about 6° it rolls freely |
 | Rolling resistance | 0.2 m/s² + 0.05/s × v | Slopes genuinely speed the marble up; downhill is a resource |
 | Simulation | 240 Hz fixed tick, input sampled per tick | Timing pieces must be deterministic in tick time, not frame time |
 | Camera | fixed heading per level (`camera_yaw`), smoothed follow | Courses are designed for one heading; see §5 |
@@ -353,7 +354,7 @@ Mapping to PLAN.md steps; engine work only where a design need pulls it:
 
 | Step | Design goal | Engine work it pulls |
 |---|---|---|
-| 10.1 🚧 | Levels 2–3: commitment and speed with existing pieces | None (data, CMake list, self test) |
+| 10.1 🚧 | Levels 1–3: easy introduction, then commitment and speed with existing pieces | None (data, CMake list, self test) |
 | 10.2 ⏳ | Timing: movers, spinner, pegs, rails | Kinematic bodies, mover entities, cylinder mesh/shape |
 | 10.3 ⏳ | Checkpoints, progression, course select basics | Run state, persistence, menu/HUD groundwork |
 | 10.4 ⏳ | Banked turns; Level 4 that cannot be crawled | Rotated platform piece |
