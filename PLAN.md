@@ -865,7 +865,9 @@ round pegs, checkpoints and banked surfaces. Split into sub-steps, **one PR each
 is tuned by playtest before new code depends on it.
 
 #### 10.1 Levels 2 and 3 with the existing pieces · 🚧 in progress
-- **Files:** `game/levels/level2.toml` ("Switchbacks", ~57 m: a downhill gate slalom at speed, a platform
+- **Files:** `game/levels/level1.toml` ("First steps" fleshed out as the introduction: ~48 m, bridges
+  narrowing 1.6 m → 1.4 m → 1.2 m, a wide slalom, a small drop, a speed bump, a hole to roll round; easy
+  throughout, no speed or timing asked), `game/levels/level2.toml` ("Switchbacks", ~57 m: a downhill gate slalom at speed, a platform
   with a hole, a 1.8 m gap with a narrow side-bridge alternative, small turning pads, speed bumps on a
   bridge, a 26° climb to a small goal pad), `game/levels/level3.toml` ("The Gauntlet", ~63 m: a steep drop
   into a downhill chicane with 1.05 m gaps, a 0.9 m beam, a gap with a short run-up, a guarded hole, a

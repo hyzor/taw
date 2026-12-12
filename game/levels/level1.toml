@@ -5,8 +5,10 @@
 # Metres, Y up, -Z forward (away from the start). Sizes are full extents [x, y, z].
 # Edges are open: a marble that rolls off one falls below `kill_height` and respawns at the start.
 #
-# The course: a wide start, a ramp up, a bridge that narrows to 1.2 m, a jog to the right round a block, a second
-# narrow bridge, and a ramp down onto the goal platform.
+# The introduction: easy throughout, one idea at a time. A wide start and a gentle ramp up, a block to
+# pass, bridges that narrow as you go (1.6 m, then 1.4 m, then 1.2 m), a wide slalom, a small drop onto
+# a wide landing, a speed bump, a hole you can simply roll round, and a ramp down to a wide goal
+# platform. Nothing here needs speed or timing; those arrive in level 2. About 48 m.
 
 name = "First steps"
 kill_height = -5.0
@@ -16,14 +18,14 @@ camera_yaw = 0.0                # degrees: the camera's fixed heading (0 looks a
 position = [0.0, 0.0, 0.0]      # on the surface; the marble sits on it
 
 [goal]
-position = [4.0, 0.0, -32.0]    # centre of the goal pad, on the surface
+position = [0.8, 0.0, -44.5]    # centre of the goal pad, on the surface
 
-# The start platform: top face at y = 0, from z = +1.5 to -5.
+# The start platform: top face at y = 0, from z = +1.5 to -5. Wide, to learn the push and brake.
 [[platform]]
 position = [0.0, 0.0, -1.75]    # centre of the top face
-size = [3.0, 0.3, 6.5]
+size = [4.0, 0.3, 6.5]
 
-# A ramp up to the upper level: 1 m over 4 m (14°).
+# A ramp up to the upper level: 1 m over 4 m (14 degrees).
 [[ramp]]
 position = [0.0, 0.0, -5.0]     # centre of its low edge, on the surface
 width = 3.0
@@ -32,46 +34,86 @@ rise = 1.0
 thickness = 0.3                 # the lip under its low edge, as thick as the platform it joins
 direction = "forward"           # the way it rises: forward | back | left | right
 
-# The top of the ramp: top face at y = 1, from z = -9 to -12.
+# The top of the ramp: top face at y = 1, from z = -9 to -13.
 [[platform]]
-position = [0.0, 1.0, -10.5]
-size = [3.0, 0.3, 3.0]
+position = [0.0, 1.0, -11.0]
+size = [4.0, 0.3, 4.0]
 
 # A walnut block in the way, on the right: pass it on the left.
 [[block]]
-position = [0.6, 1.0, -10.8]    # centre of its bottom face
+position = [1.1, 1.0, -11.0]    # centre of its bottom face
 size = [0.8, 0.8, 0.8]
 
-# The first bridge: 1.2 m wide, from z = -12 to -18.
+# The first bridge: 1.6 m wide, slightly left, from z = -13 to -18.
 [[platform]]
-position = [0.0, 1.0, -15.0]
-size = [1.2, 0.3, 6.0]
+position = [-0.4, 1.0, -15.5]
+size = [1.6, 0.3, 5.0]
 
-# A landing that jogs right: x from -0.6 to 4.6, z from -18 to -21.
+# A wide landing with a gentle slalom: top at y = 1, z = -18 to -22.
+# The gaps round the blocks are about 2 m; steer, don't hurry.
 [[platform]]
-position = [2.0, 1.0, -19.5]
-size = [5.2, 0.3, 3.0]
+position = [0.6, 1.0, -20.0]
+size = [5.0, 0.3, 4.0]
 
-# A block in the middle of the landing: steer round it.
 [[block]]
-position = [2.0, 1.0, -19.5]
+position = [-0.6, 1.0, -19.5]
 size = [0.8, 0.8, 0.8]
 
-# The second bridge: 1.2 m wide at x = 4, from z = -21 to -25.
+[[block]]
+position = [1.8, 1.0, -21.0]
+size = [0.8, 0.8, 0.8]
+
+# The second bridge: 1.4 m wide at x = 1.6, from z = -22 to -26.
 [[platform]]
-position = [4.0, 1.0, -23.0]
+position = [1.6, 1.0, -24.0]
+size = [1.4, 0.3, 4.0]
+
+# A small drop onto a wide landing: top at y = 0.5, z = -26 to -30.
+# Falling half a metre is safe here; the landing is 4.5 m wide.
+[[platform]]
+position = [1.6, 0.5, -28.0]
+size = [4.5, 0.3, 4.0]
+
+# A speed bump across the landing: roll over it and feel the bounce.
+[[block]]
+position = [1.6, 0.5, -28.5]
+size = [2.5, 0.15, 0.3]
+
+# A platform with a hole in it, off to the right: top at y = 0.5, z = -30 to -35,
+# built from four slabs around a 1.2 x 1.4 m hole at x = 2.2..3.4, z = -31.8..-33.2.
+# The way through on the left is wide; the hole is there to be noticed, not feared.
+[[platform]]
+position = [1.6, 0.5, -30.9]
+size = [5.0, 0.3, 1.8]
+
+[[platform]]
+position = [1.6, 0.5, -34.1]
+size = [5.0, 0.3, 1.8]
+
+[[platform]]
+position = [0.65, 0.5, -32.5]
+size = [3.1, 0.3, 1.4]
+
+[[platform]]
+position = [3.75, 0.5, -32.5]
+size = [0.7, 0.3, 1.4]
+
+# The third bridge: 1.2 m wide at x = 0.8, from z = -35 to -39.
+# This is level 2's width; here it is the last and hardest thing asked.
+[[platform]]
+position = [0.8, 0.5, -37.0]
 size = [1.2, 0.3, 4.0]
 
-# A ramp down to the goal platform: it rises back towards the bridge, 1 m over 4 m (z -29 to -25).
+# A gentle ramp down to the goal platform: 0.5 m over 3 m, z = -39 to -42.
 [[ramp]]
-position = [4.0, 0.0, -29.0]
-width = 1.6
-length = 4.0
-rise = 1.0
+position = [0.8, 0.0, -42.0]
+width = 2.0
+length = 3.0
+rise = 0.5
 thickness = 0.3
 direction = "back"
 
-# The goal platform: top face at y = 0, from z = -29 to -34.
+# The goal platform: top face at y = 0, from z = -42 to -47. Wide, so arriving is a relief.
 [[platform]]
-position = [4.0, 0.0, -31.5]
-size = [3.0, 0.3, 5.0]
+position = [0.8, 0.0, -44.5]
+size = [3.5, 0.3, 5.0]

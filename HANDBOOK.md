@@ -238,6 +238,18 @@ and rails. A course with timing in it is the goal; static narrowing alone is not
 require waiting for the right moment (a shuttle, a spinner) use the physics the game already simulates
 well, where a 0.9 m beam only tests patience.
 
+### G-018 · 2026-12-12 · Level 1 is the introduction: easy, one idea at a time
+**Decision:** The reworked levels 2 and 3 (G-017) are moving in the right direction, and level 1 should
+always be easy and act as an introduction. "First steps" is fleshed out from 35 m to about 48 m so it
+teaches the game's ideas one at a time, safely: a wide start, a gentle 14° ramp, a block to pass, bridges
+that narrow as you go (1.6 m, then 1.4 m, then the 1.2 m that level 2 starts from), a wide slalom, a
+0.5 m drop onto a wide landing, a speed bump, a hole placed off to the side so it can be noticed and
+rolled round, and a gentle ramp down to a wide goal platform. Nothing in level 1 needs speed or timing;
+commitment arrives in level 2.
+**Why:** An introduction that is merely short teaches little, and one that is hard teaches frustration.
+Each later course can then assume the player has seen bridges, blocks, drops, bumps and holes in a form
+where failure was cheap, and can ask for them at speed.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
