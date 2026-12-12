@@ -251,6 +251,18 @@ commitment arrives in level 2.
 Each later course can then assume the player has seen bridges, blocks, drops, bumps and holes in a form
 where failure was cheap, and can ask for them at speed.
 
+### G-019 · 2026-12-12 · Game and level design get their own live document
+**Decision:** `GAME_DESIGN.md` holds the design side of Taw — vision and pillars, core loop, controls and
+feel numbers, difficulty philosophy and tuning tables, level design principles, the piece and obstacle
+catalogue, the course roster, aesthetics, scoring/persistence/accessibility, the playtest process, and
+open questions. `PLAN.md` remains the implementation plan; engine work is pulled by design needs recorded
+there, and design decisions still land in this handbook as `G-` entries.
+**Why:** PLAN.md had grown into an engine plan with game design scattered through handbook entries. The
+Step 10 playtests (G-017, G-018) showed the open questions are now design questions — how hard, what
+pieces, what a course asks, how it looks — and they need one current, tunable document instead of
+archaeology across timestamped entries. The first version is grounded in G-001 to G-018 and ends with
+seven open questions for the user, starting with how hard Taw really is.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)

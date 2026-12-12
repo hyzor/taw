@@ -8,9 +8,11 @@ The marble and the levels are procedurally generated.
 
 > **Live document.** Update step status, scope and order as work progresses (see [AGENTS.md](AGENTS.md)).
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
+> Game design, level design and aesthetics live in [GAME_DESIGN.md](GAME_DESIGN.md); this plan is the
+> implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 10 in progress (more levels, then new pieces). Track X remains planned.
+**Current step:** Step 10 in progress (levels 1–3, then moving platforms and obstacles). Track X remains planned.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -911,8 +913,11 @@ Static geometry alone is not interesting difficulty (G-017): the marble can craw
   the clock still running. Without this, longer and harder levels punish a late fall with a full restart.
 - Progression: finishing a level offers the next shipped level (no command-line flag needed for levels 2
   and 3), with the level list in one place in game code.
-- **Done when:** a fall after a checkpoint respawns there, finishing level 1 leads to level 2, and the run
-  state machine's self tests cover both.
+- Persistence and course select basics: unlocked levels and the best time/falls per level are saved
+  locally and shown when choosing a course (GAME_DESIGN.md §9).
+- **Done when:** a fall after a checkpoint respawns there, finishing level 1 leads to level 2, a best
+  time/falls survives a restart and is shown in course select, and the run state machine's self tests
+  cover the checkpoint and progression behaviour.
 
 #### 10.4 Banked platforms and a level that uses movers and obstacles · ⏳ planned
 - A platform with a tilt (bank/camber): a rotated slab for banked turns. A sideways ramp cannot fake this —
