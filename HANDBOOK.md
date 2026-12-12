@@ -210,6 +210,18 @@ check per tick after the physics step, no sensor body. Until there is a HUD, the
 is logged. Level 1 became a course: the old start, ramp and block, then a bridge narrowing to 1.2 m, a landing that
 jogs right round a block, a second 1.2 m bridge and a ramp down to the goal platform (35 m long).
 
+### G-016 · 2026-12-12 · Levels first, then pieces (Step 10)
+**Decision:** More courses come before new piece types. Levels 2 ("Switchbacks") and 3 ("The Gauntlet") are
+built only from platforms, ramps and blocks, so their difficulty can be playtested and tuned before rails,
+pegs, checkpoints or banked platforms add code that depends on how hard a course should feel. The new pieces
+then land in that order — rail, peg, checkpoint and progression, banked platform — each with a level or test
+course that shows it, as Step 10 in PLAN.md.
+**Why:** Level 1 proved the pieces and the feel (35 m, 1.2 m bridges against a 1 m marble). The open design
+question is difficulty, not geometry: how narrow, how steep (level 2's final ramp is 21°, against level 1's
+14°) and how much a late fall should cost. Playtesting answers that cheaper than building pieces first. It
+also surfaced the ordering constraint: without checkpoints, a longer level punishes a fall near the goal
+with a full restart, so checkpoints come before any level longer than these two, not after.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)

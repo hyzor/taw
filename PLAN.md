@@ -10,7 +10,7 @@ The marble and the levels are procedurally generated.
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 9 done. Next: to be chosen, Track X or items from "Later".
+**Current step:** Step 10 in progress (more levels, then new pieces). Track X remains planned.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -859,6 +859,48 @@ Split into two sub-steps, **one PR each** (like Steps 7 and 8).
   (F-032), accepted until the HUD. The user's playtest: "a good start"; difficulty tuning and more levels come later
   (seeded level generation, multiple levels and a HUD are in "Later").
 
+### Step 10: More levels and new pieces · 🚧 in progress
+Goal: a small set of courses worth replaying for a time, with the pieces a wooden marble track wants: rails,
+round pegs, checkpoints and banked surfaces. Split into sub-steps, **one PR each**, levels first so difficulty
+is tuned by playtest before new code depends on it.
+
+#### 10.1 Levels 2 and 3 with the existing pieces · 🚧 in progress
+- **Files:** `game/levels/level2.toml` ("Switchbacks", ~48 m: slalom, an offset 1.2 m bridge, a jog, a ramp
+  down, a 1 m drop onto an offset landing, a 21° ramp to the goal), `game/levels/level3.toml` ("The Gauntlet",
+  ~51 m: a downhill fast slalom, an offset 1.1 m bridge, a staircase, a chicane bridge with alternating gaps),
+  `game/CMakeLists.txt` (ship all three levels), `game/src/self_test.cpp` (every shipped level loads),
+  README, PLAN, HANDBOOK (G-016).
+- No progression yet: levels 2 and 3 are played with `--level`. A fall respawns at the start, as in level 1.
+- **Done when:** both levels load in the self test, CI is green, and the user has playtested both start to
+  finish; difficulty notes from that playtest are recorded here or in HANDBOOK before 10.2 starts.
+
+#### 10.2 Rails and pegs · ⏳ planned
+- **Rail:** a low walnut lip along a platform edge (`[[rail]]` in TOML), the channel edge of a wooden track.
+  Reuses the bevelled-box mesh and box collision; a slow marble is caught, a fast one can still hop it.
+- **Peg:** a round walnut dowel (`[[peg]]`) for slalom and bumpers, so deflection is round instead of a
+  block's corner. Needs a cylinder mesh in `kiln/procgen/` and a collision shape for it: Jolt's cylinder in
+  the physics wrapper, or a convex-hull prism if that keeps the wrapper smaller. Record the choice in HANDBOOK.
+- **Done when:** both pieces parse with clear errors, render and collide from the same numbers, self tests
+  cover them, and a short test course shows a rail catching a slow marble and a peg deflecting one.
+
+#### 10.3 Checkpoints and level progression · ⏳ planned
+- A checkpoint pad in the level file: falling respawns at the last checkpoint reached, falls still counted,
+  the clock still running. Without this, longer and harder levels punish a late fall with a full restart.
+- Progression: finishing a level offers the next shipped level (no command-line flag needed for levels 2
+  and 3), with the level list in one place in game code.
+- **Done when:** a fall after a checkpoint respawns there, finishing level 1 leads to level 2, and the run
+  state machine's self tests cover both.
+
+#### 10.4 Banked platforms and a level that uses the new pieces · ⏳ planned
+- A platform with a tilt (bank/camber): a rotated slab for banked turns. A sideways ramp cannot fake this —
+  its side is a step — so it is its own piece; physics already supports rotated boxes.
+- Level 4 built from rails, pegs, a checkpoint and a banked turn, tuned by playtest like 10.1.
+- **Done when:** the banked piece renders and collides from the same numbers, level 4 is playable start to
+  finish, and `tools/verify.sh` passes.
+- Later, if playtests want them: curved channel turns, a funnel/bowl, moving or seesaw pieces (these need
+  kinematic bodies in the physics wrapper), and surface types (felt that slows the marble, polished varnish
+  that lets it slide).
+
 ### Track C: Continuous integration · ✅ done (2026-12-10)
 Runs alongside the main steps, one PR per sub-step. Goal: every PR to `main` is built, statically analyzed and
 (from C.3) leak-tested automatically, so problems surface in review instead of later.
@@ -1025,8 +1067,8 @@ AGENTS.md gets a "Cross-platform" section:
 - Cheaper wood grain (HANDBOOK G-006): the procedural pattern roughly doubles the scene pass at 720p. Options: fewer
   noise octaves where the pattern is faded anyway, a baked 3D grain texture, or deriving the fibres from the rings'
   noise. Measure with a pinned GPU clock first.
-- Seeded level generation (a generator producing level pieces), multiple levels, checkpoints, rails as a piece type,
-  level hot reload.
+- Seeded level generation (a generator producing level pieces) and level hot reload. (Multiple levels,
+  checkpoints and rails moved to Step 10.)
 - Audio (glass rolling on wood, tied to speed), gamepad, mouse camera; a follow camera that turns with the course
   (auto-yaw, Step 9 keeps the yaw fixed per level).
 - macOS via MoltenVK (Windows is Track X).

@@ -1,0 +1,109 @@
+# Level 3: The Gauntlet.
+# Run it with: taw --level game/levels/level3.toml
+#
+# The course: start high, a ramp down into a fast slalom, a 1.1 m bridge
+# offset to the right (narrower than level 1's 1.2 m; the marble is 1 m
+# across), a staircase down, then a chicane bridge where blocks leave
+# alternating 1.2 m gaps, and a ramp up to the goal. About 49 m.
+# No checkpoints yet, so a fall late in this one hurts (PLAN Step 10.3).
+
+name = "The Gauntlet"
+kill_height = -6.0
+camera_yaw = 0.0
+
+[start]
+position = [0.0, 2.0, 0.0]
+
+[goal]
+position = [-1.0, 1.0, -47.5]
+
+# Start platform: top at y = 2, z = +1.5 to -5.5.
+[[platform]]
+position = [0.0, 2.0, -2.0]
+size = [4.0, 0.3, 7.0]
+
+# Ramp down to y = 1 at z = -9.5. You arrive at the slalom with speed.
+[[ramp]]
+position = [0.0, 1.0, -9.5]
+width = 3.0
+length = 4.0
+rise = 1.0
+thickness = 0.3
+direction = "back"
+
+# Fast slalom: top at y = 1, z = -9.5 to -17.5.
+[[platform]]
+position = [0.0, 1.0, -13.5]
+size = [5.0, 0.3, 8.0]
+
+[[block]]
+position = [-1.4, 1.0, -11.5]
+size = [0.8, 0.8, 0.8]
+
+[[block]]
+position = [1.4, 1.0, -13.5]
+size = [0.8, 0.8, 0.8]
+
+[[block]]
+position = [-1.4, 1.0, -15.5]
+size = [0.8, 0.8, 0.8]
+
+# Narrow bridge, offset right: 1.1 m wide at x = 1.8, z = -17.5 to -23.5.
+[[platform]]
+position = [1.8, 1.0, -20.5]
+size = [1.1, 0.3, 6.0]
+
+# Landing: top at y = 1, z = -23.5 to -26.5. Breathe here.
+[[platform]]
+position = [0.5, 1.0, -25.0]
+size = [4.5, 0.3, 3.0]
+
+# Staircase down: three 0.3 m steps. Roll, don't launch.
+[[platform]]
+position = [0.5, 0.7, -27.1]
+size = [3.0, 0.3, 1.2]
+
+[[platform]]
+position = [0.5, 0.4, -28.3]
+size = [3.0, 0.3, 1.2]
+
+[[platform]]
+position = [0.5, 0.1, -29.5]
+size = [3.0, 0.3, 1.2]
+
+# Lower landing: top at y = 0.1, z = -30.1 to -34.1.
+[[platform]]
+position = [0.5, 0.1, -32.1]
+size = [4.5, 0.3, 4.0]
+
+# Chicane bridge: 2.2 m wide at x = -1, z = -34.1 to -42.1, with blocks
+# leaving alternating gaps. Slow is smooth here.
+[[platform]]
+position = [-1.0, 0.1, -38.1]
+size = [2.2, 0.3, 8.0]
+
+[[block]]
+position = [-1.6, 0.1, -36.0]
+size = [1.0, 0.8, 0.6]
+
+[[block]]
+position = [-0.4, 0.1, -39.0]
+size = [1.0, 0.8, 0.6]
+
+[[block]]
+position = [-1.6, 0.1, -41.0]
+size = [1.0, 0.8, 0.6]
+
+# Ramp up to the goal: 0.9 m over 3 m (17 degrees).
+[[ramp]]
+position = [-1.0, 0.1, -42.1]
+width = 2.2
+length = 3.0
+rise = 0.9
+thickness = 0.3
+direction = "forward"
+
+# Goal platform: top at y = 1, z = -45.1 to -49.1.
+[[platform]]
+position = [-1.0, 1.0, -47.1]
+size = [3.5, 0.3, 4.0]

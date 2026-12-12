@@ -495,8 +495,12 @@ void test_level_parsing(Checker& c)
     // The shipped levels must load (they're copied next to the executable).
     auto directory = levels_directory();
     if (const std::filesystem::path* dir = c.expect(directory, "the levels directory is found")) {
-        auto shipped = load_level(*dir / "level1.toml");
-        c.expect(shipped, "level1.toml loads");
+        auto shipped1 = load_level(*dir / "level1.toml");
+        c.expect(shipped1, "level1.toml loads");
+        auto shipped2 = load_level(*dir / "level2.toml");
+        c.expect(shipped2, "level2.toml loads");
+        auto shipped3 = load_level(*dir / "level3.toml");
+        c.expect(shipped3, "level3.toml loads");
     }
 }
 
