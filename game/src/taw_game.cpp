@@ -44,8 +44,8 @@ constexpr float kCameraLeadTime = 0.15f;                    // s
 constexpr float kCameraMaxLead = 1.0f;                      // m
 constexpr float kCameraVelocitySmoothing = 4.0f;            // 1/s
 constexpr float kCameraBackSpeed = 1.5f;                    // m/s towards the camera for the full backing-up framing
-constexpr float kCameraBackPitch = -0.77f;                  // radians (44° down, from 27°)
-constexpr glm::vec3 kCameraBackOffset{0.0f, 1.1f, 7.4f};    // camera space
+constexpr float kCameraBackPitch = -0.63f;                  // radians (36° down, from 27°)
+constexpr glm::vec3 kCameraBackOffset{0.0f, 1.1f, 8.6f};    // camera space: 1.9 m further back than kCameraOffset
 constexpr float kCameraBackStiffness = 2.0f;                // 1/s
 // Fixed in the world: high, behind the camera and to its right, so the faces turning towards the camera are lit.
 // Color = irradiance on a surface facing the sun.

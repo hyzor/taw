@@ -337,6 +337,11 @@ marble's velocity smoothed at 4 /s, so a bounce off a block doesn't flip the vie
 from 6 m/s peaks at the plain follow's 22.1 m/s² without swinging past; a quarter-second bounce back at
 1.8 m/s leaves the framing at 0; backing up still frames fully, look-ahead capped at 1 m.
 
+### G-026 · 2026-12-12 · Playtest: backing-up view pitched too much; pull back instead
+**Finding:** the user: going backwards, the camera pitched a bit too much, and it should move back a bit.
+**Change:** backing-up pitch 44° → 36° (the normal view is 27°), backing-up offset 7.4 → 8.6 m behind the
+focus (1.9 m further than the normal 6.7 m), so backing up shows more by pulling back than by tilting.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
