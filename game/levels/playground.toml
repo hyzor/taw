@@ -11,6 +11,8 @@
 #   ahead (-Z):   an avenue: gates 1.8 / 1.4 / 1.2 / 1.05 m on the left, speed bumps on the right, a hole,
 #                 three jump lanes (gaps 1.0 / 1.4 / 1.8 m, drop 0.8 m), a staircase with a missing step,
 #                 a 26 degree climb to the goal
+#   behind (+Z):  a spinner: two arms sweeping a 6 x 6 m pad between the hub and a far pad (roll back towards
+#                 the camera to reach it)
 # A fall respawns at the start (until checkpoints exist, Step 10.3); R restarts.
 #
 # Metres, Y up, -Z forward. Platform and ramp positions are on their top surface; block positions are the
@@ -323,3 +325,33 @@ dwell = 1.5
 [[platform]]
 position = [-14.5, 2.0, -41.6]  # the ledge
 size = [3.0, 0.3, 4.0]
+
+# ---- Behind: the spinner ------------------------------------------------------------------------------------
+# A 3 m approach (z 5..7), a 6 x 6 m pad (z 7..13) swept by two 2.8 m arms round a pivot at its centre, and
+# a 3 m exit (z 13..15) to a far pad. Cross between passes, either side of the hub. 45 degrees/s: the tips
+# move at 2.2 m/s, and any point on the pad is swept every 4 s.
+
+[[platform]]
+position = [0.0, 0.0, 6.0]   # approach, z 5..7
+size = [3.0, 0.3, 2.0]
+
+[[platform]]
+position = [0.0, 0.0, 10.0]  # the swept pad, z 7..13
+size = [6.0, 0.3, 6.0]
+
+[[platform]]
+position = [0.0, 0.0, 14.0]  # exit, z 13..15
+size = [3.0, 0.3, 2.0]
+
+[[platform]]
+position = [0.0, 0.0, 17.0]  # far pad, z 15..19
+size = [5.0, 0.3, 4.0]
+
+[[spinner]]
+position = [0.0, 0.0, 10.0]
+length = 2.8
+width = 0.3
+height = 0.6
+speed = 45.0
+direction = "counterclockwise"   # or "clockwise", seen from above
+arms = 2

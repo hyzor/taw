@@ -342,6 +342,18 @@ from 6 m/s peaks at the plain follow's 22.1 m/s² without swinging past; a quart
 **Change:** backing-up pitch 44° → 36° (the normal view is 27°), backing-up offset 7.4 → 8.6 m behind the
 focus (1.9 m further than the normal 6.7 m), so backing up shows more by pulling back than by tilting.
 
+### G-027 · 2026-12-12 · Spinner: a start angle, an arm over the marble's centre, wrapped at 720°
+**Decision:** `[[spinner]]` (Step 10.2c): one or two cherry arms on a walnut hub (a block until the cylinder
+mesh in 10.2d), turning about Y at `speed` degrees/s, `direction = "clockwise"` or `"counterclockwise"` seen from above
+(the user asked for it to be explicit; a negative speed is rejected rather than meaning reverse), from `angle`. The start is an angle, not the planned
+`phase` in seconds: for a rotation, where the arm points at the start is what a level author pictures. The
+arm clears the surface by 2 cm and stands 0.6 m tall by default, above the marble's centre (radius 0.5 m), so
+it pushes the marble instead of lifting it or letting it roll over (self test: swept to 2.1 m/s, centre never
+above 0.500 m). Speeds 5–360°/s: slower is a static bar, faster reads as random (§4). **Finding:** the angle
+is wrapped at 720°, not 360°: a quaternion changes sign over one turn, and a jump from −q to q between two
+ticks could read as a whole turn in Jolt's kinematic velocity or the renderer's slerp. Playground station: two
+2.8 m arms at 45°/s over a 6 × 6 m pad behind the hub (tips 2.2 m/s, a pass every 4 s).
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)

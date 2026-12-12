@@ -245,6 +245,29 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
         kiln::log::info("  mover {}: travel {:.1f} m, period {:.1f} s, dwell {:.1f} s: peak {:.2f} m/s, {:.2f} m/s²",
                         i, glm::length(mover.travel), mover.period, mover.dwell, peaks.speed, peaks.acceleration);
     }
+    spinners_.reserve(level->spinners.size());
+    for (std::size_t i = 0; i < level->spinners.size(); ++i) {
+        const Spinner& spinner = level->spinners[i];
+        const SpinnerGeometry& spinner_geometry = geometry.spinners[i];
+        auto spinner_mesh = renderer_.meshes().add(upload, spinner_geometry.mesh);
+        if (!spinner_mesh) {
+            return std::unexpected(std::format("spinner {} mesh: {}", i, spinner_mesh.error()));
+        }
+        auto body = add_spinner_body(physics(), spinner, spinner_geometry);
+        if (!body) {
+            return std::unexpected(std::format("spinner {} collision: {}", i, body.error()));
+        }
+        const kiln::Entity spinner_entity = scene_.create(
+            kiln::Transform{.position = spinner.position, .rotation = spinner_rotation(spinner, 0.0)});
+        // Draw seeds after the movers'.
+        const auto seed = static_cast<std::uint32_t>(level->movers.size() + i) + 1;
+        scene_.set_mesh_renderer(spinner_entity, kiln::MeshRenderer{.mesh = *spinner_mesh, .material = wood_material,
+                                                                    .params = wood_params(seed)});
+        spinners_.push_back({.spinner = spinner, .entity = spinner_entity, .body = *body});
+        const SpinnerPeaks peaks = spinner_peaks(spinner);
+        kiln::log::info("  spinner {}: {} arm(s) of {:.1f} m at {:.0f} deg/s: tip {:.2f} m/s, a pass every {:.2f} s", i,
+                        spinner.arms, spinner.length, spinner.speed, peaks.tip_speed, peaks.pass_interval);
+    }
     spawn_position_ = level->start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
     level_name_ = level->name.empty() ? path.stem().string() : level->name;
     goal_ = level->goal;
@@ -254,10 +277,11 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
     const glm::vec3 size = geometry.bounds.max - geometry.bounds.min;
     shadow_bounds_ = {.centre = (geometry.bounds.min + geometry.bounds.max) * 0.5f,
                       .radius = glm::length((size * 0.5f) + glm::vec3{kShadowMargin})};
-    kiln::log::info("Level '{}' ({}): {} platforms, {} ramps, {} blocks, {} movers; {} vertices, {} triangles, {} "
+    kiln::log::info("Level '{}' ({}): {} platforms, {} ramps, {} blocks, {} movers, {} spinners; {} vertices, {} "
+                    "triangles, {} "
                     "collision shapes; {:.1f} x {:.1f} x {:.1f} m, kill height {:.1f} m",
                     level->name, path.string(), level->platforms.size(), level->ramps.size(), level->blocks.size(),
-                    level->movers.size(),
+                    level->movers.size(), level->spinners.size(),
                     mesh->vertex_count, mesh->index_count / 3, geometry.shapes.size(), size.x, size.y, size.z,
                     kill_height_);
     return {};
@@ -398,6 +422,11 @@ void TawGame::move_movers(double dt)
         physics().move_kinematic(m.body, position, upright, static_cast<float>(dt));
         scene_.transform(m.entity).position = position;
     }
+    for (const ActiveSpinner& s : spinners_) {
+        const glm::quat rotation = spinner_rotation(s.spinner, end_time);
+        physics().move_kinematic(s.body, s.spinner.position, rotation, static_cast<float>(dt));
+        scene_.transform(s.entity).rotation = rotation;
+    }
     ++mover_ticks_;
 }
 
@@ -408,6 +437,11 @@ void TawGame::reset_movers()
         const glm::vec3 start = m.mover.position + mover_offset(m.mover, 0.0);
         physics().reset(m.body, start, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
         scene_.teleport(m.entity, kiln::Transform{.position = start});
+    }
+    for (const ActiveSpinner& s : spinners_) {
+        const glm::quat start = spinner_rotation(s.spinner, 0.0);
+        physics().reset(s.body, s.spinner.position, start);
+        scene_.teleport(s.entity, kiln::Transform{.position = s.spinner.position, .rotation = start});
     }
 }
 

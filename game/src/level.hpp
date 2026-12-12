@@ -77,6 +77,34 @@ struct MoverPeaks {
 };
 [[nodiscard]] MoverPeaks mover_peaks(const Mover& mover) noexcept;
 
+// A spinner (PLAN Step 10.2c, GAME_DESIGN §6): a cherry arm turning at a constant speed about a vertical axis through
+// `position` (the pivot, on the surface it turns over), sweeping off what lies in its path; the gap between passes is
+// the timing window. One arm, or two opposite ones, reach `length` from the axis; the arm clears the surface by
+// kSpinnerClearance and stands `height` tall, above the marble's centre so it sweeps the marble instead of riding
+// under or over it. A walnut hub marks the axis. Its motion is a function of run time (spinner_rotation()).
+struct Spinner {
+    glm::vec3 position{0.0f};
+    float length = 2.0f;  // from the axis to an arm's tip
+    float width = 0.3f;
+    float height = 0.6f;
+    float speed = 60.0f;  // degrees per second, > 0
+    bool clockwise = false; // seen from above; counterclockwise turns +X towards -Z
+    float angle = 0.0f;   // degrees at run time 0, counterclockwise from above; 0 points the (first) arm along +X
+    int arms = 1;         // 1, or 2 opposite
+};
+
+inline constexpr float kSpinnerClearance = 0.02f;
+
+// The spinner's rotation about +Y at `seconds` of run time. Deterministic, like mover_offset().
+[[nodiscard]] glm::quat spinner_rotation(const Spinner& spinner, double seconds) noexcept;
+
+// How fast the spinner's tip moves (m/s), and how long a point under an arm waits between passes (s).
+struct SpinnerPeaks {
+    float tip_speed = 0.0f;
+    float pass_interval = 0.0f;
+};
+[[nodiscard]] SpinnerPeaks spinner_peaks(const Spinner& spinner) noexcept;
+
 struct Level {
     std::string name;
     glm::vec3 start{0.0f}; // on the surface: the marble's centre goes one radius above
@@ -87,6 +115,7 @@ struct Level {
     std::vector<Ramp> ramps;
     std::vector<Block> blocks;
     std::vector<Mover> movers;
+    std::vector<Spinner> spinners;
 };
 
 // Parses a level from TOML text. `source` names the text in error messages ("file:line:column: ..."). Unknown keys,
@@ -126,12 +155,20 @@ struct MoverGeometry {
     CollisionShape shape;  // a box
 };
 
+// A spinner's render and collision geometry in its own space: the origin is its pivot (Spinner::position), the
+// (first) arm along +X.
+struct SpinnerGeometry {
+    kiln::MeshData mesh;                  // painted for wood.frag (cherry arm, walnut hub)
+    std::vector<CollisionShape> shapes;   // boxes: the arm and the hub
+};
+
 struct LevelGeometry {
     kiln::MeshData mesh;                   // every static piece, painted for wood.frag, in level space
     std::vector<MoverGeometry> movers;     // in Level::movers order
+    std::vector<SpinnerGeometry> spinners; // in Level::spinners order
     std::vector<CollisionShape> shapes;    // one per platform, ramp and block (the goal pad has none)
     std::vector<Bounds> piece_bounds;      // the rendered vertices' bounds of each shape's pieces, in `shapes` order
-    Bounds bounds;                         // of the whole mesh and every mover's whole travel
+    Bounds bounds;                         // of the whole mesh, every mover's whole travel and every spinner's sweep
     float kill_height = 0.0f;              // resolved (the level's, or the default)
 };
 
@@ -156,6 +193,11 @@ inline constexpr kiln::physics::BodyMaterial kWoodMaterial{.friction = 0.5f, .re
 [[nodiscard]] std::expected<kiln::physics::BodyId, std::string> add_mover_body(kiln::physics::World& world,
                                                                               const Mover& mover,
                                                                               const MoverGeometry& geometry);
+
+// Adds a spinner's kinematic body to `world`, at its rotation at run time 0.
+[[nodiscard]] std::expected<kiln::physics::BodyId, std::string> add_spinner_body(kiln::physics::World& world,
+                                                                                const Spinner& spinner,
+                                                                                const SpinnerGeometry& geometry);
 
 // Adds the level's collision shapes to `world` as one static body (HANDBOOK A-048), so the marble rolls across the
 // seams between pieces without catching on them.
