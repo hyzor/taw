@@ -897,7 +897,7 @@ it on (`kCamera*` in `taw_game.cpp`).
 
 #### 10.2 Moving platforms and obstacles · 🚧 in progress (plan reviewed 2026-12-12, PR #48)
 Static geometry alone is not interesting difficulty (G-017): the marble can crawl it. This step adds timing
-pieces (GAME_DESIGN.md §6) and the cheap static pieces that make a wooden track read as one. Five PRs (10.2d was
+pieces (GAME_DESIGN.md §6) and the cheap static pieces that make a wooden track read as one. Six PRs (10.2d was
 split in two, G-029), each building, running and showing a result:
 
 **Playground** · ✅ done (2026-12-12, PR #50; user request, G-021): `game/levels/playground.toml`, run with
@@ -971,13 +971,47 @@ The rendering test scene (`--test-scene`) stays separate and grows with new mate
   is its own draw.
 - **Local reflections** (A-054, after the user's first look, G-030): conductors' reflections trace the frame's
   glass spheres (the marble) and a ground plane (the floor under the peg) instead of seeing only the sky; the
-  peg's finish settled between mirror and satin (roughness 0.18, anisotropy 0.45), darkened to tone 0.7, and the floor shows in it only near the contact (reach 0.4 m; G-030 to G-033).
+  peg's finish went through several playtests (G-030 to G-034) and is now polished (roughness 0.06, no brushing,
+  tool marks polished off). The flat-colour floor proxy reads as a tan tint, not a reflection, so its reach is a
+  stopgap (1 m) until screen-space reflections (10.2f) show the real floor.
 - Test scene: a steel and a brass peg beside the marble. Playground: a peg station behind the spinner (a
   slalom, a staggered field, a big peg to knock off).
 - **Done when:** self tests cover the cylinder mesh and collision agreement, the conductor model on CPU and GPU
   (normalized anisotropic D, energy, F82, furnace, GPU vs CPU reference), the presets against the measured
   indices and metal.frag, peg parsing and geometry, and the marble's rebound off steel and wood; screenshots of
   the pegs under the sun and in shade; `tools/verify.sh` passes; the user has playtested the bounce and look.
+
+**10.2f Screen-space reflections for metal** · ⏳ planned (user decision 2026-12-12, G-034; done before 10.2e)
+- **Goal:** polished steel mirrors what is actually around it: the planks and grain of the floor, the blocks and
+  other pegs, not a flat-colour stand-in (which reads as a tan tint) or the dark ground of the sky (which reads as
+  near black). The marble keeps its analytic sphere proxy (A-054), which is exact and also works off screen.
+- **Approach** (Kiln, generic):
+  - A third `MaterialPass`, `Reflective`: depth test and write like `Opaque`, but drawn after the scene color copy
+    and before `Transparent`, with the scene inputs bound (`scene_color`, `scene_depth`). So the floor and every
+    other opaque surface are in the copy when the metal is shaded, and the marble still depth-tests against the
+    pegs.
+  - `screen_reflection()` in a new `kiln/shaders/screen_reflection.glsl`: march the reflection ray in view space
+    against `scene_depth` (linear steps growing with distance, then a binary refinement, a thickness test so rays
+    don't pass behind thin objects), sample `scene_color` at the hit. Confidence fades out near the screen edges,
+    for rays towards the camera, with distance, and with roughness (fully off above about 0.35, since the copy has
+    no blur chain); where confidence is below 1 the current path fills in: the sphere proxy, then the environment.
+    The ground proxy (A-054) goes away for metal once this works.
+  - The marble's refraction samples the copy taken before the `Reflective` pass, so pegs seen through the marble
+    would vanish: take a second copy after the `Reflective` pass when any reflective draw exists (one
+    `vkCmdCopyImage` of the HDR target; measured, and skipped when there is no metal on screen).
+  - `metal.frag` moves to the `Reflective` pass and calls `screen_reflection()` in `image_based_light_conductor()`'s
+    place of the plain environment lookup.
+- **Files:** `kiln/include/kiln/render/mesh_draw.hpp` (pass enum), `kiln/src/render/renderer.cpp` (pass order,
+  second capture), `kiln/shaders/screen_reflection.glsl` (new), `kiln/shaders/lighting.glsl` (conductor IBL
+  takes the screen reflection), `kiln/src/render/self_test.cpp`, `game/shaders/metal.frag`,
+  `game/src/taw_game.cpp`, HANDBOOK (A- entry: technique, costs, alternatives).
+- **Cost and measurement:** the march runs only on metal pixels (pegs are a small part of the screen); target
+  under 0.3 ms at 1080p on the 780M for a screen full of pegs, measured with GPU timestamps before/after, plus the
+  second copy's cost.
+- **Done when:** a self test renders a mirror facing a coloured box and reads the box's colour in the mirror
+  (and the environment where the ray leaves the screen), with no validation errors; pegs in the playground mirror
+  the planks around their base and the marble, without tan or black bands; screenshots from low and high
+  cameras; GPU cost recorded; `tools/verify.sh` passes; the user has looked at it.
 
 **10.2e Rail and banked platform** · ⏳ planned (split from 10.2d)
 - **Rail** `[[rail]]` (`position`, `length`, `height` (default 0.15 m), `direction`): a low walnut lip,

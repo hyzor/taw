@@ -427,6 +427,17 @@ peg meets the floor, the rest of the side steel grey (the environment). Screensh
 read best. Through and in the reflected marble the reach counts from the marble, which rests on the floor (A-055),
 so it still shows what lies behind it.
 
+### G-034 · 2026-12-12 · Playtest: polished steel back; real floor reflections need screen-space reflections
+**Finding:** the user found G-032/G-033's pegs worse: too dark (tone 0.7), too many shades (tool marks, chatter
+bands and the brushed stretch smearing the sky's gradient), and the marble barely visible. They want polished,
+reflective steel that mirrors the marble. Screenshots of a polished finish at floor reaches 0.4, 1 and 3 m showed the
+real problem: from above, a polished peg mirrors what is below it, and the only choices with the current proxies are
+the sky's dark ground (near black pegs) or the flat maple proxy (tan pegs that don't read as a reflection).
+**Decision (user, 2026-12-12):** real floor reflections through screen-space reflections, planned as PLAN 10.2f for
+review before any code. Until then: a polished finish (roughness 0.06, anisotropy 0, tone 1; supersedes G-032), the
+tool marks fade out with the brushing (`metal.frag`: full at anisotropy 0.4, none at 0), and the floor reach is a
+1 m stopgap (supersedes G-033's 0.4 m).
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
