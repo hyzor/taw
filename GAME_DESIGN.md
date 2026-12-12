@@ -1,0 +1,384 @@
+# Taw — Game and Level Design Plan
+
+> **Live document.** This is the design counterpart to [PLAN.md](PLAN.md): PLAN says how Taw and Kiln are
+> built, this says what Taw should feel like to play and look at. Decisions here are recorded in
+> [HANDBOOK.md](HANDBOOK.md) (the `G-` entries) when they are made; this document holds the current intent,
+> the numbers we tune against, and the open questions. When a playtest contradicts this document, the
+> playtest wins and this document is updated in the same change.
+
+**Status:** Step 9 done (a playable course, goal, timer, falls). Step 10 in progress: levels 2 and 3,
+then moving platforms and obstacles. The core engine is largely built; from here the work is mostly
+game design, level design and aesthetics, with engine work in service of those.
+
+---
+
+## 1. Vision
+
+**Fantasy:** a glass marble, made in a kiln, rolling through wooden courses built like a craftsman's
+marble run — maple track, walnut obstacles, brass fittings — floating in warm morning light. The logo is
+the reference: a wooden channel track, a clear marble with a green swirl, wooden lettering, a slate ring,
+a dawn sky.
+
+**One sentence:** short wooden courses where momentum is the puzzle — commit to speed, time the moving
+pieces, and shave seconds and falls off a run you can restart instantly.
+
+### Pillars
+
+1. **Momentum is the mechanic.** There is no jump button and no steering wheel; there is a push, a brake,
+   gravity and surfaces. Every interesting section is about gaining, keeping, shedding or redirecting
+   speed. If a section can be crawled, it is not finished (G-017).
+2. **Glass and wood, beautifully lit.** The marble refracts the course behind it; the wood grain is
+   procedural; the sun, shadows and image-based lighting sell both. Aesthetics are a feature, not polish:
+   they are why this game exists instead of a grey-box physics demo (G-001, G-006, G-007).
+3. **Readable challenge.** The player should always see what is being asked, what will happen if they
+   fail, and why they fell. Difficulty comes from execution and timing, never from hidden geometry, a
+   camera that hides the landing, or a rule they could not have known.
+4. **Short runs, instant restart, mastery.** A course is 30–90 seconds. Falling costs time, `R` restarts
+   immediately, and the score is time and falls. The game is replayed to be cleaner, not to be endured.
+5. **Procedural, no asset pipeline.** Marble looks, wood grain, environment and (later) generated courses
+   come from seeds and shaders. New content should mostly be data: a level file, a seed, a palette.
+
+### What Taw is not
+
+- Not a precision-platformer with a jump: air control is a small assist, jumps are committed (G-014).
+- Not a sandbox or a builder game (a level editor is not planned; levels are hand-editable TOML, G-008).
+- Not a long campaign with story: courses, times, falls, and unlocking the next course.
+- Not realistic: a 1 m glass marble at real gravity with a game brake (G-013). Feel beats simulation
+  wherever they disagree, and the disagreement is recorded.
+
+---
+
+## 2. Core loop
+
+```
+choose course → roll (clock starts on first push) → reach goal pad
+                     ↑ fall: respawn, falls +1, clock keeps running
+                     ↑ R: restart run, clock and falls to zero
+finish → time + falls → next course, or retry for a cleaner run
+```
+
+- **A run** is Ready → Running → Finished (G-015). The clock starts on the first push so the player can
+  look at the course first. That looking time is part of level design: the first section should be
+  readable from the start position.
+- **Falling** respawns at the start, or at the last checkpoint once checkpoints exist (Step 10.3). Falls
+  are counted and the clock keeps running: a fall is a time penalty, not a life. There are no lives and
+  no game over.
+- **Finishing** shows time and falls, records a best (time, then falls) per course locally, and offers
+  the next course. Par times and medals come once courses are stable (see §9).
+- **Retry is free and instant.** Any design that makes retrying slow — long unskippable intros, slow
+  respawn, a camera sweep back to the start — is rejected. Respawn is a cut, not a sweep.
+
+---
+
+## 3. Controls and feel
+
+Current feel, tuned over four playtests (G-010 to G-014), is the baseline. Change it only with a
+playtest reason, recorded in HANDBOOK, because every level's difficulty numbers assume it:
+
+| Quantity | Value | Design consequence |
+|---|---|---|
+| Marble radius | 0.5 m (1 m across) | A 1.2 m bridge leaves 10 cm a side; 1.0 m is zero margin; 0.9 m is expert |
+| Push | 4 m/s², fading to nothing at 7 m/s along the push | Top speed on the flat is about 6 m/s; a gap needing more than that is impossible |
+| Assist | 0.75 m/s² of the push acts in the air | A jump can be corrected a little; it stays committed |
+| Reverse brake | up to +2 m/s² against the motion | Stopping and turning are quick; downhill gates are about braking points |
+| Release brake | 1.0 m/s² + 0.4/s × v, near-flat ground only | Letting go stops the marble on the flat, never on a slope |
+| Rolling resistance | 0.2 m/s² + 0.05/s × v | Slopes genuinely speed the marble up; downhill is a resource |
+| Simulation | 240 Hz fixed tick, input sampled per tick | Timing pieces must be deterministic in tick time, not frame time |
+| Camera | fixed heading per level (`camera_yaw`), smoothed follow | Courses are designed for one heading; see §5 |
+
+**Camera rules.** The heading is fixed per level so arrows always push in screen directions (G-014).
+That constrains course layout: the course should mostly travel away from the camera and sideways, not
+back towards it, and a turn should be a jog the player can see, not a hairpin that hides the next
+section. A camera that turns with the course is a later option, to be decided only if a course design
+needs it — and then controls, not just rendering, must be re-playtested.
+
+**Future input.** Gamepad is a natural fit (analogue push direction and strength) and should come before
+mouse camera. Keyboard remains supported and is the tuning baseline: a course must be beatable, and
+interesting, on arrows alone.
+
+---
+
+## 4. Difficulty philosophy
+
+The lesson of the first playtest of levels 2 and 3 (G-017): **static geometry can be crawled.** With a
+strong push, a release brake and reverse braking, a careful player can take any static section slowly.
+Narrowing a bridge makes that crawl more tedious, not more interesting.
+
+Difficulty therefore comes from, in order:
+
+1. **Commitment** — moves that cannot be taken slowly: a gap that needs speed, a drop onto a small
+   landing, a steep climb that rolls you back if you stop, a downhill gate where braking too late and
+   braking too early both fail.
+2. **Speed** — sections that give the marble speed and then ask a question at that speed: gates,
+   chicanes, holes and turns placed where the marble arrives fast, with a braking point the player
+   must find.
+3. **Timing** — moving pieces: a shuttle that is only there sometimes, a spinner sweeping a platform,
+   a lift. Waiting is allowed; waiting should be short, readable and part of the rhythm.
+4. **Precision** — narrow bridges, small pads, tight gaps. Used sparingly, as seasoning and as the
+   expert layer, never as the whole course.
+
+### The crawl test
+
+Every section must pass this test in playtest: *if the player crawls it as slowly as possible, is it
+still interesting, or does it become trivial or tedious?* If crawling trivialises it, add commitment,
+speed or timing — do not just narrow it. If crawling is the intended solution (a rest beat, a first
+teaching section), that is fine and should be deliberate.
+
+### Difficulty numbers
+
+Starting points for tuning, from the current feel (§3) and the level 2/3 rework. These are hypotheses
+for playtests to correct, not constants:
+
+| Lever | Easy | Medium | Hard | Expert / avoid |
+|---|---|---|---|---|
+| Bridge width | 2.0 m | 1.4 m | 1.1–1.2 m | 0.9–1.0 m; below 0.9 m is frustration |
+| Gate gap (between blocks) | 1.8 m | 1.4 m | 1.05–1.2 m | 1.0 m (zero margin) |
+| Gap to jump (drop 0.8 m) | 1.0 m (~2.5 m/s) | 1.4 m (~3.5 m/s) | 1.8 m (~4.5 m/s) | over 2.2 m needs near top speed |
+| Climb slope | 14° (level 1) | 18–21° | 26–27° | over 30°: push barely wins, rollback loops |
+| Descent slope into a question | 14° | 18–21° | 24° | steeper needs a long, clear braking zone |
+| Turning pad | 3 × 3 m | 2.2 × 2.2 m | 1.8 × 1.8 m | 1.5 × 1.5 m with an offset exit |
+| Goal pad platform | 3.5 m wide | 2.5 m | 2.2 m, overshoot falls | smaller than the goal pad itself |
+| Mover period | 6 s, long dwell | 4 s | 3 s, short dwell | under 2.5 s reads as random, not timing |
+| Course length | 30–40 s | 45–60 s | 60–90 s | over 90 s needs checkpoints |
+
+Slope physics behind the climb numbers: rolling up a slope decelerates at about (5/7)·g·sin θ, which is
+1.7 m/s² at 14°, 2.5 at 21°, 3.1 at 26° — against a 4 m/s² push. At 26° the marble climbs slowly and
+rolls back if the player lets go; that is the intended tension, and the run-up should let momentum help.
+
+### Fair failure
+
+- A fall should be explainable in one sentence: "too slow for the gap", "braked too late", "mistimed
+  the shuttle". If the player cannot say why, the section is unfair or unreadable.
+- The hardest single move belongs early, or after a checkpoint. A late fall must not cost a full
+  restart of a long course (Step 10.3).
+- Every hard move has a visible alternative or a recovery where that fits: a side bridge past a gap,
+  a wide landing under a drop, a rest pad after a timing section. Risk/reward routes are better than
+  single-solution bottlenecks.
+- No blind drops: the landing, or at least its edge, is visible before the player commits.
+
+---
+
+## 5. Level design principles
+
+1. **One idea per section, teach → test → twist.** Introduce a piece safely (wide, slow, recoverable),
+   then ask it at speed or offset, then combine it with a previous idea. Level 1 teaches bridges, blocks, drops, bumps and holes safely (G-018); a mover level teaches the shuttle over a short drop before asking it over a long one.
+2. **Rhythm: tension and rest.** Hard sections are separated by short rest beats — a wide landing, a
+   gentle ramp — where the player breathes and reads the next section. A course that is all tension
+   reads as noise; a course that is all rest is the crawl problem.
+3. **Sightlines first.** Design from the follow camera, not from the top-down plan. Check: can the
+   player see the next decision, the landing, and the moving piece's phase, from where they must decide?
+   The fly camera (`F`) is a design tool, not the player's view.
+4. **Route choice.** Where possible, a fast risky line and a slow safe line (gap vs side bridge,
+   narrow shortcut vs wide detour). This gives replay value: first finish safely, then finish fast.
+5. **Checkpoints at section boundaries**, once they exist: after a hard move, before the next idea.
+   Not inside a move, and not so frequent that falls stop costing anything.
+6. **Start and goal are readable at a glance.** Start pad, goal pad and checkpoint pad have distinct,
+   consistent looks (§8). The goal is a place, not just a trigger: a pad, a frame, a finish the player
+   aims at, with overshoot as a designed risk only on hard courses.
+7. **Length is a difficulty lever.** 30–40 s teaches, 45–60 s tests, 60–90 s is a full course with
+   checkpoints. Longer than that is a different game mode (endurance / seeded), not a normal course.
+8. **Name courses for their idea.** "First steps", "Switchbacks", "The Gauntlet". A name is a promise
+   about what the course asks; if the name does not fit, the course is probably two courses.
+
+### Level file conventions
+
+Levels are TOML pieces with comments (G-008). Keep the comments as design documentation: each section
+comment says what it asks of the player and the key numbers (widths, slopes, gaps), as levels 2 and 3
+now do. A level file should be tunable by editing numbers, without a rebuild (`--level <path>`).
+
+---
+
+## 6. Pieces and obstacles catalogue
+
+Status: ✅ exists · 🚧 Step 10 · ⏳ later. Cost is engine work, not level work.
+
+### Existing
+
+| Piece | Gameplay | Notes |
+|---|---|---|
+| Platform ✅ | Ground, bridges, pads | Maple planks; width is the precision lever |
+| Ramp ✅ | Climb, descent, speed | Direction is axis-aligned; slope is the commitment lever |
+| Block ✅ | Obstacle, gate, wall | Walnut; square corners catch the marble — that harshness is a design tool |
+| Hole (composed) ✅ | Fall hazard in a platform | Four slabs around a gap; no new code |
+| Speed bump (composed) ✅ | Bounce, slow, unsettle | Low wide block (0.18 m); unsettles a fast line |
+| Gap (composed) ✅ | Commitment jump | Needs speed; pair with a side-bridge alternative |
+| Staircase (composed) ✅ | Rhythm, drops, missing step | 0.3 m steps roll; 0.6 m drop is a small fall |
+
+### Step 10: moving platforms and obstacles
+
+| Piece | Gameplay | Design parameters | Engine need |
+|---|---|---|---|
+| Mover / shuttle 🚧 | Ride across a drop; timing | axis, amplitude, period, phase, dwell at ends | Kinematic body + separate entity/mesh |
+| Lift 🚧 | Ride up/down; timing, verticality | height, period, dwell | Same mover, vertical axis |
+| Spinner / gate 🚧 | Sweeping arm; wait or dash | arm length, angular speed, direction | Kinematic rotation |
+| Peg 🚧 | Round slalom, bumper deflection | radius, height, spacing | Cylinder mesh + collision shape |
+| Rail 🚧 | Channel edge; catches slow, hops fast | height, side, length | Box mesh/collision (cheap) |
+| Checkpoint 🚧 | Respawn point; section boundaries | position, look | Run state + pad rendering |
+| Banked platform 🚧 | Banked turn, camber, funnel wall | tilt angle and axis | Rotated box (physics already supports) |
+
+Mover design rules:
+- Motion is a deterministic function of tick time, with a dwell at each end so boarding is readable.
+  A mover that never stops is a timing puzzle; a mover with dwell is a rhythm puzzle. Prefer dwell.
+- The marble must be carried by friction, not glued: standing still on a shuttle should work, pushing
+  against its motion should be possible, and jumping off early should keep the mover's velocity.
+- Movers look different from static track (§8): a player must never guess whether a platform moves,
+  or which way.
+- Periods are tuned to the course rhythm, not realism: 3–6 s, and phases are set so a clean run flows
+  without waiting, while a fall-and-retry does not soft-lock the phase.
+
+### Later
+
+| Piece | Gameplay | Why later |
+|---|---|---|
+| Curved channel turn | Banked 90° turns, the logo track | Curved mesh + collision decomposition; camera heading question |
+| Funnel / bowl | Spiral drain, centre hole, orbit control | Concave collision; needs segment decomposition |
+| Seesaw | Weight shifts the slope; timing + position | Dynamic/torque-driven piece, tuning risk |
+| Surface types | Felt slows, polished varnish slides, rough wood grips | Per-shape material; readability of surfaces |
+| Bumper peg | Elastic deflection, pinball energy | Material variant of peg; chaos must stay fair |
+| Door / timed gate | Opens and closes a route | Spinner machinery covers most of this |
+| Seeded generation | Endless / daily courses from pieces | Generator outputs pieces (G-008); needs the piece catalogue first |
+
+---
+
+## 7. Course roster and progression
+
+A short, curated set first; quantity after the pieces exist. Each course introduces or tests one idea:
+
+| # | Course | Idea | Length | Difficulty |
+|---|---|---|---|---|
+| 1 | First steps 🚧 | Introduction: bridges narrowing 1.6 → 1.2 m, block, slalom, drop, bump, hole | ~48 m | Easy |
+| 2 | Switchbacks 🚧 | Gates at speed, hole, gap or side bridge, pads, bumps | ~57 m | Medium-hard |
+| 3 | The Gauntlet 🚧 | Downhill chicane, beam, short-run-up gap, gated bridge | ~63 m | Hard |
+| 4 | Shuttle (working title) | Movers: shuttle, lift, first spinner; checkpoint | ~60 m | Medium, new timing |
+| 5 | Roundabout (working title) | Spinner + pegs + rails; banked turn | ~65 m | Hard |
+| 6 | The Funnel (working title) | Banked/channel/funnel ideas, combined | ~70 m | Hard |
+| 7 | Gauntlet II (working title) | Everything, no new ideas, checkpoints | 80–90 s | Expert |
+
+Progression: finish a course to unlock the next; all finished courses stay replayable for time/falls.
+No grinding, no currency. Marble looks (seeds/palettes) are the cosmetic reward space if one is wanted:
+finishing a course could unlock a palette, which costs no gameplay balance.
+
+Difficulty curve across the set: each course's hardest move is a little harder than the previous
+course's, and each new piece is taught safely in its first course before it is combined. A player who
+finishes a course should feel ready for the next one's first section.
+
+---
+
+## 8. Aesthetics
+
+### Art direction
+
+Reference: the logo. Warm wooden track in dawn light, a clear glass marble with a coloured swirl, slate
+and sky around it. The game should look like a crafted object photographed well, not like a tech demo
+with wood texture applied.
+
+- **Palette:** maple (light, warm) for track the player rolls on; walnut (dark) for obstacles and
+  structure; a distinct stained colour — cherry/red-brown is the working idea — for **moving** pieces,
+  so motion is readable before it is observed; brass/metal fittings as accents on movers, checkpoints
+  and the goal; slate/sky for background and UI. Colour means something, consistently.
+- **Wood:** procedural grain in object space, species by vertex colour, varnish clear coat (G-006).
+  Grain direction should follow the direction of travel on track pieces where that helps reading speed.
+  Cheaper grain and grazing-angle aliasing are known costs (PLAN Later) — aesthetics work must measure,
+  not just add.
+- **Glass:** analytic sphere, refracted scene, seeded swirl vanes, tint (G-007). The marble is the
+  hero object; lighting and background exist partly to make it read. Marble palettes are curated, not
+  random RGB.
+- **Lighting:** HDR, AgX tonemapping, PBR sun + soft shadows, procedural IBL environment. Time of day
+  is a level mood lever later (dawn, noon, dusk) only if readability survives it: shadows must still
+  show height and landing spots, which is gameplay information.
+- **Environment:** courses float in sky/workshop space. Supports, struts or brackets under platforms
+  (visual only, no collision) would sell the crafted-object look and give height cues; background
+  shapes must never be mistaken for track. Depth cues matter: a player judging a drop needs the shadow
+  and the landing to read clearly.
+- **Readability rules:** start, goal and checkpoint pads have consistent, distinct looks; danger edges
+  are open and visible; moving pieces are colour-coded and their travel path is legible (rails, slots,
+  or end stops); nothing decorative sits where a player might think it is solid, unless it is.
+
+### UI and presentation
+
+- HUD replaces the title bar (PLAN Later): time, falls, course name, small and quiet, in a typeface and
+  palette that match the wooden/slate identity. No HUD element may cover the marble's landing zone.
+- Menus: course select with best time/falls per course, marble seed/palette choice, settings. Keep the
+  menu as crafted as the courses: wood, slate, dawn sky, the logo.
+- Finish moment: a clear, brief celebration — goal pad response, time/falls summary, next-course
+  prompt — without taking control away for long. Retry is one key, immediately.
+- **Audio** (later, but designed now): glass rolling on wood tied to speed and surface, a soft knock for
+  blocks/pegs, a whoosh/fall cue, a chime at the goal, mover creaks that telegraph timing. Audio is
+  gameplay information for timing pieces, not just atmosphere. No music that fights concentration;
+  if music comes, it is quiet and optional.
+
+---
+
+## 9. Scoring, persistence and accessibility
+
+- **Score is time, then falls.** Best per course stored locally. Par times and medals (bronze/silver/
+  gold) are set from playtest times once a course is stable, never guessed in advance.
+- **Persistence:** unlocked courses, best times/falls, marble seed/palette, settings. Local file, no
+  account, no network.
+- **Accessibility and options, designed in, not bolted on:** remappable keys, gamepad, camera distance/
+  pitch options, reduced motion for camera smoothing, colour-blind-safe distinction for moving pieces
+  (shape/motion as well as colour), and an assist option (stronger air control or slower movers) that
+  is recorded with the run if it affects comparability. Difficulty should be adjustable without making
+  the default course design timid.
+
+---
+
+## 10. Playtest and tuning process
+
+Every course and piece goes through the same loop:
+
+1. **Build the section** in a level file, with comments stating the intended move and numbers.
+2. **Crawl test:** take it as slowly as possible. If it trivialises, redesign (§4).
+3. **First-try test:** a fresh run should fail in explainable places, not everywhere. Record where
+   falls happen, how many, and the time — not just "too easy/hard".
+4. **Mastery test:** a clean run should feel flowing, with a line worth optimising. If the fastest
+   line is degenerate (skipping sections unintentionally), either embrace it as a shortcut or close it.
+5. **Record it:** difficulty findings go in HANDBOOK (`G-` entries), numbers in this document's tables
+   are corrected, and PLAN step status is updated. A tuning change without a recorded reason will be
+   re-litigated later.
+6. **Verify:** self tests for new pieces (a mover carries the marble, a checkpoint respawns, a peg
+   deflects), `tools/verify.sh`, CI green, and a visual check — rendering changes need eyes, not just
+   exit codes.
+
+Targets to start measuring against: a medium course takes a new player a few falls and under two
+minutes to first finish; a hard course takes more falls but each fall teaches the next attempt; an
+expert course is finishable cleanly by its designer. If first finish takes much longer, the course is
+teaching badly, however good it feels to its designer.
+
+---
+
+## 11. Implementation order
+
+Mapping to PLAN.md steps; engine work only where a design need pulls it:
+
+| Step | Design goal | Engine work it pulls |
+|---|---|---|
+| 10.1 🚧 | Levels 2–3: commitment and speed with existing pieces | None (data, CMake list, self test) |
+| 10.2 ⏳ | Timing: movers, spinner, pegs, rails | Kinematic bodies, mover entities, cylinder mesh/shape |
+| 10.3 ⏳ | Checkpoints, progression, course select basics | Run state, persistence, menu/HUD groundwork |
+| 10.4 ⏳ | Banked turns; Level 4 that cannot be crawled | Rotated platform piece |
+| 11 ⏳ | Aesthetics pass: colour coding, supports, environment, HUD, finish moment | Materials, background, UI rendering |
+| Later | Audio, gamepad, curved channel, funnel, seeded courses | Audio engine, input, procgen, generator |
+
+Each step is one or more PRs, each building, running and showing a result, with PLAN/HANDBOOK/README
+kept in sync (AGENTS.md). Design changes that need engine work are planned here first, then broken
+into PLAN steps.
+
+---
+
+## 12. Open questions
+
+Decisions for the user, to be recorded in HANDBOOK when made:
+
+1. **How hard is Taw, really?** A challenging game for a patient player, or a cozy marble run with
+   hard optional lines? This sets every number in §4 and whether medals/pars are strict.
+2. **Course length and checkpoints:** are 60–90 s courses with checkpoints the ceiling, or is an
+   endurance/seeded mode wanted later?
+3. **Camera:** fixed heading forever (courses designed around it), or turning courses with a following
+   camera once movers/channel turns exist?
+4. **Theme breadth:** one workshop/dawn identity for all courses, or themed sets (kiln yard, night,
+   winter) with palette and lighting changes?
+5. **Rewards:** marble palettes/seeds as unlocks, medals, both, or neither — just times?
+6. **Audio priority:** rolling/bump/goal sounds before or after the aesthetics pass? Timing pieces
+   benefit from audible telegraphs.
+7. **Seeded generation:** a daily/endless mode from the piece catalogue, or hand-made courses only?

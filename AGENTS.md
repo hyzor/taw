@@ -8,10 +8,13 @@ This project is largely LLM-driven: these rules keep it coherent, fast and maint
 | Document | Role | Rule |
 |---|---|---|
 | [PLAN.md](PLAN.md) | Roadmap: decisions, strategy, steps with status | **Live document.** Update it whenever scope, order or status changes. |
+| [GAME_DESIGN.md](GAME_DESIGN.md) | Game design, level design, aesthetics: pillars, difficulty, piece catalogue, course roster | **Live document.** Update it when a playtest changes difficulty, a piece or course is added, or a design decision is made. |
 | [HANDBOOK.md](HANDBOOK.md) | Timestamped log of decisions and findings | **Append-only.** Record every design/architecture decision and every non-obvious finding. |
 | [README.md](README.md) | Public overview, build instructions | Keep in sync with what actually works. |
 
 At the start of a session, read `PLAN.md` (current step and status) and skim the recent `HANDBOOK.md` entries.
+For game design, level design or aesthetics work, also read `GAME_DESIGN.md` (pillars, difficulty numbers,
+piece catalogue, open questions) before proposing or tuning anything.
 
 ## Workflow
 

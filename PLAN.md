@@ -8,9 +8,11 @@ The marble and the levels are procedurally generated.
 
 > **Live document.** Update step status, scope and order as work progresses (see [AGENTS.md](AGENTS.md)).
 > Decisions and findings are logged with timestamps in [HANDBOOK.md](HANDBOOK.md).
+> Game design, level design and aesthetics live in [GAME_DESIGN.md](GAME_DESIGN.md); this plan is the
+> implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 10 in progress (more levels, then new pieces). Track X remains planned.
+**Current step:** Step 10 in progress (levels 1–3, then moving platforms and obstacles). Track X remains planned.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -865,7 +867,9 @@ round pegs, checkpoints and banked surfaces. Split into sub-steps, **one PR each
 is tuned by playtest before new code depends on it.
 
 #### 10.1 Levels 2 and 3 with the existing pieces · 🚧 in progress
-- **Files:** `game/levels/level2.toml` ("Switchbacks", ~57 m: a downhill gate slalom at speed, a platform
+- **Files:** `game/levels/level1.toml` ("First steps" fleshed out as the introduction: ~48 m, bridges
+  narrowing 1.6 m → 1.4 m → 1.2 m, a wide slalom, a small drop, a speed bump, a hole to roll round; easy
+  throughout, no speed or timing asked), `game/levels/level2.toml` ("Switchbacks", ~57 m: a downhill gate slalom at speed, a platform
   with a hole, a 1.8 m gap with a narrow side-bridge alternative, small turning pads, speed bumps on a
   bridge, a 26° climb to a small goal pad), `game/levels/level3.toml` ("The Gauntlet", ~63 m: a steep drop
   into a downhill chicane with 1.05 m gaps, a 0.9 m beam, a gap with a short run-up, a guarded hole, a
