@@ -395,6 +395,17 @@ The peg's finish goes shinier, roughness 0.12 → 0.08 and anisotropy 0.4 → 0.
 Screenshots: the sides now mirror the warm floor below the horizon and the sky above, and the marble shows as a
 squeezed glass ball with the sun's glint on the side facing it. Awaiting the user's next look.
 
+### G-031 · 2026-12-12 · Playtest: satin, not mirror; peg roughness 0.3, anisotropy 0.6
+**Finding:** with G-030's finish (roughness 0.08) the pegs read as mirrors: they picked up the maple planks and
+looked tan, glassy rather than steel. The user wants them darker and less reflective, the sun and lights
+showing on the metal instead of a sharp mirrored scene.
+**Decision:** keep the physical F0 (iron) and the reflection proxies (A-054) and change only what a machinist would:
+the finish. Turned steel at roughness 0.3 with anisotropy 0.6 (supersedes G-030's 0.08 / 0.3): the surroundings
+blur into a grey sheen, the floor is just a soft warm band at the base, the marble's sharp image fades out
+(A-054 fades the spheres from roughness 0.25), and the sun becomes a broad streak running up the side.
+Awaiting the user's next look; if it should be darker still, the next lever is more roughness (0.4) rather than a
+lower F0.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)

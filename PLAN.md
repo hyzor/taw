@@ -971,7 +971,7 @@ The rendering test scene (`--test-scene`) stays separate and grows with new mate
   is its own draw.
 - **Local reflections** (A-054, after the user's first look, G-030): conductors' reflections trace the frame's
   glass spheres (the marble) and a ground plane (the floor under the peg) instead of seeing only the sky; the
-  peg's finish went shinier (roughness 0.08, anisotropy 0.3).
+  peg's finish then settled on satin turned steel (roughness 0.3, anisotropy 0.6, G-031).
 - Test scene: a steel and a brass peg beside the marble. Playground: a peg station behind the spinner (a
   slalom, a staggered field, a big peg to knock off).
 - **Done when:** self tests cover the cylinder mesh and collision agreement, the conductor model on CPU and GPU
