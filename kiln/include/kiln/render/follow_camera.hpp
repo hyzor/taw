@@ -71,6 +71,8 @@ public:
     [[nodiscard]] const glm::vec3& velocity() const noexcept { return velocity_; }
     [[nodiscard]] const glm::vec3& lead() const noexcept { return lead_; }  // horizontal look-ahead of the aim
     [[nodiscard]] float framing() const noexcept { return framing_; }        // 0 = normal, 1 = backing up
+    // The pitch the camera looks down at now: between settings().pitch and back_pitch, by the framing.
+    [[nodiscard]] float pitch() const noexcept;
     [[nodiscard]] const FollowSettings& settings() const noexcept { return settings_; }
 
 private:

@@ -883,7 +883,7 @@ is tuned by playtest before new code depends on it.
   difficulty from commitment and speed (gaps, holes, downhill gates, small pads), not just narrower bridges.
   If they are still too easy, the answer is 10.2's moving pieces, not narrower static geometry.
 
-#### 10.1b Camera framing from velocity · 🚧 in progress (user request 2026-12-12, A-052)
+#### 10.1b Camera framing from velocity · ✅ done (2026-12-12, PR #52; user request, A-052, G-024 to G-026)
 Rolling back towards the fixed-heading camera showed little of the track behind the marble (playground
 playtest). Keep the heading (arrows stay screen directions, G-014) and frame by velocity instead:
 `kiln::FollowCamera` gains a backing-up framing (steeper pitch, longer offset, and a capped look-ahead added to

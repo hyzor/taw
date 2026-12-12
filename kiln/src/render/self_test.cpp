@@ -921,6 +921,7 @@ void test_follow_camera(Checker& c)
     Camera expected_back;
     expected_back.orientation = yaw_pitch_orientation(0.0f, framed.back_pitch);
     expected_back.position = back.camera.focus() + (expected_back.orientation * framed.back_offset);
+    c.check(std::abs(back.camera.pitch() - framed.back_pitch) < 1e-3f, "pitch() reports the backing-up pitch");
     c.check(std::abs(back.camera.lead().z - framed.max_lead) < 0.01f && back.camera.framing() > 0.999f &&
                 glm::length(back_camera.position - expected_back.position) < 1e-3f,
             std::format("rolling towards the camera, it frames from above and the look-ahead caps at {} m (framing "

@@ -435,7 +435,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
         if (flying_) {
             // Start where the follow camera is, so toggling doesn't jump.
             const kiln::Camera follow = follow_camera_.interpolated(1.0f);
-            fly_camera_.place(follow.position, follow_camera_.settings().yaw, kCameraPitch);
+            fly_camera_.place(follow.position, follow_camera_.settings().yaw, follow_camera_.pitch());
         }
         kiln::log::info("{} camera", flying_ ? "Fly" : "Follow");
     }

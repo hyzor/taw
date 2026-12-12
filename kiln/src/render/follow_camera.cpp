@@ -77,10 +77,14 @@ void FollowCamera::update(const glm::vec3& target, float dt, const glm::vec3& ta
 Camera FollowCamera::compose(const glm::vec3& focus, float framing, const Camera& base) const noexcept
 {
     Camera camera = base;
-    const float pitch = glm::mix(settings_.pitch, settings_.back_pitch, framing);
-    camera.orientation = yaw_pitch_orientation(settings_.yaw, pitch);
+    camera.orientation = yaw_pitch_orientation(settings_.yaw, glm::mix(settings_.pitch, settings_.back_pitch, framing));
     camera.position = focus + (camera.orientation * glm::mix(settings_.offset, settings_.back_offset, framing));
     return camera;
+}
+
+float FollowCamera::pitch() const noexcept
+{
+    return glm::mix(settings_.pitch, settings_.back_pitch, framing_);
 }
 
 Camera FollowCamera::at(const glm::vec3& focus, const Camera& base) const noexcept
