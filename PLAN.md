@@ -888,7 +888,7 @@ Static geometry alone is not interesting difficulty (G-017): the marble can craw
 pieces (GAME_DESIGN.md §6) and the cheap static pieces that make a wooden track read as one. Four PRs, each
 building, running and showing a result:
 
-**Playground** · 🚧 in progress (user request 2026-12-12, G-021): `game/levels/playground.toml`, run with
+**Playground** · ✅ done (2026-12-12, PR #50; user request, G-021): `game/levels/playground.toml`, run with
 `taw --playground`, every piece as a test station round a start hub (slope ladder 10–33°, bridge ladder
 2.0–0.9 m, gates 1.8–1.05 m, bumps, a hole, jump lanes 1.0–1.8 m, stairs with a missing step, a 26° climb).
 Each following PR adds its piece as a station, so feel is tuned by playtest there before level 4 uses it.
@@ -907,7 +907,7 @@ The rendering test scene (`--test-scene`) stays separate and grows with new mate
 - **Files:** `kiln/include/kiln/physics/physics.hpp`, `kiln/src/physics/physics.cpp`,
   `kiln/src/physics/self_test.cpp`, HANDBOOK (A- entry).
 
-**10.2b Movers in levels: shuttle and lift**
+**10.2b Movers in levels: shuttle and lift** · 🚧 in progress
 - `[[mover]]` in TOML: a maple platform (`position`, `size`) that travels from `position` to
   `position + travel` (a vec3, so one piece covers shuttles, lifts and diagonal movers) with `period`,
   `phase` and `dwell` (seconds paused at each end; motion between is smoothstep-eased so boarding and

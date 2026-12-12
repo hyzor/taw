@@ -203,6 +203,29 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
     if (auto body = add_level_body(physics(), geometry); !body) {
         return std::unexpected("level collision: " + body.error());
     }
+    movers_.reserve(level->movers.size());
+    for (std::size_t i = 0; i < level->movers.size(); ++i) {
+        const Mover& mover = level->movers[i];
+        const MoverGeometry& mover_geometry = geometry.movers[i];
+        auto mover_mesh = renderer_.meshes().add(upload, mover_geometry.mesh);
+        if (!mover_mesh) {
+            return std::unexpected(std::format("mover {} mesh: {}", i, mover_mesh.error()));
+        }
+        auto body = add_mover_body(physics(), mover, mover_geometry);
+        if (!body) {
+            return std::unexpected(std::format("mover {} collision: {}", i, body.error()));
+        }
+        const kiln::Entity mover_entity =
+            scene_.create(kiln::Transform{.position = mover.position + mover_offset(mover, 0.0)});
+        // Draw seeds after the level's (0), so movers sharing a mesh layout still look different.
+        scene_.set_mesh_renderer(mover_entity,
+                                 kiln::MeshRenderer{.mesh = *mover_mesh, .material = wood_material,
+                                                    .params = wood_params(static_cast<std::uint32_t>(i) + 1)});
+        movers_.push_back({.mover = mover, .entity = mover_entity, .body = *body});
+        const MoverPeaks peaks = mover_peaks(mover);
+        kiln::log::info("  mover {}: travel {:.1f} m, period {:.1f} s, dwell {:.1f} s: peak {:.2f} m/s, {:.2f} m/s²",
+                        i, glm::length(mover.travel), mover.period, mover.dwell, peaks.speed, peaks.acceleration);
+    }
     spawn_position_ = level->start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
     level_name_ = level->name.empty() ? path.stem().string() : level->name;
     goal_ = level->goal;
@@ -212,9 +235,10 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
     const glm::vec3 size = geometry.bounds.max - geometry.bounds.min;
     shadow_bounds_ = {.centre = (geometry.bounds.min + geometry.bounds.max) * 0.5f,
                       .radius = glm::length((size * 0.5f) + glm::vec3{kShadowMargin})};
-    kiln::log::info("Level '{}' ({}): {} platforms, {} ramps, {} blocks; {} vertices, {} triangles, {} collision "
-                    "shapes; {:.1f} x {:.1f} x {:.1f} m, kill height {:.1f} m",
+    kiln::log::info("Level '{}' ({}): {} platforms, {} ramps, {} blocks, {} movers; {} vertices, {} triangles, {} "
+                    "collision shapes; {:.1f} x {:.1f} x {:.1f} m, kill height {:.1f} m",
                     level->name, path.string(), level->platforms.size(), level->ramps.size(), level->blocks.size(),
+                    level->movers.size(),
                     mesh->vertex_count, mesh->index_count / 3, geometry.shapes.size(), size.x, size.y, size.z,
                     kill_height_);
     return {};
@@ -344,6 +368,30 @@ void TawGame::respawn()
     follow_camera_.place(spawn_position_); // a cut, not a sweep across the level
 }
 
+void TawGame::move_movers(double dt)
+{
+    // Where each mover is at the end of this tick: Jolt gives it the velocity to get there, so the marble on it is
+    // carried. Every tick, dwelling or not: a kinematic body not moved keeps its velocity (A-051).
+    const double end_time = static_cast<double>(mover_ticks_ + 1) * dt;
+    const glm::quat upright{1.0f, 0.0f, 0.0f, 0.0f};
+    for (const ActiveMover& m : movers_) {
+        const glm::vec3 position = m.mover.position + mover_offset(m.mover, end_time);
+        physics().move_kinematic(m.body, position, upright, static_cast<float>(dt));
+        scene_.transform(m.entity).position = position;
+    }
+    ++mover_ticks_;
+}
+
+void TawGame::reset_movers()
+{
+    mover_ticks_ = 0;
+    for (const ActiveMover& m : movers_) {
+        const glm::vec3 start = m.mover.position + mover_offset(m.mover, 0.0);
+        physics().reset(m.body, start, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+        scene_.teleport(m.entity, kiln::Transform{.position = start});
+    }
+}
+
 void TawGame::sync_marble()
 {
     kiln::Transform& transform = scene_.transform(marble_);
@@ -385,6 +433,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     }
     if (actions_.pressed(ctx.keyboard, Action::Reset)) {
         respawn();
+        reset_movers();
         run_.restart();
         kiln::log::info("Run restarted");
     }
@@ -398,8 +447,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
             pushing = true;
             run_.pushed();
             const glm::vec2 direction = camera_relative(input, follow_camera_.settings().yaw);
-            const bool grounded = ground_normal(physics(), marble_body_).has_value();
-            const Push p = push(direction, marble_mass_, physics().linear_velocity(marble_body_), grounded);
+            const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
+            const Push p = push(direction, marble_mass_, relative_velocity(physics(), marble_body_, ground),
+                                ground.has_value());
             physics().add_force(marble_body_, p.force);
             physics().add_torque(marble_body_, p.torque);
         }
@@ -407,6 +457,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
 
     // Letting go brakes the marble on the flat (G-013).
     apply_rolling_resistance(physics(), marble_body_, marble_mass_, static_cast<float>(ctx.dt), !pushing);
+    move_movers(ctx.dt);
     const auto step_start = std::chrono::steady_clock::now();
     physics().step(static_cast<float>(ctx.dt));
     const auto step_time = std::chrono::steady_clock::now() - step_start;

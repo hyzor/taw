@@ -20,8 +20,9 @@ walnut blocks, merged into one draw): Level 1 "First steps" (an easy introductio
 and Level 3 "The Gauntlet" (harder and longer, with downhill gates, holes, gaps and steep climbs; play them
 with `--level game/levels/level2.toml` or `--level game/levels/level3.toml`
 until level progression lands, PLAN Step 10), and a playground (`--playground`): every piece laid out as
-test stations (slope and bridge ladders, gates, bumps, a hole, jump lanes, stairs, a steep climb) for
-trying the marble's physics and handling. A seeded glass marble rolls on them: a Jolt rigid body that rolls,
+test stations (slope and bridge ladders, gates, bumps, a hole, jump lanes, stairs, a steep climb, and
+cherry-wood movers: shuttles and a lift) for trying the marble's physics and handling. Levels can have
+moving platforms (`[[mover]]`: a slab travelling by a vector with a period, a dwell at each end and a phase). A seeded glass marble rolls on them: a Jolt rigid body that rolls,
 climbs and descends ramps, and falls off open edges into a respawn. The arrow keys roll it in screen directions, seen
 by a smoothed follow camera with a fixed heading per level. Reaching the goal pad ends the run; the time (from the
 first push) and the falls show in the title bar. Rendering: physically based (GGX) sun lighting, soft sun shadows

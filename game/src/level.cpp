@@ -272,6 +272,56 @@ std::expected<Block, std::string> parse_block(const Parser& p, const toml::table
     return Block{.position = *position, .size = *size};
 }
 
+// Shortest time a mover may take for one leg of its travel: quicker reads as random, not timing (GAME_DESIGN §4).
+constexpr double kMinMoverLeg = 0.25;
+
+std::expected<Mover, std::string> parse_mover(const Parser& p, const toml::table& t)
+{
+    constexpr std::string_view kWhat = "a [[mover]]";
+    if (auto ok = p.check_keys(t, {"position", "size", "travel", "period", "dwell", "phase"}, kWhat); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
+    if (!position) {
+        return std::unexpected(std::move(position.error()));
+    }
+    auto size = p.vec3(t, "size", kWhat, 0.05, kMaxSize);
+    if (!size) {
+        return std::unexpected(std::move(size.error()));
+    }
+    if (size->x < 0.2f || size->z < 0.2f) {
+        return std::unexpected(p.error_at(t.source(), "a mover must be at least 0.2 m wide and long"));
+    }
+    auto travel = p.vec3(t, "travel", kWhat, -kMaxSize, kMaxSize);
+    if (!travel) {
+        return std::unexpected(std::move(travel.error()));
+    }
+    auto period = p.number(t, "period", kWhat, 1.0, 600.0);
+    if (!period) {
+        return std::unexpected(std::move(period.error()));
+    }
+    Mover mover{.position = *position, .size = *size, .travel = *travel, .period = *period};
+    const double longest_dwell = (static_cast<double>(*period) / 2.0) - kMinMoverLeg;
+    if (const toml::node* dwell = t.get("dwell"); dwell != nullptr) {
+        auto value = p.number(*dwell, "dwell", 0.0, longest_dwell);
+        if (!value) {
+            return std::unexpected(std::move(value.error()));
+        }
+        mover.dwell = *value;
+    } else if (static_cast<double>(mover.dwell) > longest_dwell) {
+        return std::unexpected(p.error_at(t.source(), std::format("the default dwell ({} s) leaves too short a travel: "
+                                                                  "give a dwell or a longer period", mover.dwell)));
+    }
+    if (const toml::node* phase = t.get("phase"); phase != nullptr) {
+        auto value = p.number(*phase, "phase", -600.0, 600.0);
+        if (!value) {
+            return std::unexpected(std::move(value.error()));
+        }
+        mover.phase = *value;
+    }
+    return mover;
+}
+
 // [start] / [goal]: a table with only a position.
 std::expected<glm::vec3, std::string> parse_point(const Parser& p, const toml::table& root, std::string_view key)
 {
@@ -330,10 +380,19 @@ public:
 
     void end_shape() { close_shape(); }
 
-    [[nodiscard]] LevelGeometry finish(const Level& level)
+    // `movers` extends the bounds (and so the default kill height) by where the movers go.
+    [[nodiscard]] LevelGeometry finish(const Level& level, std::vector<MoverGeometry> movers)
     {
         close_shape();
         geometry_.bounds = vertex_bounds(geometry_.mesh.vertices);
+        for (std::size_t i = 0; i < movers.size(); ++i) {
+            const Bounds local = vertex_bounds(movers[i].mesh.vertices);
+            for (const glm::vec3& end : {level.movers[i].position, level.movers[i].position + level.movers[i].travel}) {
+                geometry_.bounds.min = glm::min(geometry_.bounds.min, local.min + end);
+                geometry_.bounds.max = glm::max(geometry_.bounds.max, local.max + end);
+            }
+        }
+        geometry_.movers = std::move(movers);
         geometry_.kill_height = level.kill_height.value_or(geometry_.bounds.min.y - kKillDepth);
         return std::move(geometry_);
     }
@@ -398,7 +457,7 @@ int ramp_plank_count(float width)
 }
 
 // A platform: maple planks (plank_layout()), meeting in shallow bevel grooves like the test scene's floor.
-void build_platform(Builder& b, const Platform& platform)
+void build_platform(Builder& b, const Platform& platform, WoodSpecies species = WoodSpecies::Maple)
 {
     const glm::vec3 half = platform.size * 0.5f;
     const glm::vec3 centre = platform.position - glm::vec3{0.0f, half.y, 0.0f};
@@ -426,7 +485,7 @@ void build_platform(Builder& b, const Platform& platform)
                                                    : glm::vec3{piece_length * 0.5f, half.y, row_width * 0.5f};
             const glm::vec3 offset = l.along_z ? glm::vec3{offset_across, 0.0f, offset_along}
                                                : glm::vec3{offset_along, 0.0f, offset_across};
-            b.add(kiln::procgen::bevelled_box(piece_half, kPlankBevel), WoodSpecies::Maple, axis,
+            b.add(kiln::procgen::bevelled_box(piece_half, kPlankBevel), species, axis,
                   glm::translate(glm::mat4{1.0f}, centre + offset));
             from = to;
         }
@@ -482,7 +541,8 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     }
     const toml::table& root = parsed.table();
     if (auto ok = p.check_keys(
-            root, {"name", "kill_height", "camera_yaw", "start", "goal", "platform", "ramp", "block"}, "the level");
+            root, {"name", "kill_height", "camera_yaw", "start", "goal", "platform", "ramp", "block", "mover"},
+            "the level");
         !ok) {
         return std::unexpected(std::move(ok.error()));
     }
@@ -554,6 +614,17 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     if (!blocks) {
         return std::unexpected(std::move(blocks.error()));
     }
+    auto movers = p.each(root, "mover", [&](const toml::table& t) -> std::expected<void, std::string> {
+        auto mover = parse_mover(p, t);
+        if (!mover) {
+            return std::unexpected(std::move(mover.error()));
+        }
+        level.movers.push_back(*mover);
+        return {};
+    });
+    if (!movers) {
+        return std::unexpected(std::move(movers.error()));
+    }
     if (level.platforms.empty()) {
         return std::unexpected(p.error_at(root.source(), "the level needs at least one [[platform]]"));
     }
@@ -565,6 +636,9 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     }
     for (const Ramp& ramp : level.ramps) {
         pieces += ramp_plank_count(ramp.width);
+    }
+    for (const Mover& mover : level.movers) {
+        pieces += platform_plank_count(mover.size);
     }
     if (pieces > kMaxLevelPieces) {
         return std::unexpected(p.error_at(
@@ -610,7 +684,16 @@ LevelGeometry build_level(const Level& level)
     b.end_shape();
     b.add(kiln::procgen::bevelled_box(kGoalPadHalfExtents, kGoalPadBevel), WoodSpecies::Walnut, GrainAxis::X,
           glm::translate(glm::mat4{1.0f}, level.goal + glm::vec3{0.0f, kGoalPadHalfExtents.y, 0.0f}));
-    return b.finish(level);
+    // Each mover is its own mesh and body, built like a platform at the origin in cherry.
+    std::vector<MoverGeometry> movers;
+    movers.reserve(level.movers.size());
+    for (const Mover& mover : level.movers) {
+        Builder mb;
+        build_platform(mb, Platform{.position = glm::vec3{0.0f}, .size = mover.size}, WoodSpecies::Cherry);
+        LevelGeometry built = mb.finish(Level{}, {});
+        movers.push_back({.mesh = std::move(built.mesh), .shape = built.shapes.front()});
+    }
+    return b.finish(level, std::move(movers));
 }
 
 std::expected<kiln::physics::BodyId, std::string> add_level_body(kiln::physics::World& world,
@@ -635,6 +718,49 @@ std::expected<kiln::physics::BodyId, std::string> add_level_body(kiln::physics::
         shapes.push_back(body_shape);
     }
     return world.add_static_body(shapes, kWoodMaterial);
+}
+
+glm::vec3 mover_offset(const Mover& mover, double seconds) noexcept
+{
+    const auto period = static_cast<double>(mover.period);
+    const auto dwell = static_cast<double>(mover.dwell);
+    const double leg = (period / 2.0) - dwell;
+    // Time in the cycle, in [0, period), also for negative times and phases.
+    double t = std::fmod(seconds + static_cast<double>(mover.phase), period);
+    if (t < 0.0) {
+        t += period;
+    }
+    const auto ease = [](double x) { return x * x * (3.0 - (2.0 * x)); };
+    double progress = 0.0;
+    if (t < dwell) {
+        progress = 0.0;
+    } else if (t < dwell + leg) {
+        progress = ease((t - dwell) / leg);
+    } else if (t < (2.0 * dwell) + leg) {
+        progress = 1.0;
+    } else {
+        progress = 1.0 - ease((t - (2.0 * dwell) - leg) / leg);
+    }
+    return mover.travel * static_cast<float>(progress);
+}
+
+MoverPeaks mover_peaks(const Mover& mover) noexcept
+{
+    const float leg = (mover.period / 2.0f) - mover.dwell;
+    const float distance = glm::length(mover.travel);
+    return {.speed = 1.5f * distance / leg, .acceleration = 6.0f * distance / (leg * leg)};
+}
+
+std::expected<kiln::physics::BodyId, std::string> add_mover_body(kiln::physics::World& world, const Mover& mover,
+                                                                const MoverGeometry& geometry)
+{
+    const kiln::physics::StaticShape shape{.kind = kiln::physics::StaticShape::Kind::Box,
+                                           .position = geometry.shape.centre,
+                                           .rotation = geometry.shape.rotation,
+                                           .half_extents = geometry.shape.half_extents,
+                                           .convex_radius = geometry.shape.convex_radius};
+    return world.add_kinematic_body(std::span{&shape, 1}, kWoodMaterial, mover.position + mover_offset(mover, 0.0),
+                                    glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
 }
 
 bool reached_goal(const glm::vec3& goal, const glm::vec3& centre, float radius) noexcept

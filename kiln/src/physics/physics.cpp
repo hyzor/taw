@@ -590,6 +590,11 @@ bool World::active(BodyId body) const noexcept
     return impl_->bodies().IsActive(to_jolt(body));
 }
 
+bool World::kinematic(BodyId body) const noexcept
+{
+    return impl_->bodies().GetMotionType(to_jolt(body)) == JPH::EMotionType::Kinematic;
+}
+
 void World::reset(BodyId body, const glm::vec3& position, const glm::quat& rotation) noexcept
 {
     const JPH::BodyID id = to_jolt(body);

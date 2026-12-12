@@ -6,7 +6,8 @@
 #
 # Layout, seen from the start (the camera looks along -Z):
 #   right (+X):   a slope ladder, five ramps side by side at 10, 14, 21, 27 and 33 degrees, each to a pad
-#   left (-X):    five parallel bridges 2.0, 1.4, 1.2, 1.0 and 0.9 m wide, to a shared far pad
+#   left (-X):    five parallel bridges 2.0, 1.4, 1.2, 1.0 and 0.9 m wide, to a shared far pad; from there
+#                 forward, the movers: a short shuttle, a long shuttle, a sideways shuttle and a lift
 #   ahead (-Z):   an avenue: gates 1.8 / 1.4 / 1.2 / 1.05 m on the left, speed bumps on the right, a hole,
 #                 three jump lanes (gaps 1.0 / 1.4 / 1.8 m, drop 0.8 m), a staircase with a missing step,
 #                 a 26 degree climb to the goal
@@ -263,4 +264,62 @@ direction = "forward"
 
 [[platform]]
 position = [0.0, 0.0, -52.1]    # the goal pad's platform, z -50.1..-54.1
+size = [3.0, 0.3, 4.0]
+
+# ---- Movers (Step 10.2b): left of the avenue, forward from the bridge ladder's far pad (x -16..-13) ----------
+# Cherry wood moves; maple doesn't. Each mover pauses (`dwell`) at both ends and eases in between; the log line
+# at load prints each one's peak speed and acceleration. The marble is held on a mover by the release brake plus
+# extra grip (kMoverGrip, F-033) up to about 4.5 m/s2 of mover acceleration: let go and it should ride; push and
+# it rolls relative to the mover. Phases are in seconds.
+
+# A short shuttle across a 6 m gap (z -5..-11): board at the far pad, ride 3.4 m forward, roll off.
+# Peak 2.0 m/s, 3.3 m/s2.
+[[mover]]
+position = [-14.5, 0.0, -6.3]
+size = [2.5, 0.3, 2.5]
+travel = [0.0, 0.0, -3.4]
+period = 7.0
+dwell = 1.0
+
+[[platform]]
+position = [-14.5, 0.0, -13.0]  # landing, z -11..-15
+size = [3.0, 0.3, 4.0]
+
+# A long shuttle across a 10 m gap (z -15..-25): a longer, faster ride. Peak 2.9 m/s, 3.1 m/s2.
+[[mover]]
+position = [-14.5, 0.0, -16.3]
+size = [2.5, 0.3, 2.5]
+travel = [0.0, 0.0, -7.4]
+period = 10.0
+dwell = 1.2
+
+[[platform]]
+position = [-14.5, 0.0, -27.0]  # landing, z -25..-29
+size = [3.0, 0.3, 4.0]
+
+# A sideways shuttle: a 4 m gap (z -29..-33) bridged only while the shuttle, sliding 3 m along X, lines up with
+# the pads (its dwell at x = -14.5). Cross it in the window; riding it sideways is possible but not the point.
+# Peak 2.25 m/s, 4.5 m/s2.
+[[mover]]
+position = [-17.5, 0.0, -31.0]
+size = [2.0, 0.3, 3.9]
+travel = [3.0, 0.0, 0.0]
+period = 7.0
+dwell = 1.5
+
+[[platform]]
+position = [-14.5, 0.0, -35.0]  # landing, z -33..-37
+size = [3.0, 0.3, 4.0]
+
+# A lift: from the landing up 2 m to a ledge (z -39.6..-43.6, a dead end for now). Board at the bottom, roll
+# off forward at the top. Peak 1.2 m/s, 1.9 m/s2.
+[[mover]]
+position = [-14.5, 0.0, -38.3]
+size = [2.5, 0.3, 2.5]
+travel = [0.0, 2.0, 0.0]
+period = 8.0
+dwell = 1.5
+
+[[platform]]
+position = [-14.5, 2.0, -41.6]  # the ledge
 size = [3.0, 0.3, 4.0]

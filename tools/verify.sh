@@ -107,9 +107,12 @@ fi
 echo "== Run"
 check_run "debug self-test" ./build/debug/taw --self-test
 check_run "debug game (${run_seconds}s)" ./build/debug/taw --run-for "$run_seconds"
+# The playground has every piece, movers included (kinematic bodies moved every tick).
+check_run "debug playground game (${run_seconds}s)" ./build/debug/taw --playground --run-for "$run_seconds"
 if [[ " ${presets[*]} " == *" release "* ]]; then
     check_run "release self-test" ./build/release/taw --self-test
     check_run "release game (${run_seconds}s)" ./build/release/taw --run-for "$run_seconds"
+    check_run "release playground game (${run_seconds}s)" ./build/release/taw --playground --run-for "$run_seconds"
 fi
 
 echo

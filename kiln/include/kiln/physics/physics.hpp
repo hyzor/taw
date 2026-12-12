@@ -143,6 +143,7 @@ public:
     [[nodiscard]] glm::vec3 angular_velocity(BodyId body) const noexcept; // radians per second, world space
     [[nodiscard]] float mass(BodyId body) const noexcept;                 // 0 for static bodies
     [[nodiscard]] bool active(BodyId body) const noexcept;                // simulating (not asleep, not static)
+    [[nodiscard]] bool kinematic(BodyId body) const noexcept;             // added by add_kinematic_body()
 
     // Moves a kinematic body so that it reaches `position` and `rotation` at the end of the next step of `dt`
     // seconds: it gets the velocity that takes it there, so what rests on it is carried. Call before each step, with

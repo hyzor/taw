@@ -33,6 +33,12 @@ inline constexpr float kBrakeResistance = 1.0f; // m/s²
 inline constexpr float kBrakeDrag = 0.4f;       // 1/s
 inline constexpr float kBrakeFullSlope = 0.07f; // radians, 4°
 inline constexpr float kBrakeMaxSlope = 0.105f; // radians, 6°
+// On a moving surface (a mover, Step 10.2b) the release brake grips this much harder. A rolling marble is carried by an
+// accelerating platform only through what resists its rolling relative to it (F-033): with the platform accelerating
+// at a, it rolls back across it at 5/7 a unless held. Rolling resistance, the brake and this grip together hold it
+// still up to a = 7/5 × (0.2 + 1.0 + 2.0) ≈ 4.5 m/s² (a smoothstep shuttle's peak is 6 × travel / time²). A
+// starting point for playtests, not a measured value.
+inline constexpr float kMoverGrip = 2.0f; // m/s²
 // Spinning (about the contact normal, like a top) slows at this angular rate: the contact patch's drilling friction
 // (G-011), so a marble that glanced off something doesn't keep spinning in place.
 inline constexpr float kSpinDeceleration = 3.0f; // rad/s²
@@ -57,14 +63,29 @@ inline constexpr float kReverseMinSpeed = 0.5f;     // m/s
                                                                           const glm::vec3& centre);
 
 // Applies rolling and spinning resistance for one tick of `dt` seconds (call before each step): torques against the
-// marble's rolling and its spin about the surface normal while it touches a surface, each at most enough to stop it.
+// marble's rolling and its spin about the surface normal relative to the surface it touches (a mover's rotation
+// subtracted), each at most enough to stop it.
 // Jolt has neither (HANDBOOK G-010 to G-013). `braking` adds the release brake (when the player gives no push).
 // Nothing while it is in the air (its spin keeps), or asleep.
 void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId marble, float mass, float dt,
                               bool braking);
 
-// The surface the marble touches, as its normal (pointing up), or nothing while it is in the air.
-[[nodiscard]] std::optional<glm::vec3> ground_normal(const kiln::physics::World& world, kiln::physics::BodyId marble);
+// The surface the marble touches.
+struct Ground {
+    glm::vec3 normal{0.0f, 1.0f, 0.0f}; // pointing up, unit length
+    glm::vec3 point{0.0f};              // the contact point: one radius from the centre against the normal
+    glm::vec3 velocity{0.0f};           // the surface's at that point: zero on static track
+    glm::vec3 angular_velocity{0.0f};   // the surface's (a spinning mover's), radians per second
+    bool moving = false;                // a kinematic body (a mover): the release brake grips harder (kMoverGrip)
+};
+
+// The surface the marble touches, or nothing while it is in the air.
+[[nodiscard]] std::optional<Ground> ground_contact(const kiln::physics::World& world, kiln::physics::BodyId marble);
+
+// The marble's velocity relative to the surface under it (its world velocity in the air): what push() is given, so the
+// top speed and the reverse brake are relative to a mover the marble rides.
+[[nodiscard]] glm::vec3 relative_velocity(const kiln::physics::World& world, kiln::physics::BodyId marble,
+                                          const std::optional<Ground>& ground);
 
 // The push's direction in the level, (x, z), from arrow-key input (x right, y forward, each -1 to 1) seen by a camera
 // with heading `yaw` (kiln::yaw_pitch_orientation's convention). Diagonals are no stronger than straight pushes.
