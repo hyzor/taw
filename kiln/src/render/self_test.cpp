@@ -5,6 +5,7 @@
 #include "kiln/core/frame_arena.hpp"
 #include "kiln/core/log.hpp"
 #include "kiln/procgen/box.hpp"
+#include "kiln/procgen/cylinder.hpp"
 #include "kiln/procgen/icosphere.hpp"
 #include "kiln/procgen/mesh_merge.hpp"
 #include "kiln/procgen/rounded_prism.hpp"
@@ -618,6 +619,40 @@ void test_rounded_prism(Checker& c)
                                        .offset = std::cos(std::numbers::pi_v<float> / 6.0f)});
     }
     check_rounded_mesh(c, "hexagonal prism", procgen::rounded_prism(hexagon, 0.4f, 0.1f, 4), hexagon_planes, 0.1f, 4);
+
+    // Cylinders: the sharp cylinder as its caps and the tangent planes at the mesh's angles (its vertices lie on the
+    // true circle, so they touch those planes). A peg-like one, and a disc whose rims meet (no straight side).
+    const auto cylinder_planes = [](const procgen::CylinderDesc& d) {
+        std::vector<Plane> planes{{.normal = {0, 1, 0}, .offset = d.height * 0.5f},
+                                  {.normal = {0, -1, 0}, .offset = d.height * 0.5f}};
+        for (std::uint32_t i = 0; i < d.segments; ++i) {
+            const float a = 2.0f * std::numbers::pi_v<float> * static_cast<float>(i) / static_cast<float>(d.segments);
+            planes.push_back({.normal = {std::cos(a), 0.0f, std::sin(a)}, .offset = d.radius});
+        }
+        return planes;
+    };
+    for (const procgen::CylinderDesc& d :
+         {procgen::CylinderDesc{.radius = 0.15f, .height = 0.8f, .rim_radius = 0.02f, .segments = 48, .rim_segments = 4},
+          procgen::CylinderDesc{.radius = 0.5f, .height = 0.1f, .rim_radius = 0.05f, .segments = 12, .rim_segments = 3}}) {
+        const MeshData mesh = procgen::cylinder(d);
+        const std::string name = std::format("cylinder r {} h {}", d.radius, d.height);
+        check_rounded_mesh(c, name, mesh, cylinder_planes(d), d.rim_radius, d.rim_segments);
+        // The straight side's two rings (at the rims' inner heights): on the circle, normals straight out.
+        bool radial = true;
+        std::size_t side_vertices = 0;
+        for (const Vertex& v : mesh.vertices) {
+            if (std::abs(std::abs(v.position.y) - ((d.height * 0.5f) - d.rim_radius)) < 1e-5f) {
+                ++side_vertices;
+                radial = radial && std::abs(v.normal.y) < 1e-6f &&
+                         glm::length(glm::vec2{v.position.x, v.position.z} -
+                                     (d.radius * glm::vec2{v.normal.x, v.normal.z})) < 1e-5f;
+            }
+        }
+        // Two rings, or one where the rims meet (no straight side).
+        const std::size_t rings = d.height > 2.0f * d.rim_radius ? 2 : 1;
+        radial = radial && side_vertices >= rings * std::size_t{d.segments};
+        c.check(radial, std::format("{}: side vertices on the circle with radial normals", name));
+    }
 
     // Ramp: 1 wide, 4 long, 0.1 lip rising 1 towards -Z. Its sharp faces: bottom, back (-Z), front lip (+Z), sides,
     // and the slope from (y = -0.45, z = 2) to (y = 0.55, z = -2).
@@ -1323,6 +1358,7 @@ struct MaterialParams {
     float coat = 0.0f;           // ClearCoat::strength
     float coat_roughness = 0.0f; // ClearCoat::roughness
     std::uint32_t material = kDefaultMaterial;
+    std::optional<glm::vec4> params; // MeshDraw::params instead of (coat, coat_roughness, 0, 0)
 };
 
 // CPU copy of v_smith_ggx_correlated() in brdf.glsl.
@@ -1406,13 +1442,13 @@ glm::vec3 sample_ggx_reference(glm::vec2 xi, float alpha)
     return {sin_theta * std::cos(phi), sin_theta * std::sin(phi), cos_theta};
 }
 
-// CPU copy of brdf_lut.comp for one (n·v, perceptual roughness): (A, B) with the same 1024 Hammersley samples.
-glm::vec2 brdf_lut_reference(float n_dot_v, float roughness)
+// CPU copy of brdf_lut.comp for one (n·v, perceptual roughness): (A, B, C) with the same 1024 Hammersley samples.
+glm::vec3 brdf_lut_reference(float n_dot_v, float roughness)
 {
     constexpr std::uint32_t kSamples = 1024;
     const float alpha = roughness * roughness;
     const glm::vec3 v{std::sqrt(1.0f - (n_dot_v * n_dot_v)), 0.0f, n_dot_v};
-    glm::vec2 ab{0.0f};
+    glm::vec3 abc{0.0f};
     for (std::uint32_t i = 0; i < kSamples; ++i) {
         const glm::vec3 h = sample_ggx_reference(hammersley_reference(i, kSamples), alpha);
         const float v_dot_h = glm::dot(v, h);
@@ -1420,25 +1456,27 @@ glm::vec2 brdf_lut_reference(float n_dot_v, float roughness)
         if (l.z > 0.0f && h.z > 0.0f && v_dot_h > 0.0f) {
             const float weight = v_smith_reference(n_dot_v, l.z, alpha) * 4.0f * l.z * v_dot_h / h.z;
             const float fc = std::pow(1.0f - v_dot_h, 5.0f);
-            ab += glm::vec2{1.0f - fc, fc} * weight;
+            abc += glm::vec3{1.0f - fc, fc, v_dot_h * std::pow(1.0f - v_dot_h, 6.0f)} * weight;
         }
     }
-    return ab / static_cast<float>(kSamples);
+    return abc / static_cast<float>(kSamples);
 }
 
 // The BRDF LUT as lit.frag samples it: fp16 texels (x = n·v, y = roughness at texel centres), bilinear, clamped.
-glm::vec2 brdf_lut_sample_reference(float n_dot_v, float roughness, std::uint32_t size)
+glm::vec3 brdf_lut_sample_reference(float n_dot_v, float roughness, std::uint32_t size)
 {
     const auto texel = [&](float x, float y) {
         const auto last = static_cast<float>(size - 1);
         const glm::vec2 centre = (glm::clamp(glm::vec2{x, y}, 0.0f, last) + 0.5f) / static_cast<float>(size);
-        return glm::unpackHalf2x16(glm::packHalf2x16(brdf_lut_reference(centre.x, centre.y)));
+        const glm::vec3 abc = brdf_lut_reference(centre.x, centre.y);
+        return glm::vec3{glm::unpackHalf2x16(glm::packHalf2x16(glm::vec2{abc})),
+                         glm::unpackHalf2x16(glm::packHalf2x16(glm::vec2{abc.z, 0.0f})).x};
     };
     const glm::vec2 coord = (glm::vec2{n_dot_v, roughness} * static_cast<float>(size)) - 0.5f;
     const glm::vec2 base = glm::floor(coord);
     const glm::vec2 f = coord - base;
-    const glm::vec2 bottom = glm::mix(texel(base.x, base.y), texel(base.x + 1.0f, base.y), f.x);
-    const glm::vec2 top = glm::mix(texel(base.x, base.y + 1.0f), texel(base.x + 1.0f, base.y + 1.0f), f.x);
+    const glm::vec3 bottom = glm::mix(texel(base.x, base.y), texel(base.x + 1.0f, base.y), f.x);
+    const glm::vec3 top = glm::mix(texel(base.x, base.y + 1.0f), texel(base.x + 1.0f, base.y + 1.0f), f.x);
     return glm::mix(bottom, top, f.y);
 }
 
@@ -1452,7 +1490,7 @@ glm::vec3 ibl_reference(const MaterialParams& m, glm::vec3 n, glm::vec3 v, glm::
     const float n_dot_v = std::clamp(glm::dot(n, v), 1e-4f, 1.0f);
     const float roughness = std::clamp(m.roughness, kMinRoughness, 1.0f);
     const glm::vec3 f0 = glm::mix(glm::vec3{kDielectricF0}, m.albedo, m.metallic);
-    const glm::vec2 ab = brdf_lut_sample_reference(n_dot_v, roughness, lut_size);
+    const glm::vec3 ab = brdf_lut_sample_reference(n_dot_v, roughness, lut_size);
     const glm::vec3 single = (f0 * ab.x) + ab.y;
     const float missing = 1.0f - (ab.x + ab.y);
     const glm::vec3 f_average = f0 + ((1.0f - f0) / 21.0f);
@@ -1463,7 +1501,7 @@ glm::vec3 ibl_reference(const MaterialParams& m, glm::vec3 n, glm::vec3 v, glm::
         return base;
     }
     const float coat_roughness = std::clamp(m.coat_roughness, kMinRoughness, 1.0f);
-    const glm::vec2 coat_ab = brdf_lut_sample_reference(n_dot_v, coat_roughness, lut_size);
+    const glm::vec3 coat_ab = brdf_lut_sample_reference(n_dot_v, coat_roughness, lut_size);
     const float coat_reflectance = m.coat * ((kDielectricF0 * coat_ab.x) + coat_ab.y);
     return (base * (1.0f - coat_reflectance)) + (coat_reflectance * radiance);
 }
@@ -1666,6 +1704,211 @@ glm::vec3 lit_reference(const FrameData& frame, const MaterialParams& m, glm::ve
     return direct + ibl_reference(m, n, v, kLitAmbient, radiance, kLitLutSize);
 }
 
+// brdf.glsl's Conductor.
+struct ConductorParams {
+    glm::vec3 f0{1.0f};
+    glm::vec3 tint{1.0f};
+    float roughness = 0.5f;
+    float anisotropy = 0.0f;
+};
+
+constexpr float kF82Cosine = 1.0f / 7.0f;
+
+// CPU copies of brdf.glsl's conductor functions.
+glm::vec3 schlick_reference(glm::vec3 f0, float cosine)
+{
+    return f0 + ((1.0f - f0) * std::pow(1.0f - cosine, 5.0f));
+}
+
+glm::vec3 f82_factor_reference(glm::vec3 f0, glm::vec3 tint)
+{
+    return schlick_reference(f0, kF82Cosine) * (1.0f - tint) / (kF82Cosine * std::pow(1.0f - kF82Cosine, 6.0f));
+}
+
+glm::vec3 f82_reference(glm::vec3 f0, glm::vec3 tint, float cosine)
+{
+    return schlick_reference(f0, cosine) - (f82_factor_reference(f0, tint) * cosine * std::pow(1.0f - cosine, 6.0f));
+}
+
+float d_anisotropic_reference(float n_dot_h, float t_dot_h, float b_dot_h, float at, float ab)
+{
+    const glm::vec3 d{ab * t_dot_h, at * b_dot_h, at * ab * n_dot_h};
+    const float w = at * ab / glm::dot(d, d);
+    return at * ab * w * w / std::numbers::pi_v<float>;
+}
+
+glm::vec2 conductor_alphas_reference(const ConductorParams& m, float min_alpha)
+{
+    constexpr float kMinRoughness = 0.045f;
+    const float roughness = std::clamp(m.roughness, kMinRoughness, 1.0f);
+    const float alpha = roughness * roughness;
+    const float anisotropy = std::clamp(m.anisotropy, -1.0f, 1.0f);
+    return glm::max(alpha * glm::vec2{1.0f + anisotropy, 1.0f - anisotropy},
+                    glm::vec2{std::max(kMinRoughness * kMinRoughness, min_alpha)});
+}
+
+glm::vec3 conductor_brdf_reference(const ConductorParams& m, glm::vec3 n, glm::vec3 t, glm::vec3 v, glm::vec3 l,
+                                   float min_alpha)
+{
+    const float n_dot_l = glm::dot(n, l);
+    if (n_dot_l <= 0.0f) {
+        return glm::vec3{0.0f};
+    }
+    const glm::vec3 b = glm::cross(n, t);
+    const glm::vec3 h = glm::normalize(l + v);
+    const glm::vec3 tv{glm::dot(t, v), glm::dot(b, v), std::max(glm::dot(n, v), 1e-4f)};
+    const glm::vec3 tl{glm::dot(t, l), glm::dot(b, l), n_dot_l};
+    const glm::vec2 alphas = conductor_alphas_reference(m, min_alpha);
+    const float d =
+        d_anisotropic_reference(std::max(glm::dot(n, h), 0.0f), glm::dot(t, h), glm::dot(b, h), alphas.x, alphas.y);
+    const float view = tl.z * glm::length(glm::vec3{alphas.x * tv.x, alphas.y * tv.y, tv.z});
+    const float light = tv.z * glm::length(glm::vec3{alphas.x * tl.x, alphas.y * tl.y, tl.z});
+    const float visibility = 0.5f / (view + light);
+    return d * visibility * f82_reference(m.f0, m.tint, std::max(glm::dot(v, h), 0.0f)) * n_dot_l;
+}
+
+// CPU copy of lighting.glsl's image_based_light_conductor() in a uniform environment (where the bent reflection
+// vector doesn't matter).
+glm::vec3 conductor_ibl_reference(const ConductorParams& m, glm::vec3 n, glm::vec3 v, glm::vec3 irradiance,
+                                  glm::vec3 radiance, std::uint32_t lut_size)
+{
+    constexpr float kMinRoughness = 0.045f;
+    const float n_dot_v = std::clamp(glm::dot(n, v), 1e-4f, 1.0f);
+    const glm::vec3 abc = brdf_lut_sample_reference(n_dot_v, std::clamp(m.roughness, kMinRoughness, 1.0f), lut_size);
+    const glm::vec3 a = f82_factor_reference(m.f0, m.tint);
+    const glm::vec3 single = (m.f0 * abc.x) + abc.y - (a * abc.z);
+    const float missing = 1.0f - (abc.x + abc.y);
+    const glm::vec3 f_average = m.f0 + ((1.0f - m.f0) / 21.0f) - (a / 126.0f);
+    const glm::vec3 multiple = single * f_average / (1.0f - (missing * f_average)) * missing;
+    return (single * radiance) + (multiple * irradiance);
+}
+
+// lighting.glsl's GroundProxy.
+struct GroundParams {
+    float height = 0.0f;
+    glm::vec3 albedo{0.0f};
+    float reach = 0.0f;
+};
+
+// CPU copies of lighting.glsl's local reflection proxies in the lit tests' setup (uniform environment kLitAmbient at
+// every mip, no shadow map).
+float ground_distance_reference(const GroundParams& g, glm::vec3 origin, glm::vec3 r)
+{
+    if (g.reach <= 0.0f || r.y > -1e-4f || origin.y < g.height) {
+        return -1.0f;
+    }
+    return (g.height - origin.y) / r.y;
+}
+
+glm::vec3 ground_or_environment_reference(const FrameData& frame, const GroundParams& g, glm::vec3 origin,
+                                          glm::vec3 r, float travelled)
+{
+    const float t = ground_distance_reference(g, origin, r);
+    if (t < 0.0f) {
+        return kLitAmbient;
+    }
+    const glm::vec3 p = origin + (t * r);
+    const glm::vec3 l{frame.sun_direction};
+    const glm::vec3 sun =
+        glm::vec3{frame.sun_color} * sun_occlusion_reference(frame, p, l) * std::max(l.y, 0.0f) / std::numbers::pi_v<float>;
+    const glm::vec3 ground = g.albedo * (sun + kLitAmbient);
+    const float x = std::clamp((travelled + t - (0.5f * g.reach)) / (0.5f * g.reach), 0.0f, 1.0f);
+    const float fade = 1.0f - (x * x * (3.0f - (2.0f * x)));
+    return glm::mix(kLitAmbient, ground, fade);
+}
+
+glm::vec3 glass_sphere_reference(const FrameData& frame, glm::vec3 centre, glm::vec3 tint, float ior, glm::vec3 p,
+                                 glm::vec3 r, const GroundParams& g)
+{
+    constexpr float kMinRoughness = 0.045f;
+    const glm::vec3 ns = glm::normalize(p - centre);
+    const float cos_i = std::clamp(-glm::dot(r, ns), 0.0f, 1.0f);
+    const float fresnel = fresnel_dielectric_reference(cos_i, ior);
+    const glm::vec3 reflected = glm::reflect(r, ns);
+    const glm::vec3 l{frame.sun_direction};
+    glm::vec3 glint{0.0f};
+    const float n_dot_l = glm::dot(ns, l);
+    if (n_dot_l > 0.0f) {
+        const glm::vec3 h = glm::normalize(l - r);
+        const float alpha = std::max(kMinRoughness * kMinRoughness, kSunSinRadius);
+        const float a2 = alpha * alpha;
+        const float n_dot_h = std::max(glm::dot(ns, h), 0.0f);
+        const float denominator = (n_dot_h * n_dot_h * (a2 - 1.0f)) + 1.0f;
+        const float d = a2 / (std::numbers::pi_v<float> * denominator * denominator);
+        glint = d * v_smith_reference(std::max(cos_i, 1e-4f), n_dot_l, alpha) *
+                fresnel_dielectric_reference(std::max(glm::dot(-r, h), 0.0f), ior) * n_dot_l *
+                glm::vec3{frame.sun_color};
+    }
+    const glm::vec3 mirrored = fresnel * ground_or_environment_reference(frame, g, p, reflected, 0.0f);
+    const float sin_t = std::sqrt(1.0f - (cos_i * cos_i)) / ior;
+    const float cos_t = std::sqrt(std::max(1.0f - (sin_t * sin_t), 0.0f));
+    const float straight = 2.0f * std::max(glm::dot(centre - p, r), 0.0f);
+    const glm::vec3 behind = ground_or_environment_reference(frame, g, p + (r * straight), r, 0.0f);
+    return glint + mirrored + ((1.0f - fresnel) * (1.0f - fresnel) * glm::pow(tint, glm::vec3{cos_t}) * behind);
+}
+
+glm::vec3 local_reflection_reference(const FrameData& frame, glm::vec3 origin, glm::vec3 r, float roughness,
+                                     const GroundParams& g, bool trace_spheres)
+{
+    float nearest = 1e30f;
+    int hit = -1;
+    const int count = std::min(static_cast<int>(frame.shadow.y), static_cast<int>(kMaxSunOccluders));
+    for (int i = 0; i < count; ++i) {
+        const glm::vec4 sphere = frame.occluder_spheres[static_cast<std::size_t>(i)];
+        const glm::vec3 to_centre = glm::vec3{sphere} - origin;
+        const float along = glm::dot(to_centre, r);
+        const float miss2 = glm::dot(to_centre, to_centre) - (along * along);
+        const float r2 = sphere.w * sphere.w;
+        const glm::vec4 glass = frame.occluder_glass[static_cast<std::size_t>(i)];
+        const bool neutral = std::abs(glass.a - 1.0f) < 1e-4f &&
+                             glm::all(glm::greaterThan(glm::vec3{glass}, glm::vec3{1.0f - 1e-4f}));
+        if (sphere.w <= 0.0f || neutral || along <= 0.0f || miss2 >= r2 || glm::dot(to_centre, to_centre) <= r2) {
+            continue;
+        }
+        const float t = along - std::sqrt(r2 - miss2);
+        if (t < nearest) {
+            nearest = t;
+            hit = i;
+        }
+    }
+    const float ground = ground_distance_reference(g, origin, r);
+    const glm::vec3 past_spheres = ground_or_environment_reference(frame, g, origin, r, 0.0f);
+    const float x = std::clamp((roughness - 0.25f) / 0.35f, 0.0f, 1.0f);
+    const float sharpness = 1.0f - (x * x * (3.0f - (2.0f * x)));
+    if (trace_spheres && hit >= 0 && (ground < 0.0f || nearest < ground) && sharpness > 0.0f) {
+        const auto i = static_cast<std::size_t>(hit);
+        const glm::vec4 sphere = frame.occluder_spheres[i];
+        const glm::vec4 glass = frame.occluder_glass[i];
+        const glm::vec3 ball = glass_sphere_reference(frame, glm::vec3{sphere}, glm::vec3{glass}, glass.a,
+                                                      origin + (nearest * r), r, g);
+        return glm::mix(past_spheres, ball, sharpness);
+    }
+    return past_spheres;
+}
+
+// CPU copy of shade_conductor() in the lit tests' setup (no shadow map, uniform environment), with the bent
+// reflection vector and the local reflection proxies (the frame's spheres unless `trace_spheres` is false, `ground`).
+glm::vec3 conductor_lit_reference(const FrameData& frame, const ConductorParams& m, glm::vec3 position, glm::vec3 n,
+                                  glm::vec3 t, const GroundParams& ground = {}, bool trace_spheres = true)
+{
+    constexpr float kMinRoughness = 0.045f;
+    const glm::vec3 v = glm::normalize(glm::vec3{frame.camera_position} - position);
+    const glm::vec3 l{frame.sun_direction};
+    const float roughness = std::clamp(m.roughness, kMinRoughness, 1.0f);
+    const float anisotropy = std::clamp(m.anisotropy, -1.0f, 1.0f);
+    const glm::vec3 smooth = anisotropy >= 0.0f ? glm::cross(n, t) : t;
+    const glm::vec3 anisotropic_normal = glm::cross(glm::cross(smooth, v), smooth);
+    const float bend = std::abs(anisotropy) * std::clamp(5.0f * roughness, 0.0f, 1.0f);
+    const glm::vec3 bent = glm::length(anisotropic_normal) > 1e-4f
+                               ? glm::normalize(glm::mix(n, glm::normalize(anisotropic_normal), bend))
+                               : n;
+    const glm::vec3 r = glm::reflect(-v, bent);
+    const glm::vec3 radiance = local_reflection_reference(frame, position, r, roughness, ground, trace_spheres);
+    return (conductor_brdf_reference(m, n, t, v, l, kSunSinRadius) * glm::vec3{frame.sun_color} *
+            sun_occlusion_reference(frame, position, l)) +
+           conductor_ibl_reference(m, n, v, kLitAmbient, radiance, kLitLutSize);
+}
+
 // A + B on the BRDF LUT's smoothest row (roughness 1/64): Smith masking is negligible there (measured >= 0.9995).
 constexpr float kSmoothReflectance = 0.99f;
 // The GPU irradiance reads prefiltered environment mips (filtered importance sampling), which blur the ground's
@@ -1770,13 +2013,16 @@ void test_ibl(const GpuContext& gpu, Checker& c)
     float smooth_min = std::numeric_limits<float>::infinity(); // A + B on the smoothest row
     for (std::uint32_t y = 0; y < kLutSize; ++y) {
         for (std::uint32_t x = 0; x < kLutSize; ++x) {
-            const glm::vec2 actual{lut[(y * kLutSize) + x]};
+            const glm::vec3 actual{lut[(y * kLutSize) + x]};
             const glm::vec2 centre = (glm::vec2{x, y} + 0.5f) / static_cast<float>(kLutSize);
-            const glm::vec2 expected = brdf_lut_reference(centre.x, centre.y);
-            const glm::vec2 error = glm::abs(actual - expected);
-            worst_lut = std::isfinite(error.x) && std::isfinite(error.y) ? std::max({worst_lut, error.x, error.y})
-                                                                        : std::numeric_limits<float>::infinity();
-            bounded = bounded && actual.x >= 0.0f && actual.y >= 0.0f && actual.x + actual.y <= 1.0f + kTolerance;
+            const glm::vec3 expected = brdf_lut_reference(centre.x, centre.y);
+            const glm::vec3 error = glm::abs(actual - expected);
+            worst_lut = std::isfinite(error.x) && std::isfinite(error.y) && std::isfinite(error.z)
+                            ? std::max({worst_lut, error.x, error.y, error.z})
+                            : std::numeric_limits<float>::infinity();
+            // C weighs μ (1 - μ)^6 <= 6^6 / 7^7 ≈ 0.057 by the same weights as A + B.
+            bounded = bounded && actual.x >= 0.0f && actual.y >= 0.0f && actual.x + actual.y <= 1.0f + kTolerance &&
+                      actual.z >= 0.0f && actual.z <= (0.057f * (actual.x + actual.y)) + kTolerance;
             if (y == 0) {
                 smooth_min = std::min(smooth_min, actual.x + actual.y);
             }
@@ -1784,7 +2030,7 @@ void test_ibl(const GpuContext& gpu, Checker& c)
     }
     log::info("         BRDF LUT {}²: worst absolute error {:.2e}, smoothest row A + B >= {:.4f}", kLutSize, worst_lut,
               smooth_min);
-    c.check(bounded, "BRDF LUT: scale and bias are non-negative and A + B <= 1");
+    c.check(bounded, "BRDF LUT: scale and bias are non-negative and A + B <= 1; the F82 term C is within its bounds");
     c.check(worst_lut < kTolerance, "BRDF LUT matches the CPU integration texel for texel");
     c.check(smooth_min > kSmoothReflectance, "BRDF LUT: a nearly smooth surface reflects almost all light");
 
@@ -1956,7 +2202,8 @@ std::vector<glm::vec4> render_lit_box_pixels(const GpuContext& gpu, Checker& c, 
                  .roughness = near_material.roughness,
                  .metallic = near_material.metallic,
                  .material = near_material.material,
-                 .params = {near_material.coat, near_material.coat_roughness, 0.0f, 0.0f}},
+                 .params = near_material.params.value_or(
+                     glm::vec4{near_material.coat, near_material.coat_roughness, 0.0f, 0.0f})},
         MeshDraw{.model = glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.0f, -3.0f}), glm::vec3{1.5f}),
                  .mesh = r.box,
                  .color = glm::vec4{0.1f, 0.8f, 0.1f, 1.0f}},
@@ -2183,6 +2430,248 @@ void test_clear_coat(const GpuContext& gpu, Checker& c)
             c.check(change > 0.02f, std::format("the coat changes the result ({}: {:.1f}%)", test.name, change * 100.0f));
         }
     }
+}
+
+// The conductor model (HANDBOOK A-053): brdf.glsl's anisotropic GGX and F82 Fresnel, lighting.glsl's
+// shade_conductor(), through lit_conductor.frag as a custom material.
+// CPU, on the reference functions:
+//   - anisotropic GGX is a normalized distribution (∫ D (n·h) dω = 1) for isotropic and strongly stretched lobes, and
+//     a white conductor's directional albedo (sun only) stays <= 1;
+//   - F82 equals Schlick at normal incidence and with tint 1, and tint × Schlick at 82°;
+//   - a white conductor in a white furnace reflects the environment exactly (IBL with the LUT's third channel).
+// GPU against the CPU reference: isotropic with tint 1 (= lit.frag's metal), tinted, anisotropic at the peak and off
+// it, grazing, and the furnace; and the highlight stretching along the tangent, not the bitangent.
+void test_conductor(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: conductors (anisotropic GGX, F82 Fresnel; GPU vs CPU reference)");
+    // ∫ D cos θh dω = ∫ D cos⁴θh dx dy over the slopes (x, y) of h = normalize(-x, -y, 1).
+    for (const glm::vec2 alphas : {glm::vec2{0.3f, 0.3f}, glm::vec2{0.6f, 0.06f}, glm::vec2{0.05f, 0.4f}}) {
+        constexpr int kGrid = 600;
+        const glm::vec2 extent = 40.0f * alphas; // the slopes beyond hold < 0.1% of the distribution
+        double sum = 0.0;
+        for (int j = 0; j < kGrid; ++j) {
+            for (int i = 0; i < kGrid; ++i) {
+                const glm::vec2 slope =
+                    ((glm::vec2{i, j} + 0.5f) / static_cast<float>(kGrid) * 2.0f - 1.0f) * extent;
+                const glm::vec3 h = glm::normalize(glm::vec3{-slope, 1.0f});
+                sum += static_cast<double>(d_anisotropic_reference(h.z, h.x, h.y, alphas.x, alphas.y) *
+                                           std::pow(h.z, 4.0f));
+            }
+        }
+        const double cell = 4.0 * static_cast<double>(extent.x * extent.y) / (kGrid * kGrid);
+        const double integral = sum * cell;
+        log::info("         anisotropic GGX at ({}, {}): ∫ D cos dω = {:.5f}", alphas.x, alphas.y, integral);
+        c.check(std::abs(integral - 1.0) < 3e-3,
+                std::format("anisotropic GGX ({}, {}) is normalized", alphas.x, alphas.y));
+    }
+    {
+        // Directional albedo of a white, strongly anisotropic conductor for a few views: a stratified grid over the
+        // hemisphere of light directions (cos θ, φ).
+        constexpr int kGrid = 384;
+        const ConductorParams white{.roughness = 0.6f, .anisotropy = 0.6f};
+        float worst = 0.0f;
+        for (const float view_angle : {0.0f, 0.6f, 1.2f}) {
+            const glm::vec3 v{std::sin(view_angle), 0.0f, std::cos(view_angle)};
+            double sum = 0.0;
+            for (int j = 0; j < kGrid; ++j) {
+                for (int i = 0; i < kGrid; ++i) {
+                    const float z = (static_cast<float>(j) + 0.5f) / kGrid;
+                    const float phi = 2.0f * std::numbers::pi_v<float> * (static_cast<float>(i) + 0.5f) / kGrid;
+                    const float r = std::sqrt(1.0f - (z * z));
+                    const glm::vec3 l{r * std::cos(phi), r * std::sin(phi), z};
+                    sum += static_cast<double>(
+                        conductor_brdf_reference(white, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}, v, l, 0.0f).x);
+                }
+            }
+            // The BRDF times n·l, integrated over dω = dz dφ.
+            worst = std::max(worst, static_cast<float>(sum * 2.0 * std::numbers::pi / (kGrid * kGrid)));
+        }
+        log::info("         white anisotropic conductor: directional albedo at most {:.4f}", worst);
+        c.check(worst <= 1.0f && worst > 0.8f, "a white anisotropic conductor reflects at most what it receives");
+    }
+    {
+        const glm::vec3 f0{0.53f, 0.51f, 0.50f};
+        const glm::vec3 tint{0.9f, 0.92f, 0.95f};
+        const glm::vec3 at_normal = f82_reference(f0, tint, 1.0f);
+        const glm::vec3 at_82 = f82_reference(f0, tint, kF82Cosine);
+        const glm::vec3 untinted = f82_reference(f0, glm::vec3{1.0f}, 0.3f);
+        c.check(glm::all(glm::lessThan(glm::abs(at_normal - f0), glm::vec3{1e-6f})) &&
+                    glm::all(glm::lessThan(glm::abs(at_82 - (tint * schlick_reference(f0, kF82Cosine))),
+                                           glm::vec3{1e-6f})) &&
+                    glm::all(glm::lessThan(glm::abs(untinted - schlick_reference(f0, 0.3f)), glm::vec3{1e-6f})),
+                "F82 Fresnel: f0 at normal incidence, tint x Schlick at 82 degrees, Schlick with tint 1");
+        float worst = 0.0f;
+        for (const float n_dot_v : {0.05f, 0.3f, 0.7f, 1.0f}) {
+            for (const float roughness : {0.1f, 0.5f, 1.0f}) {
+                const ConductorParams white{.roughness = roughness, .anisotropy = 0.5f};
+                const glm::vec3 reflected = conductor_ibl_reference(white, {0.0f, 0.0f, 1.0f},
+                                                                    {std::sqrt(1.0f - (n_dot_v * n_dot_v)), 0.0f, n_dot_v},
+                                                                    glm::vec3{1.0f}, glm::vec3{1.0f}, kLitLutSize);
+                worst = std::max(worst, glm::length(reflected - glm::vec3{1.0f}));
+            }
+        }
+        c.check(worst < 1e-4f, std::format("white furnace: a white conductor reflects all ambient light ({:.1e})", worst));
+    }
+
+    constexpr VkExtent2D kExtent{.width = 33, .height = 33};
+    auto resources = create_lit_test_resources(gpu, c, kExtent);
+    if (!resources) {
+        return;
+    }
+    LitTestResources& r = *resources;
+    auto conductor = add_lit_material(gpu, r.cache, r.pipelines,
+                                      {.fragment_shader = "lit_conductor.frag", .debug_name = "self-test conductor"});
+    if (!c.expect(conductor, "conductor material (lit_conductor.frag) added")) {
+        return;
+    }
+    struct Case {
+        std::string_view name;
+        float turn;      // radians about +Y; the front face normal is (sin, 0, cos), its tangent (cos, 0, -sin)
+        glm::vec3 sun;   // towards the sun; zero: the mirror direction of the view about the normal
+        float sun_power; // sun color (white)
+        ConductorParams material;
+    };
+    constexpr glm::vec3 kMirror{0.0f};
+    const glm::vec3 steel{0.53f, 0.51f, 0.50f};
+    const glm::vec3 steel_tint{0.92f, 0.94f, 0.97f};
+    const std::array cases{
+        Case{.name = "isotropic, Schlick", .turn = 0.5f, .sun = kMirror, .sun_power = 3.0f,
+             .material = {.f0 = steel, .roughness = 0.3f}},
+        Case{.name = "tinted, off-peak", .turn = -0.4f, .sun = {-0.2f, 0.6f, 1.0f}, .sun_power = 3.0f,
+             .material = {.f0 = steel, .tint = steel_tint, .roughness = 0.35f}},
+        Case{.name = "anisotropic peak", .turn = 0.3f, .sun = kMirror, .sun_power = 3.0f,
+             .material = {.f0 = steel, .tint = steel_tint, .roughness = 0.4f, .anisotropy = 0.8f}},
+        Case{.name = "anisotropic, off-peak", .turn = -0.3f, .sun = {0.5f, 0.4f, 1.0f}, .sun_power = 3.0f,
+             .material = {.f0 = {0.9f, 0.8f, 0.45f}, .tint = {1.0f, 0.97f, 0.85f}, .roughness = 0.5f,
+                          .anisotropy = -0.6f}},
+        Case{.name = "grazing view", .turn = 1.25f, .sun = {0.0f, 1.0f, 0.4f}, .sun_power = 3.0f,
+             .material = {.f0 = steel, .tint = {0.7f, 0.8f, 0.9f}, .roughness = 0.6f, .anisotropy = 0.4f}},
+        Case{.name = "white furnace", .turn = 0.7f, .sun = {0.0f, 1.0f, 0.0f}, .sun_power = 0.0f,
+             .material = {.roughness = 0.7f, .anisotropy = 0.7f}},
+    };
+    const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
+    const glm::vec3 view{0.0f, 0.0f, 1.0f};
+    // Renders the centre pixel of a conductor box turned by `turn` under `sun`; nullopt on failure.
+    const auto render = [&](float turn, glm::vec3 sun_direction, float sun_power,
+                            const ConductorParams& m) -> std::optional<glm::vec3> {
+        const FrameData data = make_frame_data(
+            camera, 1.0f, SunLight{.direction = sun_direction, .color = glm::vec3{sun_power}}, 0.0f);
+        if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+            c.check(false, "frame data written");
+            return std::nullopt;
+        }
+        const glm::mat4 model =
+            glm::scale(glm::rotate(glm::mat4{1.0f}, turn, glm::vec3{0.0f, 1.0f, 0.0f}), glm::vec3{3.0f, 3.0f, 0.5f});
+        const MaterialParams params{.albedo = m.f0, .roughness = m.roughness, .material = *conductor,
+                                    .params = glm::vec4{m.tint, m.anisotropy}};
+        const auto pixels = render_lit_boxes(gpu, c, r, kExtent, model, params);
+        if (!pixels) {
+            return std::nullopt;
+        }
+        return (*pixels)[0];
+    };
+    for (const Case& test : cases) {
+        const glm::vec3 normal{std::sin(test.turn), 0.0f, std::cos(test.turn)};
+        const glm::vec3 tangent{std::cos(test.turn), 0.0f, -std::sin(test.turn)};
+        const glm::vec3 sun_direction =
+            test.sun == kMirror ? (2.0f * glm::dot(normal, view) * normal) - view : glm::normalize(test.sun);
+        const auto actual = render(test.turn, sun_direction, test.sun_power, test.material);
+        if (!actual) {
+            return;
+        }
+        const glm::vec3 position{0.0f, 0.0f, 0.5f / std::cos(test.turn)};
+        const FrameData data = make_frame_data(
+            camera, 1.0f, SunLight{.direction = sun_direction, .color = glm::vec3{test.sun_power}}, 0.0f);
+        const glm::vec3 expected = conductor_lit_reference(data, test.material, position, normal, tangent);
+        log::info("         {:24}: centre ({:.4f}, {:.4f}, {:.4f}), reference ({:.4f}, {:.4f}, {:.4f})", test.name,
+                  actual->r, actual->g, actual->b, expected.r, expected.g, expected.b);
+        const glm::vec3 error = glm::abs(*actual - expected) / glm::max(expected, glm::vec3{0.05f});
+        c.check(glm::all(glm::lessThan(error, glm::vec3{1e-3f})),
+                std::format("conductor matches the CPU reference ({})", test.name));
+        if (test.material.anisotropy == 0.0f && test.material.tint == glm::vec3{1.0f}) {
+            // An isotropic conductor with tint 1 is lit.frag's metal of albedo f0.
+            const glm::vec3 metal = lit_reference(
+                data, MaterialParams{.albedo = test.material.f0, .roughness = test.material.roughness, .metallic = 1.0f},
+                position, normal);
+            c.check(glm::length(metal - expected) < 1e-4f * glm::length(metal),
+                    "an isotropic conductor with tint 1 is the metallic/roughness metal");
+        }
+        if (test.name == "white furnace") {
+            c.check(glm::all(glm::lessThan(glm::abs(*actual - kLitAmbient), glm::vec3{2e-3f})),
+                    "white furnace on the GPU: a white anisotropic conductor reflects the environment");
+        }
+    }
+    // The highlight stretches along the tangent with anisotropy > 0: the sun 0.35 rad off the mirror direction
+    // along the tangent lights the surface more than the same offset along the bitangent.
+    const float turn = 0.4f;
+    const glm::vec3 normal{std::sin(turn), 0.0f, std::cos(turn)};
+    const glm::vec3 tangent{std::cos(turn), 0.0f, -std::sin(turn)};
+    const glm::vec3 mirror = (2.0f * glm::dot(normal, view) * normal) - view;
+    const glm::vec3 bitangent = glm::cross(normal, tangent);
+    const ConductorParams brushed{.f0 = steel, .tint = steel_tint, .roughness = 0.3f, .anisotropy = 0.8f};
+    const auto along_t = render(turn, glm::normalize(mirror + (0.35f * tangent)), 3.0f, brushed);
+    const auto along_b = render(turn, glm::normalize(mirror + (0.35f * bitangent)), 3.0f, brushed);
+    const auto ambient = render(turn, mirror, 0.0f, brushed);
+    if (!along_t || !along_b || !ambient) {
+        return;
+    }
+    // Local reflection proxies (A-054): the face turned to look down (normal (0, -sin, cos)), so its reflection ray
+    // (0, -sin 2a, cos 2a) meets lit_conductor.frag's ground at y = -1, once directly and once through a glass sphere
+    // placed on the ray; the ground and the ball must change the result clearly from the environment alone.
+    {
+        constexpr float kTilt = 0.4f;
+        const glm::vec3 tilted_normal{0.0f, -std::sin(kTilt), std::cos(kTilt)};
+        const glm::vec3 tilted_position{0.0f, 0.0f, 0.5f / std::cos(kTilt)};
+        const glm::vec3 ray{0.0f, -std::sin(2.0f * kTilt), std::cos(2.0f * kTilt)};
+        const GroundParams ground{.height = -1.0f, .albedo = {0.6f, 0.5f, 0.4f}, .reach = 4.0f};
+        const ConductorParams steel_like{.f0 = steel, .tint = steel_tint, .roughness = 0.1f, .anisotropy = 0.3f};
+        const SunLight sun{.direction = {0.3f, 1.0f, 0.6f}, .color = glm::vec3{3.0f}};
+        const std::array ball{SunOccluder{.centre = tilted_position + (0.8f * ray) + glm::vec3{0.05f, 0.0f, 0.0f},
+                                          .radius = 0.3f,
+                                          .transmittance = {0.9f, 0.6f, 0.3f},
+                                          .ior = 1.5f}};
+        for (const bool with_ball : {false, true}) {
+            const FrameData data = make_frame_data(camera, 1.0f, sun, 0.0f, {},
+                                                   with_ball ? std::span<const SunOccluder>{ball}
+                                                             : std::span<const SunOccluder>{});
+            if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+                c.check(false, "frame data written");
+                return;
+            }
+            const glm::mat4 model =
+                glm::scale(glm::rotate(glm::mat4{1.0f}, kTilt, glm::vec3{1.0f, 0.0f, 0.0f}), glm::vec3{3.0f, 3.0f, 0.5f});
+            const MaterialParams params{.albedo = steel_like.f0, .roughness = steel_like.roughness,
+                                        .metallic = ground.reach, .material = *conductor,
+                                        .params = glm::vec4{steel_like.tint, steel_like.anisotropy}};
+            const auto pixels = render_lit_boxes(gpu, c, r, kExtent, model, params);
+            if (!pixels) {
+                return;
+            }
+            const glm::vec3 actual = (*pixels)[0];
+            const glm::vec3 expected =
+                conductor_lit_reference(data, steel_like, tilted_position, tilted_normal, {1.0f, 0.0f, 0.0f}, ground);
+            // The proxy under test removed, the rest unchanged: no ground in the ground case, no sphere reflection (still
+            // shading the sun) in the ball case.
+            const glm::vec3 baseline =
+                with_ball ? conductor_lit_reference(data, steel_like, tilted_position, tilted_normal, {1.0f, 0.0f, 0.0f},
+                                                    ground, false)
+                          : conductor_lit_reference(data, steel_like, tilted_position, tilted_normal, {1.0f, 0.0f, 0.0f});
+            const std::string_view name = with_ball ? "reflecting a glass ball" : "reflecting the ground";
+            log::info("         {:24}: centre ({:.4f}, {:.4f}, {:.4f}), reference ({:.4f}, {:.4f}, {:.4f}), "
+                      "without it ({:.4f}, {:.4f}, {:.4f})",
+                      name, actual.r, actual.g, actual.b, expected.r, expected.g, expected.b, baseline.r, baseline.g,
+                      baseline.b);
+            const glm::vec3 error = glm::abs(actual - expected) / glm::max(expected, glm::vec3{0.05f});
+            c.check(glm::all(glm::lessThan(error, glm::vec3{1e-3f})),
+                    std::format("conductor matches the CPU reference ({})", name));
+            c.check(glm::length(expected - baseline) > 0.05f * glm::length(baseline),
+                    std::format("the local proxy changes the reflection ({})", name));
+        }
+    }
+    log::info("         sun off the peak along the tangent: {:.4f}, along the bitangent: {:.4f} (ambient {:.4f})",
+              along_t->g, along_b->g, ambient->g);
+    c.check(along_t->g - ambient->g > 4.0f * (along_b->g - ambient->g),
+            "anisotropy > 0 stretches the highlight along the tangent");
 }
 
 // The scene color capture through the production path: opaque boxes drawn by record_mesh_draws(), then
@@ -2900,6 +3389,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_lit_meshes(gpu, checker);
     test_brdf(gpu, checker);
     test_clear_coat(gpu, checker);
+    test_conductor(gpu, checker);
     test_scene_color_capture(gpu, checker);
     test_specular_mips(gpu, checker);
     test_shadows(gpu, checker);

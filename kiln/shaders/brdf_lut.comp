@@ -4,7 +4,9 @@
 // The second half of the split-sum approximation (Karis 2013; HANDBOOK A-039): the specular BRDF integrated over
 // the hemisphere under uniform white light, as scale A and bias B on f0 (integral = f0 * A + B), per n·v (x, texel
 // centres) and perceptual roughness (y). Uses brdf.glsl's GGX and height-correlated Smith visibility, so it matches
-// the direct lighting's BRDF. RGBA16F (A, B, 0, 1): rg16f storage would need an optional feature. Mirrored on the
+// the direct lighting's BRDF. A third channel C integrates F82's extra term μ (1 - μ)^6 (μ = v·h) the same way, so a
+// conductor's integral is f0 A + B - a C (brdf.glsl's f_schlick_f82()). RGBA16F (A, B, C, 1): rg16f storage would
+// need an optional feature. Mirrored on the
 // CPU by the self tests (brdf_lut_reference() in self_test.cpp). Runs once at startup.
 
 #include "brdf.glsl"
@@ -29,7 +31,7 @@ void main()
     const vec3 v = vec3(sqrt(1.0 - n_dot_v * n_dot_v), 0.0, n_dot_v); // n = +Z
 
     // GGX-sampled half vectors: f(l) (n·l) / pdf(l) = V * F * 4 (n·l) (v·h) / (n·h), F split into (1 - Fc) and Fc.
-    vec2 ab = vec2(0.0);
+    vec3 abc = vec3(0.0);
     for (uint i = 0; i < kSamples; ++i) {
         const vec3 h = sample_ggx(hammersley(i, kSamples), alpha);
         const float v_dot_h = dot(v, h);
@@ -37,8 +39,8 @@ void main()
         if (l.z > 0.0 && h.z > 0.0 && v_dot_h > 0.0) {
             const float weight = v_smith_ggx_correlated(n_dot_v, l.z, alpha) * 4.0 * l.z * v_dot_h / h.z;
             const float fc = pow(1.0 - v_dot_h, 5.0);
-            ab += vec2(1.0 - fc, fc) * weight;
+            abc += vec3(1.0 - fc, fc, v_dot_h * pow(1.0 - v_dot_h, 6.0)) * weight;
         }
     }
-    imageStore(brdf_lut, texel, vec4(ab / float(kSamples), 0.0, 1.0));
+    imageStore(brdf_lut, texel, vec4(abc / float(kSamples), 1.0));
 }

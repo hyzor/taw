@@ -1,0 +1,90 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+// Turned metal (PLAN Step 10.2d, HANDBOOK G-029): steel pegs and brass fittings, lit by Kiln's conductor model
+// (shade_conductor(): anisotropic GGX, F82-tint Fresnel). No texture: the lathe's marks are generated in object space,
+// around the piece's local Y axis (its turning axis):
+//   - the tool marks are fine rings around the axis, so the surface is rougher across them than along them: an
+//     anisotropic highlight stretched along the profile (up and down a peg's side, out from the centre of its cap);
+//   - their pattern (fine grooves of varying depth, and slower bands where the tool chattered) modulates the
+//     roughness, the anisotropy and, slightly, the reflectance, fading out where it gets finer than a pixel (then the
+//     anisotropy alone carries their effect).
+// Reflections see the marble and the floor the piece stands on (Kiln's local reflection proxies, HANDBOOK A-054): the
+// floor is a plane through the object's origin, maple (kFloorAlbedo), shown out to the draw's reach (short: a flat
+// colour only reads as a reflection near the contact, G-033).
+// Per draw: pc.params.x = metal kind (taw::MetalKind), y = anisotropy (-1..1), z = seed (tool marks), w = the floor's
+// reach in metres (0: no floor), or a debug output when negative (self tests: -1 = the kind's F0, -2 = its F82 tint,
+// -3 = kFloorAlbedo); pc.roughness = perceptual roughness; pc.color (times the vertex color) scales F0. Kinds and their Fresnel: taw::kMetalPresets (game/src/metal.hpp), which the self tests check
+// against these constants.
+
+#include "lighting.glsl"
+#include "noise.glsl"
+
+layout(location = 0) in vec3 in_world_position;
+layout(location = 1) in vec3 in_world_normal;
+layout(location = 2) in vec4 in_color;
+layout(location = 3) in vec3 in_object_position;
+
+layout(location = 0) out vec4 out_color;
+
+const int kMetalKinds = 2;
+const vec3 kMetalF0[kMetalKinds] = vec3[](vec3(0.5312, 0.5124, 0.4958),  // steel
+                                          vec3(0.8872, 0.7887, 0.4339)); // brass
+const vec3 kMetalF82Tint[kMetalKinds] = vec3[](vec3(0.7656, 0.7651, 0.7978), vec3(0.9561, 0.9737, 1.0210));
+// The floor seen in reflections: maple (taw::species_albedo) at wood.frag's average over its rings, 0.9 of the early
+// wood's albedo (taw::kFloorAlbedo).
+const vec3 kFloorAlbedo = vec3(0.558, 0.36, 0.18);
+
+// Tool marks per metre along the profile, scaled up like wood's rings (game-sized pieces: a 0.3 m peg would show real
+// 0.1 mm marks only as a flat average): a pitch of ~4 mm, and chatter bands ~10 cm apart.
+const float kMarksPerMetre = 250.0;
+const float kBandsPerMetre = 10.0;
+
+void main()
+{
+    const int kind = clamp(int(round(pc.params.x)), 0, kMetalKinds - 1);
+    const uint seed = hash(uint(max(pc.params.z, 0.0)));
+    const int debug = int(round(-pc.params.w));
+    if (debug == 1) {
+        out_color = vec4(kMetalF0[kind], 1.0);
+        return;
+    }
+    if (debug == 2) {
+        out_color = vec4(kMetalF82Tint[kind], 1.0);
+        return;
+    }
+    if (debug == 3) {
+        out_color = vec4(kFloorAlbedo, 1.0);
+        return;
+    }
+
+    const vec3 p = in_object_position;
+    const vec3 n = normalize(in_world_normal);
+    // Around the turning axis (local Y); at the axis itself (a cap's centre) any direction will do.
+    vec3 around = mat3(pc.model) * vec3(p.z, 0.0, -p.x);
+    around -= n * dot(n, around);
+    if (dot(around, around) < 1e-12) {
+        around = abs(n.x) < 0.9 ? cross(n, vec3(1.0, 0.0, 0.0)) : cross(n, vec3(0.0, 1.0, 0.0));
+    }
+    // The rougher direction, across the marks: along the profile.
+    const vec3 t = normalize(cross(normalize(around), n));
+
+    // Distance along the profile, near enough: height on the side, distance from the axis on a cap.
+    const float profile = p.y + length(p.xz);
+    const float phase = hash01(seed, 1u) * 100.0;
+    const float marks_coordinate = profile * kMarksPerMetre;
+    const float marks = value_noise(vec3(marks_coordinate, phase, 0.0)) *
+                        pattern_contrast(fwidth(marks_coordinate));
+    const float bands_coordinate = profile * kBandsPerMetre;
+    const float bands = value_noise(vec3(bands_coordinate, phase, 7.3)) * pattern_contrast(fwidth(bands_coordinate));
+
+    // Polishing takes the tool marks off with the grain: they show in full from anisotropy 0.4 (turned) and fade out
+    // towards a polished, even finish (anisotropy 0).
+    const float tooling = clamp(abs(pc.params.y) / 0.4, 0.0, 1.0);
+    const float roughness = clamp(pc.roughness * (1.0 + tooling * (0.3 * marks + 0.2 * bands)), 0.0, 1.0);
+    const float anisotropy = clamp(pc.params.y * (0.85 + 0.15 * bands), -1.0, 1.0);
+    const vec3 f0 = kMetalF0[kind] * in_color.rgb * (1.0 + tooling * 0.015 * bands);
+    const Conductor conductor = Conductor(f0, kMetalF82Tint[kind], roughness, anisotropy);
+    const GroundProxy floor = GroundProxy((pc.model * vec4(0.0, 0.0, 0.0, 1.0)).y, kFloorAlbedo, max(pc.params.w, 0.0));
+    out_color = vec4(shade_conductor(conductor, in_world_position, n, t, floor), 1.0);
+}

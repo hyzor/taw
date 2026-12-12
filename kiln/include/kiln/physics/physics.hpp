@@ -2,8 +2,8 @@
 
 // Rigid body physics: a thin wrapper over Jolt Physics (PLAN Step 8, HANDBOOK A-048). The public API uses GLM types
 // and small handles only; Jolt's headers are included by kiln/src/physics/ alone, so users don't pay their compile
-// cost. Game-agnostic: static and kinematic bodies built from boxes, spheres and rounded convex hulls, and dynamic
-// spheres.
+// cost. Game-agnostic: static and kinematic bodies built from boxes, spheres, cylinders and rounded convex hulls, and
+// dynamic spheres.
 //
 // Conventions: metres, kilograms, seconds; Y up. Rounded shapes follow the convex radius model of
 // procgen::rounded_prism() (HANDBOOK A-041): the shape's sharp extents are given, and its edges and corners are rounded
@@ -70,15 +70,17 @@ inline constexpr float kMaxConvexRadius = 0.05f;
 
 // One piece of a static or kinematic body, placed in the body's space (world space for a static body).
 struct StaticShape {
-    enum class Kind : std::uint8_t { Box, Sphere, ConvexHull };
+    enum class Kind : std::uint8_t { Box, Sphere, Cylinder, ConvexHull };
     Kind kind = Kind::Box;
     glm::vec3 position{0.0f}; // of the shape's local origin
     glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
     glm::vec3 half_extents{0.5f};       // Box: sharp extents
-    float radius = 0.5f;                // Sphere
+    float radius = 0.5f;                // Sphere, Cylinder
+    float half_height = 0.5f;           // Cylinder: along its local Y axis, sharp extent
     std::span<const glm::vec3> points;  // ConvexHull: sharp corners in the shape's local space; read during the call
-    float convex_radius = 0.0f;         // Box, ConvexHull: edge and corner rounding inside the sharp shape,
-                                        // 0 to kMaxConvexRadius
+    float convex_radius = 0.0f;         // Box, Cylinder, ConvexHull: edge and corner rounding inside the sharp
+                                        // shape, 0 to kMaxConvexRadius (a cylinder's rims become quarter circles;
+                                        // at most its radius and half height)
 };
 
 // A dynamic (simulated) sphere.

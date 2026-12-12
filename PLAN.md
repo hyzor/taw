@@ -897,8 +897,8 @@ it on (`kCamera*` in `taw_game.cpp`).
 
 #### 10.2 Moving platforms and obstacles · 🚧 in progress (plan reviewed 2026-12-12, PR #48)
 Static geometry alone is not interesting difficulty (G-017): the marble can crawl it. This step adds timing
-pieces (GAME_DESIGN.md §6) and the cheap static pieces that make a wooden track read as one. Four PRs, each
-building, running and showing a result:
+pieces (GAME_DESIGN.md §6) and the cheap static pieces that make a wooden track read as one. Six PRs (10.2d was
+split in two, G-029), each building, running and showing a result:
 
 **Playground** · ✅ done (2026-12-12, PR #50; user request, G-021): `game/levels/playground.toml`, run with
 `taw --playground`, every piece as a test station round a start hub (slope ladder 10–33°, bridge ladder
@@ -934,7 +934,7 @@ The rendering test scene (`--test-scene`) stays separate and grows with new mate
   An accelerating platform gives a free rolling marble only 2/7 of its velocity (F-033), so mover
   accelerations and the brake/grip on movers are tuned together; options are listed in F-033.
 - Look: movers must not be mistaken for static track (GAME_DESIGN §8). First pass: a distinct wood tint
-  (cherry/darker maple via vertex colour); a brass edge strip once the metal material exists (10.2d); refined in Step 11.
+  (cherry/darker maple via vertex colour); a brass edge strip once the metal material exists (10.2d; added in 10.2e); refined in Step 11.
 - `R` resets mover time with the run, so a restart sees the same phases; a fall does not (the clock keeps
   running, and phases are tuned so a respawn doesn't soft-lock the rhythm, GAME_DESIGN §6).
 - Self tests: mover position at known tick times (ends, dwell, mid-travel), a level with a mover loads and
@@ -944,7 +944,7 @@ The rendering test scene (`--test-scene`) stays separate and grows with new mate
   velocity), `game/src/wood.hpp` (mover tint), `game/src/self_test.cpp`, `game/levels/playground.toml` (new
   stations: shuttle over a short drop, then a long one, a lift up to a ledge), README, GAME_DESIGN, HANDBOOK.
 
-**10.2c Spinner** · 🚧 in progress (playtest pending; G-027)
+**10.2c Spinner** · ✅ done (2026-12-12, PR #53; playtested, G-027)
 - `[[spinner]]` in TOML: an arm (`position` = pivot on the surface, `length`, `width`, `height`) in the
   movers' cherry, not walnut, which reads as a static block (GAME_DESIGN §6, §8), rotating about Y at `speed`
   (degrees/s) in a `direction` (`"clockwise"` or `"counterclockwise"` seen from above; user request) from a start `angle` (degrees; instead of the planned `phase` in seconds,
@@ -957,37 +957,70 @@ The rendering test scene (`--test-scene`) stays separate and grows with new mate
   runs), the direction, geometry, and an arm sweeping a resting marble without lifting it; the playground runs it with no
   validation errors and no steady-state allocations; the user has playtested it.
 
-**10.2d Static pieces and metal: steel peg, rail, banked platform**
-- **Peg** `[[peg]]` (`position`, `radius`, `height`): a round **steel** post for slaloms and deflection,
-  the metal fitting among the wood (user decision 2026-12-12). `procgen::cylinder()` mesh (small rounded rim,
-  UVs/tangents along the circumference) and a collision cylinder: Jolt's `CylinderShape` added as a
-  `StaticShape::Kind::Cylinder` (smaller than generating a convex hull, and exact). Steel on glass gets its own
-  `kSteelMaterial` (lower friction than wood, a harder knock: restitution tuned by playtest).
-- **Metal material and shading** (new, the bulk of 10.2d's work): a physically based metal shader,
-  `game/shaders/metal.frag`, sharing Kiln's `lighting.glsl`:
-  - Conductor Fresnel from measured complex IOR (steel, brass), via the F0/F82 tint model (Hoffman 2019)
-    rather than plain Schlick, so grazing highlights have the right colour.
-  - **Anisotropic GGX** for the sun (Kiln gains `D_GGX_aniso` + anisotropic Smith visibility in
-    `brdf.glsl`) and an anisotropic IBL approximation (bent reflection vector, Revie/McAuley style) on the
-    existing prefiltered environment, so a lathe-turned peg shows the stretched highlight of real turned steel.
-  - Procedural micro detail in object space: fine turning/brushing streaks modulating roughness, no texture
-    assets (pillar 5). Per-draw params: metal kind, roughness, anisotropy, seed.
-  - The vertex layout needs a tangent direction (brushing direction): either a new vertex attribute in
-    `kiln::Vertex` or derived analytically per piece in the shader (cylinder axis → circumferential tangent).
-    Decide in the PR by cost; record in HANDBOOK.
-  - Kiln/game split: anisotropic BRDF and IBL helpers are generic → `kiln/shaders/`; steel/brass presets and
-    the streak pattern are Taw's look → `game/shaders/metal.frag` + `game/src/metal.hpp`.
-  - Verified against references: screenshots of a peg under the sun and in shade next to the marble, and a
-    furnace-style self test (a white rough metal under a uniform environment reflects ≈ its F0, anisotropy
-    conserves energy).
-  - The same material later gives the movers' brass edge strip (10.2b ships with a tint first) and the
-    brass fittings of GAME_DESIGN §8.
+**10.2d Steel peg and metal** · 🚧 in progress (PR open; split from rail and bank, G-029)
+- **Peg** `[[peg]]` (`position`, `radius` default 0.15 m, `height` default 0.6 m): a round **steel** post for
+  slaloms and deflection, the metal fitting among the wood (user decision 2026-12-12). `procgen::cylinder()` mesh
+  (rounded rims, radial normals) and a collision cylinder: Jolt's `CylinderShape` as
+  `StaticShape::Kind::Cylinder`. Pegs are one static body of their own with `kSteelMaterial` (friction 0.3,
+  restitution 0.7 against wood's 0.3: the user asked for a livelier bounce off steel; tuned by playtest).
+- **Metal material and shading** (A-053, G-029): Kiln's conductor model in `brdf.glsl` / `lighting.glsl`
+  (anisotropic GGX and Smith, F82-tint Fresnel, the BRDF LUT's third channel for F82's split sum, a bent
+  reflection vector for anisotropic IBL, `shade_conductor()`); `game/shaders/metal.frag` with steel and brass
+  presets from measured complex IOR (`game/src/metal.hpp`), tool marks and chatter bands in object space.
+  The tangent is derived in the shader (turned about the object's Y axis), not a vertex attribute, so each peg
+  is its own draw.
+- **Local reflections** (A-054, after the user's first look, G-030): conductors' reflections trace the frame's
+  glass spheres (the marble) and a ground plane (the floor under the peg) instead of seeing only the sky; the
+  peg's finish went through several playtests (G-030 to G-034) and is now polished (roughness 0.06, no brushing,
+  tool marks polished off). The flat-colour floor proxy reads as a tan tint, not a reflection, so its reach is a
+  stopgap (1 m) until screen-space reflections (10.2f) show the real floor.
+- Test scene: a steel and a brass peg beside the marble. Playground: a peg station behind the spinner (a
+  slalom, a staggered field, a big peg to knock off).
+- **Done when:** self tests cover the cylinder mesh and collision agreement, the conductor model on CPU and GPU
+  (normalized anisotropic D, energy, F82, furnace, GPU vs CPU reference), the presets against the measured
+  indices and metal.frag, peg parsing and geometry, and the marble's rebound off steel and wood; screenshots of
+  the pegs under the sun and in shade; `tools/verify.sh` passes; the user has playtested the bounce and look.
+
+**10.2f Screen-space reflections for metal** · ⏳ planned (user decision 2026-12-12, G-034; done before 10.2e)
+- **Goal:** polished steel mirrors what is actually around it: the planks and grain of the floor, the blocks and
+  other pegs, not a flat-colour stand-in (which reads as a tan tint) or the dark ground of the sky (which reads as
+  near black). The marble keeps its analytic sphere proxy (A-054), which is exact and also works off screen.
+- **Approach** (Kiln, generic):
+  - A third `MaterialPass`, `Reflective`: depth test and write like `Opaque`, but drawn after the scene color copy
+    and before `Transparent`, with the scene inputs bound (`scene_color`, `scene_depth`). So the floor and every
+    other opaque surface are in the copy when the metal is shaded, and the marble still depth-tests against the
+    pegs.
+  - `screen_reflection()` in a new `kiln/shaders/screen_reflection.glsl`: march the reflection ray in view space
+    against `scene_depth` (linear steps growing with distance, then a binary refinement, a thickness test so rays
+    don't pass behind thin objects), sample `scene_color` at the hit. Confidence fades out near the screen edges,
+    for rays towards the camera, with distance, and with roughness (fully off above about 0.35, since the copy has
+    no blur chain); where confidence is below 1 the current path fills in: the sphere proxy, then the environment.
+    The ground proxy (A-054) goes away for metal once this works.
+  - The marble's refraction samples the copy taken before the `Reflective` pass, so pegs seen through the marble
+    would vanish: take a second copy after the `Reflective` pass when any reflective draw exists (one
+    `vkCmdCopyImage` of the HDR target; measured, and skipped when there is no metal on screen).
+  - `metal.frag` moves to the `Reflective` pass and calls `screen_reflection()` in `image_based_light_conductor()`'s
+    place of the plain environment lookup.
+- **Files:** `kiln/include/kiln/render/mesh_draw.hpp` (pass enum), `kiln/src/render/renderer.cpp` (pass order,
+  second capture), `kiln/shaders/screen_reflection.glsl` (new), `kiln/shaders/lighting.glsl` (conductor IBL
+  takes the screen reflection), `kiln/src/render/self_test.cpp`, `game/shaders/metal.frag`,
+  `game/src/taw_game.cpp`, HANDBOOK (A- entry: technique, costs, alternatives).
+- **Cost and measurement:** the march runs only on metal pixels (pegs are a small part of the screen); target
+  under 0.3 ms at 1080p on the 780M for a screen full of pegs, measured with GPU timestamps before/after, plus the
+  second copy's cost.
+- **Done when:** a self test renders a mirror facing a coloured box and reads the box's colour in the mirror
+  (and the environment where the ray leaves the screen), with no validation errors; pegs in the playground mirror
+  the planks around their base and the marble, without tan or black bands; screenshots from low and high
+  cameras; GPU cost recorded; `tools/verify.sh` passes; the user has looked at it.
+
+**10.2e Rail and banked platform** · ⏳ planned (split from 10.2d)
 - **Rail** `[[rail]]` (`position`, `length`, `height` (default 0.15 m), `direction`): a low walnut lip,
   bevelled box mesh + box collision; catches a slow marble, a fast one can hop it.
 - **Banked platform**, pulled forward from 10.4 because it is cheap: `bank` (degrees, tilt about the
   platform's long axis) on `[[platform]]`. Rotated box in both mesh and collision (physics already supports
   rotated boxes).
-- Playground extended with a peg slalom, a railed bridge and a banked turn.
+- The movers' brass edge strip (10.2b) on the same metal material, with a brushed mode along an object axis.
+- Playground extended with a railed bridge and a banked turn.
 
 **Done when** (whole step): the playground with shuttle, lift, spinner, pegs, rails and a banked turn is
 playable start to finish; a marble rides a mover without slipping or jitter; mover motion is identical across
@@ -1006,7 +1039,7 @@ the user has playtested each PR's pieces. Level 4 (10.4) is then built from thes
   cover the checkpoint and progression behaviour.
 
 #### 10.4 Banked platforms and a level that uses movers and obstacles · ⏳ planned
-- The banked platform moved to 10.2d (cheap, and the playground wants it); this step is level 4.
+- The banked platform moved to 10.2e (cheap, and the playground wants it); this step is level 4.
 - Level 4 built from movers, a spinner, pegs, rails, a checkpoint and a banked turn, tuned by playtest
   like 10.1. This is the first course that cannot be crawled: timing is part of it.
 - **Done when:** the banked piece renders and collides from the same numbers, level 4 is playable start to

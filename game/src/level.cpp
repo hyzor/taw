@@ -4,6 +4,7 @@
 
 #include <kiln/core/file.hpp>
 #include <kiln/platform/platform.hpp>
+#include <kiln/procgen/cylinder.hpp>
 #include <kiln/procgen/mesh_merge.hpp>
 
 #include <glm/common.hpp>
@@ -24,6 +25,7 @@
 #include <limits>
 #include <numbers>
 #include <span>
+#include <tuple>
 #include <utility>
 
 namespace taw {
@@ -389,6 +391,31 @@ std::expected<Spinner, std::string> parse_spinner(const Parser& p, const toml::t
     return spinner;
 }
 
+std::expected<Peg, std::string> parse_peg(const Parser& p, const toml::table& t)
+{
+    constexpr std::string_view kWhat = "a [[peg]]";
+    if (auto ok = p.check_keys(t, {"position", "radius", "height"}, kWhat); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
+    if (!position) {
+        return std::unexpected(std::move(position.error()));
+    }
+    Peg peg{.position = *position};
+    // Thinner than 5 cm reads as a wire, not a peg; the rim rounding needs at least 2.5 times its radius.
+    for (const auto& [key, min, max, value] : {std::tuple{std::string_view{"radius"}, 0.05, 1.0, &peg.radius},
+                                               std::tuple{std::string_view{"height"}, 0.1, 3.0, &peg.height}}) {
+        if (const toml::node* node = t.get(key); node != nullptr) {
+            auto number = p.number(*node, key, min, max);
+            if (!number) {
+                return std::unexpected(std::move(number.error()));
+            }
+            *value = *number;
+        }
+    }
+    return peg;
+}
+
 // [start] / [goal]: a table with only a position.
 std::expected<glm::vec3, std::string> parse_point(const Parser& p, const toml::table& root, std::string_view key)
 {
@@ -447,9 +474,9 @@ public:
 
     void end_shape() { close_shape(); }
 
-    // `movers` and `spinners` extend the bounds (and so the default kill height) by where they go.
+    // `movers`, `spinners` and `pegs` extend the bounds (and so the default kill height) by where they go.
     [[nodiscard]] LevelGeometry finish(const Level& level, std::vector<MoverGeometry> movers,
-                                       std::vector<SpinnerGeometry> spinners)
+                                       std::vector<SpinnerGeometry> spinners, std::vector<PegGeometry> pegs = {})
     {
         close_shape();
         geometry_.bounds = vertex_bounds(geometry_.mesh.vertices);
@@ -472,7 +499,13 @@ public:
             geometry_.bounds.min = glm::min(geometry_.bounds.min, spinner.position - glm::vec3{reach, 0.0f, reach});
             geometry_.bounds.max = glm::max(geometry_.bounds.max, spinner.position + glm::vec3{reach, top, reach});
         }
+        for (std::size_t i = 0; i < pegs.size(); ++i) {
+            const Bounds local = vertex_bounds(pegs[i].mesh.vertices);
+            geometry_.bounds.min = glm::min(geometry_.bounds.min, local.min + level.pegs[i].position);
+            geometry_.bounds.max = glm::max(geometry_.bounds.max, local.max + level.pegs[i].position);
+        }
         geometry_.movers = std::move(movers);
+        geometry_.pegs = std::move(pegs);
         geometry_.spinners = std::move(spinners);
         geometry_.kill_height = level.kill_height.value_or(geometry_.bounds.min.y - kKillDepth);
         return std::move(geometry_);
@@ -633,6 +666,10 @@ void build_spinner(Builder& b, const Spinner& spinner)
           glm::translate(glm::mat4{1.0f}, hub_centre));
 }
 
+// A peg's segments around its axis: turned metal shows its highlight sharply, and with 64 a 0.15 m peg's outline stays
+// within 0.2 mm of the circle.
+constexpr std::uint32_t kPegSegments = 64;
+
 // A kinematic body's box shapes, as the physics world takes them.
 std::vector<kiln::physics::StaticShape> box_shapes(std::span<const CollisionShape> shapes)
 {
@@ -660,7 +697,7 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     const toml::table& root = parsed.table();
     if (auto ok = p.check_keys(root,
                                {"name", "kill_height", "camera_yaw", "start", "goal", "platform", "ramp", "block",
-                                "mover", "spinner"},
+                                "mover", "spinner", "peg"},
                                "the level");
         !ok) {
         return std::unexpected(std::move(ok.error()));
@@ -755,12 +792,25 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     if (!spinners) {
         return std::unexpected(std::move(spinners.error()));
     }
+    auto pegs = p.each(root, "peg", [&](const toml::table& t) -> std::expected<void, std::string> {
+        auto peg = parse_peg(p, t);
+        if (!peg) {
+            return std::unexpected(std::move(peg.error()));
+        }
+        level.pegs.push_back(*peg);
+        return {};
+    });
+    if (!pegs) {
+        return std::unexpected(std::move(pegs.error()));
+    }
     if (level.platforms.empty()) {
         return std::unexpected(p.error_at(root.source(), "the level needs at least one [[platform]]"));
     }
     // Bound the generated geometry before building it: a few huge platforms would otherwise generate millions of
     // planks before the mesh pool could reject them.
-    auto pieces = static_cast<std::int64_t>(level.blocks.size() + (2 * level.spinners.size())); // arm and hub
+    // A spinner is two pieces (arm and hub); a peg's mesh is about as large as four planks.
+    auto pieces =
+        static_cast<std::int64_t>(level.blocks.size() + (2 * level.spinners.size()) + (4 * level.pegs.size()));
     for (const Platform& platform : level.platforms) {
         pieces += platform_plank_count(platform.size);
     }
@@ -772,7 +822,7 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     }
     if (pieces > kMaxLevelPieces) {
         return std::unexpected(p.error_at(
-            root.source(), std::format("the level is too large: {} planks and blocks (at most {})", pieces,
+            root.source(), std::format("the level is too large: {} planks, blocks and pegs (at most {})", pieces,
                                        kMaxLevelPieces)));
     }
     return level;
@@ -831,7 +881,55 @@ LevelGeometry build_level(const Level& level)
         LevelGeometry built = sb.finish(Level{}, {}, {});
         spinners.push_back({.mesh = std::move(built.mesh), .shapes = std::move(built.shapes)});
     }
-    return b.finish(level, std::move(movers), std::move(spinners));
+    std::vector<PegGeometry> pegs;
+    pegs.reserve(level.pegs.size());
+    for (const Peg& peg : level.pegs) {
+        pegs.push_back(build_peg(peg));
+    }
+    return b.finish(level, std::move(movers), std::move(spinners), std::move(pegs));
+}
+
+PegGeometry build_peg(const Peg& peg)
+{
+    const float half_height = peg.height * 0.5f;
+    kiln::MeshData mesh = kiln::procgen::cylinder({.radius = peg.radius,
+                                                   .height = peg.height,
+                                                   .rim_radius = kPegRimRadius,
+                                                   .segments = kPegSegments,
+                                                   .rim_segments = 4});
+    for (kiln::Vertex& v : mesh.vertices) {
+        v.position.y += half_height; // the origin on the bottom face
+    }
+    return {.mesh = std::move(mesh),
+            .shape = {.kind = CollisionShape::Kind::Cylinder,
+                      .centre = peg.position + glm::vec3{0.0f, half_height, 0.0f},
+                      .radius = peg.radius,
+                      .half_height = half_height,
+                      .convex_radius = kPegRimRadius}};
+}
+
+std::expected<std::optional<kiln::physics::BodyId>, std::string> add_peg_body(kiln::physics::World& world,
+                                                                             const LevelGeometry& geometry)
+{
+    if (geometry.pegs.empty()) {
+        return std::nullopt;
+    }
+    using kiln::physics::StaticShape;
+    std::vector<StaticShape> shapes;
+    shapes.reserve(geometry.pegs.size());
+    for (const PegGeometry& peg : geometry.pegs) {
+        shapes.push_back({.kind = StaticShape::Kind::Cylinder,
+                          .position = peg.shape.centre,
+                          .rotation = peg.shape.rotation,
+                          .radius = peg.shape.radius,
+                          .half_height = peg.shape.half_height,
+                          .convex_radius = peg.shape.convex_radius});
+    }
+    auto body = world.add_static_body(shapes, kSteelMaterial);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return *body;
 }
 
 std::expected<kiln::physics::BodyId, std::string> add_level_body(kiln::physics::World& world,

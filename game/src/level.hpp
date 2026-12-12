@@ -95,6 +95,18 @@ struct Spinner {
 
 inline constexpr float kSpinnerClearance = 0.02f;
 
+// A steel peg (PLAN Step 10.2d, GAME_DESIGN §6): a round post the marble rolls round or knocks off, the metal fitting
+// among the wood. Steel on glass bounces livelier and grips less than wood (kSteelMaterial). `position` is the centre
+// of its bottom face, on the surface it stands on.
+struct Peg {
+    glm::vec3 position{0.0f};
+    float radius = 0.15f;
+    float height = 0.6f;
+};
+
+// The rounding of a peg's rims (mesh and collision alike).
+inline constexpr float kPegRimRadius = 0.02f;
+
 // The spinner's rotation about +Y at `seconds` of run time. Deterministic, like mover_offset().
 [[nodiscard]] glm::quat spinner_rotation(const Spinner& spinner, double seconds) noexcept;
 
@@ -116,6 +128,7 @@ struct Level {
     std::vector<Block> blocks;
     std::vector<Mover> movers;
     std::vector<Spinner> spinners;
+    std::vector<Peg> pegs;
 };
 
 // Parses a level from TOML text. `source` names the text in error messages ("file:line:column: ..."). Unknown keys,
@@ -128,15 +141,18 @@ struct Level {
 // Where level files are installed: "<base path>/levels" (copied there at build time).
 [[nodiscard]] std::expected<std::filesystem::path, std::string> levels_directory();
 
-// A static collision shape: a box or a ramp (procgen::ramp()'s shape, rising towards local -Z), rounded by
-// `convex_radius`, centred on `centre` and rotated by `rotation`. Its sharp extents are exactly its render piece's.
+// A static collision shape: a box, a ramp (procgen::ramp()'s shape, rising towards local -Z) or a cylinder along
+// local Y, rounded by `convex_radius`, centred on `centre` and rotated by `rotation`. Its sharp extents are exactly its
+// render piece's.
 struct CollisionShape {
-    enum class Kind : std::uint8_t { Box, Ramp };
+    enum class Kind : std::uint8_t { Box, Ramp, Cylinder };
     Kind kind = Kind::Box;
     glm::vec3 centre{0.0f};
     glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
     glm::vec3 half_extents{0.0f};      // Box
     kiln::procgen::RampDesc ramp{};    // Ramp (its radius is convex_radius)
+    float radius = 0.0f;               // Cylinder
+    float half_height = 0.0f;          // Cylinder
     float convex_radius = 0.0f;
 };
 
@@ -162,13 +178,24 @@ struct SpinnerGeometry {
     std::vector<CollisionShape> shapes;   // boxes: the arm and the hub
 };
 
+// A peg's render geometry in its own space (the origin is the centre of its bottom face, Peg::position; the axis along
+// +Y, as metal.frag turns it) and its collision cylinder in level space.
+struct PegGeometry {
+    kiln::MeshData mesh;  // white: metal.frag gives the steel its color
+    CollisionShape shape; // a cylinder
+};
+
+// A peg's geometry at its position (build_level() builds every peg with it).
+[[nodiscard]] PegGeometry build_peg(const Peg& peg);
+
 struct LevelGeometry {
     kiln::MeshData mesh;                   // every static piece, painted for wood.frag, in level space
     std::vector<MoverGeometry> movers;     // in Level::movers order
     std::vector<SpinnerGeometry> spinners; // in Level::spinners order
+    std::vector<PegGeometry> pegs;         // in Level::pegs order
     std::vector<CollisionShape> shapes;    // one per platform, ramp and block (the goal pad has none)
     std::vector<Bounds> piece_bounds;      // the rendered vertices' bounds of each shape's pieces, in `shapes` order
-    Bounds bounds;                         // of the whole mesh, every mover's whole travel and every spinner's sweep
+    Bounds bounds; // of the whole mesh, every mover's whole travel, every spinner's sweep and every peg
     float kill_height = 0.0f;              // resolved (the level's, or the default)
 };
 
@@ -188,6 +215,11 @@ inline constexpr float kGoalHeightSlack = 0.1f;
 
 // Varnished wood (the marble's glass gives the bounce; Jolt combines restitutions by their maximum).
 inline constexpr kiln::physics::BodyMaterial kWoodMaterial{.friction = 0.5f, .restitution = 0.3f};
+// Polished steel (HANDBOOK G-029): hard against hard, so glass knocks off it far livelier than off wood (a real glass
+// marble on steel keeps most of its speed; 0.7 is a first guess for the playtest, livelier than the glass's 0.3), and
+// smoother (Jolt's combined friction: sqrt(0.5 × 0.3) ≈ 0.39 against wood's 0.5), so a glancing marble slides round
+// the peg more than it grips.
+inline constexpr kiln::physics::BodyMaterial kSteelMaterial{.friction = 0.3f, .restitution = 0.7f};
 
 // Adds a mover's kinematic body to `world`, at its position at run time 0.
 [[nodiscard]] std::expected<kiln::physics::BodyId, std::string> add_mover_body(kiln::physics::World& world,
@@ -198,6 +230,11 @@ inline constexpr kiln::physics::BodyMaterial kWoodMaterial{.friction = 0.5f, .re
 [[nodiscard]] std::expected<kiln::physics::BodyId, std::string> add_spinner_body(kiln::physics::World& world,
                                                                                 const Spinner& spinner,
                                                                                 const SpinnerGeometry& geometry);
+
+// Adds the level's pegs to `world` as one static body of steel (kSteelMaterial; separate from the wood's, whose material
+// differs). None if the level has no pegs.
+[[nodiscard]] std::expected<std::optional<kiln::physics::BodyId>, std::string>
+add_peg_body(kiln::physics::World& world, const LevelGeometry& geometry);
 
 // Adds the level's collision shapes to `world` as one static body (HANDBOOK A-048), so the marble rolls across the
 // seams between pieces without catching on them.

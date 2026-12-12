@@ -3,6 +3,7 @@
 #include "level.hpp"
 #include "marble.hpp"
 #include "marble_look.hpp"
+#include "metal.hpp"
 #include "wood.hpp"
 
 #include <kiln/core/assert.hpp>
@@ -83,6 +84,11 @@ constexpr glm::vec3 kBlockCentre{-2.8f, kFloorTop + kBlockHalfExtents.y, -1.8f};
 constexpr kiln::procgen::RampDesc kRamp{.width = 1.2f, .length = 2.4f, .rise = 0.6f, .low_height = 0.1f,
                                         .radius = kBevelRadius};
 constexpr glm::vec3 kRampCentre{2.8f, kFloorTop + ((kRamp.low_height + kRamp.rise) * 0.5f), -1.8f};
+// The test scene's metal pegs, left and right of the marble's start (bottom centres, on the planks).
+constexpr glm::vec3 kSteelPegBase{-1.2f, kFloorTop, -0.6f};
+constexpr glm::vec3 kBrassPegBase{1.2f, kFloorTop, -0.6f};
+// Turned steel pegs: a fine lathe finish, the marks stretching the highlight up and down the side.
+constexpr MetalFinish kPegFinish{.roughness = 0.06f, .anisotropy = 0.0f, .tone = 1.0f};
 // The shadow map also covers this much around the level's bounds, so a marble on an edge still casts its shadow.
 constexpr float kShadowMargin = 1.0f;
 // The sun's shadow map covers the test floor and everything on it: the floor's half diagonal is 8.85 m.
@@ -167,11 +173,17 @@ std::expected<void, std::string> TawGame::load()
     if (!wood) {
         return std::unexpected("wood material: " + wood.error());
     }
+    auto metal = renderer_.add_material({.fragment_shader = "metal.frag", .debug_name = "metal"});
+    if (!metal) {
+        return std::unexpected("metal material: " + metal.error());
+    }
+    const Materials materials{.wood = *wood, .metal = *metal};
     // Glass casts no shadow map shadow: it shades the sun as a SunOccluder (render()).
     marble_renderer_ = kiln::MeshRenderer{.mesh = *marble, .material = *glass, .casts_shadow = false};
     apply_marble_seed();
 
-    if (auto scene = options_.test_scene ? load_test_scene(upload, *wood) : load_level_scene(upload, *wood); !scene) {
+    if (auto scene = options_.test_scene ? load_test_scene(upload, materials) : load_level_scene(upload, materials);
+        !scene) {
         return scene;
     }
     auto uploaded = upload.submit();
@@ -195,8 +207,9 @@ std::expected<void, std::string> TawGame::load()
     return {};
 }
 
-std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& upload, std::uint32_t wood_material)
+std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& upload, const Materials& materials)
 {
+    const std::uint32_t wood_material = materials.wood;
     std::filesystem::path path = options_.level_path;
     if (path.empty()) {
         auto directory = levels_directory();
@@ -268,6 +281,9 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
         kiln::log::info("  spinner {}: {} arm(s) of {:.1f} m at {:.0f} deg/s: tip {:.2f} m/s, a pass every {:.2f} s", i,
                         spinner.arms, spinner.length, spinner.speed, peaks.tip_speed, peaks.pass_interval);
     }
+    if (auto pegs = load_pegs(upload, *level, geometry, materials.metal); !pegs) {
+        return pegs;
+    }
     spawn_position_ = level->start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
     level_name_ = level->name.empty() ? path.stem().string() : level->name;
     goal_ = level->goal;
@@ -277,18 +293,41 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
     const glm::vec3 size = geometry.bounds.max - geometry.bounds.min;
     shadow_bounds_ = {.centre = (geometry.bounds.min + geometry.bounds.max) * 0.5f,
                       .radius = glm::length((size * 0.5f) + glm::vec3{kShadowMargin})};
-    kiln::log::info("Level '{}' ({}): {} platforms, {} ramps, {} blocks, {} movers, {} spinners; {} vertices, {} "
-                    "triangles, {} "
-                    "collision shapes; {:.1f} x {:.1f} x {:.1f} m, kill height {:.1f} m",
+    kiln::log::info("Level '{}' ({}): {} platforms, {} ramps, {} blocks, {} movers, {} spinners, {} pegs; {} "
+                    "vertices, {} triangles, {} collision shapes; {:.1f} x {:.1f} x {:.1f} m, kill height {:.1f} m",
                     level->name, path.string(), level->platforms.size(), level->ramps.size(), level->blocks.size(),
-                    level->movers.size(), level->spinners.size(),
-                    mesh->vertex_count, mesh->index_count / 3, geometry.shapes.size(), size.x, size.y, size.z,
-                    kill_height_);
+                    level->movers.size(), level->spinners.size(), level->pegs.size(), mesh->vertex_count,
+                    mesh->index_count / 3, geometry.shapes.size(), size.x, size.y, size.z, kill_height_);
     return {};
 }
 
-std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upload, std::uint32_t wood_material)
+std::expected<void, std::string> TawGame::load_pegs(kiln::UploadBatch& upload, const Level& level,
+                                                    const LevelGeometry& geometry, std::uint32_t metal)
 {
+    auto body = add_peg_body(physics(), geometry);
+    if (!body) {
+        return std::unexpected("peg collision: " + body.error());
+    }
+    for (std::size_t i = 0; i < level.pegs.size(); ++i) {
+        auto mesh = renderer_.meshes().add(upload, geometry.pegs[i].mesh);
+        if (!mesh) {
+            return std::unexpected(std::format("peg {} mesh: {}", i, mesh.error()));
+        }
+        const kiln::Entity entity = scene_.create(kiln::Transform{.position = level.pegs[i].position});
+        scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = *mesh,
+                                                            .color = glm::vec4{glm::vec3{kPegFinish.tone}, 1.0f},
+                                                            .roughness = kPegFinish.roughness,
+                                                            .material = metal,
+                                                            .params = metal_params(MetalKind::Steel,
+                                                                                   static_cast<std::uint32_t>(i),
+                                                                                   kPegFinish)});
+    }
+    return {};
+}
+
+std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upload, const Materials& materials)
+{
+    const std::uint32_t wood_material = materials.wood;
     auto sphere = renderer_.meshes().add(upload, kiln::procgen::icosphere(kSphereSubdivisions));
     if (!sphere) {
         return std::unexpected("sphere mesh: " + sphere.error());
@@ -322,6 +361,31 @@ std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upl
                     planks[2].index_count / 3);
     if (auto body = add_test_scene_body(); !body) {
         return body;
+    }
+    // Metal: a steel peg (turned, as in the levels) and a brass one beside the marble, on the planks.
+    Level metals;
+    metals.pegs = {Peg{.position = kSteelPegBase, .radius = 0.2f, .height = 0.9f},
+                   Peg{.position = kBrassPegBase, .radius = 0.2f, .height = 0.9f}};
+    LevelGeometry metal_geometry;
+    for (const Peg& peg : metals.pegs) {
+        metal_geometry.pegs.push_back(build_peg(peg));
+    }
+    if (auto body = add_peg_body(physics(), metal_geometry); !body) {
+        return std::unexpected("test scene pegs: " + body.error());
+    }
+    for (std::size_t i = 0; i < metals.pegs.size(); ++i) {
+        auto mesh = renderer_.meshes().add(upload, metal_geometry.pegs[i].mesh);
+        if (!mesh) {
+            return std::unexpected("test scene peg mesh: " + mesh.error());
+        }
+        const MetalKind kind = i == 0 ? MetalKind::Steel : MetalKind::Brass;
+        const kiln::Entity entity = scene_.create(kiln::Transform{.position = metals.pegs[i].position});
+        scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = *mesh,
+                                                            .color = glm::vec4{glm::vec3{kind == MetalKind::Steel ? kPegFinish.tone : 1.0f}, 1.0f},
+                                                            .roughness = kPegFinish.roughness,
+                                                            .material = materials.metal,
+                                                            .params = metal_params(kind, 300 + static_cast<std::uint32_t>(i),
+                                                                                   kPegFinish)});
     }
     spawn_position_ = {0.0f, kFloorTop + kMarbleRadius, 0.0f};
     level_name_ = "lighting test scene"; // no goal: a run never finishes

@@ -3,6 +3,7 @@
 #include "kiln/core/alloc_tracker.hpp"
 #include "kiln/core/log.hpp"
 #include "kiln/physics/physics.hpp"
+#include "kiln/procgen/cylinder.hpp"
 #include "kiln/procgen/rounded_prism.hpp"
 #include "kiln/render/mesh.hpp"
 #include "kiln/render/test_support.hpp"
@@ -236,6 +237,40 @@ void test_rounded_shapes_match_meshes(Checker& c)
                            .direction = glm::normalize(glm::vec3{-1.0f, 2.0f, 0.5f})},
         };
         check_features(c, *world, mesh, kRadius, features, "box");
+    }
+    // A rounded cylinder (a peg): its cap, rim and side, probed at one of the mesh's angles, where its vertices lie on
+    // the true circle. Rims rounder than the radius or half height are rejected, not lowered.
+    {
+        auto world = make_world(c, "physics world created");
+        if (!world) {
+            return;
+        }
+        constexpr procgen::CylinderDesc kPeg{.radius = 0.15f, .height = 0.8f, .rim_radius = 0.02f, .segments = 48,
+                                             .rim_segments = kSegments};
+        if (!add_static(c, *world,
+                        {.kind = StaticShape::Kind::Cylinder, .radius = kPeg.radius, .half_height = kPeg.height * 0.5f,
+                         .convex_radius = kPeg.rim_radius},
+                        "rounded cylinder added")) {
+            return;
+        }
+        const StaticShape too_round{.kind = StaticShape::Kind::Cylinder, .radius = 0.03f, .half_height = 0.5f,
+                                    .convex_radius = 0.04f};
+        c.check(!world->add_static_body(std::span{&too_round, 1}, kWood),
+                "a cylinder rim rounder than its radius is rejected");
+        const MeshData mesh = procgen::cylinder(kPeg);
+        const float angle = 2.0f * std::numbers::pi_v<float> * 5.0f / 48.0f;
+        const glm::vec3 out{std::cos(angle), 0.0f, std::sin(angle)};
+        const float core_radius = kPeg.radius - kPeg.rim_radius;
+        const float core_y = (kPeg.height * 0.5f) - kPeg.rim_radius;
+        const std::array features{
+            RoundedFeature{.name = "cap", .core = {0.0f, core_y, 0.0f}, .direction = {0.0f, 1.0f, 0.0f}},
+            RoundedFeature{.name = "side", .core = out * core_radius, .direction = out},
+            RoundedFeature{.name = "top rim", .core = (out * core_radius) + glm::vec3{0.0f, core_y, 0.0f},
+                           .direction = glm::normalize(out + glm::vec3{0.0f, 1.0f, 0.0f})},
+            RoundedFeature{.name = "bottom rim", .core = (out * core_radius) - glm::vec3{0.0f, core_y, 0.0f},
+                           .direction = glm::normalize((2.0f * out) - glm::vec3{0.0f, 1.0f, 0.0f})},
+        };
+        check_features(c, *world, mesh, kPeg.rim_radius, features, "cylinder");
     }
     // A gentle ramp, and a steep one whose acute top edge makes Jolt lower a hull's radius unless told not to.
     constexpr std::array kRamps{

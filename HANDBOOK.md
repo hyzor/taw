@@ -354,6 +354,90 @@ is wrapped at 720°, not 360°: a quaternion changes sign over one turn, and a j
 ticks could read as a whole turn in Jolt's kinematic velocity or the renderer's slerp. Playground station: two
 2.8 m arms at 45°/s over a 6 × 6 m pad behind the hub (tips 2.2 m/s, a pass every 4 s).
 
+### G-028 · 2026-12-12 · Playtest: the spinner is done
+**Finding:** the user playtested the playground's spinner station (two 2.8 m arms at 45°/s) after merging
+PR #53: no changes asked for. The spinner keeps `direction = "clockwise" | "counterclockwise"` as a string
+(like ramps' `direction`), not a boolean flag: the user may later add other motion to it (for example rising
+and falling while it turns), which would be its own keys, or a separate piece.
+
+### G-029 · 2026-12-12 · Steel pegs: turned steel, livelier bounce; 10.2d split in two
+**Decision:** the first metal piece is the `[[peg]]` (Step 10.2d): a round post of turned steel
+(`position` on the surface, `radius` 0.05–1 m, default 0.15, `height` 0.1–3 m, default 0.6), a rounded
+cylinder (2 cm rims) in mesh and collision alike. The user asked that the glass marble bounce off steel
+differently, livelier than off wood, and that steel look properly shiny:
+- **Physics:** pegs are one static body of their own with `kSteelMaterial` (friction 0.3, restitution
+  0.7), separate from the wooden body (Jolt's friction and restitution are per body; the wood's single body,
+  A-048, keeps its seamless rolling). Jolt combines restitution by the maximum, so the marble keeps 0.7 of its
+  impact speed off steel against 0.3 off wood (measured by the self test: 0.700 and 0.300), and grips less
+  (combined friction 0.39 against 0.5), so a glancing marble slides round the peg. A real glass marble on
+  steel keeps more (~0.9); 0.7 is the starting point for the playtest.
+- **Look:** Kiln's new conductor model (A-053) through `game/shaders/metal.frag`: measured complex IOR → F0 and
+  F82 tint (steel from iron's constants: F0 0.53/0.51/0.50, grazing darker; brass from Cu-Zn, kept for the
+  movers' fittings later), anisotropic GGX for the lathe's marks, fine marks and chatter bands in object space
+  modulating roughness (no textures, pillar 5). Finish chosen from screenshots: roughness 0.12, anisotropy 0.4
+  (0.22/0.65 bent the reflections towards the sky and read as pale plastic, not shiny steel).
+- **Tangent:** derived analytically in the shader, not a new vertex attribute (PLAN left this open): the
+  marks run around the piece's local Y axis, so the direction across them is cross(around, n), from the object
+  position alone. Costs nothing in the vertex format (still 36 bytes) and covers the brass strip later (a
+  brushed mode along an object axis is the same few lines). Consequence: each peg is its own draw with its own
+  transform (the turning axis is the object's Y), not merged into one mesh; a dozen pegs are a dozen draws.
+- **Scope:** 10.2d is split: this PR is the peg and the metal material; the rail and the banked platform become
+  10.2e, so the material work gets its own review and playtest.
+
+### G-030 · 2026-12-12 · Playtest: the pegs' sides were too dark; reflections see the floor and the marble
+**Finding:** the user looked at the first steel pegs (PR #54): the caps looked good, but the sides were far too
+dark, not shiny enough, and should show the glass marble. The cause: a vertical side mirrors directions at and
+below the horizon, and the environment cube holds only the procedural sky, whose ground half is a dark
+grey-brown; the maple floor and the marble the peg stands among weren't there to reflect.
+**Decision:** reflections trace analytic local proxies (A-054): the maple floor through the peg's base, lit by
+the real sun and shadows, and the frame's glass spheres (the marble, with Fresnel, a sun glint and its tint).
+The peg's finish goes shinier, roughness 0.12 → 0.08 and anisotropy 0.4 → 0.3 (supersedes G-029's finish).
+Screenshots: the sides now mirror the warm floor below the horizon and the sky above, and the marble shows as a
+squeezed glass ball with the sun's glint on the side facing it. Awaiting the user's next look.
+
+### G-031 · 2026-12-12 · Playtest: satin, not mirror; peg roughness 0.3, anisotropy 0.6
+**Finding:** with G-030's finish (roughness 0.08) the pegs read as mirrors: they picked up the maple planks and
+looked tan, glassy rather than steel. The user wants them darker and less reflective, the sun and lights
+showing on the metal instead of a sharp mirrored scene.
+**Decision:** keep the physical F0 (iron) and the reflection proxies (A-054) and change only what a machinist would:
+the finish. Turned steel at roughness 0.3 with anisotropy 0.6 (supersedes G-030's 0.08 / 0.3): the surroundings
+blur into a grey sheen, the floor is just a soft warm band at the base, the marble's sharp image fades out
+(A-054 fades the spheres from roughness 0.25), and the sun becomes a broad streak running up the side.
+Awaiting the user's next look; if it should be darker still, the next lever is more roughness (0.4) rather than a
+lower F0.
+
+### G-032 · 2026-12-12 · Playtest: between mirror and satin, and darker; roughness 0.18, anisotropy 0.45, tone 0.7
+**Finding:** at G-031's satin finish (roughness 0.3) the user wanted the reflections back: the glass marble should
+show in the steel, and the sun and lights should glare off it, but not as a mirror (G-030's 0.08).
+**Decision:** roughness 0.18, anisotropy 0.45 (supersedes G-031). Below 0.25 the marble's reflection is still
+traced at full strength (A-054), so it shows with its glint; the floor blurs to a lower, softer band than at 0.08,
+and the sun's highlight is a wider streak. Screenshots compared all three finishes side by side.
+The user also wanted the steel darker. Clean iron's F0 (0.53) is the brightest steel gets; working carbon or tool
+steel wears a thin oxide skin that greys it. `MetalFinish::tone` scales F0 through the draw's color, and the pegs use
+0.7 (F0 about 0.37). Lowering F0 keeps it reading as metal (no diffuse is added), unlike a roughness change, which
+would blur away the marble's reflection.
+
+### G-033 · 2026-12-12 · Playtest: the floor reflection only tinted the steel tan; it now shows only at the contact
+**Finding:** the user found the floor's reflection in the pegs didn't look like a reflection at all: it turned the
+steel tan, and short pegs seen from above were tan up to a line near the top. A vertical side mirrors everything below
+the horizon, and A-054's ground proxy fills that with one flat maple colour, without the planks' grain, so over a
+3 m reach it read as a tint, not as a reflected floor.
+**Decision:** the floor shows in the steel only within 0.4 m (`kFloorReach`, was 3 m): a thin warm reflection where a
+peg meets the floor, the rest of the side steel grey (the environment). Screenshots compared reach 3, 0 and 0.4; 0.4
+read best. Through and in the reflected marble the reach counts from the marble, which rests on the floor (A-055),
+so it still shows what lies behind it.
+
+### G-034 · 2026-12-12 · Playtest: polished steel back; real floor reflections need screen-space reflections
+**Finding:** the user found G-032/G-033's pegs worse: too dark (tone 0.7), too many shades (tool marks, chatter
+bands and the brushed stretch smearing the sky's gradient), and the marble barely visible. They want polished,
+reflective steel that mirrors the marble. Screenshots of a polished finish at floor reaches 0.4, 1 and 3 m showed the
+real problem: from above, a polished peg mirrors what is below it, and the only choices with the current proxies are
+the sky's dark ground (near black pegs) or the flat maple proxy (tan pegs that don't read as a reflection).
+**Decision (user, 2026-12-12):** real floor reflections through screen-space reflections, planned as PLAN 10.2f for
+review before any code. Until then: a polished finish (roughness 0.06, anisotropy 0, tone 1; supersedes G-032), the
+tool marks fade out with the brushing (`metal.frag`: full at anisotropy 0.4, none at 0), and the floor reach is a
+1 m stopgap (supersedes G-033's 0.4 m).
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -684,6 +768,66 @@ Turning the camera would change what the arrows mean mid-roll (G-014), so the he
 framing changes. Of the options weighed (keep it and design around it; velocity framing; 90° heading
 snaps; a free orbit), the user chose velocity framing. Heading snaps and orbiting stay open (GAME_DESIGN
 §12, question 3).
+
+### A-053 · 2026-12-12 · Kiln conductors: anisotropic GGX, F82-tint Fresnel, a third BRDF LUT channel
+**Decision:** metals with a measured color and a brushed or turned finish get their own model in Kiln, next to
+the metallic/roughness `Material` (which stays as it is, so nothing that uses it changes):
+- `brdf.glsl`: `Conductor {f0, f82_tint, roughness, anisotropy}`, anisotropic GGX D and the matching
+  height-correlated anisotropic Smith visibility (Burley 2012, Heitz 2014; alphas α(1 ± anisotropy), Kulla and
+  Conty 2017), and F82-tint Fresnel (Hoffman 2019): Schlick minus a μ(1 − μ)⁶ term fitted so the reflectance
+  at μ̄ = 1/7 (82°) is tint × Schlick's. It follows the exact conductor Fresnel within 0.019 (steel) and 0.022
+  (brass) over every angle, against up to 0.06 for Schlick near grazing, at the cost of a few multiplies.
+- `brdf_lut.comp`: the LUT's free blue channel now integrates μ(1 − μ)⁶ (μ = v·h) with the same weights, so the
+  split sum stays exact for F82: f0 A + B − a C. The multiple-scattering compensation uses F82's
+  hemispherical average f0 + (1 − f0)/21 − a/126 (exact integrals). A white conductor (f0 1, tint 1) is
+  unchanged, so the white furnace still reflects everything.
+- `lighting.glsl`: `shade_conductor(m, position, n, t)` shares the sun's shadowing (`sun_light()`, factored out
+  of `shade_surface()`) and adds `image_based_light_conductor()`: the prefiltered cube is isotropic, so
+  anisotropic reflections read it along a bent reflection vector (McAuley 2019, as in Filament).
+- `lit_conductor.frag`: a uniform conductor for the self tests (games write their own shader on the functions).
+- The self tests check on the CPU that anisotropic D is normalized (∫D cos θh dω = 0.9995 over the slopes
+  sampled, the rest in the tail), that a white anisotropic conductor's albedo stays ≤ 1, F82's three anchor
+  properties and the white furnace; and on the GPU, through a custom material, every case against the CPU
+  reference (≤ 1e-3), tint 1 against `lit.frag`'s metal, and that anisotropy > 0 stretches the highlight along
+  the tangent.
+
+**Also:** `procgen::cylinder()` (a lathe with quarter-circle rims and radial normals; a `rounded_prism()` of a
+polygon would be faceted, which turned steel would show) and `StaticShape::Kind::Cylinder` (Jolt's
+`CylinderShape`; a rim rounder than the radius or half height is rejected rather than silently lowered, like
+F-027). The physics self test probes cap, rims and side: collision and rendered surface agree within 0.01 mm.
+
+### A-054 · 2026-12-12 · Local reflection proxies: the frame's glass spheres and a ground plane
+**Decision:** sharp reflections (conductors, for now) don't read only the environment cube, which holds the sky
+and not the scene (G-030). `lighting.glsl`'s `local_reflection()` traces the reflection ray against analytic
+proxies, nearest first:
+- the frame's sun occluders, glass spheres already in the frame data (no new data): a smooth dielectric ball
+  with exact Fresnel, the sun's glint (GGX at the minimum roughness, shadow-mapped), the environment or ground
+  mirrored in it, and what lies behind it (straight through; the ball's lens inversion isn't traced) tinted over
+  the refracted chord like its shadow;
+- a horizontal `GroundProxy` given by the material (height, Lambertian albedo, reach): lit by the sun through
+  the shadow map and the sun occluders (so shadows and the marble's caustic appear in the reflection) and the
+  ambient irradiance; faded back to the environment between half the reach and the reach, since the real floor
+  may end.
+The spheres' sharp image fades out between roughness 0.25 and 0.6, where a blurred ball would barely show.
+`shade_conductor()` takes the ground (`kNoGround` for none). Taw's `metal.frag` puts the floor through the
+object's origin (a peg's base), maple at wood.frag's average over its rings (0.9 × the early wood albedo), reach
+3 m (`kFloorReach`). Cost: a ray against at most 4 spheres and one plane per conductor pixel, only on metal.
+Alternatives not taken: screen-space reflections (the floor under a peg is mostly visible, but the marble and
+anything off screen wouldn't be; much more machinery) and drawing metal in the transparent pass to sample the
+scene copy (then the marble's refraction, taken before that pass, wouldn't show the pegs). The self test renders a
+face turned down to the ground, with and without a glass sphere on its reflection ray, and matches the CPU
+reference exactly.
+
+### A-055 · 2026-12-12 · Local reflections: the ground's reach counts from a reflected sphere
+**Decision:** amends A-054. In `glass_sphere_radiance()` the ground seen in or through a sphere fades by the distance
+from the sphere, not from the reflecting surface: a marble rests on the floor, so what lies behind it is near even when
+the reflecting peg uses a short reach (G-033). The CPU reference matches.
+
+### A-056 · 2026-12-12 · Local reflections: reach from the sphere's exit; neutral spheres skipped
+**Decision:** refines A-055 (after review). The ground seen through a reflected sphere fades from the ray's exit point,
+not counting the chord inside the ball (the mirrored ray starts from its entry point), so the floor behind a resting
+marble stays within a short reach. Optically neutral sun occluders (index 1, untinted) are skipped by
+`local_reflection()`: they are invisible, so they never change what a reflection shows. The CPU reference matches.
 
 ## Findings
 

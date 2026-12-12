@@ -12,7 +12,8 @@
 #                 three jump lanes (gaps 1.0 / 1.4 / 1.8 m, drop 0.8 m), a staircase with a missing step,
 #                 a 26 degree climb to the goal
 #   behind (+Z):  a spinner: two arms sweeping a 6 x 6 m pad between the hub and a far pad (roll back towards
-#                 the camera to reach it)
+#                 the camera to reach it); past it, steel pegs: a slalom on the left, a staggered field on the
+#                 right, a big peg at the end to knock off
 # A fall respawns at the start (until checkpoints exist, Step 10.3); R restarts.
 #
 # Metres, Y up, -Z forward. Platform and ramp positions are on their top surface; block positions are the
@@ -355,3 +356,46 @@ height = 0.6
 speed = 45.0
 direction = "counterclockwise"   # or "clockwise", seen from above
 arms = 2
+
+# ---- Behind, past the spinner: steel pegs ------------------------------------------------------------------
+# A 7 x 12 m pad (z 19..31) on from the far pad. Steel bounces the marble back far livelier than wood (restitution
+# 0.7 against 0.3) and grips less. Left (x -3.5..0): a slalom line, four 0.15 m pegs 2.5 m apart at x = -1.5; weave
+# round them. Right (x 0..3.5): a staggered field of 0.2 m pegs, 1.4 m clear between neighbours (the marble is 1 m
+# wide), to roll through or bounce around. At the end, a big 0.5 m peg on the centre line to roll into at speed.
+
+[[platform]]
+position = [0.0, 0.0, 25.0]   # z 19..31
+size = [7.0, 0.3, 12.0]
+
+[[peg]]                        # the slalom
+position = [-1.5, 0.0, 21.5]
+[[peg]]
+position = [-1.5, 0.0, 24.0]
+[[peg]]
+position = [-1.5, 0.0, 26.5]
+[[peg]]
+position = [-1.5, 0.0, 29.0]
+
+[[peg]]                        # the field: rows of two and one, alternating
+position = [0.8, 0.0, 21.5]
+radius = 0.2
+[[peg]]
+position = [2.6, 0.0, 21.5]
+radius = 0.2
+[[peg]]
+position = [1.7, 0.0, 23.5]
+radius = 0.2
+[[peg]]
+position = [0.8, 0.0, 25.5]
+radius = 0.2
+[[peg]]
+position = [2.6, 0.0, 25.5]
+radius = 0.2
+[[peg]]
+position = [1.7, 0.0, 27.5]
+radius = 0.2
+
+[[peg]]                        # the big one
+position = [0.0, 0.0, 30.0]
+radius = 0.5
+height = 0.8

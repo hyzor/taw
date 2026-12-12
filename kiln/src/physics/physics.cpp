@@ -24,6 +24,7 @@
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/CylinderShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/PhysicsSettings.h>
@@ -319,6 +320,14 @@ std::expected<JPH::RefConst<JPH::Shape>, std::string> create_shape(const StaticS
         return create_shape(JPH::BoxShapeSettings{to_jolt(shape.half_extents), shape.convex_radius});
     case StaticShape::Kind::Sphere:
         return create_shape(JPH::SphereShapeSettings{shape.radius});
+    case StaticShape::Kind::Cylinder:
+        // Jolt would lower a convex radius beyond the radius or half height silently; the rendered rim wouldn't match.
+        if (!(shape.radius > 0.0f) || !(shape.half_height > 0.0f) || shape.convex_radius > shape.radius ||
+            shape.convex_radius > shape.half_height) {
+            return std::unexpected(std::format("cylinder of radius {} m, half height {} m can't take convex radius {} m",
+                                               shape.radius, shape.half_height, shape.convex_radius));
+        }
+        return create_shape(JPH::CylinderShapeSettings{shape.half_height, shape.radius, shape.convex_radius});
     case StaticShape::Kind::ConvexHull: {
         std::vector<JPH::Vec3> points; // load time only
         points.reserve(shape.points.size());
