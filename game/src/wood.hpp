@@ -17,6 +17,7 @@ namespace taw {
 enum class WoodSpecies : std::uint8_t {
     Maple,  // light, warm: the track
     Walnut, // dark brown: rails and blocks
+    Cherry, // red-brown: moving pieces, so motion is readable before it is seen (GAME_DESIGN §8)
 };
 
 // The axis of the object's space that the grain runs along (usually the piece's longest).
@@ -30,6 +31,8 @@ enum class GrainAxis : std::uint8_t { X = 0, Y = 1, Z = 2 };
         return {0.62f, 0.40f, 0.20f}; // sRGB ~(0.81, 0.67, 0.49)
     case WoodSpecies::Walnut:
         return {0.17f, 0.085f, 0.04f}; // sRGB ~(0.45, 0.32, 0.22)
+    case WoodSpecies::Cherry:
+        return {0.28f, 0.065f, 0.028f}; // sRGB ~(0.57, 0.28, 0.18): darker than maple, redder than walnut
     }
     return glm::vec3{0.5f};
 }

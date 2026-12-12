@@ -32,20 +32,33 @@ constexpr float kMinRollingSpeed = 0.01f;
 
 } // namespace
 
-std::optional<glm::vec3> ground_normal(const kiln::physics::World& world, kiln::physics::BodyId marble)
+std::optional<Ground> ground_contact(const kiln::physics::World& world, kiln::physics::BodyId marble)
 {
     // The surface below: straight down, far enough to reach it on the steepest ramps levels allow (2:1, 63°: the
     // centre is r / cos θ = 1.12 m above the surface); the plane-gap check below rejects surfaces it doesn't touch.
     const glm::vec3 centre = world.position(marble);
-    const auto ground = world.cast_ray(centre, {0.0f, -kGroundProbe, 0.0f}, marble);
-    if (!ground || ground->normal.y <= 0.0f) {
+    const auto hit = world.cast_ray(centre, {0.0f, -kGroundProbe, 0.0f}, marble);
+    if (!hit || hit->normal.y <= 0.0f) {
         return std::nullopt;
     }
     // The centre's distance from the surface's plane: one radius when touching.
-    if ((ground->distance * ground->normal.y) - kMarbleRadius > kGroundSlack) {
+    if ((hit->distance * hit->normal.y) - kMarbleRadius > kGroundSlack) {
         return std::nullopt;
     }
-    return ground->normal;
+    Ground ground{.normal = hit->normal, .point = centre - (hit->normal * kMarbleRadius)};
+    if (world.kinematic(hit->body)) {
+        ground.velocity = world.point_velocity(hit->body, ground.point);
+        ground.angular_velocity = world.angular_velocity(hit->body);
+        ground.moving = true;
+    }
+    return ground;
+}
+
+glm::vec3 relative_velocity(const kiln::physics::World& world, kiln::physics::BodyId marble,
+                            const std::optional<Ground>& ground)
+{
+    const glm::vec3 velocity = world.linear_velocity(marble);
+    return ground ? velocity - ground->velocity : velocity;
 }
 
 void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId marble, float mass, float dt,
@@ -54,14 +67,16 @@ void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId
     if (!world.active(marble)) {
         return;
     }
-    const std::optional<glm::vec3> ground = ground_normal(world, marble);
+    const std::optional<Ground> ground = ground_contact(world, marble);
     if (!ground) {
         return;
     }
-    const glm::vec3 normal = *ground;
+    const glm::vec3 normal = ground->normal;
     const float cos_slope = normal.y;
-    // Rolling is rotation about axes in the surface; spinning (like a top) is rotation about its normal.
-    const glm::vec3 omega = world.angular_velocity(marble);
+    // Rolling is rotation about axes in the surface; spinning (like a top) is rotation about its normal. Both relative
+    // to the surface: on a mover that only travels its rotation is zero, and the marble's own rolling is already
+    // relative to it (a marble riding still on a shuttle doesn't turn).
+    const glm::vec3 omega = world.angular_velocity(marble) - ground->angular_velocity;
     const float spin = glm::dot(omega, normal);
     const glm::vec3 rolling = omega - (spin * normal);
     const float mr = mass * kMarbleRadius;
@@ -74,7 +89,8 @@ void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId
             const float slope = std::acos(std::min(cos_slope, 1.0f));
             const float weight =
                 std::clamp((kBrakeMaxSlope - slope) / (kBrakeMaxSlope - kBrakeFullSlope), 0.0f, 1.0f);
-            deceleration += weight * (kBrakeResistance + (kBrakeDrag * surface_speed));
+            const float grip = ground->moving ? kMoverGrip : 0.0f;
+            deceleration += weight * (kBrakeResistance + grip + (kBrakeDrag * surface_speed));
         }
         const float resistance = deceleration * kRollingInertiaFactor * mr;
         const float stopping = speed * kRollingInertiaFactor * mr * kMarbleRadius / dt;

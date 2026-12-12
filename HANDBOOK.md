@@ -290,6 +290,26 @@ scenes with separate jobs: `--test-scene` for rendering and materials, `--playgr
 course mixes too many things to compare one slope or width against the next. Side-by-side stations make the
 difficulty table something the player can feel in a minute.
 
+### G-022 · 2026-12-12 · Movers: one piece, eased legs, cherry wood, extra grip
+**Decision:** shuttles and lifts are one `[[mover]]` piece: a cherry-plank slab travelling by a `travel`
+vector with `period`, `dwell` (a pause at each end, default 0.5 s) and `phase`. Between dwells it eases
+(smoothstep), so it starts and stops gently; its peak speed and acceleration (1.5 and 6 × travel / leg time,
+and per leg squared) are logged at load. Its position is a pure function of run time in ticks, so runs
+replay identically at any frame rate; `R` resets mover time, a fall does not. Each mover is its own entity
+and kinematic body (A-051), moved every tick. On a kinematic surface the marble's rolling and spin
+resistance are relative to the surface (its angular velocity subtracted), the push's top speed and reverse
+brake use the velocity relative to the surface point under the marble, and the release brake grips harder
+by `kMoverGrip` = 2.0 m/s² (F-033): together they hold a released marble still on a mover accelerating up
+to about 4.5 m/s². Cherry albedo (linear 0.28, 0.065, 0.028) separates movers from maple track and walnut
+obstacles (GAME_DESIGN §8).
+**Measured** (self test, 3 m shuttle with 2.5 s legs, peak 2.9 m/s²): the released marble drifts 0.134 m
+and slides at up to 0.215 m/s relative to the shuttle without the grip, 0.007 m and 0.013 m/s with it.
+Real rolling resistance and the release brake alone already hold a gentle shuttle; the grip makes riding
+feel solid and leaves headroom for faster movers. Both numbers are starting points for the playground
+playtest, not final.
+**Why:** one piece with a vector covers shuttles, lifts and diagonals with no extra code; easing and dwell
+make boarding readable (GAME_DESIGN §6 mover rules: prefer dwell, carried by friction, not glued).
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)

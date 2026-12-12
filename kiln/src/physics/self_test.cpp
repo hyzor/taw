@@ -464,6 +464,7 @@ void test_kinematic_carry(Checker& c)
         return;
     }
     c.check(world->mass(*slab) == 0.0f, "a kinematic body reports no mass, like a static one");
+    c.check(world->kinematic(*slab) && !world->kinematic(*ball), "kinematic() tells a kinematic body from a dynamic one");
     for (int i = 0; i < 4 * 240 && world->active(*ball); ++i) {
         world->step(kDt);
     }

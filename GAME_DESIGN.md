@@ -209,8 +209,8 @@ Status: ✅ exists · 🚧 Step 10 · ⏳ later. Cost is engine work, not level 
 
 | Piece | Gameplay | Design parameters | Engine need |
 |---|---|---|---|
-| Mover / shuttle 🚧 | Ride across a drop; timing | axis, amplitude, period, phase, dwell at ends | Kinematic body + separate entity/mesh |
-| Lift 🚧 | Ride up/down; timing, verticality | height, period, dwell | Same mover, vertical axis |
+| Mover / shuttle 🚧 | Ride across a drop; timing | `travel` vector, period, phase, dwell at ends (smoothstep legs) | Kinematic body + separate entity/mesh; cherry wood (G-022) |
+| Lift 🚧 | Ride up/down; timing, verticality | height, period, dwell | Same `[[mover]]`, vertical `travel` |
 | Spinner / gate 🚧 | Sweeping arm; wait or dash | arm length, angular speed, direction | Kinematic rotation |
 | Peg 🚧 | Round slalom, bumper deflection; **steel**, the metal fitting among the wood | radius, height, spacing | Cylinder mesh + collision shape, PBR metal material (anisotropic, turned steel) |
 | Rail 🚧 | Channel edge; catches slow, hops fast | height, side, length | Box mesh/collision (cheap) |

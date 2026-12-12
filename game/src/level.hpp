@@ -53,6 +53,30 @@ struct Block {
     glm::vec3 size{1.0f};
 };
 
+// A moving platform (PLAN Step 10.2b, GAME_DESIGN §6): a slab of cherry planks that travels from `position` to
+// `position + travel` and back, pausing `dwell` seconds at each end, the travel in between eased (smoothstep) so
+// boarding and arriving are gentle. A shuttle travels horizontally, a lift vertically; any direction works.
+// `position` is the centre of its top face at the start. Its motion is a function of run time (mover_offset()).
+struct Mover {
+    glm::vec3 position{0.0f};
+    glm::vec3 size{1.0f};
+    glm::vec3 travel{0.0f};
+    float period = 4.0f; // seconds for the whole cycle, there and back
+    float dwell = 0.5f;  // seconds at each end, < period / 2
+    float phase = 0.0f;  // seconds the cycle is advanced by, so movers can alternate
+};
+
+// Where a mover is at `seconds` of run time, relative to its start position: travel × progress. Deterministic: a pure
+// function of the time, so runs replay identically and don't depend on the frame rate.
+[[nodiscard]] glm::vec3 mover_offset(const Mover& mover, double seconds) noexcept;
+
+// The mover's peak speed and acceleration (smoothstep: 1.5 and 6 × travel / time per leg, and per leg squared).
+struct MoverPeaks {
+    float speed = 0.0f;
+    float acceleration = 0.0f;
+};
+[[nodiscard]] MoverPeaks mover_peaks(const Mover& mover) noexcept;
+
 struct Level {
     std::string name;
     glm::vec3 start{0.0f}; // on the surface: the marble's centre goes one radius above
@@ -62,6 +86,7 @@ struct Level {
     std::vector<Platform> platforms;
     std::vector<Ramp> ramps;
     std::vector<Block> blocks;
+    std::vector<Mover> movers;
 };
 
 // Parses a level from TOML text. `source` names the text in error messages ("file:line:column: ..."). Unknown keys,
@@ -95,11 +120,18 @@ struct Bounds {
 inline constexpr Bounds kEmptyBounds{.min = glm::vec3{std::numeric_limits<float>::max()},
                                      .max = glm::vec3{std::numeric_limits<float>::lowest()}};
 
+// A mover's render and collision geometry in its own space: the origin is the centre of its top face (Mover::position).
+struct MoverGeometry {
+    kiln::MeshData mesh;   // painted for wood.frag (cherry)
+    CollisionShape shape;  // a box
+};
+
 struct LevelGeometry {
-    kiln::MeshData mesh;                   // every piece, painted for wood.frag, in level space
+    kiln::MeshData mesh;                   // every static piece, painted for wood.frag, in level space
+    std::vector<MoverGeometry> movers;     // in Level::movers order
     std::vector<CollisionShape> shapes;    // one per platform, ramp and block (the goal pad has none)
     std::vector<Bounds> piece_bounds;      // the rendered vertices' bounds of each shape's pieces, in `shapes` order
-    Bounds bounds;                         // of the whole mesh
+    Bounds bounds;                         // of the whole mesh and every mover's whole travel
     float kill_height = 0.0f;              // resolved (the level's, or the default)
 };
 
@@ -119,6 +151,11 @@ inline constexpr float kGoalHeightSlack = 0.1f;
 
 // Varnished wood (the marble's glass gives the bounce; Jolt combines restitutions by their maximum).
 inline constexpr kiln::physics::BodyMaterial kWoodMaterial{.friction = 0.5f, .restitution = 0.3f};
+
+// Adds a mover's kinematic body to `world`, at its position at run time 0.
+[[nodiscard]] std::expected<kiln::physics::BodyId, std::string> add_mover_body(kiln::physics::World& world,
+                                                                              const Mover& mover,
+                                                                              const MoverGeometry& geometry);
 
 // Adds the level's collision shapes to `world` as one static body (HANDBOOK A-048), so the marble rolls across the
 // seams between pieces without catching on them.

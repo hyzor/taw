@@ -704,7 +704,7 @@ void test_level_physics(Checker& c)
         // As the game ticks: push, rolling resistance, step.
         const auto tick = [&](bool pushing) {
             if (pushing) {
-                const bool grounded = ground_normal(s->world, s->marble).has_value();
+                const bool grounded = ground_contact(s->world, s->marble).has_value();
                 const Push p = push(kForward, mass, s->world.linear_velocity(s->marble), grounded);
                 s->world.add_force(s->marble, p.force);
                 s->world.add_torque(s->marble, p.torque);
@@ -793,7 +793,7 @@ void test_level_physics(Checker& c)
             s->world.set_angular_velocity(s->marble, {-kSpeed / kMarbleRadius, 0.0f, 0.0f});
             int ticks = 0;
             for (; ticks < 4 * 240 && -s->world.linear_velocity(s->marble).z > kReverseMinSpeed; ++ticks) {
-                const bool grounded = reverse_brake && ground_normal(s->world, s->marble).has_value();
+                const bool grounded = reverse_brake && ground_contact(s->world, s->marble).has_value();
                 const Push p = push({0.0f, 1.0f}, mass, s->world.linear_velocity(s->marble), grounded);
                 s->world.add_force(s->marble, p.force);
                 s->world.add_torque(s->marble, p.torque);
@@ -823,7 +823,7 @@ void test_level_physics(Checker& c)
         constexpr int kTicks = 60; // a quarter second
         bool airborne = true;
         for (int i = 0; i < kTicks; ++i) {
-            airborne = airborne && !ground_normal(s->world, s->marble).has_value();
+            airborne = airborne && !ground_contact(s->world, s->marble).has_value();
             const Push p = push({1.0f, 0.0f}, mass, s->world.linear_velocity(s->marble), false);
             s->world.add_force(s->marble, p.force);
             s->world.add_torque(s->marble, p.torque);
@@ -849,8 +849,8 @@ void test_level_physics(Checker& c)
             const glm::vec3 normal = glm::normalize(glm::vec3{0.0f, 1.0f, 2.0f});
             auto marble = add_marble(*world, glm::vec3{0.0f, 1.0f, -0.5f} + (normal * kMarbleRadius));
             if (c.expect(marble, "marble added")) {
-                const std::optional<glm::vec3> ground = ground_normal(*world, *marble);
-                c.check(ground && glm::dot(*ground, normal) > 0.999f,
+                const std::optional<Ground> ground = ground_contact(*world, *marble);
+                c.check(ground && glm::dot(ground->normal, normal) > 0.999f,
                         "on a 2:1 ramp the marble touches the ground (the probe reaches the slope)");
             }
         }
@@ -929,6 +929,92 @@ void test_level_physics(Checker& c)
     }
 }
 
+// Movers (Step 10.2b): parsing, the motion function, geometry, and a marble riding one as the game ticks it.
+void test_movers(Checker& c)
+{
+    kiln::log::info("Taw self test: movers");
+    // A shuttle 4 m along -Z: period 6 s, dwell 1 s, so each leg takes 2 s.
+    constexpr std::string_view kMoverLevel = "[[platform]]\nposition = [0, 0, 0]\nsize = [3, 0.3, 3]\n"
+                                             "[[mover]]\nposition = [0, 0, -3]\nsize = [2, 0.3, 2]\n"
+                                             "travel = [0, 0, -4]\nperiod = 6\ndwell = 1\n"
+                                             "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, 0]\n";
+    auto level = parse_level(kMoverLevel, "mover.toml");
+    if (!c.expect(level, "a level with a mover parses")) {
+        return;
+    }
+    c.check(level->movers.size() == 1, "it has one mover");
+    if (level->movers.size() != 1) {
+        return;
+    }
+    const Mover& m = level->movers.front();
+    const auto near = [](const glm::vec3& a, const glm::vec3& b) { return glm::length(a - b) < 1e-5f; };
+    c.check(near(mover_offset(m, 0.0), glm::vec3{0.0f}) && near(mover_offset(m, 1.0), glm::vec3{0.0f}) &&
+                near(mover_offset(m, 2.0), {0.0f, 0.0f, -2.0f}) && near(mover_offset(m, 3.0), {0.0f, 0.0f, -4.0f}) &&
+                near(mover_offset(m, 4.0), {0.0f, 0.0f, -4.0f}) && near(mover_offset(m, 5.0), {0.0f, 0.0f, -2.0f}) &&
+                near(mover_offset(m, 6.0), glm::vec3{0.0f}),
+            "a mover dwells at its start, eases out (halfway at mid-leg), dwells at the end, and comes back");
+    c.check(near(mover_offset(m, 600.0 + 2.0), mover_offset(m, 2.0)) && near(mover_offset(m, -4.0), mover_offset(m, 2.0)),
+            "its motion repeats every period, for negative times too");
+    Mover shifted = m;
+    shifted.phase = 3.0f;
+    c.check(near(mover_offset(shifted, 0.0), mover_offset(m, 3.0)), "phase advances the cycle");
+    const MoverPeaks peaks = mover_peaks(m);
+    c.check(std::abs(peaks.speed - 3.0f) < 1e-5f && std::abs(peaks.acceleration - 6.0f) < 1e-5f,
+            "peak speed and acceleration of a smoothstep leg: 1.5 and 6 x travel / time (squared)");
+    c.check(!parse_level("[[platform]]\nposition = [0, 0, 0]\nsize = [3, 0.3, 3]\n[[mover]]\nposition = [0, 0, -3]\n"
+                         "size = [2, 0.3, 2]\ntravel = [0, 0, -4]\nperiod = 2\ndwell = 0.9\n"
+                         "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, 0]\n",
+                         "short.toml"),
+            "a dwell leaving less than a quarter second of travel is rejected");
+
+    const LevelGeometry geometry = build_level(*level);
+    c.check(geometry.movers.size() == 1 && geometry.shapes.size() == 1 &&
+                near(geometry.movers.front().shape.half_extents, {1.0f, 0.15f, 1.0f}) &&
+                near(geometry.movers.front().shape.centre, {0.0f, -0.15f, 0.0f}),
+            "a mover is its own geometry, not part of the static body: a box under its top face at its origin");
+    c.check(geometry.bounds.min.z < -7.9f, "the level's bounds cover the mover's whole travel");
+
+    // The marble resting on the shuttle, ticked like the game (rolling resistance and brake, move, step), rides a whole
+    // cycle without rolling off, and moves with it. Peak acceleration 6 m/s² is beyond what the grip holds (4.5), so
+    // this one is gentler: 3 m in 2.5 s legs (2.9 m/s²).
+    Mover ride = m;
+    ride.travel = {0.0f, 0.0f, -3.0f};
+    ride.period = 7.0f;
+    auto world = kiln::physics::World::create();
+    if (!c.expect(world, "physics world created")) {
+        return;
+    }
+    auto shuttle = add_mover_body(*world, ride, geometry.movers.front());
+    auto marble = shuttle ? add_marble(*world, ride.position + glm::vec3{0.0f, kMarbleRadius, 0.0f})
+                          : std::expected<kiln::physics::BodyId, std::string>{std::unexpected("no shuttle")};
+    if (!c.expect(shuttle, "shuttle body added") || !c.expect(marble, "marble added on it")) {
+        return;
+    }
+    const float mass = world->mass(*marble);
+    constexpr double kDt = 1.0 / 240.0;
+    float worst_drift = 0.0f;
+    float worst_relative_speed = 0.0f;
+    bool grounded = true;
+    for (int i = 0; i < 7 * 240; ++i) {
+        apply_rolling_resistance(*world, *marble, mass, static_cast<float>(kDt), true);
+        world->move_kinematic(*shuttle, ride.position + mover_offset(ride, static_cast<double>(i + 1) * kDt),
+                              glm::quat{1.0f, 0.0f, 0.0f, 0.0f}, static_cast<float>(kDt));
+        world->step(static_cast<float>(kDt));
+        const glm::vec3 offset = world->position(*marble) - world->position(*shuttle);
+        worst_drift = std::max(worst_drift, glm::length(glm::vec2{offset.x, offset.z}));
+        worst_relative_speed = std::max(
+            worst_relative_speed, glm::length(world->linear_velocity(*marble) - world->linear_velocity(*shuttle)));
+        grounded = grounded && ground_contact(*world, *marble).has_value();
+    }
+    c.check(grounded && worst_drift < 0.25f,
+            std::format("the released marble rides a shuttle's whole cycle on it (drifts {:.3f} m at most)",
+                        worst_drift));
+    c.check(worst_relative_speed < 0.3f,
+            std::format("and moves with it ({:.3f} m/s relative at most)", worst_relative_speed));
+    const auto contact = ground_contact(*world, *marble);
+    c.check(contact && contact->moving, "the ground contact reports a moving surface");
+}
+
 // The run: the clock starts on the first push and stops at the goal, falls count until then, R restarts; the goal
 // check; the title bar text.
 void test_run(Checker& c)
@@ -1002,6 +1088,7 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
     test_level_parsing(checker);
     test_level_building(checker);
     test_level_physics(checker);
+    test_movers(checker);
     test_marble_looks(checker);
     test_glass(gpu, checker);
     if (checker.failures() == 0) {
