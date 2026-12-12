@@ -883,6 +883,18 @@ is tuned by playtest before new code depends on it.
   difficulty from commitment and speed (gaps, holes, downhill gates, small pads), not just narrower bridges.
   If they are still too easy, the answer is 10.2's moving pieces, not narrower static geometry.
 
+#### 10.1b Camera framing from velocity · ✅ done (2026-12-12, PR #52; user request, A-052, G-024 to G-026)
+Rolling back towards the fixed-heading camera showed little of the track behind the marble (playground
+playtest). Keep the heading (arrows stay screen directions, G-014) and frame by velocity instead:
+`kiln::FollowCamera` gains a backing-up framing (steeper pitch, longer offset, and a capped look-ahead added to
+the focus spring's aim) blended in while the target moves towards the camera, driven by a smoothed velocity so
+collisions don't jerk it; off by default. Rolling forward the camera is the plain follow (G-024, G-025). Taw turns
+it on (`kCamera*` in `taw_game.cpp`).
+- **Done when:** self tests cover the backing-up blend and look-ahead cap, no framing forward or sideways, a dead
+  stop as smooth as the plain follow, a bounce that doesn't flip the view, and tick rates; `tools/verify.sh` passes; the user has playtested rolling back in the playground.
+- Later, only if a course needs it: heading snaps (Q/E or level triggers) or a free orbit with a gamepad
+  (GAME_DESIGN §12, question 3).
+
 #### 10.2 Moving platforms and obstacles · 🚧 in progress (plan reviewed 2026-12-12, PR #48)
 Static geometry alone is not interesting difficulty (G-017): the marble can crawl it. This step adds timing
 pieces (GAME_DESIGN.md §6) and the cheap static pieces that make a wooden track read as one. Four PRs, each

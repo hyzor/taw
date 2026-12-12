@@ -35,6 +35,18 @@ constexpr float kCameraPitch = -0.47f;               // radians, looking down
 constexpr glm::vec3 kCameraOffset{0.0f, 1.1f, 6.7f}; // from the marble, in camera space (the camera looks along -Z)
 constexpr float kCameraHorizontalStiffness = 10.0f;  // 1/s
 constexpr float kCameraVerticalStiffness = 4.0f;     // 1/s
+// Framing from the marble's velocity (HANDBOOK A-052, G-024, G-025): while it rolls towards the camera, the view looks
+// down more steeply from a little further back, eased in slowly, and aims 0.15 s ahead of it, cancelling most of the
+// focus spring's 0.2 s lag so the marble sits higher on screen with the track behind it in view. Rolling forward
+// there is no look-ahead, so the camera behaves as before (a hard stop against a block eases in, peaking near
+// 22 m/s² at 6 m/s). A smoothed velocity drives it all, so a bounce off a block doesn't flip the view.
+constexpr float kCameraLeadTime = 0.15f;                    // s
+constexpr float kCameraMaxLead = 1.0f;                      // m
+constexpr float kCameraVelocitySmoothing = 4.0f;            // 1/s
+constexpr float kCameraBackSpeed = 1.5f;                    // m/s towards the camera for the full backing-up framing
+constexpr float kCameraBackPitch = -0.63f;                  // radians (36° down, from 27°)
+constexpr glm::vec3 kCameraBackOffset{0.0f, 1.1f, 8.6f};    // camera space: 1.9 m further back than kCameraOffset
+constexpr float kCameraBackStiffness = 2.0f;                // 1/s
 // Fixed in the world: high, behind the camera and to its right, so the faces turning towards the camera are lit.
 // Color = irradiance on a surface facing the sun.
 constexpr kiln::SunLight kSun{.direction = {0.5f, 0.6f, 0.6f}, .color = glm::vec3{1.0f, 0.9f, 0.75f} * 3.0f};
@@ -95,7 +107,14 @@ kiln::FollowCamera follow_camera(float yaw, float floor)
                                .offset = kCameraOffset,
                                .horizontal_stiffness = kCameraHorizontalStiffness,
                                .vertical_stiffness = kCameraVerticalStiffness,
-                               .floor = floor}};
+                               .floor = floor,
+                               .lead_time = kCameraLeadTime,
+                               .max_lead = kCameraMaxLead,
+                               .back_speed = kCameraBackSpeed,
+                               .back_pitch = kCameraBackPitch,
+                               .back_offset = kCameraBackOffset,
+                               .back_stiffness = kCameraBackStiffness,
+                               .velocity_smoothing = kCameraVelocitySmoothing}};
 }
 
 } // namespace
@@ -416,7 +435,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
         if (flying_) {
             // Start where the follow camera is, so toggling doesn't jump.
             const kiln::Camera follow = follow_camera_.interpolated(1.0f);
-            fly_camera_.place(follow.position, follow_camera_.settings().yaw, kCameraPitch);
+            fly_camera_.place(follow.position, follow_camera_.settings().yaw, follow_camera_.pitch());
         }
         kiln::log::info("{} camera", flying_ ? "Fly" : "Follow");
     }
@@ -480,7 +499,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
         run_.fell();
         respawn();
     } else {
-        follow_camera_.update(position, static_cast<float>(ctx.dt));
+        follow_camera_.update(position, static_cast<float>(ctx.dt), physics().linear_velocity(marble_body_));
         if (goal_ && reached_goal(*goal_, position, kMarbleRadius) && run_.finish()) {
             kiln::log::info("Level complete: '{}' in {:.2f} s, {} fall(s)", level_name_, run_.seconds(), run_.falls());
         }

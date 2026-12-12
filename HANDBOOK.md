@@ -317,6 +317,31 @@ marble rides a shuttle or lift with it, without the player having to push and ba
 **Consequence:** keep the grip and the current mover numbers (peaks up to 3.3 m/s² on the riding shuttles,
 4.5 m/s² on the sideways one) as the baseline for level 4. Tuning them now needs a playtest reason.
 
+### G-024 · 2026-12-12 · Playtest: camera framing right, but too lively; look-ahead joins the focus spring
+**Finding:** the user's playtest of A-052: fundamentally right, but the camera moved around a bit too much
+and went too far forward when rolling forward. The cause was structural, not just the numbers: the
+look-ahead had a spring of its own, so on a stop the focus spring caught up forward while the look-ahead
+fell back, and the camera lurched forward and crept back. **Change:** the look-ahead is added to the focus
+spring's aim instead of being smoothed separately (one spring, one direction of motion), and the backing-up
+view is gentler (pitch 49° → 44°, its spring 3 → 2 /s).
+
+### G-025 · 2026-12-12 · Collisions jerked the camera; no look-ahead rolling forward
+**Finding:** the user: a sudden full stop (the marble at speed hitting a static block) made the camera jank,
+almost causing motion sickness. A look-ahead that follows the raw velocity jumps back the moment the
+marble stops: from 6 m/s the camera's deceleration starts at ~90 m/s², against ~22 m/s² peak (easing in)
+for the plain follow. A simulation of the camera springs showed smoothing the look-ahead trades that jolt
+for a drift past the marble and back (0.2–0.6 m), which the user also disliked. **Decision:** no look-ahead
+while rolling forward: it only applies while backing up, scaled by the backing-up framing, where it cancels
+most of the focus spring's lag (0.15 s of 0.2 s) so the marble sits higher on screen. Both are driven by the
+marble's velocity smoothed at 4 /s, so a bounce off a block doesn't flip the view. Self tests: a dead stop
+from 6 m/s peaks at the plain follow's 22.1 m/s² without swinging past; a quarter-second bounce back at
+1.8 m/s leaves the framing at 0; backing up still frames fully, look-ahead capped at 1 m.
+
+### G-026 · 2026-12-12 · Playtest: backing-up view pitched too much; pull back instead
+**Finding:** the user: going backwards, the camera pitched a bit too much, and it should move back a bit.
+**Change:** backing-up pitch 44° → 36° (the normal view is 27°), backing-up offset 7.4 → 8.6 m behind the
+focus (1.9 m further than the normal 6.7 m), so backing up shows more by pulling back than by tilting.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -634,6 +659,19 @@ while the marble interacts with them physically. Setting positions directly woul
 velocity (the marble would not be carried, and would be hit by penetration recovery instead).
 `point_velocity()` is what the marble's rolling resistance and brakes need in 10.2b to act relative to a
 moving surface.
+
+### A-052 · 2026-12-12 · Follow camera frames by velocity; the heading stays fixed
+**Decision:** `kiln::FollowCamera` gains two velocity-driven framings, both off by default and smoothed by
+critically damped springs solved exactly per tick (tick-rate independent, like the focus): a look-ahead
+along the target's horizontal velocity (`lead_time`, capped at `max_lead`), and a backing-up framing that
+blends pitch and offset to `back_pitch`/`back_offset` as the target moves towards the camera, full at
+`back_speed`. `update()` takes the target's velocity. Taw uses 0.5 s / 2 m look-ahead and, from 1.5 m/s
+towards the camera, a 49° pitch (from 27°) at a slightly longer distance.
+**Why:** the user found the fixed-heading camera blind when rolling back towards it (playground playtest).
+Turning the camera would change what the arrows mean mid-roll (G-014), so the heading stays and only the
+framing changes. Of the options weighed (keep it and design around it; velocity framing; 90° heading
+snaps; a free orbit), the user chose velocity framing. Heading snaps and orbiting stay open (GAME_DESIGN
+§12, question 3).
 
 ## Findings
 
