@@ -406,6 +406,17 @@ blur into a grey sheen, the floor is just a soft warm band at the base, the marb
 Awaiting the user's next look; if it should be darker still, the next lever is more roughness (0.4) rather than a
 lower F0.
 
+### G-032 · 2026-12-12 · Playtest: between mirror and satin, and darker; roughness 0.18, anisotropy 0.45, tone 0.7
+**Finding:** at G-031's satin finish (roughness 0.3) the user wanted the reflections back: the glass marble should
+show in the steel, and the sun and lights should glare off it, but not as a mirror (G-030's 0.08).
+**Decision:** roughness 0.18, anisotropy 0.45 (supersedes G-031). Below 0.25 the marble's reflection is still
+traced at full strength (A-054), so it shows with its glint; the floor blurs to a lower, softer band than at 0.08,
+and the sun's highlight is a wider streak. Screenshots compared all three finishes side by side.
+The user also wanted the steel darker. Clean iron's F0 (0.53) is the brightest steel gets; working carbon or tool
+steel wears a thin oxide skin that greys it. `MetalFinish::tone` scales F0 through the draw's color, and the pegs use
+0.7 (F0 about 0.37). Lowering F0 keeps it reading as metal (no diffuse is added), unlike a roughness change, which
+would blur away the marble's reflection.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)

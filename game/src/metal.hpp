@@ -69,9 +69,12 @@ struct MetalFresnel {
 // How a piece is finished: perceptual roughness across the tool marks and how strongly the marks stretch the
 // highlight (0 = polished evenly, up to 1). Turned: the marks run around the piece's local Y axis (a lathe), so the
 // highlight stretches along the profile (up and down the side of a peg, out from the centre on its cap).
+// `tone` scales F0 (the draw's color): 1 is the clean metal, below 1 darkened by a thin oxide skin, as on carbon or
+// tool steel that isn't freshly polished.
 struct MetalFinish {
     float roughness = 0.12f;
     float anisotropy = 0.4f;
+    float tone = 1.0f;
 };
 
 // The floor metal.frag's reflections see below a piece (HANDBOOK A-054): maple at wood.frag's average over its rings.

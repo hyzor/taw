@@ -88,7 +88,7 @@ constexpr glm::vec3 kRampCentre{2.8f, kFloorTop + ((kRamp.low_height + kRamp.ris
 constexpr glm::vec3 kSteelPegBase{-1.2f, kFloorTop, -0.6f};
 constexpr glm::vec3 kBrassPegBase{1.2f, kFloorTop, -0.6f};
 // Turned steel pegs: a fine lathe finish, the marks stretching the highlight up and down the side.
-constexpr MetalFinish kPegFinish{.roughness = 0.3f, .anisotropy = 0.6f};
+constexpr MetalFinish kPegFinish{.roughness = 0.18f, .anisotropy = 0.45f, .tone = 0.7f};
 // The shadow map also covers this much around the level's bounds, so a marble on an edge still casts its shadow.
 constexpr float kShadowMargin = 1.0f;
 // The sun's shadow map covers the test floor and everything on it: the floor's half diagonal is 8.85 m.
@@ -315,6 +315,7 @@ std::expected<void, std::string> TawGame::load_pegs(kiln::UploadBatch& upload, c
         }
         const kiln::Entity entity = scene_.create(kiln::Transform{.position = level.pegs[i].position});
         scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = *mesh,
+                                                            .color = glm::vec4{glm::vec3{kPegFinish.tone}, 1.0f},
                                                             .roughness = kPegFinish.roughness,
                                                             .material = metal,
                                                             .params = metal_params(MetalKind::Steel,
@@ -380,6 +381,7 @@ std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upl
         const MetalKind kind = i == 0 ? MetalKind::Steel : MetalKind::Brass;
         const kiln::Entity entity = scene_.create(kiln::Transform{.position = metals.pegs[i].position});
         scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = *mesh,
+                                                            .color = glm::vec4{glm::vec3{kind == MetalKind::Steel ? kPegFinish.tone : 1.0f}, 1.0f},
                                                             .roughness = kPegFinish.roughness,
                                                             .material = materials.metal,
                                                             .params = metal_params(kind, 300 + static_cast<std::uint32_t>(i),
