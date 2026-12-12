@@ -1843,7 +1843,7 @@ glm::vec3 glass_sphere_reference(const FrameData& frame, glm::vec3 centre, glm::
     const float sin_t = std::sqrt(1.0f - (cos_i * cos_i)) / ior;
     const float cos_t = std::sqrt(std::max(1.0f - (sin_t * sin_t), 0.0f));
     const float straight = 2.0f * std::max(glm::dot(centre - p, r), 0.0f);
-    const glm::vec3 behind = ground_or_environment_reference(frame, g, p + (r * straight), r, straight);
+    const glm::vec3 behind = ground_or_environment_reference(frame, g, p + (r * straight), r, 0.0f);
     return glint + mirrored + ((1.0f - fresnel) * (1.0f - fresnel) * glm::pow(tint, glm::vec3{cos_t}) * behind);
 }
 
@@ -1859,7 +1859,10 @@ glm::vec3 local_reflection_reference(const FrameData& frame, glm::vec3 origin, g
         const float along = glm::dot(to_centre, r);
         const float miss2 = glm::dot(to_centre, to_centre) - (along * along);
         const float r2 = sphere.w * sphere.w;
-        if (sphere.w <= 0.0f || along <= 0.0f || miss2 >= r2 || glm::dot(to_centre, to_centre) <= r2) {
+        const glm::vec4 glass = frame.occluder_glass[static_cast<std::size_t>(i)];
+        const bool neutral = std::abs(glass.a - 1.0f) < 1e-4f &&
+                             glm::all(glm::greaterThan(glm::vec3{glass}, glm::vec3{1.0f - 1e-4f}));
+        if (sphere.w <= 0.0f || neutral || along <= 0.0f || miss2 >= r2 || glm::dot(to_centre, to_centre) <= r2) {
             continue;
         }
         const float t = along - std::sqrt(r2 - miss2);

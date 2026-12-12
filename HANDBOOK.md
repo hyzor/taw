@@ -820,7 +820,9 @@ reference exactly.
 
 ### A-055 · 2026-12-12 · Local reflections: the ground's reach counts from a reflected sphere
 **Decision:** amends A-054. In `glass_sphere_radiance()` the ground seen in or through a sphere fades by the distance
-from the sphere, not from the reflecting surface: a marble rests on the floor, so what lies behind it is near even when
+from where the ray leaves the sphere (its entry point for the mirrored ray, its exit for the transmitted one), not
+from the reflecting surface; optically neutral spheres (index 1, untinted) are skipped, so they never change what a
+reflection shows: a marble rests on the floor, so what lies behind it is near even when
 the reflecting peg uses a short reach (G-033). The CPU reference matches.
 
 ## Findings

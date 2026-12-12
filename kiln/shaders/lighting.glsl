@@ -282,7 +282,8 @@ vec3 shade_surface(Material m, ClearCoat coat, vec3 position, vec3 n)
 //     shadow map and the sun occluders (so shadows and the marble's caustic show in the reflection) and by the
 //     ambient irradiance, fading back to the environment towards `reach`. The proxy is a flat colour with none of the
 //     floor's detail, so keep the reach short: it reads as a reflection only near the contact. Seen through or in a
-//     sphere, the reach counts from the sphere (a marble rests on the floor), not from the reflecting surface.
+//     sphere, the reach counts from where the ray leaves it (a marble rests on the floor), not from the reflecting
+//     surface. Optically neutral spheres (index 1, untinted) are invisible and skipped.
 // Rays that hit neither see the environment as before.
 
 struct GroundProxy {
@@ -350,7 +351,7 @@ vec3 glass_sphere_radiance(vec3 centre, float radius, vec3 tint, float ior, vec3
     const float cos_t = sqrt(max(1.0 - sin_t * sin_t, 0.0));
     const float straight = 2.0 * max(dot(centre - p, r), 0.0);
     const vec3 behind =
-        ground_or_environment(g, p + r * straight, r, straight, textureLod(specular_cube, r, 0.0).rgb);
+        ground_or_environment(g, p + r * straight, r, 0.0, textureLod(specular_cube, r, 0.0).rgb);
     return glint + mirrored + (1.0 - fresnel) * (1.0 - fresnel) * pow(tint, vec3(cos_t)) * behind;
 }
 
@@ -368,8 +369,10 @@ vec3 local_reflection(vec3 origin, vec3 r, float roughness, GroundProxy g, vec3 
         const float along = dot(to_centre, r);
         const float miss2 = dot(to_centre, to_centre) - along * along;
         const float r2 = sphere.w * sphere.w;
-        if (sphere.w <= 0.0 || along <= 0.0 || miss2 >= r2 || dot(to_centre, to_centre) <= r2) {
-            continue; // empty, behind, missed, or around the origin
+        const vec4 glass = pc.frame.occluder_glass[i];
+        const bool neutral = abs(glass.a - 1.0) < 1e-4 && all(greaterThan(glass.rgb, vec3(1.0 - 1e-4)));
+        if (sphere.w <= 0.0 || neutral || along <= 0.0 || miss2 >= r2 || dot(to_centre, to_centre) <= r2) {
+            continue; // empty, optically neutral (invisible), behind, missed, or around the origin
         }
         const float t = along - sqrt(r2 - miss2);
         if (t < nearest) {
