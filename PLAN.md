@@ -1099,16 +1099,21 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
     box-projected parallax correction against a probe box (centre + half extents in the frame data, below), then
     `textureLod(probe_cube, corrected_r, roughness * (mips - 1))`. In
     `image_based_light_conductor()`, the probe replaces the environment + ground proxy + contents-average
-    fallback: local reflection becomes nearest of {SSR hit (kept: exact local detail where it hits), probe}.
-    The analytic glass sphere is dropped for conductors when the probe is enabled: under the old nearest-hit
-    rule it wins exactly where the marble is nearest, and it renders tint + glint (plus PR #66's flat
-    contents average), never the swirl -- so the closest, most-read marble reflection would stay a flat blob
-    by design. The probe instead contains the real marble with its swirl (anchor offset below puts it in
-    frame), so the peg mirrors the swirl; the sun glint comes with it from the marble's own shading in the
-    capture. Trade-off accepted: probe parallax at contact distance is worse than the analytic sphere's exact
-    geometry, mitigated by the anchor sitting near the marble and box projection; judge from screenshots, and
-    only revisit (e.g. analytic glint blended over the probe marble image) if contact reflections read wrong.
-    Analytic sphere, ground proxy and contents average retire to the probe-disabled path only, unchanged. Dielectric/wood clear
+    fallback as the base radiance: SSR still wins where it has a validated hit nearer than anything else along
+    the ray (exact local detail), the probe fills the rest. The analytic glass sphere's shading is dropped for
+    conductors when the probe is enabled: under the old nearest-hit rule its radiance wins exactly where the
+    marble is nearest, and it renders tint + glint (plus PR #66's flat contents average), never the swirl --
+    so the closest, most-read marble reflection would stay a flat blob by design. Its intersection test is
+    kept, for distance arbitration only: the marble is not in the SSR copy (transparent pass, drawn after the
+    reflective capture), so without the test an SSR floor hit behind the marble would outrank the probe image
+    and reflect floor through it. A sphere hit nearer than the SSR hit (or any sphere hit with no SSR hit,
+    validated or bottom-exit fallback alike) therefore keeps the probe radiance along the ray -- which is the
+    marble with its swirl (anchor offset below puts it in frame), sun glint included from the marble's own
+    shading in the capture. Trade-off accepted: probe parallax at contact distance is worse than the analytic
+    sphere's exact geometry (its intersection distance, used for arbitration, stays exact), mitigated by the
+    anchor sitting near the marble and box projection; judge from screenshots, and only revisit (e.g. analytic
+    glint blended over the probe marble image) if contact reflections read wrong. Analytic sphere shading,
+    ground proxy and contents average retire to the probe-disabled path only, unchanged. Dielectric/wood clear
     coat keep the environment specular cube in this step; switching them to the probe is a follow-up decision
     once the metal look is judged (their reflections are weaker and the environment already reads fine).
   - Frame data: `FrameData` gains `vec4 probe_position` (xyz = capture anchor, below; w = mode: 0 disabled,
@@ -1166,8 +1171,11 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
     fallback (the #64 assertion, unchanged).
   - Marble colour: a steel face beside the marble (or a swirl-textured sphere stand-in); with the probe
     enabled the reflected centre pixel carries the swirl colour (green/blue dominant per palette) through the
-    probe, proving the analytic sphere no longer wins at contact distance; with the probe disabled the
-    contents-average path is unchanged.
+    probe, proving the analytic sphere's shading no longer supplies the colour at contact distance; with the
+    probe disabled the contents-average path is unchanged. Marble occludes SSR: the marble sits on the steel
+    face's reflection ray with a floor hit in the copy behind it -- SSR alone would return the floor colour,
+    but the sphere-distance test keeps the probe marble; with the marble removed the SSR floor hit comes
+    through, proving the arbitration test is live.
   - Parallax: probe box correction unit-checked on CPU against the shader formula for a floor point.
   - Capture determinism: two captures of a static scene give identical centre pixels; reflective-in-probe uses
     the previous capture (first frame environment, second frame the other peg's colour).

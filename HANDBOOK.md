@@ -993,10 +993,13 @@ and transparent passes through a no-scene-input path (dummy 1x1 scene copies bou
 frame data; SSR early-outs, glass traces the environment), since `record_mesh_draws()` otherwise rejects
 those passes without scene copies. It replaces the environment/ground-proxy/contents-average fallback in
 `image_based_light_conductor()`; SSR (A-062) stays as the nearer-hit layer, and the analytic glass-sphere
-proxy (A-054) is dropped for conductors while the probe is enabled -- it would win at contact distance and
-show flat tint/contents colour instead of the swirl the probe now contains. Numbering assumes PR #66
+proxy's shading (A-054) is dropped for conductors while the probe is enabled -- it would win at contact
+distance and show flat tint/contents colour instead of the swirl the probe now contains -- but its
+intersection test is kept for distance arbitration: the marble is absent from the SSR copy, so without it an
+SSR floor hit behind the marble would outrank the probe image. Numbering assumes PR #66
 (G-037/G-038, A-063/A-064) merges first as the interim look; renumber if it does not. (Entry revised
-2026-12-13 in plan review, before merge: anchor offset, no-scene path, analytic-sphere drop, box fields.)
+2026-12-13 in plan review, before merge: anchor offset, no-scene path, analytic-sphere shading drop with
+distance test kept, box fields.)
 **Why:** G-039 — off-screen reflection rays have no image to sample, so SSR plus proxies cannot meet 10.2f's
 done-when at low camera angles. Planar reflection was rejected (multiple floor heights; no blocks/pegs/marble),
 static per-level probe rejected (movers, spinner and marble frozen or absent), per-peg probes rejected (cost).
