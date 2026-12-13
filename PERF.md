@@ -37,9 +37,9 @@ Historical rows are transcribed from the step Results in PLAN.md (each cites its
 | 2026-12-11 | Step 6.2 | 1280×720, wood test scene | — | ~1.0 | — | — | Was ~0.45; grain pattern is most of the increase (G-006) |
 | 2026-12-11 | Step 6.3 | 1280×720 (720p), glass marble | — | — | 0.225 | — | Copy 0.135 + glass draw ~0.09 |
 | 2026-12-13 | Step 10.2f closeout (F-043) | 1280×720, level 1 start view, no metal | 0.064 | 0.524 | 0.296 | 0.057 | Baseline: one capture + glass; windowed and offscreen runs agree (means) |
-| 2026-12-13 | Step 10.2f closeout (F-043) | 1280×720, playground fly cam at big peg (+ pegs behind) | 0.111 | ~1.59 | 0.793–0.800 | 0.090 | March + second capture ≈ 0.50 ms over baseline; whole-frame GPU avg 2.59 ms |
+| 2026-12-13 | Step 10.2f closeout (F-043) | 1280×720, playground fly cam at big peg (+ pegs behind) | 0.111 | ~1.59 | 0.793–0.800 | 0.090 | Pass difference to baseline ≈ 0.50 ms (incl. peg shading/glass coverage, F-043); whole-frame GPU avg 2.59 ms |
 | 2026-12-13 | Step 10.2f closeout (F-043) | 1920×1142, level 1 start view, no metal | 0.065 | ~1.20 | 0.620–0.630 | 0.134 | Window maximised, not fullscreen; baseline pair for the row below |
-| 2026-12-13 | Step 10.2f closeout (F-043) | 1920×1142, playground, regular cam, marble at back peg, all pegs in view | ~0.115 | ~2.23 | 1.461–1.517 | ~0.151 | March + second capture ≈ 0.85 ms over baseline; whole-frame GPU avg ~3.97 ms |
+| 2026-12-13 | Step 10.2f closeout (F-043) | 1920×1142, playground, regular cam, marble at back peg, all pegs in view | ~0.115 | ~2.23 | 1.461–1.517 | ~0.151 | Pass difference to baseline ≈ 0.85 ms (incl. peg shading/glass coverage, F-043); whole-frame GPU avg ~3.97 ms |
 
 ## Startup / one-time costs
 
