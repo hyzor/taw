@@ -1618,7 +1618,7 @@ glm::vec3 ring_transmittance_reference(const TransmittancePattern& pattern, glm:
 
 // CPU copy of lighting.glsl's sun_occlusion(): sunlight left at `position` (receiver normal `n`) past the frame's
 // sun occluders; `pattern`, if set, stands in for the sun transmittance map. The effect fades out as the receiver
-// turns vertical (HANDBOOK A-063), exactly as in the shader.
+// turns vertical (HANDBOOK A-066), exactly as in the shader.
 glm::vec3 sun_occlusion_reference(const FrameData& frame, glm::vec3 position, glm::vec3 n, glm::vec3 l,
                                   const TransmittancePattern* pattern = nullptr)
 {
@@ -3410,7 +3410,7 @@ void test_shadows(const GpuContext& gpu, Checker& c)
 
 // Sun occluders (HANDBOOK A-044): a glass sphere between the overhead sun and a horizontal receiver face (the top of
 // a box at y = -1.5, camera above looking down), with no shadow casters. The receiver is a floor because that is what
-// the model is exact for: since A-063 the effect fades out on vertical receivers, which the last case checks. Every
+// the model is exact for: since A-066 the effect fades out on vertical receivers, which the last case checks. Every
 // pixel of the face matches sun_occlusion_reference() through lit_reference(); with IOR 1 the shadow is the tint
 // alone; with IOR 1.5 the sphere focuses the sun: a bright core, a dark ring around it. With a sun transmittance shader
 // tinting the sphere's -X side, the light carries that tint to the other side (the face lies past the crossing).
@@ -3690,7 +3690,7 @@ void test_sun_occluders(const GpuContext& gpu, Checker& c)
     }
     {
         // A vertical receiver (the harness far box's front face, normal +Z) with the tinted IOR 1 sphere squarely
-        // between it and the sun: since A-063 the planar rings fade out there, so the centre pixel keeps the full
+        // between it and the sun: since A-066 the planar rings fade out there, so the centre pixel keeps the full
         // sun instead of the tint a floor would get -- the peg-side blob of G-037, locked out.
         const Camera vertical_camera{.position = {0.0f, 0.0f, 5.0f}};
         const glm::vec3 vertical_l{0.0f, 0.0f, 1.0f};
@@ -3724,7 +3724,7 @@ void test_sun_occluders(const GpuContext& gpu, Checker& c)
         log::info("         vertical receiver: centre visibility ({:.4f}, {:.4f}, {:.4f}), full sun expected",
                   visibility.r, visibility.g, visibility.b);
         c.check(glm::all(glm::lessThan(glm::abs(visibility - 1.0f), glm::vec3{1e-2f})),
-                "vertical receiver: no occluder dimming (the rings fade out, A-063)");
+                "vertical receiver: no occluder dimming (the rings fade out, A-066)");
     }
 }
 

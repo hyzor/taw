@@ -14,8 +14,8 @@ The marble and the levels are procedurally generated.
 
 **Current step:** Step 10.2 in progress (moving platforms and obstacles). 10.2f (screen-space reflections for
 metal) is merged (PR #60, environment-fallback self test in PR #64) and playtested (G-037:
-distance-dependent peg brightness, staircase boundary, marble shadow blob on vertical pegs; fixes A-063/A-064);
-it waits on the re-look and its GPU cost measurement. 10.2e is next. Track X in progress: X.1–X.4 done, X.5 (Windows runtime in CI) planned.
+distance-dependent peg brightness, staircase boundary, marble shadow blob on vertical pegs; fixes A-066/A-067);
+it waits on the re-look and its GPU cost measurement. 10.2e is next. Track X done (X.1–X.5).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -985,7 +985,7 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   indices and metal.frag, peg parsing and geometry, and the marble's rebound off steel and wood; screenshots of
   the pegs under the sun and in shade; `tools/verify.sh` passes; the user has playtested the bounce and look.
 
-**10.2f Screen-space reflections for metal** · 🚧 in progress (merged 2026-12-13 as PR #60; environment-fallback self test PR #64; playtested 2026-12-13, G-037, with fallback/jitter/occluder fixes in A-063/A-064; pending: the user's re-look and GPU cost measurement; user decision 2026-12-12, G-034; done before 10.2e)
+**10.2f Screen-space reflections for metal** · 🚧 in progress (merged 2026-12-13 as PR #60; environment-fallback self test PR #64; playtested 2026-12-13, G-037, with fallback/jitter/occluder fixes in A-066/A-067; pending: the user's re-look and GPU cost measurement; user decision 2026-12-12, G-034; done before 10.2e)
 - **Goal:** polished steel mirrors what is actually around it: the planks and grain of the floor and the blocks,
   not a flat-colour stand-in (which reads as a tan tint) or the dark ground of the sky (which reads as near black).
   The marble keeps its analytic sphere proxy (A-054), which is exact and also works off screen. Metal does not
@@ -1130,15 +1130,16 @@ Concurrency group per PR cancels outdated runs.
   settings): all CI and CodeQL checks, CodeRabbit excluded; no force pushes or branch deletion.
 - ✅ AGENTS.md lists the required checks and the rule for renaming them; README has CI badges.
 
-### Track X: Cross-platform development (Linux + Windows) · 🚧 in progress
+### Track X: Cross-platform development (Linux + Windows) · ✅ done (2026-12-13)
 Goal: developers and agents can work on Arch Linux and Windows interchangeably. The same commands build, test
 and verify on both systems, and CI keeps both green. Runs alongside the main steps, one PR per sub-step. The
 Windows CI job (X.4) depends on Track C.1 (PR #8).
 
 **State today:** X.1 (CTest verification, `verify.ps1`, LF hygiene), X.2 (Windows presets with clang-cl,
-ASan-only Debug), X.3 (working conventions in AGENTS.md) and X.4 (Windows build jobs in CI) are implemented;
-X.5 (Windows runtime in CI) is still planned. Until X.5, Windows CI proves builds only, so Windows runtime
-coverage is the manual `tools\verify.ps1` run (AGENTS.md "Cross-platform"). The engine code was already
+ASan-only Debug), X.3 (working conventions in AGENTS.md), X.4 (Windows build jobs in CI) and X.5
+(Windows runtime job in CI, on lavapipe) are implemented. Windows runtime coverage in CI is the
+lavapipe job plus the manual `tools\verify.ps1` run for real-GPU behaviour (AGENTS.md
+"Cross-platform"). The engine code was already
 portable (SDL3, Vulkan through volk, `std::` only; the two documented platform `#if` exceptions outside
 `kiln/src/platform/` are `sanitizer_support.cpp`, F-005, and `new_delete.cpp`, A-032).
 
@@ -1220,12 +1221,20 @@ AGENTS.md gets a "Cross-platform" section:
   (2026-12-13, cold caches): debug 5m25s, release 5m39s. The two job names are to be added to `main`'s
   required checks by the maintainer (flagged in the PR).
 
-#### X.5 Windows runtime checks in CI · ⏳ planned (investigate)
+#### X.5 Windows runtime checks in CI · ✅ done (2026-12-13)
 - Run the `gpu` tests on Windows CI with a software Vulkan driver (Mesa's lavapipe builds for Windows, e.g. from
   mesa-dist-win, pinned and checksummed) so Windows rendering and startup failures turn CI red. Windows has no
   LeakSanitizer; these runs check exit code, ASan, the VMA leak check and validation messages.
 - If no reliable software driver works on the runners, record that in HANDBOOK and keep the manual Windows run
   from X.3 as the rule.
+- **Probe (2026-12-13, HANDBOOK F-041):** Windows lavapipe has no headless surface (both downloadable
+  builds), dozen is Vulkan 1.2, SwiftShader lacks push descriptors - but lavapipe + SDL's windows driver
+  (Win32 surface) passes the full Debug ctest suite locally. The `runtime (windows, lavapipe)` job
+  implements that path; its first CI run answers whether hidden windows work on the runners.
+- **Result** (HANDBOOK A-063, F-041): the job is green on the runners, hidden windows included. Two
+  hurdles, both recorded in F-041: no headless surface on Windows Mesa builds (Win32 surface instead),
+  and the loader ignoring `VK_DRIVER_FILES` under the runner's elevated steps (fixed by registering
+  the ICD in `HKLM\SOFTWARE\Khronos\Vulkan\Drivers`).
 
 ### Later (not in the first pass)
 - Bloom, SSAO or baked AO, fake caustics under the marble, MSAA or TAA.

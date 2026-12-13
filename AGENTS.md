@@ -105,9 +105,9 @@ piece catalogue, open questions) before proposing or tuning anything.
 ## Cross-platform
 
 Linux (Arch) and Windows are both first-class development systems (PLAN.md Track X, HANDBOOK A-059).
-The same commands build, test and verify on both. CI coverage is phased (see Verification below):
-Linux fully, Windows builds from Track X.4 and Windows runtime from X.5 — until then, Windows
-checks are the local verify wrapper.
+The same commands build, test and verify on both. CI covers both systems (Track X.1–X.5): Linux
+builds, tidy, runtime and CodeQL jobs, plus Windows build jobs (X.4) and a Windows runtime job on
+lavapipe (X.5). Local verification still runs the same commands on the OS used.
 
 - **Code:** no platform APIs outside `kiln/src/platform/` (SDL covers windowing, input, user paths and
   timing; `kiln::base_path()`/`pref_path()` are the path entry points). Use `std::filesystem` for paths
@@ -126,13 +126,10 @@ checks are the local verify wrapper.
   Windows filesystems are case-insensitive.
 - **Line endings:** LF in the repository and in working trees (`.gitattributes`, `.editorconfig`).
 - **Verification:** a change is done when it passes verification on the OS used (see
-  [Verification](#verification) for both shells' commands) and CI is green. Windows CI coverage is
-  phased: none at all until Track X.4, then build-only until X.5 adds runtime checks. So until X.5,
-  changes to rendering, platform or startup code made on Linux must also be run on the Windows PC
-  (and vice versa — CI's lavapipe job covers the Linux runtime, leak and validation checks on a
-  software driver, but not hardware-specific rendering behaviour, so a real Linux GPU run is still
-  needed) before claiming they work there; until X.4, anything that could affect the Windows build
-  must also be built on the Windows PC.
+  [Verification](#verification) for both shells' commands) and CI is green. CI now runs runtime
+  checks on both OSes (lavapipe jobs, A-063), but both are software drivers: changes to rendering,
+  platform or startup code must still also be run on the other OS's real machine (real GPU included)
+  before claiming they work there — software-driver CI does not cover hardware-specific behaviour.
   Say which systems a change was actually run on; say explicitly when one was not.
 - **Toolchain:** the same major LLVM version on both systems (clang-cl on Windows, HANDBOOK A-058).
   The Toolchain section of PLAN.md records the versions on both, with the date checked; update it
@@ -240,7 +237,8 @@ tools\tidy.ps1                        # clang-tidy: no findings (-Changed: only 
   before asking the user to merge; `main`'s ruleset blocks merging otherwise. Required
   checks: `build (clang debug)`, `build (clang release)`, `build (gcc release)`,
   `build (windows debug)`, `build (windows release)`, `clang-tidy`,
-  `runtime (lavapipe, sanitizers)`, `CodeQL build (c-cpp)` and `CodeQL (c-cpp)`. The `CodeQL` verdict
+  `runtime (lavapipe, sanitizers)`, `runtime (windows, lavapipe)`, `CodeQL build (c-cpp)` and
+  `CodeQL (c-cpp)`. The `CodeQL` verdict
   (code scanning's own check, from the SARIF upload) is deliberately not required: on docs-only PRs the
   analysis jobs skip and upload nothing for the head, so the verdict would wait forever (A-060); the two
   CodeQL jobs being required still means a code PR merges only when analysis ran and uploaded.

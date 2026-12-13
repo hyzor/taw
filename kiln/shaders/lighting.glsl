@@ -148,7 +148,7 @@ float sphere_landing(float b, float ior, float d)
 // The rings land on the plane through `position` facing the sun: exact for a floor, but on a vertical receiver
 // (a peg's side beside the marble) the planar projection paints a solid dark blob where a real glass ball would
 // throw a soft, spread-out dimming. Fade the whole effect out as the receiver turns away from horizontal, so
-// vertical surfaces keep their direct sun and floors keep the caustic (HANDBOOK A-063).
+// vertical surfaces keep their direct sun and floors keep the caustic (HANDBOOK A-066).
 vec3 sun_occlusion(vec3 position, vec3 n, vec3 l)
 {
     const float receiver = smoothstep(0.0, 0.6, n.y);
@@ -328,7 +328,7 @@ vec3 ground_radiance(GroundProxy g, vec3 p)
 
 // What the ray origin + t r sees past the spheres: the ground (faded towards its reach) or `environment`.
 // A downward ray with no ground proxy sees the cube's dark lower hemisphere: materials whose reflections
-// should mirror a floor pass a ground proxy for it (metal does, as the march's miss fallback, A-063), rather
+// should mirror a floor pass a ground proxy for it (metal does, as the march's miss fallback, A-066), rather
 // than the environment being brightened for everyone -- extending the horizon downwards made pegs pale
 // matte grey-blue, reflecting sky where the wooden floor should be (G-037 re-look).
 vec3 ground_or_environment(GroundProxy g, vec3 origin, vec3 r, float travelled, vec3 environment)
