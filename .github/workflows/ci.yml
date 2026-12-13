@@ -309,9 +309,14 @@ jobs:
           $ninja = Get-VerifiedTool 'https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip' 'ninja.zip' '07FC8261B42B20E71D1720B39068C2E14FFCEE6396B76FB7A795FB460B78DC65'
           $sccache = Get-VerifiedTool 'https://github.com/mozilla/sccache/releases/download/v0.21.0/sccache-v0.21.0-x86_64-pc-windows-msvc.zip' 'sccache.zip' '1A2B19E68170CE500784A9D252C2A63EECA37FE5649BCCB6A6BC681072241A34'
           $vulkan = Get-VerifiedTool 'https://sdk.lunarg.com/sdk/download/1.4.363.0/windows/vulkansdk-windows-X64-1.4.363.0.exe' 'vulkansdk.exe' '94A82D378F7A5E3E54C9DB7D2FB7016AF136E14AC0A18DBF0F2F67A36352D141'
+          # 7z, not the inbox tar: bsdtar refuses this tarball's zstd frame ("requires too much memory
+          # for decoding", reproduced locally and on the runner). Two passes: .tar.zst -> .tar -> tree.
           New-Item -ItemType Directory -Force (Join-Path $tools 'llvm') | Out-Null
-          tar --zstd -xf $llvm -C (Join-Path $tools 'llvm')
-          if ($LASTEXITCODE -ne 0) { throw "extracting LLVM failed ($LASTEXITCODE)" }
+          7z x $llvm "-o$(Join-Path $tools 'llvm')" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "extracting LLVM (zstd) failed ($LASTEXITCODE)" }
+          $llvmTar = Get-ChildItem (Join-Path $tools 'llvm') -Filter '*.tar' | Select-Object -First 1
+          7z x $llvmTar.FullName "-o$(Join-Path $tools 'llvm')" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "extracting LLVM (tar) failed ($LASTEXITCODE)" }
           Expand-Archive $cmake -DestinationPath $tools -Force
           Expand-Archive $ninja -DestinationPath (Join-Path $tools 'ninja') -Force
           Expand-Archive $sccache -DestinationPath $tools -Force
