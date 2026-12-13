@@ -261,3 +261,113 @@ jobs:
           path: verify-logs/
           retention-days: 7
 
+  # Windows builds with clang-cl (PLAN.md Track X.4): the windows-* presets on GitHub's windows-latest
+  # image (Windows Server 2025 + VS2026, which supplies the MSVC STL and Windows SDK clang-cl drives).
+  # The image's LLVM is 20.x, so pinned LLVM 23.1.7 (the same major as on Linux and on the Windows dev
+  # machine), CMake, Ninja, sccache and the Vulkan SDK (for glslc) are installed from SHA256-verified
+  # downloads. Build only: the runners have no GPU, and the Linux runtime job covers leaks and validation
+  # (X.5 investigates Windows runtime checks). The compiler cache is sccache, not ccache: ccache rejects
+  # CMake's -clang: options on clang-cl (HANDBOOK F-039), and PCH is off because sccache cannot cache
+  # MSVC-style PCH compiles (/Fp, /Yc). The preset build paths are the same on every run, which sccache's
+  # hashing needs for hits across fresh runners (measured: warm build 100% hits).
+  build-windows:
+    name: build (${{ matrix.name }})
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows debug
+            preset: windows-debug
+          - name: windows release
+            preset: windows-release
+    env:
+      SCCACHE_DIR: ${{ github.workspace }}/.sccache
+      SCCACHE_CACHE_SIZE: 500M
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pinned tools
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tools = Join-Path $env:RUNNER_TEMP 'taw-tools'
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          function Get-VerifiedTool($url, $name, $sha256) {
+            $file = Join-Path $tools $name
+            Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing
+            if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $sha256) { throw "SHA256 mismatch for $name" }
+            $file
+          }
+          $llvm = Get-VerifiedTool 'https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.zst' 'llvm.tar.zst' '525654AF41500B4EAD89A02F1657D23FC1351FFB3950A936155FD19BF77C5322'
+          $cmake = Get-VerifiedTool 'https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-windows-x86_64.zip' 'cmake.zip' 'BACE36E94B31C68AB6FA295F26DFA11219E0701CF7C94B0284A7D1CB13DAC536'
+          $ninja = Get-VerifiedTool 'https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip' 'ninja.zip' '07FC8261B42B20E71D1720B39068C2E14FFCEEF6396B76FB7A795FB460B78DC65'
+          $sccache = Get-VerifiedTool 'https://github.com/mozilla/sccache/releases/download/v0.21.0/sccache-v0.21.0-x86_64-pc-windows-msvc.zip' 'sccache.zip' '1A2B19E68170CE500784A9D252C2A63EECA37FE5649BCCB6A6BC681072241A34'
+          $vulkan = Get-VerifiedTool 'https://sdk.lunarg.com/sdk/download/1.4.363.0/windows/vulkansdk-windows-X64-1.4.363.0.exe' 'vulkansdk.exe' '94A82D378F7A5E3E54C9DB7D2FB7016AF136E14AC0A18DBF0F2F67A36352D141'
+          New-Item -ItemType Directory -Force (Join-Path $tools 'llvm') | Out-Null
+          tar --zstd -xf $llvm -C (Join-Path $tools 'llvm')
+          if ($LASTEXITCODE -ne 0) { throw "extracting LLVM failed ($LASTEXITCODE)" }
+          Expand-Archive $cmake -DestinationPath $tools -Force
+          Expand-Archive $ninja -DestinationPath (Join-Path $tools 'ninja') -Force
+          Expand-Archive $sccache -DestinationPath $tools -Force
+          $vulkanProc = Start-Process -FilePath $vulkan -ArgumentList 'install --accept-licenses --confirm-command --accept-messages --root=C:\VulkanSDK\1.4.363.0' -Wait -PassThru
+          if ($vulkanProc.ExitCode -ne 0) { throw "Vulkan SDK installer exited $($vulkanProc.ExitCode)" }
+          $llvmBin = Join-Path $tools 'llvm/clang+llvm-23.1.7-x86_64-pc-windows-msvc/bin'
+          $cmakeBin = Join-Path $tools 'cmake-4.4.4-windows-x86_64/bin'
+          @($llvmBin, $cmakeBin, (Join-Path $tools 'ninja'), (Join-Path $tools 'sccache-v0.21.0-x86_64-pc-windows-msvc'), 'C:\VulkanSDK\1.4.363.0\Bin') |
+            ForEach-Object { $_ | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8 }
+          'VULKAN_SDK=C:\VulkanSDK\1.4.363.0' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Tool versions
+        shell: pwsh
+        run: |
+          clang-cl --version | Select-Object -First 1
+          cmake --version | Select-Object -First 1
+          ninja --version
+          sccache --version
+          glslc --version
+
+      - name: Restore dependency sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/${{ matrix.preset }}/_deps/*-src
+            build/${{ matrix.preset }}/CMakeFiles/fc-stamp
+            build/${{ matrix.preset }}/CMakeFiles/fc-tmp
+          key: deps-v2-windows-${{ matrix.preset }}-${{ hashFiles('cmake/KilnDependencies.cmake') }}
+
+      - name: Restore compiler cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .sccache
+          key: sccache-windows-${{ matrix.preset }}-${{ github.sha }}
+          restore-keys: sccache-windows-${{ matrix.preset }}-
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          cmake --preset ${{ matrix.preset }} -DKILN_WARNINGS_AS_ERRORS=ON -DKILN_SANITIZE=ON -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build
+        shell: pwsh
+        run: |
+          sccache --zero-stats
+          cmake --build --preset ${{ matrix.preset }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Compiler cache statistics
+        if: always()
+        shell: pwsh
+        run: sccache --show-stats
+
+      # Stop the server so the cache saved after the job holds no lock files from a live daemon.
+      - name: Stop compiler cache server
+        if: always()
+        shell: pwsh
+        run: sccache --stop-server
+
