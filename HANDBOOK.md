@@ -1884,3 +1884,11 @@ software drivers divide sharply:
 `VK_DRIVER_FILES` set, no `SDL_VIDEO_DRIVER=offscreen`. The one unknown only CI can answer is whether
 hidden-window creation works in the runner's session; if it does not, X.5 falls back to PLAN's rule
 (recorded here, keep the manual Windows run) — the manual rule from A-059 applies until then.
+**First CI attempt (2026-12-13):** `SDL_CreateWindow failed: Installed Vulkan doesn't implement the
+VK_KHR_surface extension`. Loader diagnostics (`VK_LOADER_DEBUG=all` probe step, removed after) showed
+the cause verbatim: *"Loader is running with elevated permissions. Environment variable
+VK_DRIVER_FILES will be ignored"* (GitHub's Windows runners execute steps elevated; the loader ignores
+env-specified drivers and layers for elevated processes), after which the registry fallback found no
+drivers. The lavapipe DLL itself loaded fine. **Fix:** the job also registers the ICD in
+`HKLM\SOFTWARE\Khronos\Vulkan\Drivers` (REG_DWORD 0, the elevated-supported discovery path the loader
+falls back to); `VK_DRIVER_FILES` stays for non-elevated parity.

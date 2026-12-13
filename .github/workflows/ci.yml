@@ -342,6 +342,12 @@ jobs:
           $icd = Join-Path $tools 'lavapipe/lvp_icd.x86_64.json'
           if (-not (Test-Path $icd)) { throw "lavapipe ICD not found at $icd" }
           "VK_DRIVER_FILES=$icd" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # The runner executes steps elevated, and the loader ignores VK_DRIVER_FILES (and layers env
+          # vars) for elevated processes (loader log: "Environment variable VK_DRIVER_FILES will be
+          # ignored"), then finds no drivers in the registry. Registering the ICD in HKLM is the
+          # elevated-supported path (F-041).
+          & reg.exe add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' /v $icd /t REG_DWORD /d 0 /f
+          if ($LASTEXITCODE -ne 0) { throw "registering lavapipe ICD failed ($LASTEXITCODE)" }
           Get-Content $icd
 
       - name: Tool versions
@@ -351,23 +357,6 @@ jobs:
           cmake --version | Select-Object -First 1
           ninja --version
           glslc --version
-
-      # Diagnostic (temporary): why the loader enumerates no lavapipe ICD on the runner (F-041).
-      - name: Probe lavapipe enumeration
-        shell: pwsh
-        env:
-          VK_LOADER_DEBUG: all
-        run: |
-          Write-Host "VK_DRIVER_FILES=$env:VK_DRIVER_FILES"
-          $dll = Join-Path $env:RUNNER_TEMP 'taw-tools/lavapipe/vulkan_lvp.dll'
-          Write-Host "dll exists: $(Test-Path $dll)"
-          try {
-            [System.Runtime.InteropServices.NativeLibrary]::Load($dll) | Out-Null
-            Write-Host 'vulkan_lvp.dll loads: yes'
-          } catch {
-            Write-Host "vulkan_lvp.dll loads: NO - $($_.Exception.Message)"
-          }
-          vulkaninfoSDK --summary
 
       # Same sources and key as the windows-debug build job; the two jobs share the cache entry.
       - name: Restore dependency sources
