@@ -6,6 +6,13 @@
 layout(set = 0, binding = 5) uniform sampler2D scene_color; // HDR, linear; bilinear, clamped
 layout(set = 0, binding = 6) uniform sampler2D scene_depth; // depth copy, reverse-Z, infinite far plane: 0 = sky
 
+// True while recording into the reflection probe (PLAN 10.2g): bindings 5-6 hold dummy 1x1 copies, not the
+// scene, so nothing may sample them; reflective and transparent shaders take their no-scene fallback instead.
+bool probe_capturing()
+{
+    return (uint(pc.frame.probe_position.w) & 2u) != 0u;
+}
+
 // Screen position of the world point `p`: xy = UV across the target (0..1, origin top left, as gl_FragCoord / size),
 // z = reverse-Z depth, w = clip w (the distance in front of the camera along its view axis; <= 0 behind it).
 vec4 project_to_screen(vec3 p)

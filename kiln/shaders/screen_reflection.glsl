@@ -47,6 +47,11 @@ vec2 screen_depth_gap(vec3 point, vec2 uv)
 // confidence to blend it with (lighting.glsl's ScreenReflection).
 ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float roughness)
 {
+    if (probe_capturing()) {
+        // Inside a probe capture the copies are dummies (scene_inputs.glsl): no march. The caller shades from
+        // its fallback (the previous probe capture from slice 2 on, the environment/ground proxy until then).
+        return ScreenReflection(vec3(0.0), 0.0, 1e30, false);
+    }
     const float rough_fade = 1.0 - smoothstep(0.15, 0.35, roughness);
     const vec3 to_camera = normalize(pc.frame.camera_position.xyz - origin);
     const float towards_camera = 1.0 - smoothstep(-0.2, 0.35, dot(direction, to_camera));

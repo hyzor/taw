@@ -19,4 +19,8 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Fr
     vec4 occluder_spheres[kMaxSunOccluders]; // xyz: centre, w: radius
     vec4 occluder_glass[kMaxSunOccluders];   // rgb: light left after one diameter, a: index of refraction
     vec4 occluder_lens[kMaxSunOccluders];    // x: softness, yzw: contents colour (SunOccluder)
+    vec4 probe_position;         // xyz: reflection-probe capture anchor; w: flags (1 enabled, 2 capturing, 4 stale)
+    vec4 probe_marble;           // xyz: marble centre recorded at capture; w: its radius
+    vec4 probe_box_centre;       // xyz: fixed parallax-box centre; w: roughness LOD scale
+    vec4 probe_box_half_extents; // xyz: per-axis half extents; w: capture travel (rim guard)
 };
