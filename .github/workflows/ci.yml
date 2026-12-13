@@ -2,6 +2,13 @@
 # Jobs run in an Arch Linux container so the toolchain matches development (clang 23, GCC 16, CMake 4.5);
 # GitHub's Ubuntu images ship an older clang that cannot build our C++23 code. Warnings are errors in our
 # code, so a warning fails the build.
+#
+# Docs-only PRs (only *.md / docs/ changed) skip the build, tidy, runtime and Windows jobs: the `changes`
+# job below classifies the PR (renames count both paths) and the rest carry a status-aware condition that
+# skips only when `changes` succeeded with code=false. Skipped jobs are reported as skipped, which branch
+# protection treats as passing a required check; a workflow-level paths filter would instead leave
+# required checks unreported and block the merge. Any hiccup — API error, 300-file compare limit, or the
+# `changes` job itself failing — defaults to running everything. Pushes always run.
 
 name: CI
 
@@ -19,8 +26,46 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Classifies PRs for the jobs below. Runs no repository code (no checkout): it only asks the API which
+  # files changed. `code=true` unless every changed file is documentation (*.md or docs/).
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - name: Classify changed files
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if ! json=$(gh api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA"); then
+            echo "compare failed; running everything" >&2
+            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # Classify complete filename strings in jq (startswith/endswith on .filename and any
+          # .previous_filename): line-based checks would let a crafted filename containing a newline
+          # slip through as docs-only. The 300-file compare limit also counts as code.
+          code=$(printf '%s' "$json" | jq -r '.files | if length >= 300 then "true" else (if any(.[]; (.filename | (startswith("docs/") or endswith(".md")) | not) or (.previous_filename != null and (.previous_filename | (startswith("docs/") or endswith(".md")) | not))) then "true" else "false" end) end') || code=true
+          echo "changed files:"; printf '%s' "$json" | jq '.files[] | .filename, (.previous_filename // empty)'
+          echo "code changes: $code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   build:
     name: build (${{ matrix.name }})
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container: archlinux:latest
@@ -118,6 +163,8 @@ jobs:
   # use-after-move, null dereference), bugprone, performance, modernize and naming checks. Configure only; no build.
   clang-tidy:
     name: clang-tidy
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container: archlinux:latest
@@ -157,6 +204,8 @@ jobs:
   # reports, the VMA leak check and Vulkan validation output (which also reports undestroyed Vulkan objects).
   runtime:
     name: runtime (lavapipe, sanitizers)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container: archlinux:latest

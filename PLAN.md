@@ -13,7 +13,8 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Current step:** Step 10.2 in progress (moving platforms and obstacles; screen-space reflections for metal,
-10.2f, next). Track X in progress (X.3, PR #58).
+10.2f, next). Track X (cross-platform) is in progress: X.1–X.3 done, X.4 (Windows CI) and X.5 (Windows runtime
+in CI) planned.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -1072,6 +1073,8 @@ Concurrency group per PR cancels outdated runs.
   (F-013). C.2 generates its own compile database.
 - **Done when:** a PR shows green `build (clang debug)`, `build (clang release)` and `build (gcc release)`
   checks; a deliberately introduced warning turns them red; warm-cache builds finish in a few minutes.
+- Docs-only PRs (only `*.md`/`docs/` changed) skip the build, tidy, runtime and CodeQL jobs via a
+  `changes` job in each workflow (2026-12-13, A-060); pushes and the weekly CodeQL run always run all.
 
 #### C.2 Static analysis: clang-tidy and CodeQL · ✅ done (2026-12-10)
 - **`.clang-tidy`** at the repo root, used locally and in CI: `clang-analyzer-*` (Clang Static Analyzer: leaks,
@@ -1124,10 +1127,14 @@ Goal: developers and agents can work on Arch Linux and Windows interchangeably. 
 and verify on both systems, and CI keeps both green. Runs alongside the main steps, one PR per sub-step. The
 Windows CI job (X.4) depends on Track C.1 (PR #8).
 
-**State today:** X.1 (CTest verification, `verify.ps1`, LF hygiene) and X.2 (Windows presets with clang-cl,
-ASan-only Debug) are implemented; the remaining gaps are the Windows CI jobs (X.4, X.5) and the working
-conventions in X.3. The engine code was already portable (SDL3, Vulkan through volk, `std::` only; the one
-platform-specific file, `sanitizer_support.cpp`, is guarded by `__linux__`).
+**State today:** X.1 (CTest verification, `verify.ps1`, LF hygiene), X.2 (Windows presets with clang-cl,
+ASan-only Debug) and X.3 (working conventions in AGENTS.md) are implemented; the remaining gaps are the
+Windows CI jobs (X.4, X.5): CI currently runs only on Linux and does not check Windows builds at all.
+Until X.4 that means a Windows build is a manual local step for anything that could affect it, and until
+X.5 (build-only from X.4 on) Windows runtime coverage is the manual `tools\verify.ps1` run
+(AGENTS.md "Cross-platform"). The engine code was already
+portable (SDL3, Vulkan through volk, `std::` only; the two documented platform `#if` exceptions outside
+`kiln/src/platform/` are `sanitizer_support.cpp`, F-005, and `new_delete.cpp`, A-032).
 
 **Toolchain on Windows (approved by the user 2026-12-10):** **clang-cl** (LLVM, same major version as on Linux) with the MSVC
 standard library and Windows SDK from Visual Studio Build Tools, plus **Ninja**, **CMake** and the **Vulkan SDK**
@@ -1171,7 +1178,7 @@ caught there (VMA leak check, validation layers), and host-memory leaks are caug
   and `tools/verify.ps1` passes (self test, run, validation clean, no GPU leaks). This needs the user's Windows
   machine; from Linux, agents can only check the build through CI (X.4).
 
-#### X.3 Conventions for working on both systems · 🚧 in progress (PR #58)
+#### X.3 Conventions for working on both systems · ✅ done (2026-12-13)
 AGENTS.md gets a "Cross-platform" section:
 - Code: no platform APIs outside `kiln/src/platform/` (SDL covers windowing, input, user paths and timing);
   `std::filesystem` for paths; no platform `#if` elsewhere without a HANDBOOK entry.
@@ -1180,18 +1187,25 @@ AGENTS.md gets a "Cross-platform" section:
   CMake. No hard-coded path separators, no file names that differ only in case.
 - Line endings are LF in the repository.
 - Verification lists the commands for both shells. A change is done when it passes verification on the OS used
-  and CI is green. Until there is runtime coverage on Windows (X.5), CI only proves that the other OS *builds*:
-  changes to rendering, platform or startup code that were made on Linux must also be run on the Windows PC (and
-  vice versa for Linux runtime checks, which CI covers in C.3) before claiming they work there; say which systems
-  a change was actually run on.
+  and CI is green. Windows CI coverage is phased (none until X.4, build-only until X.5): until X.5, changes to
+  rendering, platform or startup code that were made on Linux must also be run on the Windows PC (and vice versa
+  — CI's lavapipe job covers the Linux runtime, leak and validation checks on a software driver, but not
+  hardware-specific rendering behaviour) before claiming they work there; say which systems a change was
+  actually run on.
 - Toolchain: the same major LLVM version on both systems; the Toolchain section of PLAN.md records Windows
   versions too.
+- **Result** (HANDBOOK A-059): AGENTS.md has the "Cross-platform" section, and its Verification section
+  (plus the memory-safety rules, `GAME_DESIGN.md` and README pointers) now lists both shells' commands.
+  The audit behind it found the code already compliant: no POSIX/Win32 headers outside the two documented
+  `#if` exceptions, paths through `std::filesystem`, no case-only filename collisions, and the script
+  pairs (`verify`, `tidy`) behaviour-matched.
 
 #### X.4 Windows CI job · ⏳ planned (after C.1)
 - Add a `windows-latest` job to `.github/workflows/ci.yml`: install a pinned LLVM version (same major version as
   Linux) and a pinned Vulkan SDK, configure with the Windows presets, build Debug and Release. Cache compiler
   output like the Linux jobs (ccache with clang-cl, or sccache; check which works and record it).
 - Tests labelled `gpu` are skipped on Windows CI (no GPU); the Linux runtime job (C.3) covers leak checks.
+  The Windows jobs carry the same docs-only gate as the Linux jobs (A-060).
 - **Done when:** `build (windows debug)` and `build (windows release)` are green on a PR, and a Windows-only
   compile error turns them red.
 

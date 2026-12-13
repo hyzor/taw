@@ -876,6 +876,58 @@ ctest suite. Two Windows-only engine bugs were fixed along the way (F-034, F-035
 attribute guard (`__GNUC__` → also `__clang__`), two exception-escape tidy fixes (F-037) and the
 loader-layer issue in F-036.
 
+### A-059 · 2026-12-13 · Conventions for working on both systems (Track X.3)
+**Decision:** AGENTS.md gains a "Cross-platform" section: no platform APIs outside `kiln/src/platform/`
+(SDL covers windowing, input, user paths and timing), `std::filesystem` with joined paths everywhere,
+no platform `#if` or POSIX/Win32 headers elsewhere without a HANDBOOK entry, everything through CMake
+presets and CTest, project scripts in `.sh`/`.ps1` pairs with the same behaviour (flag spelling may
+follow each shell's idiom, documented in the script header) or as CMake scripts, `cmake -E` over shell
+utilities in CMake, no hard-coded path separators, no file names differing only in case, LF line endings,
+and the same major LLVM version on both systems with versions recorded in PLAN.md's Toolchain section.
+The Verification section (and the memory-safety rules and Don'ts that referenced only `tools/verify.sh`)
+now give both shells' commands.
+**Audit (2026-12-13):** the code already complies. The only platform `#if`s outside `platform/` are the
+two documented exceptions — `sanitizer_support.cpp` (`__linux__`, F-005) and `new_delete.cpp`
+(`_WIN32` `_aligned_malloc`, A-032) — so both are named in AGENTS.md as the known exceptions a new `#if`
+must be justified against. No POSIX/Win32 headers anywhere else, paths already go through
+`std::filesystem` (`platform.cpp` joins SDL's UTF-8 paths), no case-only filename collisions in the
+tree, and the `verify`/`tidy` script pairs are behaviour-matched (X.1).
+**Verification rule until X.5:** a change is done when it passes on the OS used and CI is green. Windows
+CI coverage is phased — none at all until X.4, then build-only until X.5 lands runtime checks — so until
+X.5 rendering/platform/startup changes must be run on the other OS's real machine too (and until X.4,
+anything that could affect the Windows build must at least be built there), and the PR/commit must say
+which systems were actually run. CI's lavapipe job covers the Linux runtime, leak and validation checks
+on a software driver, but not hardware-specific rendering behaviour, so a rendering change still needs
+a real Linux GPU run; Windows runtime remains the manual `verify.ps1` run.
+
+### A-060 · 2026-12-13 · Docs-only PRs skip build and CodeQL jobs in CI
+**Decision:** a PR that changes only documentation (`*.md` anywhere, or `docs/`) does not run the
+`build`, `clang-tidy` or `runtime` jobs in `ci.yml`, nor the CodeQL jobs in `codeql.yml` (and the X.4
+Windows jobs join the same gate when they land). Each workflow gains a small `changes` job — no checkout,
+no repository code executed, just a `gh api` compare of base...head — whose `code` output gates the rest
+with `if: needs.changes.outputs.code == 'true'`. Pushes to `main` and the weekly CodeQL schedule always
+run everything; so does any PR touching a workflow file, a level `.toml` or anything else non-docs.
+**Why not a workflow-level `paths` filter:** a workflow that never triggers leaves its required checks
+unreported and the PR unmergeable; jobs skipped by `if` inside a triggered workflow are reported as
+skipped, which branch protection treats as passing. That is the whole design.
+**Failure modes default safe:** a failed compare API call, or a compare truncated at the API's 300-file
+limit, classifies as "code" and runs everything; renamed files classify by *both* paths (a code file
+renamed into `docs/` is still a code change, a docs-to-docs rename still skips), always against complete
+filename strings in jq rather than decoded lines (a crafted newline inside a filename must not make
+every line look like documentation); and if the `changes`
+job itself fails or times out, the gated jobs' status-aware condition
+(`!cancelled() && (result != 'success' || code)`) makes them run rather than skip — a gate failure can
+only waste minutes, never skip verification silently. The classification logic was tested locally against
+docs-only, mixed, workflow-only, level-file and empty file lists (2026-12-13). To *watch* it skip, look
+at the first docs-only PR after this lands: `changes` green with `code=false`, every other job skipped,
+mergeable. CodeRabbit is a separate service with its own review triggers (`.coderabbit.yaml`); this gate
+covers only our workflows.
+**The `CodeQL` verdict check is not required** (ruleset change by the repo owner, flagged in the PR):
+that check is produced by the SARIF upload in `codeql-analyze`, which docs PRs skip, so it would stay
+"waiting to be reported" and block the merge forever. The two CodeQL jobs remain required, so a code PR
+still merges only when analysis ran and uploaded; new-alert verdicts no longer block merges (alerts
+still appear in the Security tab and as PR annotations).
+
 ## Findings
 
 ### F-001 · 2026-12-10 · Toolchain baseline

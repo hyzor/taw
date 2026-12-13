@@ -345,7 +345,7 @@ Every course and piece goes through the same loop:
    are corrected, and PLAN step status is updated. A tuning change without a recorded reason will be
    re-litigated later.
 6. **Verify:** self tests for new pieces (a mover carries the marble, a checkpoint respawns, a peg
-   deflects), `tools/verify.sh`, CI green, and a visual check — rendering changes need eyes, not just
+   deflects), the OS's verify wrapper (`tools/verify.sh` / `tools\verify.ps1`), CI green, and a visual check — rendering changes need eyes, not just
    exit codes.
 
 Targets to start measuring against: a medium course takes a new player a few falls and under two

@@ -1,4 +1,4 @@
-# clang-tidy configuration for Kiln and Taw (PLAN.md Track C.2). Used locally (tools/tidy.sh) and in CI.
+# clang-tidy configuration for Kiln and Taw (PLAN.md Track C.2). Used locally (tools/tidy.sh / tidy.ps1) and in CI.
 # Every disabled check has a one-line reason. Findings are errors; accept one deliberately with
 # `// NOLINT(check-name): reason` on the line.
 Checks: >

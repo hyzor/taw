@@ -134,7 +134,8 @@ with clang-cl, so undefined-behaviour and host-leak coverage come from the Linux
 (optimized, LTO), `windows-profile` (release + Tracy). Verification mirrors Linux:
 `tools\verify.ps1 [seconds]`, `tools\tidy.ps1`. The ASan runtime DLL is copied next to `taw.exe` by the build,
 so Debug runs need no `PATH` changes. Runs need a real display and GPU: SDL's offscreen driver has no
-headless Vulkan surface on Windows (unlike Linux CI's lavapipe setup).
+headless Vulkan surface on Windows (unlike Linux CI's lavapipe setup). The conventions for working on
+both systems are in AGENTS.md ("Cross-platform").
 
 ## Project layout
 

@@ -10,6 +10,12 @@
 #
 # The CodeQL CLI comes from a pinned, checksum-verified bundle (not the init action), so the build job needs no
 # token scopes beyond reading the repository.
+#
+# Docs-only PRs (only *.md / docs/ changed) skip both jobs via the `changes` job (same pattern as
+# ci.yml): skipped jobs are reported as skipped, which branch protection treats as passing the required
+# CodeQL job checks, and any classification hiccup defaults to running everything. Pushes and the weekly
+# schedule always run. The `CodeQL` code-scanning verdict check is not required (HANDBOOK A-060): it is
+# produced by the SARIF upload below, which docs PRs skip, so it would never report for their head.
 
 name: CodeQL
 
@@ -33,8 +39,47 @@ env:
   CODEQL_BUNDLE_SHA256: ebdb5704296af9751b378a03b24fe1f7ede5727455905bb64a9a82939beb1b4b
 
 jobs:
+  # Classifies PRs for the jobs below. Runs no repository code (no checkout): it only asks the API which
+  # files changed. `code=true` unless every changed file is documentation (*.md or docs/). Same pattern
+  # as ci.yml's `changes` job; keep the two in step.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - name: Classify changed files
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if ! json=$(gh api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA"); then
+            echo "compare failed; running everything" >&2
+            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # Classify complete filename strings in jq (startswith/endswith on .filename and any
+          # .previous_filename): line-based checks would let a crafted filename containing a newline
+          # slip through as docs-only. The 300-file compare limit also counts as code.
+          code=$(printf '%s' "$json" | jq -r '.files | if length >= 300 then "true" else (if any(.[]; (.filename | (startswith("docs/") or endswith(".md")) | not) or (.previous_filename != null and (.previous_filename | (startswith("docs/") or endswith(".md")) | not))) then "true" else "false" end) end') || code=true
+          echo "changed files:"; printf '%s' "$json" | jq '.files[] | .filename, (.previous_filename // empty)'
+          echo "code changes: $code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   codeql-build:
     name: CodeQL build (c-cpp)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     container: archlinux:latest
@@ -103,7 +148,10 @@ jobs:
 
   codeql-analyze:
     name: CodeQL (c-cpp)
-    needs: codeql-build
+    needs: [changes, codeql-build]
+    # Runs only on a successful build (the database must exist); a failed `changes` job still lets a
+    # successful build through to analysis, mirroring codeql-build's fail-safe condition.
+    if: ${{ !cancelled() && needs.codeql-build.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
