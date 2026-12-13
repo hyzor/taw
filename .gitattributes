@@ -1,0 +1,10 @@
+# LF working trees on every OS (PLAN Track X.1): a Windows checkout with core.autocrlf=true must not rewrite
+# scripts, shaders or sources. The index stores LF; the working tree is LF too.
+* text=auto eol=lf
+
+# Binary assets stay binary.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.spv binary

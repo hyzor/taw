@@ -39,3 +39,37 @@ foreach(level ${TAW_LEVEL_SOURCES})
 endforeach()
 add_custom_target(taw_levels DEPENDS ${TAW_LEVEL_OUTPUTS})
 add_dependencies(taw taw_levels)
+
+# Verification tests (PLAN Track X.1): the checks tools/verify.sh used to make by grepping run logs, now CTest
+# tests driven by cmake/run_check.cmake, so they are identical on every OS (`ctest --preset <preset>`, and
+# through the tools/verify.sh / tools/verify.ps1 wrappers). Debug runs must be validation-clean; Release game
+# runs must make zero heap allocations in steady-state frames (the self test is exempt, as before: it allocates
+# by design). All tests need a GPU and a display (or lavapipe + offscreen), hence the `gpu` label.
+if(NOT KILN_VERIFY_RUN_SECONDS MATCHES "^[0-9]+$")
+    message(FATAL_ERROR "KILN_VERIFY_RUN_SECONDS must be a whole number of seconds, got '${KILN_VERIFY_RUN_SECONDS}'")
+endif()
+set(taw_validation_clean OFF)
+set(taw_zero_heap OFF)
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    set(taw_validation_clean ON)
+elseif(CMAKE_BUILD_TYPE STREQUAL "Release")
+    set(taw_zero_heap ON)
+endif()
+
+function(add_taw_verification_test test_name zero_heap)
+    add_test(NAME ${test_name}
+        COMMAND ${CMAKE_COMMAND}
+            -DTAW_EXE=$<TARGET_FILE:taw>
+            "-DTAW_ARGS=${ARGN}"
+            -DREQUIRE_VALIDATION_CLEAN=${taw_validation_clean}
+            -DREQUIRE_ZERO_HEAP=${zero_heap}
+            -P ${PROJECT_SOURCE_DIR}/cmake/run_check.cmake)
+    # Startup (IBL generation, shader compile on a cold pipeline cache) plus the run itself.
+    math(EXPR taw_timeout "${KILN_VERIFY_RUN_SECONDS} + 600")
+    set_tests_properties(${test_name} PROPERTIES LABELS gpu TIMEOUT ${taw_timeout})
+endfunction()
+
+add_taw_verification_test(self-test OFF --self-test)
+add_taw_verification_test(run ${taw_zero_heap} --run-for ${KILN_VERIFY_RUN_SECONDS})
+# The playground has every piece, movers included (kinematic bodies moved every tick).
+add_taw_verification_test(playground-run ${taw_zero_heap} --playground --run-for ${KILN_VERIFY_RUN_SECONDS})
