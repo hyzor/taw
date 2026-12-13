@@ -997,7 +997,9 @@ sky's colour and gradient, and mid pegs still mirror the real planks. Materials 
 unchanged. (2) `sun_occlusion()` takes the receiver normal and fades out as the receiver turns vertical
 (`smoothstep(0, 0.6, n.y)`): the caustic/shadow rings land on a sun-facing plane, exact for floors, a solid
 blob on a peg's side. Vertical surfaces lose the marble's dimming entirely rather than getting a wrong one;
-the marble is not a shadow-map caster (`casts_shadow = false`), so nothing else paints it. (3) The march's
+the marble is not a shadow-map caster (`casts_shadow = false`), so nothing else paints it. The sun-occluder
+self test's receiver rotated with it: its face is now a floor under an overhead sun (the geometry the model is
+exact for, all tint/core/ring/pattern assertions unchanged), plus a vertical-receiver case asserting full sun. (3) The march's
 steps are scaled per pixel by interleaved gradient noise (0.9–1.1, growth raised to 0.17 so the smallest
 scale still reaches 12 m) and the thickness test fades confidence instead of hard-rejecting, so the
 hit/fallback boundary dithers and softens instead of staircasing. The scene copy has no mip chain, so no
