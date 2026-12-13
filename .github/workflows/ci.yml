@@ -50,14 +50,15 @@ jobs:
           if [ "$EVENT_NAME" != "pull_request" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          if ! files=$(gh api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA" --jq '.files[] | .filename, (.previous_filename // empty)'); then
+          if ! json=$(gh api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA"); then
             echo "compare failed; running everything" >&2
             echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          count=$(printf '%s\n' "$files" | grep -c . || true)
-          code_files=$(printf '%s\n' "$files" | grep -vE '\.md$|^docs/' || true)
-          if [ "$count" -ge 300 ] || [ -n "$code_files" ]; then code=true; else code=false; fi
-          echo "changed files ($count):"; printf '%s\n' "$files"
+          # Classify complete filename strings in jq (startswith/endswith on .filename and any
+          # .previous_filename): line-based checks would let a crafted filename containing a newline
+          # slip through as docs-only. The 300-file compare limit also counts as code.
+          code=$(printf '%s' "$json" | jq -r '.files | if length >= 300 then "true" else (if any(.[]; (.filename | (startswith("docs/") or endswith(".md")) | not) or (.previous_filename != null and (.previous_filename | (startswith("docs/") or endswith(".md")) | not))) then "true" else "false" end) end') || code=true
+          echo "changed files:"; printf '%s' "$json" | jq -r '.files[] | .filename, (.previous_filename // empty)'
           echo "code changes: $code"
           echo "code=$code" >> "$GITHUB_OUTPUT"
 

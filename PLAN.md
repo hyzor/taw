@@ -13,7 +13,7 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Current step:** Step 10 in progress (levels 1–3, then moving platforms and obstacles). Track X (cross-platform)
-is in progress: X.1–X.3 done, X.4 (Windows CI) and X.5 (Windows runtime in CI) planned.
+is in progress: X.1–X.3 done, X.4 (Windows CI) in progress (jobs added, awaiting first green runs), X.5 planned.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -1126,9 +1126,9 @@ and verify on both systems, and CI keeps both green. Runs alongside the main ste
 Windows CI job (X.4) depends on Track C.1 (PR #8).
 
 **State today:** X.1 (CTest verification, `verify.ps1`, LF hygiene), X.2 (Windows presets with clang-cl,
-ASan-only Debug) and X.3 (working conventions in AGENTS.md) are implemented; the remaining gaps are the
-Windows CI jobs (X.4, X.5): CI currently runs only on Linux and does not check Windows builds at all.
-Until X.4 that means a Windows build is a manual local step for anything that could affect it, and until
+ASan-only Debug) and X.3 (working conventions in AGENTS.md) are implemented. X.4's Windows build jobs are
+implemented in its PR and awaiting their first green CI runs; X.5 (Windows runtime in CI) is still planned.
+Until X.4 is green, a Windows build remains a manual local step for anything that could affect it, and until
 X.5 (build-only from X.4 on) Windows runtime coverage is the manual `tools\verify.ps1` run
 (AGENTS.md "Cross-platform"). The engine code was already
 portable (SDL3, Vulkan through volk, `std::` only; the two documented platform `#if` exceptions outside
@@ -1198,7 +1198,7 @@ AGENTS.md gets a "Cross-platform" section:
   `#if` exceptions, paths through `std::filesystem`, no case-only filename collisions, and the script
   pairs (`verify`, `tidy`) behaviour-matched.
 
-#### X.4 Windows CI job · ⏳ planned (after C.1)
+#### X.4 Windows CI job · 🚧 in progress (jobs implemented, awaiting first green runs)
 - Add a `windows-latest` job to `.github/workflows/ci.yml`: install a pinned LLVM version (same major version as
   Linux) and a pinned Vulkan SDK, configure with the Windows presets, build Debug and Release. Cache compiler
   output like the Linux jobs (ccache with clang-cl, or sccache; check which works and record it).
