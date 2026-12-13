@@ -438,6 +438,13 @@ review before any code. Until then: a polished finish (roughness 0.06, anisotrop
 tool marks fade out with the brushing (`metal.frag`: full at anisotropy 0.4, none at 0), and the floor reach is a
 1 m stopgap (supersedes G-033's 0.4 m).
 
+### G-035 · 2026-12-13 · Steel bounce playtested: restitution 0.7 stands
+**Finding:** the steel-bounce playtest left open by G-029 has been done (confirmed by the user 2026-12-13).
+The marble bouncing livelier off steel pegs than off wood (restitution 0.7 against 0.3, combined friction
+0.39 against 0.5, so a glancing marble slides round the peg) works as intended and needs no change. With
+the look playtested in G-030 to G-034, Step 10.2d's done-when is met; the remaining metal work is the
+reflection quality in 10.2f, not the peg's feel.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)

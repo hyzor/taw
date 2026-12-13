@@ -958,8 +958,8 @@ The rendering test scene (`--test-scene`) stays separate and grows with new mate
   runs), the direction, geometry, and an arm sweeping a resting marble without lifting it; the playground runs it with no
   validation errors and no steady-state allocations; the user has playtested it.
 
-**10.2d Steel peg and metal** · 🚧 in progress (merged 2026-12-12, PR #54; look playtested, G-030 to G-034;
-steel-bounce playtest still to record before this is done; split from rail and bank, G-029)
+**10.2d Steel peg and metal** · ✅ done (2026-12-12, PR #54; look playtested G-030 to G-034, steel bounce
+playtested G-035; split from rail and bank, G-029)
 - **Peg** `[[peg]]` (`position`, `radius` default 0.15 m, `height` default 0.6 m): a round **steel** post for
   slaloms and deflection, the metal fitting among the wood (user decision 2026-12-12). `procgen::cylinder()` mesh
   (rounded rims, radial normals) and a collision cylinder: Jolt's `CylinderShape` as
