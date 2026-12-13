@@ -973,6 +973,23 @@ reflect metal; peg-to-peg reflections would need another pass and aren't worth o
 reflection); planar reflections per peg (a render per reflector); ray tracing (no RT pipeline in Kiln, and the
 scene is small enough that screen space covers the floor a peg actually mirrors).
 
+### A-063 · 2026-12-13 · Windows runtime checks in CI run on lavapipe through a Win32 surface (Track X.5)
+**Decision:** `ci.yml` gains a `runtime (windows, lavapipe)` job (single non-matrix job, docs-gated like
+the Linux runtime job, F-040's pattern): pinned tools as in X.4, then pinned Mesa lavapipe 26.3.2
+(mmozeiko/build-mesa, SHA256-verified) driven through SDL's windows driver, running
+`tools\verify.ps1 -DebugOnly -NoTidy 3` — exit codes, ASan, the VMA leak check and validation messages
+(no LeakSanitizer on Windows). Dependency sources share the windows-debug build job's cache; there is no
+compiler cache because `verify.ps1` forces its own configure flags without a launcher.
+**Why Win32 surface:** Windows lavapipe has no `VK_EXT_headless_surface` in either downloadable build,
+so SDL's offscreen driver cannot be used (probed drivers in F-041); lavapipe's Win32 surface works and
+hidden-window creation works in the runner session (verified by the first green run).
+**Elevated-loader registry registration:** GitHub's Windows runners execute steps elevated, and the
+loader ignores `VK_DRIVER_FILES` for elevated processes, so the job also registers the ICD under
+`HKLM\SOFTWARE\Khronos\Vulkan\Drivers` (F-041). Required-checks list in AGENTS.md includes the new job;
+adding it (and X.4's two) to `main`'s ruleset is the maintainer's step, flagged in the PRs.
+**Verified (2026-12-13):** local worktree rehearsal of the exact job commands (Debug build + lavapipe
+ctest: self-test, game and playground runs clean), then green on the runner after the registry fix.
+
 ## Findings
 
 ### F-001 · 2026-12-10 · Toolchain baseline
