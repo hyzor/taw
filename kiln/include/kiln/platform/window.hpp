@@ -77,6 +77,9 @@ private:
     Window() = default;
     void destroy() noexcept;
     void refresh_pixel_size() noexcept;
+    // SDL entered/left fullscreen: settles a pending request only when the event matches its target. A late
+    // event for a superseded request must not clear a newer reversal still in flight.
+    void note_fullscreen_event(bool entered) noexcept;
 
     SDL_Window* window_ = nullptr;
     std::uint32_t id_ = 0;

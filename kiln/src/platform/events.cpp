@@ -48,9 +48,7 @@ void pump_events(Window& window, Keyboard& keyboard) noexcept
         case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
         case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
             if (event.window.windowID == window.id_) {
-                // SDL confirms the settled state (ours or the window manager's): any pending request is done.
-                window.fullscreen_pending_ = false;
-                window.fullscreen_target_ = event.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN;
+                window.note_fullscreen_event(event.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN);
             }
             break;
 

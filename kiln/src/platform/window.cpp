@@ -102,6 +102,14 @@ bool Window::fullscreen() const noexcept
     return window_ != nullptr && (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0;
 }
 
+void Window::note_fullscreen_event(bool entered) noexcept
+{
+    if (!fullscreen_pending_ || fullscreen_target_ == entered) {
+        fullscreen_pending_ = false;
+        fullscreen_target_ = entered;
+    }
+}
+
 bool Window::set_fullscreen(bool fullscreen) noexcept
 {
     if (window_ == nullptr || !SDL_SetWindowFullscreen(window_, fullscreen)) {

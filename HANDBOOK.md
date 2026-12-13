@@ -1114,7 +1114,8 @@ warm tint where the march misses far from the piece (bounded by the 3 m reach fa
 **Decision:** `kiln::Window::set_fullscreen()` wraps `SDL_SetWindowFullscreen` (borderless desktop
 fullscreen: native display size, no mode switch, no exclusive mode), with the settled state queried live
 via `SDL_GetWindowFlags`. A request stays pending in `Window` until SDL's enter/leave-fullscreen event
-confirms it; `fullscreen_wanted()` toggles from the pending target meanwhile, so a second quick press during
+confirms it (a late event for a superseded request does not clear a newer pending reversal);
+`fullscreen_wanted()` toggles from the pending target meanwhile, so a second quick press during
 the async configure reverses correctly and a window-manager exit is taken as the settled state. `F11`
 toggles through the action map; `Alt+Enter` is latched by the event pump at the Return-down event (the
 action map binds single keys, and Alt may be released again before the tick reads it).
