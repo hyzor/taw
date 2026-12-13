@@ -12,8 +12,9 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 10 in progress (levels 1–3, then moving platforms and obstacles). Track X (cross-platform)
-is in progress: X.1–X.3 done, X.4 (Windows CI) in progress (jobs added, awaiting first green runs), X.5 planned.
+**Current step:** Step 10.2 in progress (moving platforms and obstacles; screen-space reflections for metal,
+10.2f, next). Track X in progress: X.1–X.3 done, X.4 (Windows CI) in progress (jobs green on first runs,
+docs pending), X.5 planned.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -867,7 +868,7 @@ Goal: a small set of courses worth replaying for a time, with the pieces a woode
 round pegs, checkpoints and banked surfaces. Split into sub-steps, **one PR each**, levels first so difficulty
 is tuned by playtest before new code depends on it.
 
-#### 10.1 Levels 2 and 3 with the existing pieces · 🚧 in progress
+#### 10.1 Levels 2 and 3 with the existing pieces · ✅ done (2026-12-12, PR #44; playtested start to finish, G-017, G-018, G-036)
 - **Files:** `game/levels/level1.toml` ("First steps" fleshed out as the introduction: ~48 m, bridges
   narrowing 1.6 m → 1.4 m → 1.2 m, a wide slalom, a small drop, a speed bump, a hole to roll round; easy
   throughout, no speed or timing asked), `game/levels/level2.toml` ("Switchbacks", ~57 m: a downhill gate slalom at speed, a platform
@@ -958,7 +959,8 @@ The rendering test scene (`--test-scene`) stays separate and grows with new mate
   runs), the direction, geometry, and an arm sweeping a resting marble without lifting it; the playground runs it with no
   validation errors and no steady-state allocations; the user has playtested it.
 
-**10.2d Steel peg and metal** · 🚧 in progress (PR open; split from rail and bank, G-029)
+**10.2d Steel peg and metal** · ✅ done (2026-12-13; merged 2026-12-12 as PR #54, look playtested
+G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
 - **Peg** `[[peg]]` (`position`, `radius` default 0.15 m, `height` default 0.6 m): a round **steel** post for
   slaloms and deflection, the metal fitting among the wood (user decision 2026-12-12). `procgen::cylinder()` mesh
   (rounded rims, radial normals) and a collision cylinder: Jolt's `CylinderShape` as
