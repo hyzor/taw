@@ -454,6 +454,16 @@ That meets Step 10.1's done-when: both levels load in the self test, CI is green
 playtested complete. Further difficulty comes from the moving pieces in 10.2, not from retuning these
 courses narrower.
 
+### G-039 · 2026-12-13 · SSR tuning re-look: flat tan pegs; proxies are the ceiling
+**Finding:** with A-064's floor-toned fallback (SSR bottom edge-clamp, maple ground proxy, marble contents
+average), low-camera screenshots still show flat tan lower peg halves, grey uppers and a flat-coloured marble
+reflection. At low angles most reflection rays from a peg's side leave the screen, so the peg is mostly
+fallback, and no fallback colour reads as polished steel: near-black (G-037), pale sky (G-038) and flat tan
+(this entry) are the same failure in different colours. The marble proxy likewise has no swirl to show.
+Conclusion: metal needs a real image of its surroundings. User decision 2026-12-13: plan a dynamic reflection
+cubemap probe (PLAN 10.2g, A-065) before 10.2e; SSR stays as the local-detail layer. GPU cost of SSR and of
+the probe both still to measure; 10.2f stays in progress until 10.2g lands and is playtested.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -972,6 +982,22 @@ reflect metal; peg-to-peg reflections would need another pass and aren't worth o
 **Alternatives:** keeping the ground proxy with a longer reach (rejected in G-034: it reads as a tint, not a
 reflection); planar reflections per peg (a render per reflector); ray tracing (no RT pipeline in Kiln, and the
 scene is small enough that screen space covers the floor a peg actually mirrors).
+
+### A-065 · 2026-12-13 · Dynamic reflection probe planned for metal (PLAN 10.2g)
+**Decision:** plan a single dynamic cubemap reflection probe for conductors, rendered from near the marble
+(smoothed anchor, level-bounds box projection), ping-ponged so reflective draws in the probe sample the
+previous capture, with box-mip roughness LOD matching the specular cube's mapping. It replaces the
+environment/ground-proxy/contents-average fallback in `image_based_light_conductor()`; SSR (A-062) and the
+analytic glass-sphere proxy (A-054) stay as nearer-hit layers. Numbering assumes PR #66 (G-037/G-038,
+A-063/A-064) merges first as the interim look; renumber if it does not.
+**Why:** G-039 — off-screen reflection rays have no image to sample, so SSR plus proxies cannot meet 10.2f's
+done-when at low camera angles. Planar reflection was rejected (multiple floor heights; no blocks/pegs/marble),
+static per-level probe rejected (movers, spinner and marble frozen or absent), per-peg probes rejected (cost).
+**Cost:** budget under 0.5 ms/frame amortised at 256² faces on the 780M, separate from 10.2f's 0.3 ms SSR
+target; 128² fallback. Known approximations: box mips are not GGX prefiltering (fine at steel's 0.06
+roughness, revisit for brushed brass), peg-in-peg reflections one capture old, marble in the probe without a
+scene copy to refract. Full plan, slices and open questions in PLAN 10.2g; implementation starts only after
+the user reviews it (AGENTS.md plan-first rule).
 
 ## Findings
 

@@ -13,8 +13,9 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Current step:** Step 10.2 in progress (moving platforms and obstacles). 10.2f (screen-space reflections for
-metal) is merged (PR #60, environment-fallback self test added after) and waits on its GPU cost measurement and
-the user's look; 10.2e is next. Track X in progress: X.1–X.4 done, X.5 (Windows runtime in CI) planned.
+metal) is merged (PR #60, environment-fallback self test PR #64) and playtested (G-037 to G-039: SSR plus
+proxies cannot make pegs read as polished steel at low camera angles); 10.2g (dynamic reflection probe) is
+planned next, before 10.2e, and closes 10.2f. Track X in progress: X.1–X.4 done, X.5 (Windows runtime in CI) planned.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -1022,6 +1023,152 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   conductor path against the CPU reference), with no validation errors; pegs in the playground mirror
   the planks around their base and the marble (not other pegs, A-062), without tan or black bands; screenshots from low and high
   cameras; GPU cost recorded; `tools/verify.sh` passes; the user has looked at it.
+
+**10.2g Dynamic reflection probe for metal** · ⏳ planned (plan for review, 2026-12-13; user decision after the
+10.2f re-looks, G-037 to G-039; before 10.2e, see Order below)
+- **Goal:** polished steel mirrors an actual image of its surroundings at every camera angle: planks and grain
+  below, sky above, blocks, other pegs and the marble with its swirl, with the contrast that reads as shiny.
+  Screen-space reflections (10.2f) cannot do this alone: at low camera angles most reflection rays from a peg's
+  side leave the screen, so the peg is mostly fallback (environment, ground proxy, contents average), and every
+  fallback tried read wrong in a different way — near-black (G-037), pale matte sky (G-038), flat tan (G-039).
+  A dynamic cubemap probe rendered from near the action gives every reflection ray a real image; SSR stays as
+  the local-detail layer on top where it hits.
+- **Order:** before 10.2e (rail and banked platform). 10.2f's done-when ("pegs mirror the planks around their
+  base and the marble, without tan or black bands; screenshots from low and high cameras") is not met by SSR
+  plus proxies, and 10.2e's mover brass strip is another metal surface that would inherit the same look problem.
+  10.2f closes when 10.2g lands and the combined look is playtested, or is folded into 10.2g's done-when.
+  PR #66 (fallback tuning, G-037/G-038, A-063/A-064) merges first as the interim look: it also carries the
+  occluder receiver fade and march jitter, which stand either way, and its ground-proxy/contents fallbacks
+  become the probe-disabled path. This plan's HANDBOOK entries are numbered G-039/A-065 assuming #66 merges
+  first; renumber if it does not.
+- **Approach** (Kiln, generic; one probe, no per-object probes):
+  - New `kiln/render/reflection_probe.{hpp,cpp}`: owns an RGBA16F cube (`Environment::kFormat`) with a full mip
+    chain, a D32 depth target reused per face, and its own sampler (trilinear, clamp; seamless cube sampling).
+    Face size from `ReflectionProbeDesc` (default 256, see Cost). Created once with the renderer, not per frame
+    and not on resize: its size does not follow the swapchain. Level change needs no recreation, only a forced
+    recapture (below).
+  - Capture: six 90° renders of the scene from the probe position, recorded by
+    `Renderer::capture_reflection_probe(frame, draws, position)` before `begin_scene()`, after
+    `draw_shadows()` (the probe reuses the frame's shadow map and frame data, so shadows and the marble's
+    caustic appear in reflections). Per face: a `FrameData` variant with the face's view/projection (90°,
+    aspect 1, same near plane, reverse-Z infinite far) written to a dedicated mapped buffer — the main frame
+    data buffer is not touched, so `set_frame_data()` order is unchanged. Face order and orientation follow
+    Vulkan cube convention (+X, −X, +Y, −Y, +Z, −Z; the environment cube's generation is the reference).
+  - What the probe draws, per face, in order: sky (`draw_sky` path), opaque draws, reflective draws,
+    transparent draws — i.e. the same `record_mesh_draws()` passes as the main view, minus the scene captures.
+    Reflective draws inside the probe sample the probe's *previous* capture (one frame old, or the environment
+    on the first frame): pegs mirror other pegs with one frame of latency and there is no feedback loop, because
+    the face being written is never the image being sampled in the same submission — double-buffer the cube
+    (two cubes, ping-pong per capture) so sampling and writing never alias. Transparent draws (the marble)
+    need a scene copy to refract; inside the probe they get none, so the marble renders with its glass shader's
+    environment fallback plus swirl — recognisably the marble, which is what the reflection needs. If that reads
+    wrong, the fallback is a dedicated opaque marble proxy material for the probe only; decide from the first
+    screenshots, not in advance.
+  - Culling and cost control: draws are the same list as the main view; frustum-cull per face against mesh
+    bounds if `MeshRange` gains bounds, otherwise submit all (levels are one merged static mesh plus a handful
+    of movers/pegs/marble, so submission is tens of draws, not thousands). No shadow-map redraw, no tonemap, no
+    scene captures inside the probe. Movers/spinner use the same interpolated transforms as the main view.
+  - Mips for roughness: after the six faces, build the mip chain by blit (the environment cube's mip generation
+    is the pattern), so mip m is the box-averaged reflection. Sampling maps perceptual roughness to LOD exactly
+    as the specular cube does today (`roughness * (mips - 1)`, lighting.glsl), accepting that box mips are not
+    GGX-prefiltered: at steel's 0.06 roughness the sample is near mip 0 anyway; brushed brass (10.2e) is where
+    the difference could show, and a specular-style prefilter pass over the probe is a later refinement if it
+    does. Record this as a known approximation in A-065.
+  - Sampling: new binding 7 in the lit descriptor set (`kLitBindings` 7 → 8 in mesh_draw.cpp; bindings 0–4
+    lighting, 5–6 scene inputs, 7 probe cube), pushed for reflective and transparent passes like the scene
+    inputs, and bound to the environment specular cube when the probe is disabled or not yet captured, so
+    shaders never see a null descriptor. `lighting.glsl` gains `probe_reflection(position, r, roughness)`:
+    box-projected parallax correction against a probe box (centre + half extents in the frame data, below), then
+    `textureLod(probe_cube, corrected_r, roughness * (mips - 1))`. In
+    `image_based_light_conductor()`, the probe replaces the environment + ground proxy + contents-average
+    fallback: local reflection becomes nearest of {analytic glass sphere (kept: exact and sharp for the marble
+    at contact distance, where probe parallax is worst), SSR hit (kept: exact local detail where it hits),
+    probe}. Ground proxy and contents average retire to the probe-disabled path only. Dielectric/wood clear
+    coat keep the environment specular cube in this step; switching them to the probe is a follow-up decision
+    once the metal look is judged (their reflections are weaker and the environment already reads fine).
+  - Frame data: `FrameData` gains `vec4 probe_position` (xyz; w = enabled, 0/1) and `vec4 probe_box`
+    (xyz = box half extents for parallax correction; w = roughness LOD scale if needed), mirrored in
+    frame_data.glsl, static_assert updated. No push-constant change.
+  - Synchronisation: capture writes cube B (COLOR_ATTACHMENT) while the main view samples cube A
+    (SHADER_READ_ONLY); after capture + mip blits, barrier B to SHADER_READ_ONLY for the reflective pass, and A
+    becomes next capture's target. Frames in flight are already serialised on the queue by begin_frame()'s
+    barriers (renderer.hpp), and the probe cubes join that contract like the scene copies: one pair shared by
+    all frames in flight. Validation layers are the check; the self test runs with them on lavapipe.
+  - Pass order per frame becomes:
+    `draw_shadows → capture_reflection_probe (6 faces + mips, when due) → begin_scene → draw_sky → opaque →
+    capture → reflective (SSR + probe) → capture → transparent → end_scene`. GPU timestamps gain a fifth pass
+    name, "probe" (`kGpuPassNames` 4 → 5, `GpuFrameTimes::passes` likewise), so probe cost is measured
+    separately from scene/transparent and 10.2f's SSR cost stays attributable.
+- **Probe placement and cadence** (defaults, tunable after screenshots):
+  - Anchor: the marble, raised to marble centre height, smoothed with the same critically damped spring style as
+    the follow camera so reflections don't swim as the marble rolls; the probe box is the level bounds
+    (`shadow_bounds_` already computes centre/radius from geometry bounds) for parallax correction. Camera anchor
+    was rejected: reflections would move with the camera, not the pegs. Level-centre anchor was rejected:
+    courses are ~50–65 m, parallax error at the ends would put the floor reflection in the wrong place.
+  - Cadence: every frame at 256² first, measured; if over budget, amortise one face per frame (full refresh
+    every 6 frames, mip rebuild only after the last face — reflections lag up to ~100 ms at 60 fps, invisible
+    for slow movers, possibly visible on the spinner), or recapture only when the marble has moved > 0.5 m since
+    the last capture or a mover/spinner is active. Forced recapture on level load, marble respawn/teleport, and
+    marble look change (N key). The cadence is a `ReflectionProbeDesc` field, not a shader constant, so the
+    playtest can compare without recompiling shaders.
+- **Cost and measurement:** separate budget from 10.2f's SSR target (< 0.3 ms at 1080p on the 780M, still to be
+  measured). Probe target: under 0.5 ms/frame amortised at 256² faces on the 780M (6 × 256² = 0.39 Mpx, about
+  a fifth of a 1080p frame, but with full scene shading per pixel and no tonemap; the merged level mesh means
+  vertex cost is the risk, not fragments). 128² (0.1 Mpx) is the fallback if 256² misses; below 128² plank
+  grain in reflections turns to mush and the step has failed its goal. Measured with the new "probe" GPU
+  timestamp in the playground peg station and level 3, reported in HANDBOOK with the face size and cadence that
+  met budget. CPU cost: 6× draw recording of a tens-of-draws list; no steady-state allocation (frame arena).
+  Lavapipe CI cost: self tests capture at 64², one frame, so CI time stays bounded.
+- **Self tests** (`kiln/src/render/self_test.cpp`, production recording path as with SSR):
+  - `test_reflection_probe`: a reflective mirror box facing a red opaque box, probe captured from a known
+    position; centre pixel reads red-dominant through the probe with SSR confidence forced to miss (ray leaving
+    the screen), proving the probe path, not the march. Same scene with probe disabled reads the environment
+    fallback (the #64 assertion, unchanged).
+  - Marble colour: a steel face beside a tinted glass sphere occluder; reflected centre pixel carries the
+    sphere's contents colour (green/blue dominant per palette), via analytic proxy or probe, whichever wins at
+    that distance — assert colour, not path.
+  - Parallax: probe box correction unit-checked on CPU against the shader formula for a floor point.
+  - Capture determinism: two captures of a static scene give identical centre pixels; reflective-in-probe uses
+    the previous capture (first frame environment, second frame the other peg's colour).
+- **Files:** `kiln/include/kiln/render/reflection_probe.hpp` (new), `kiln/src/render/reflection_probe.cpp`
+  (new), `kiln/render/renderer.{hpp,cpp}` (capture entry point, pass order, timestamps, ping-pong cubes),
+  `kiln/render/mesh_draw.{hpp,cpp}` (binding 7, `kLitBindings`), `kiln/render/camera.hpp` +
+  `kiln/shaders/frame_data.glsl` (probe position/box), `kiln/shaders/lighting.glsl` (probe sampling, conductor
+  fallback order), `kiln/shaders/screen_reflection.glsl` (unchanged march; confidence blending target changes),
+  `game/shaders/metal.frag` (probe path, ground proxy only when probe disabled), `game/src/metal.hpp`,
+  `game/src/taw_game.cpp` (anchor smoothing, cadence, forced recapture), `kiln/src/render/self_test.cpp`,
+  `kiln/CMakeLists.txt` (new sources/shaders if any), README, GAME_DESIGN, HANDBOOK A-065.
+- **Slices** (small, verifiable PRs; each CI-green and playtestable):
+  1. Probe capture only: `reflection_probe.{hpp,cpp}`, renderer entry point, timestamps, self test capturing a
+     coloured-box scene and reading pixels back; nothing samples it in the game yet. Done when the test reads
+     the box colour from the right face and validation is clean.
+  2. Conductor sampling: binding 7, frame data, `probe_reflection()`, metal.frag fallback order, probe-disabled
+     path identical to today; self tests above. Done when the mirror test passes through the probe and #64's
+     environment-fallback test still passes with the probe off.
+  3. Game integration and tuning: marble anchor + spring, cadence, forced recaptures, playground/test-scene
+     screenshots from low and high cameras, GPU cost measurement, docs (PLAN 10.2f/10.2g status, GAME_DESIGN,
+     HANDBOOK). Done when the user has looked at it and the cost is recorded.
+- **Risks:** vertex cost of redrawing the merged level mesh six times (mitigation: 128² faces don't help
+  vertex cost; per-face frustum culling needs mesh bounds, or accept and measure); reflection swimming from a
+  moving anchor (spring + box projection; judge in motion, not stills); one-frame-old peg-in-peg reflections
+  (accepted, A-062 already accepted none); marble in probe without scene copy may read wrong (opaque proxy
+  material fallback, above); box-mip roughness approximation for brushed metal (prefilter refinement later);
+  descriptor/binding change touches every lit material's pipeline layout (all materials recreate; self tests
+  cover); Windows/lavapipe validation differences in cube rendering + barriers (CI covers both).
+- **Alternatives considered:** planar reflection across the floor plane (exact floor, cheaper: one extra render;
+  rejected: pegs would not mirror blocks, movers, other pegs or the marble correctly, and courses have multiple
+  floor heights, ramps and drops, so no single plane); SSR only with more tuning (rejected by G-037 to G-039:
+  off-screen rays have no image to sample); static probe baked per level at load (cheap, rejected: movers,
+  spinner and marble would be absent or frozen in reflections, and the marble beside a peg is the reflection
+  that matters most); per-peg probes (rejected: capture cost × pegs, no benefit at peg spacing ≥ 1.4 m).
+- **Open questions for the user:** face size/cadence default (256² every frame vs amortised) once measured;
+  anchor spring stiffness; keep SSR layered on top (plan says yes) or drop the march if the probe alone reads
+  well (saves the 0.3 ms SSR budget and the second scene copy); merge PR #66 as the interim look first (plan
+  says yes); dielectric clear coat onto the probe in the same step or later (plan says later).
+- **Done when:** self tests above pass with no validation errors; pegs in the playground and level 3 mirror
+  planks, sky, blocks, other pegs and the marble's swirl from low and high cameras, without tan, black or pale
+  bands; GPU cost recorded against the 0.5 ms budget with the face size/cadence that met it; `tools/verify.sh`
+  passes; the user has looked at it. 10.2f then closes with it.
 
 **10.2e Rail and banked platform** · ⏳ planned (split from 10.2d)
 - **Rail** `[[rail]]` (`position`, `length`, `height` (default 0.15 m), `direction`): a low walnut lip,
