@@ -1,17 +1,11 @@
 // Inputs of reflective and transparent materials (MaterialPass::Reflective / ::Transparent, HANDBOOK A-043, A-062):
 // the copies of the scene drawn before them (sky and opaque meshes, plus the reflective ones for the transparent
-// pass) and its depth, bindings 5 and 6 of the lit set, pushed only for those passes. Include after lighting.glsl
-// (or frame_data.glsl and mesh_push.glsl): the helpers read pc.frame.
+// pass) and its depth, bindings 5 and 6 of the lit set, pushed only for those passes. Include after lighting.glsl:
+// the helpers read pc.frame, and probe_capturing() (lighting.glsl) says when bindings 5-6 hold dummy 1x1 copies
+// instead of the scene (recording into the reflection probe, PLAN 10.2g), so nothing may sample them then.
 
 layout(set = 0, binding = 5) uniform sampler2D scene_color; // HDR, linear; bilinear, clamped
 layout(set = 0, binding = 6) uniform sampler2D scene_depth; // depth copy, reverse-Z, infinite far plane: 0 = sky
-
-// True while recording into the reflection probe (PLAN 10.2g): bindings 5-6 hold dummy 1x1 copies, not the
-// scene, so nothing may sample them; reflective and transparent shaders take their no-scene fallback instead.
-bool probe_capturing()
-{
-    return (uint(pc.frame.probe_position.w) & 2u) != 0u;
-}
 
 // Screen position of the world point `p`: xy = UV across the target (0..1, origin top left, as gl_FragCoord / size),
 // z = reverse-Z depth, w = clip w (the distance in front of the camera along its view axis; <= 0 behind it).

@@ -6,11 +6,12 @@
 // fallback (environment, ground proxy, contents average) read wrong in a different way (HANDBOOK G-037 to
 // G-039).
 //
-// Slice 1 is capture only: this type owns the cubes and records the six face renders; nothing samples the
-// probe in the game yet (conductor sampling is slice 2). Two cubes ping-pong per capture, so reflective draws
-// inside a capture can sample the previous capture (peg-in-peg, one capture old) without a feedback loop once
-// slice 2 binds it. Both cubes start cleared to black in SHADER_READ_ONLY_OPTIMAL layout, and a capture
-// leaves the newly written cube in that layout too, mips built.
+// This type owns the cubes and records the six face renders; conductors sample the result through binding 7
+// (lighting.glsl's probe_reflection(), slice 2). The game does not capture yet (anchor and cadence are slice
+// 3), so nothing changes in play until then. Two cubes ping-pong per capture, so reflective draws inside a
+// capture sample the previous capture (peg-in-peg, one capture old) without a feedback loop. Both cubes start
+// cleared to black in SHADER_READ_ONLY_OPTIMAL layout, and a capture leaves the newly written cube in that
+// layout too, mips built.
 //
 // Face views follow the Vulkan cube convention (cube.glsl): layer 0..5 = +X, -X, +Y, -Y, +Z, -Z. Rasterising
 // into a face needs a mirrored view basis (the cube's texel axes are left-handed seen from the centre), which
@@ -69,10 +70,17 @@ public:
     // The most recently captured cube (black before the first capture), SHADER_READ_ONLY_OPTIMAL outside a
     // capture recording. Usage COLOR_ATTACHMENT | SAMPLED | TRANSFER_SRC | TRANSFER_DST.
     [[nodiscard]] const Image& current() const noexcept { return cubes_[current_]; }
-    // The capture before that: what reflective draws inside a capture will sample from slice 2 on.
+    // The capture before that. Inside a capture the sampled cube is current() as it was before the capture
+    // started (the write target is previous()); record_reflection_probe_capture() binds that one.
     [[nodiscard]] const Image& previous() const noexcept { return cubes_[current_ ^ 1u]; }
     [[nodiscard]] VkSampler sampler() const noexcept { return sampler_.handle(); }
     [[nodiscard]] bool captured() const noexcept { return captured_; }
+    // Binding 7 for the main view: the most recent capture, or null handles before the first one (the caller
+    // then binds the environment specular cube, mesh_draw.hpp's ProbeInput).
+    [[nodiscard]] ProbeInput input() const noexcept
+    {
+        return captured_ ? ProbeInput{.cube = current().view(), .sampler = sampler()} : ProbeInput{};
+    }
 
 private:
     friend bool record_reflection_probe_capture(VkCommandBuffer, ReflectionProbe&, const LitPipelines&,
@@ -96,7 +104,9 @@ private:
 // Records a capture into `probe` outside any rendering pass: the six faces from `position`, each drawn like
 // the main view (sky, then opaque, reflective and transparent draws) minus the scene captures. Reflective and
 // transparent draws get the dummy scene inputs and the capturing flag (frame_data.glsl), so their shaders take
-// the no-scene path instead of sampling copies that don't exist inside the probe. `base` is the frame's data
+// the no-scene path instead of sampling copies that don't exist inside the probe; every pass gets the previous
+// capture on binding 7 (the environment specular cube before the first capture), so reflective draws mirror
+// each other one capture old. `base` is the frame's data
 // (sun, shadow matrix, occluders, probe box/marble fields); each face overrides the camera matrices, camera
 // position and probe_position (anchor + enabled|capturing flags, keeping base's stale flag). The shadow map
 // must already hold this frame's map if base has shadow bounds, as in the main view. `frame_slot` selects the

@@ -230,8 +230,8 @@ std::expected<ReflectionProbe, std::string> ReflectionProbe::create(const GpuCon
         buffer = std::move(*created);
     }
 
-    // Clear both cubes and the dummies and leave them sampleable: the previous cube is read by capture draws
-    // from slice 2 on, and current() must be defined before the first capture.
+    // Clear both cubes and the dummies and leave them sampleable: capture draws read the previous cube on
+    // binding 7, and current() must be defined before the first capture.
     auto commands = OneShotCommands::begin(gpu);
     if (!commands) {
         return std::unexpected(std::move(commands.error()));
@@ -340,8 +340,8 @@ bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
         return false;
     }
 
-    // The written cube was sampled as the previous capture (and as current() in the main view from slice 2
-    // on): wait for those fragment reads before overwriting it. Mip 0 is rendered, the rest are blit targets.
+    // The written cube was sampled as the previous capture and as current() in the main view: wait for those
+    // fragment reads before overwriting it. Mip 0 is rendered, the rest are blit targets.
     barrier(cmd, cube.handle(), {.from = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                  .to = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                  .src_stage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
@@ -361,6 +361,10 @@ bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
     }
 
     const SceneInputs dummy = probe.dummy_samplers_.inputs(probe.dummy_color_, probe.dummy_depth_);
+    // Binding 7 inside the capture: the previous capture (current() before this one flips it), so reflective
+    // draws mirror each other one capture old and never the face being written. Before the first capture
+    // there is none: null handles bind the environment specular cube (mesh_draw.hpp).
+    const ProbeInput previous = probe.input();
     const VkExtent2D extent{.width = probe.face_size_, .height = probe.face_size_};
     for (std::uint32_t face = 0; face < ReflectionProbe::kFaces; ++face) {
         // The depth target is reused per face and discarded: wait for the previous face's depth writes.
@@ -413,11 +417,11 @@ bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
         // The main view's pass order, minus the scene captures: reflective and transparent draws read the
         // dummy inputs and take their no-scene path (capturing flag). Mirrored view: cube face winding.
         record_mesh_draws(cmd, pipelines, pool, environment, shadow_map, frame_data, draws, MaterialPass::Opaque,
-                          {}, true);
+                          {}, true, previous);
         record_mesh_draws(cmd, pipelines, pool, environment, shadow_map, frame_data, draws,
-                          MaterialPass::Reflective, dummy, true);
+                          MaterialPass::Reflective, dummy, true, previous);
         record_mesh_draws(cmd, pipelines, pool, environment, shadow_map, frame_data, draws,
-                          MaterialPass::Transparent, dummy, true);
+                          MaterialPass::Transparent, dummy, true, previous);
         vkCmdEndRendering(cmd);
     }
 

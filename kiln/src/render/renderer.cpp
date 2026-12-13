@@ -639,8 +639,12 @@ void Renderer::draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) 
     if (draws.empty() || !frame_data_written_) {
         return;
     }
+    // Binding 7: the latest probe capture, or the environment specular cube before the first one. Whether
+    // conductors sample it as a probe is the frame data's enabled flag (slice 3 sets it with the anchor).
+    const ProbeInput probe = reflection_probe_.input();
     if (scene_pass_ == MaterialPass::Opaque) {
-        record_mesh_draws(frame.cmd, lit_, meshes_, environment_, shadow_map_, frame.frame_data, draws);
+        record_mesh_draws(frame.cmd, lit_, meshes_, environment_, shadow_map_, frame.frame_data, draws,
+                          MaterialPass::Opaque, {}, false, probe);
         return;
     }
     if (scene_pass_ == MaterialPass::Reflective) {
@@ -654,7 +658,7 @@ void Renderer::draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) 
         }
     }
     record_mesh_draws(frame.cmd, lit_, meshes_, environment_, shadow_map_, frame.frame_data, draws, scene_pass_,
-                      scene_samplers_.inputs(scene_color_, scene_depth_));
+                      scene_samplers_.inputs(scene_color_, scene_depth_), false, probe);
 }
 
 void Renderer::capture_scene_color(const Frame& frame) noexcept

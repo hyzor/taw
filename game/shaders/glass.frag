@@ -52,8 +52,9 @@ vec3 trace_scene(vec3 origin, vec3 direction, float start)
 {
     if (probe_capturing()) {
         // Inside a reflection-probe capture there is no scene copy to refract through (PLAN 10.2g): the
-        // environment stands in behind the ball, and the swirl still gathers over it.
-        return environment(direction);
+        // previous capture stands in behind the ball (the environment specular cube before the first capture,
+        // bound in its place), and the swirl still gathers over it.
+        return textureLod(probe_cube, direction, 0.0).rgb;
     }
     const vec3 forward = -vec3(pc.frame.view[0][2], pc.frame.view[1][2], pc.frame.view[2][2]);
     const float along = dot(direction, forward);
