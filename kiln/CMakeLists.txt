@@ -26,6 +26,7 @@ add_library(kiln STATIC
     src/render/mesh.cpp
     src/render/mesh_draw.cpp
     src/render/pipeline.cpp
+    src/render/reflection_probe.cpp
     src/render/renderer.cpp
     src/render/scene_color.cpp
     src/render/scene_draws.cpp

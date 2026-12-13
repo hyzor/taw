@@ -181,7 +181,8 @@ std::expected<std::uint32_t, std::string> add_lit_material(const GpuContext& gpu
 
 void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const MeshPool& pool,
                        const Environment& environment, const ShadowMap& shadow_map, VkDeviceAddress frame_data,
-                       std::span<const MeshDraw> draws, MaterialPass pass, const SceneInputs& scene) noexcept
+                       std::span<const MeshDraw> draws, MaterialPass pass, const SceneInputs& scene,
+                       bool mirrored_view) noexcept
 {
     if (draws.empty() || pipelines.materials.empty()) {
         return;
@@ -242,7 +243,7 @@ void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const
                                       pipelines.materials.front().normal.layout(), 0, binding_count, writes.data());
             pushed = true;
         }
-        const GraphicsPipeline& pipeline = determinant > 0.0f ? material.normal : material.mirrored;
+        const GraphicsPipeline& pipeline = (determinant > 0.0f) != mirrored_view ? material.normal : material.mirrored;
         if (&pipeline != bound) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.handle());
             bound = &pipeline;

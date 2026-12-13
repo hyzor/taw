@@ -132,11 +132,12 @@ add_lit_material(const GpuContext& gpu, PipelineCache& cache, LitPipelines& pipe
 // model's handedness, the push constants (model, material values, `frame_data`) and an indexed draw. Draws with a
 // material index that `pipelines` doesn't have are skipped (and assert in debug builds). Only draws whose material
 // belongs to `pass` are recorded; the reflective and transparent passes also push `scene` (required for them,
-// ignored otherwise).
+// ignored otherwise). `mirrored_view` flips the pipeline choice: the reflection probe's face views are mirrored
+// (Vulkan cube convention, reflection_probe.hpp), which reverses screen-space winding like a mirrored model does.
 void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const MeshPool& pool,
                        const Environment& environment, const ShadowMap& shadow_map, VkDeviceAddress frame_data,
                        std::span<const MeshDraw> draws, MaterialPass pass = MaterialPass::Opaque,
-                       const SceneInputs& scene = {}) noexcept;
+                       const SceneInputs& scene = {}, bool mirrored_view = false) noexcept;
 
 // Depth-only pipeline for the sun shadow map (shadow.vert, no fragment shader): reverse-Z depth test and write,
 // slope-scaled depth bias, no culling (meshes are closed, and either handedness then works with one pipeline).

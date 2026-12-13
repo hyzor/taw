@@ -6,6 +6,7 @@
 //   if (auto frame = renderer.begin_frame()) {
 //       renderer.set_frame_data(*frame, make_frame_data(camera, aspect, sun, time, shadow_bounds));
 //       renderer.draw_shadows(*frame, draws);          // sun shadow map (when the frame data has shadow bounds)
+//       renderer.capture_reflection_probe(*frame, draws, anchor); // optional: reflection cubemap (10.2g)
 //       renderer.begin_scene(*frame, hdr_clear_color); // renders into the HDR color + depth targets
 //       renderer.draw_sky(*frame);                     // optional skybox: environment cube + sun disk
 //       renderer.draw_meshes(*frame, draws);           // opaque lit pool meshes (depth-tested, back faces culled)
@@ -34,6 +35,7 @@
 #include "kiln/render/mesh.hpp"
 #include "kiln/render/mesh_draw.hpp"
 #include "kiln/render/pipeline.hpp"
+#include "kiln/render/reflection_probe.hpp"
 #include "kiln/render/scene_color.hpp"
 #include "kiln/render/shadow.hpp"
 #include "kiln/render/sky_draw.hpp"
@@ -65,6 +67,7 @@ struct RendererDesc {
     MeshPoolDesc mesh_pool{.max_vertices = 256 * 1024, .max_indices = 1024 * 1024}; // 9 MiB + 4 MiB
     EnvironmentDesc environment;
     ShadowMapDesc shadow_map;
+    ReflectionProbeDesc reflection_probe;
 };
 
 struct Frame {
@@ -77,7 +80,7 @@ struct Frame {
 // GPU time of one frame, in seconds: the whole frame and each pass (named by Renderer::kGpuPassNames).
 struct GpuFrameTimes {
     double total = 0.0;
-    std::array<double, 4> passes{};
+    std::array<double, 5> passes{};
 };
 
 class Renderer {
@@ -86,7 +89,8 @@ public:
     static constexpr VkFormat kHdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
     static constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
     // "transparent" is the captures plus the reflective and transparent draws (0 without a capture).
-    static constexpr std::array<std::string_view, 4> kGpuPassNames{"shadow", "scene", "transparent", "tonemap"};
+    static constexpr std::array<std::string_view, 5> kGpuPassNames{"shadow", "probe", "scene", "transparent",
+                                                                   "tonemap"};
 
     [[nodiscard]] static std::expected<std::unique_ptr<Renderer>, std::string> create(GpuContext& gpu, Window& window,
                                                                                       const RendererDesc& desc);
@@ -106,6 +110,11 @@ public:
     // the frame data's shadow matrix. Call after set_frame_data() and before begin_scene(), in every frame whose
     // frame data has shadow bounds (otherwise lit.frag reads an older map); without bounds, skip it.
     void draw_shadows(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
+    // Captures the reflection probe (PLAN 10.2g) from `position`: the six cube faces of `draws`, reusing this
+    // frame's shadow map and frame data. Call after set_frame_data() (and draw_shadows(), when the frame data
+    // has shadow bounds) and before begin_scene(), at most once per frame. Nothing samples the probe in the
+    // game yet (slice 2); the capture is timed as the "probe" GPU pass.
+    void capture_reflection_probe(const Frame& frame, std::span<const MeshDraw> draws, glm::vec3 position) noexcept;
     // Draws the skybox (sky.frag: the environment cube plus the sun disk) over the whole target; call right after
     // begin_scene().
     void draw_sky(const Frame& frame) noexcept;
@@ -151,6 +160,7 @@ public:
     // Shared vertex and index buffers for all meshes; fill at load time through an UploadBatch (mesh.hpp).
     [[nodiscard]] MeshPool& meshes() noexcept { return meshes_; }
     [[nodiscard]] const Environment& environment() const noexcept { return environment_; }
+    [[nodiscard]] const ReflectionProbe& reflection_probe() const noexcept { return reflection_probe_; }
 
 private:
     struct FrameSlot {
@@ -189,6 +199,8 @@ private:
     MeshPool meshes_;
     Environment environment_;
     ShadowMap shadow_map_;
+    ReflectionProbe reflection_probe_;
+    FrameData frame_data_{}; // this frame's data as set_frame_data() received it (the probe capture's base)
     VkFormat tonemap_format_ = VK_FORMAT_UNDEFINED;
     // One of each for all frames in flight: frames are serialized on the queue by the barriers in begin_frame().
     Image hdr_;
@@ -203,6 +215,7 @@ private:
     bool reflective_drawn_ = false; // a reflective draw was recorded since the first capture
     bool scene_recorded_ = false;
     bool shadows_recorded_ = false;
+    bool probe_recorded_ = false;
     bool frame_data_written_ = false;
     std::array<FrameSlot, kFramesInFlight> slots_{};
     // One per swapchain image: presentation may still be reading a semaphore after its frame slot is reused.
