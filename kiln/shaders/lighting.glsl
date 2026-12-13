@@ -386,13 +386,17 @@ vec3 glass_sphere_radiance(vec3 centre, float radius, vec3 tint, float ior, vec3
 // What a screen-space reflection march found (screen_reflection.glsl): the copied scene's radiance where the ray
 // landed, the confidence to blend it in with (0: no hit, or nothing trustworthy), and how far along the ray the hit
 // is, so a nearer glass sphere still wins over it. Materials that don't march pass kNoScreenReflection.
+// validated_hit is false for screen_reflection.glsl's bottom-exit fallback: its radiance is the copy's bottom row
+// clamped, a stand-in for the floor just below the frame, and its distance is only where the ray left the screen,
+// not a surface distance — so it fills in where no sphere was hit but never wins over one.
 struct ScreenReflection {
     vec3 radiance;
     float confidence;
     float distance;
+    bool validated_hit;
 };
 
-const ScreenReflection kNoScreenReflection = ScreenReflection(vec3(0.0), 0.0, 1e30);
+const ScreenReflection kNoScreenReflection = ScreenReflection(vec3(0.0), 0.0, 1e30, false);
 
 // A local reflection and how far along the ray its glass sphere is (1e30: none), for comparing with a
 // screen-space hit's distance.
@@ -479,8 +483,11 @@ vec3 image_based_light_conductor(Conductor m, vec3 position, vec3 n, vec3 t, vec
     const LocalReflection local = local_reflection_detail(
         position, r, roughness, ground, textureLod(specular_cube, r, roughness * (mips - 1.0)).rgb);
     // The screen-space hit fills in where it is confident, unless a glass sphere is nearer along the ray: the
-    // marble isn't in the scene copy, so the march would otherwise reflect the floor through it.
-    const float screen_weight = screen.distance < local.sphere_distance ? clamp(screen.confidence, 0.0, 1.0) : 0.0;
+    // marble isn't in the scene copy, so the march would otherwise reflect the floor through it. A bottom-exit
+    // fallback (not validated_hit) has no surface distance to compare, so any sphere hit wins over it.
+    const bool sphere_wins = local.sphere_distance < 1e30 &&
+                             (!screen.validated_hit || local.sphere_distance < screen.distance);
+    const float screen_weight = sphere_wins ? 0.0 : clamp(screen.confidence, 0.0, 1.0);
     const vec3 radiance = mix(local.radiance, screen.radiance, screen_weight);
     const vec3 irradiance = textureLod(irradiance_cube, n, 0.0).rgb;
     const vec3 a = f82_factor(m.f0, m.f82_tint);

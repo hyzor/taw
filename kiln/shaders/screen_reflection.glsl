@@ -51,7 +51,7 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
     const vec3 to_camera = normalize(pc.frame.camera_position.xyz - origin);
     const float towards_camera = 1.0 - smoothstep(-0.2, 0.35, dot(direction, to_camera));
     if (rough_fade <= 0.0 || towards_camera <= 0.0) {
-        return ScreenReflection(vec3(0.0), 0.0, 1e30);
+        return ScreenReflection(vec3(0.0), 0.0, 1e30, false);
     }
 
     // Bias off the surface along the normal and the ray, so the first samples don't land on the surface's own
@@ -90,8 +90,15 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
                 if (scene_depth_at(clamped_uv) > 0.0) {
                     const float distance_fade = 1.0 - smoothstep(0.5 * kScreenReflectionMaxDistance,
                                                                  kScreenReflectionMaxDistance, travelled);
-                    const float confidence = 0.9 * rough_fade * towards_camera * distance_fade;
-                    return ScreenReflection(textureLod(scene_color, clamped_uv, 0.0).rgb, confidence, travelled);
+                    // The left/right fade is the ordinary hit's (below), so the bottom corners don't jump from
+                    // ~0 confidence on one side of the corner branch to full on the other as the camera moves;
+                    // screen.x outside the frame makes it exactly 0. The bottom edge itself stays unfaded, as
+                    // below. distance is only the screen exit, not a surface hit (validated_hit false), so a
+                    // glass sphere along the ray wins over this sample however far away it is.
+                    const float edge_fade = smoothstep(0.0, 0.08, min(screen.x, 1.0 - screen.x));
+                    const float confidence = 0.9 * rough_fade * towards_camera * distance_fade * edge_fade;
+                    return ScreenReflection(textureLod(scene_color, clamped_uv, 0.0).rgb, confidence, travelled,
+                                            false);
                 }
             }
             break; // the ray left the screen; what it would hit isn't in the copy
@@ -124,7 +131,7 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
             const float thickness = max(0.05, 0.03 * hit_surface);
             const float thickness_fade = 1.0 - smoothstep(thickness, 3.0 * thickness, hit_gap);
             if (thickness_fade <= 0.0) {
-                return ScreenReflection(vec3(0.0), 0.0, 1e30);
+                return ScreenReflection(vec3(0.0), 0.0, 1e30, false);
             }
             // The bottom edge doesn't fade a downward ray's hit: past it the clamped sample above continues
             // the same floor, so fading here would dip to the fallback between the two (G-037).
@@ -134,12 +141,12 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
             const float distance_fade = 1.0 - smoothstep(0.5 * kScreenReflectionMaxDistance,
                                                          kScreenReflectionMaxDistance, far_t);
             const float confidence = rough_fade * towards_camera * edge_fade * distance_fade * thickness_fade;
-            return ScreenReflection(textureLod(scene_color, hit_uv, 0.0).rgb, confidence, far_t);
+            return ScreenReflection(textureLod(scene_color, hit_uv, 0.0).rgb, confidence, far_t, true);
         }
         previous_gap = gap.x;
         if (travelled >= kScreenReflectionMaxDistance) {
             break; // sampled the fade endpoint without a crossing; nothing beyond it can contribute
         }
     }
-    return ScreenReflection(vec3(0.0), 0.0, 1e30);
+    return ScreenReflection(vec3(0.0), 0.0, 1e30, false);
 }

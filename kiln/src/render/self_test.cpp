@@ -2637,7 +2637,9 @@ void test_conductor(const GpuContext& gpu, Checker& c)
     }
     // Local reflection proxies (A-054): the face turned to look down (normal (0, -sin, cos)), so its reflection ray
     // (0, -sin 2a, cos 2a) meets lit_conductor.frag's ground at y = -1, once directly and once through a glass sphere
-    // placed on the ray; the ground and the ball must change the result clearly from the environment alone.
+    // placed on the ray; the ground and the ball must change the result clearly from the environment alone. A third
+    // case puts the same ball there with a contents colour: glass_sphere_reference's contents contribution must
+    // change the result again from the black-contents ball, or removing it from lighting.glsl would still pass.
     {
         constexpr float kTilt = 0.4f;
         const glm::vec3 tilted_normal{0.0f, -std::sin(kTilt), std::cos(kTilt)};
@@ -2650,10 +2652,17 @@ void test_conductor(const GpuContext& gpu, Checker& c)
                                           .radius = 0.3f,
                                           .transmittance = {0.9f, 0.6f, 0.3f},
                                           .ior = 1.5f}};
-        for (const bool with_ball : {false, true}) {
-            const FrameData data = make_frame_data(camera, 1.0f, sun, 0.0f, {},
-                                                   with_ball ? std::span<const SunOccluder>{ball}
-                                                             : std::span<const SunOccluder>{});
+        SunOccluder contents_ball = ball[0];
+        contents_ball.contents = {1.0f, 0.12f, 0.55f}; // distinct from the tint, so the contribution can't hide in it
+        const std::array ball_with_contents{contents_ball};
+        for (const int reflection_case : {0, 1, 2}) { // 0: ground, 1: ball (black contents), 2: ball with contents
+            std::span<const SunOccluder> occluders;
+            if (reflection_case == 1) {
+                occluders = ball;
+            } else if (reflection_case == 2) {
+                occluders = ball_with_contents;
+            }
+            const FrameData data = make_frame_data(camera, 1.0f, sun, 0.0f, {}, occluders);
             if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
                 c.check(false, "frame data written");
                 return;
@@ -2670,13 +2679,25 @@ void test_conductor(const GpuContext& gpu, Checker& c)
             const glm::vec3 actual = (*pixels)[0];
             const glm::vec3 expected =
                 conductor_lit_reference(data, steel_like, tilted_position, tilted_normal, {1.0f, 0.0f, 0.0f}, ground);
-            // The proxy under test removed, the rest unchanged: no ground in the ground case, no sphere reflection (still
-            // shading the sun) in the ball case.
-            const glm::vec3 baseline =
-                with_ball ? conductor_lit_reference(data, steel_like, tilted_position, tilted_normal, {1.0f, 0.0f, 0.0f},
-                                                    ground, false)
-                          : conductor_lit_reference(data, steel_like, tilted_position, tilted_normal, {1.0f, 0.0f, 0.0f});
-            const std::string_view name = with_ball ? "reflecting a glass ball" : "reflecting the ground";
+            // The proxy under test removed, the rest unchanged: no ground in the ground case, no sphere reflection
+            // (still shading the sun) in the black-contents ball case, the black-contents ball in the contents case.
+            glm::vec3 baseline;
+            std::string_view name;
+            if (reflection_case == 0) {
+                baseline =
+                    conductor_lit_reference(data, steel_like, tilted_position, tilted_normal, {1.0f, 0.0f, 0.0f});
+                name = "reflecting the ground";
+            } else if (reflection_case == 1) {
+                baseline = conductor_lit_reference(data, steel_like, tilted_position, tilted_normal, {1.0f, 0.0f, 0.0f},
+                                                   ground, false);
+                name = "reflecting a glass ball";
+            } else {
+                const FrameData black_ball_data =
+                    make_frame_data(camera, 1.0f, sun, 0.0f, {}, std::span<const SunOccluder>{ball});
+                baseline = conductor_lit_reference(black_ball_data, steel_like, tilted_position, tilted_normal,
+                                                   {1.0f, 0.0f, 0.0f}, ground);
+                name = "reflecting a ball with contents";
+            }
             log::info("         {:24}: centre ({:.4f}, {:.4f}, {:.4f}), reference ({:.4f}, {:.4f}, {:.4f}), "
                       "without it ({:.4f}, {:.4f}, {:.4f})",
                       name, actual.r, actual.g, actual.b, expected.r, expected.g, expected.b, baseline.r, baseline.g,
