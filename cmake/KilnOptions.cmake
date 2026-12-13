@@ -17,17 +17,65 @@ endif()
 
 # --- Toolchain ---------------------------------------------------------------
 
+# The compiler (Clang vs MSVC, CMAKE_CXX_COMPILER_ID) and its front end (GNU-style vs MSVC-style flags,
+# CMAKE_CXX_COMPILER_FRONTEND_VARIANT) are different axes: clang-cl is a Clang compiler with an MSVC front
+# end, and CMake sets MSVC for both cl.exe and clang-cl. Toolchain choices below key off the two separately
+# (PLAN Track X.2), so clang-cl gets Clang warnings and sanitizers with MSVC-front-end flags.
+set(kiln_compiler_is_clang OFF)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    set(kiln_compiler_is_clang ON)
+endif()
+set(kiln_frontend_is_msvc OFF)
+if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    set(kiln_frontend_is_msvc ON)
+endif()
+
+# CMake's Debug flags for MSVC front ends link the debug CRT (/MDd), which AddressSanitizer refuses ("doesn't
+# support linking with debug runtime libraries yet"). With clang-cl ASan on, the whole build - dependencies
+# included, so STL types match across targets - uses the release CRT (/MD) even in Debug (Release already does).
+if(kiln_frontend_is_msvc AND kiln_compiler_is_clang AND KILN_SANITIZE)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+endif()
+
 find_program(CCACHE_PROGRAM ccache)
 if(CCACHE_PROGRAM)
     set(CMAKE_C_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
     set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
 endif()
 
-if(NOT MSVC)
+# lld on every supported target. For GNU front ends that is CMAKE_LINKER_TYPE=LLD (ld.lld). For clang-cl we
+# deliberately do not set it: clang-cl already drives lld-link itself, and LINKER_TYPE would bypass the
+# driver and silently drop driver flags such as -fsanitize=address at link time (measured 2026-12-12).
+# (cl.exe keeps the MSVC linker; it is not a supported target in the first pass.)
+if(NOT kiln_frontend_is_msvc)
     find_program(LLD_PROGRAM ld.lld)
     if(LLD_PROGRAM)
         set(CMAKE_LINKER_TYPE LLD)
     endif()
+endif()
+
+# clang-cl ASan annotates STL string objects (/failifmismatch:annotate_string), so ASan and non-ASan objects
+# cannot link together on this front end (lld-link error). Instrument dependencies as well in that build;
+# first-party targets get the same flag again from kiln_configure_target (harmless), plus the KILN_SANITIZE
+# definition only they need.
+#
+# At link time CMake drives lld-link itself for clang-cl, bypassing the compiler driver, so -fsanitize=address
+# as a link option is ignored (unknown argument) and the ASan runtime never arrives. Link the dynamic ASan
+# runtime library explicitly instead (the /MD runtime, matching the CRT choice above); its DLL must then be
+# findable at run time, i.e. LLVM's bin directory on PATH (see README).
+if(kiln_frontend_is_msvc AND kiln_compiler_is_clang AND KILN_SANITIZE)
+    add_compile_options($<$<CONFIG:Debug>:-fsanitize=address>)
+    execute_process(COMMAND ${CMAKE_CXX_COMPILER} -print-resource-dir
+        OUTPUT_VARIABLE kiln_clang_resource_dir OUTPUT_STRIP_TRAILING_WHITESPACE)
+    find_library(KILN_ASAN_RUNTIME NAMES clang_rt.asan_dynamic-x86_64
+        PATHS "${kiln_clang_resource_dir}/lib/windows" NO_DEFAULT_PATH REQUIRED)
+    # The thunk archive provides __asan_shadow_memory_dynamic_address & friends; the driver links both.
+    find_library(KILN_ASAN_RUNTIME_THUNK NAMES clang_rt.asan_dynamic_runtime_thunk-x86_64
+        PATHS "${kiln_clang_resource_dir}/lib/windows" NO_DEFAULT_PATH REQUIRED)
+    # The DLL itself: game/CMakeLists.txt copies it next to the executable on Debug builds.
+    find_file(KILN_ASAN_RUNTIME_DLL NAMES clang_rt.asan_dynamic-x86_64.dll
+        PATHS "${kiln_clang_resource_dir}/lib/windows" NO_DEFAULT_PATH REQUIRED)
+    add_link_options($<$<CONFIG:Debug>:${KILN_ASAN_RUNTIME}> $<$<CONFIG:Debug>:${KILN_ASAN_RUNTIME_THUNK}> $<$<CONFIG:Debug>:/INCREMENTAL:NO>)
 endif()
 
 # Link-time optimization for optimized builds, applied to dependencies as well.
@@ -41,11 +89,20 @@ else()
 endif()
 
 # Profile builds are Release builds with symbols, so measurements match what ships.
-if(KILN_PROFILE AND NOT MSVC)
-    add_compile_options(-g)
+if(KILN_PROFILE)
+    if(kiln_frontend_is_msvc)
+        # No /DEBUG at link: lld-link's full PDB merge over LTO objects ran past 800 CPU-seconds without
+        # finishing on this project (measured 2026-12-13, HANDBOOK F-038); /DEBUG:FASTLINK is unsupported in
+        # lld-link. /Zi still embeds CodeView in the objects, so the symbols are there if linked manually.
+        add_compile_options(/Zi)
+    else()
+        add_compile_options(-g)
+    endif()
 endif()
 
-if(KILN_NATIVE_ARCH AND NOT MSVC)
+# -march=native works for Clang on both front ends (clang-cl accepts -m flags, as Jolt's own flags show) and
+# for GCC; cl.exe is skipped.
+if(KILN_NATIVE_ARCH AND (kiln_compiler_is_clang OR NOT kiln_frontend_is_msvc))
     add_compile_options(-march=native)
 endif()
 
@@ -53,10 +110,40 @@ endif()
 
 # Applies warnings, sanitizers and common definitions to a first-party target.
 function(kiln_configure_target target)
-    if(MSVC)
+    if(kiln_frontend_is_msvc)
         target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8)
+        if(kiln_compiler_is_clang)
+            # clang-cl gets the same warning set as GNU clang below (clang-cl accepts -W... flags), after /W4:
+            # /W4 (re)enables -Wmissing-designated-field-initializers, so the -Wno-missing-... suppressions
+            # only stick behind it (measured on Windows, 2026-12-12). Partial designated initializers are our
+            # idiom for Vulkan structs (HANDBOOK F-008). No -Wall: with an MSVC front end it expands to a much
+            # larger group set than GNU -Wall (unsafe-buffer-usage, -Wpadded, lifetime-safety suggestions,
+            # global-constructors, ...); /W4 is this front end's -Wall.
+            target_compile_options(${target} PRIVATE
+                -Wextra -Wpedantic
+                -Wshadow -Wconversion -Wsign-conversion
+                -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual
+                -Wcast-align -Wnull-dereference -Wdouble-promotion
+                -Wimplicit-fallthrough -Wformat=2
+                # clang-cl maps -Wpedantic onto the C++98-compatibility warning groups; /permissive- is the
+                # pedantic mode here, so silence the groups it would otherwise error on for all our C++23 code.
+                -Wno-c++98-compat -Wno-c++98-compat-pedantic
+                -Wno-missing-field-initializers
+                -Wno-missing-designated-field-initializers)
+        endif()
         if(KILN_WARNINGS_AS_ERRORS)
             target_compile_options(${target} PRIVATE /WX)
+        endif()
+        if(kiln_compiler_is_clang AND KILN_SANITIZE)
+            # AddressSanitizer only on Windows: UBSan with clang-cl is untested, so undefined-behaviour
+            # coverage comes from the Linux Debug build (PLAN Track X.2, HANDBOOK A-058). LeakSanitizer does
+            # not exist on Windows; GPU leaks are still caught by the VMA and validation checks in the tests.
+            # (No -fno-omit-frame-pointer: clang-cl rejects it as an unknown argument.)
+            set(san_flags -fsanitize=address)
+            target_compile_options(${target} PRIVATE $<$<CONFIG:Debug>:${san_flags}>)
+            # No link option here: CMake links clang-cl executables through lld-link directly, and the ASan
+            # runtime library is linked globally in the toolchain section above instead.
+            target_compile_definitions(${target} PRIVATE $<$<CONFIG:Debug>:KILN_SANITIZE>)
         endif()
     else()
         target_compile_options(${target} PRIVATE

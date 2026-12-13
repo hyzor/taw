@@ -68,7 +68,11 @@ namespace {
 // to kLargestCachedBlock bytes go into a bounded free list per power-of-two size class instead of back to the heap,
 // so steady-state steps make no heap allocations. Every block starts with a header holding its size class (the free
 // hook isn't given the size).
-constexpr std::size_t kHeaderBytes = alignof(std::max_align_t); // keeps the payload aligned like operator new's
+// The payload must stay aligned like operator new's result. That alignment is __STDCPP_DEFAULT_NEW_ALIGNMENT__,
+// not alignof(max_align_t): on Windows the latter is 8 while the former is 16, and Jolt's plain Allocate()
+// assumes the default-new alignment (its hash maps store 16-byte-aligned bucket arrays). A max_align_t header
+// put every payload at offset 8 on Windows and tripped that assumption (HANDBOOK F-034).
+constexpr std::size_t kHeaderBytes = static_cast<std::size_t>(__STDCPP_DEFAULT_NEW_ALIGNMENT__);
 constexpr std::size_t kSmallestCachedBlock = 16;
 // 16 B to 16 KiB: the broadphase's per-step array is 4 bytes per moving body, so steps stay allocation-free up to
 // 4096 moving bodies.
@@ -173,7 +177,7 @@ constexpr std::ptrdiff_t kAlignmentWordOffset = sizeof(std::size_t);
 
 void* jolt_aligned_allocate(std::size_t size, std::size_t alignment)
 {
-    const std::size_t align = std::max(alignment, alignof(std::max_align_t));
+    const std::size_t align = std::max(alignment, static_cast<std::size_t>(__STDCPP_DEFAULT_NEW_ALIGNMENT__));
     auto* base = static_cast<std::byte*>(::operator new(size + align, std::align_val_t{align}));
     std::byte* payload = base + align;
     std::memcpy(payload - kAlignmentWordOffset, &align, sizeof(align));
@@ -191,8 +195,8 @@ void jolt_aligned_free(void* block)
     ::operator delete(payload - align, std::align_val_t{align});
 }
 
-// Jolt reports through a printf-style hook.
-#if defined(__GNUC__)
+// Jolt reports through a printf-style hook. (clang-cl does not define __GNUC__, hence __clang__ too.)
+#if defined(__GNUC__) || defined(__clang__)
 [[gnu::format(printf, 1, 2)]]
 #endif
 // NOLINTNEXTLINE(cert-dcl50-cpp,modernize-avoid-variadic-functions): the signature is Jolt's TraceFunction

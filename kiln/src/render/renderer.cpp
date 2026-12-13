@@ -125,8 +125,14 @@ Renderer::~Renderer()
 {
     const VkDevice device = gpu_.device();
     vkDeviceWaitIdle(device);
-    if (auto saved = pipeline_cache_.save(); !saved) {
-        log::warn("Pipeline cache not saved: {}", saved.error());
+    // The cache save is best-effort persistence: contain its failures (including allocation failure in
+    // PipelineCache::save) so cleanup below still runs and nothing throws out of this destructor.
+    try {
+        if (auto saved = pipeline_cache_.save(); !saved) {
+            log::warn("Pipeline cache not saved: {}", saved.error());
+        }
+    } catch (...) {
+        log::warn("Pipeline cache not saved: out of memory");
     }
     destroy_present_semaphores();
     for (FrameSlot& slot : slots_) {

@@ -73,7 +73,7 @@ Third-party libraries are fetched and pinned by CMake at configure time.
 ## Building
 
 **Requirements**
-- A C++23 compiler (clang 23 or GCC 16 recommended)
+- A C++23 compiler (clang 23 or GCC 16 on Linux; clang-cl 23 on Windows, see below)
 - CMake 4.x and Ninja
 - Vulkan 1.3 capable GPU and driver with `VK_KHR_push_descriptor` (core in 1.4; offered by current AMD, NVIDIA,
   Intel and Mesa drivers, including lavapipe)
@@ -103,6 +103,37 @@ directory (`~/.local/share/Taw/pipeline_cache.bin` on Linux, `%APPDATA%\Taw\` on
 
 Presets: `debug` (validation layers, sanitizers), `release` (optimized, LTO), `profile` (release + Tracy + symbols).
 The first configure downloads the dependencies and takes a minute or two; `ccache` speeds up rebuilds if installed.
+
+### Building on Windows
+
+The Windows toolchain mirrors Linux: **clang-cl** (same LLVM major version) with the MSVC standard library
+and Windows SDK, Ninja, CMake and the Vulkan SDK (HANDBOOK A-058, PLAN Track X.2). `cl.exe` is not a
+supported target.
+
+Install the pieces (winget, as on the development machine):
+
+```powershell
+winget install --id Microsoft.VisualStudio.2022.BuildTools -e   # workload: Desktop development with C++
+winget install --id LLVM.LLVM -e                               # clang-cl, lld-link, clang-tidy (23.x)
+winget install --id Ninja-build.Ninja -e
+winget install --id KhronosGroup.VulkanSDK -e                  # glslc + validation layers (sets VULKAN_SDK)
+```
+
+Then, in a fresh PowerShell with `C:\Program Files\LLVM\bin` on `PATH` (the LLVM installer does not add it;
+the Vulkan SDK installer sets `VULKAN_SDK` as a machine variable, so open a new terminal):
+
+```powershell
+cmake --preset windows-release
+cmake --build --preset windows-release
+.\build\windows-release\taw.exe
+```
+
+Presets: `windows-debug` (validation layers + AddressSanitizer; UBSan and LeakSanitizer are not available
+with clang-cl, so undefined-behaviour and host-leak coverage come from the Linux Debug build), `windows-release`
+(optimized, LTO), `windows-profile` (release + Tracy). Verification mirrors Linux:
+`tools\verify.ps1 [seconds]`, `tools\tidy.ps1`. The ASan runtime DLL is copied next to `taw.exe` by the build,
+so Debug runs need no `PATH` changes. Runs need a real display and GPU: SDL's offscreen driver has no
+headless Vulkan surface on Windows (unlike Linux CI's lavapipe setup).
 
 ## Project layout
 

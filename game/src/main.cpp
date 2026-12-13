@@ -106,7 +106,10 @@ std::optional<Options> parse_options(std::span<char*> args)
 
 } // namespace
 
-int main(int argc, char** argv)
+// The catch-all is the process boundary: an allocation failure from the STL calls below (strings, paths)
+// becomes a logged exit 1 instead of std::terminate. (clang-tidy's bugprone-exception-escape flags this on
+// Windows, where the MSVC STL's throwing paths are visible to the analyzer; HANDBOOK F-037.)
+int main(int argc, char** argv) try
 {
     const auto options = parse_options(std::span{argv, static_cast<std::size_t>(argc)});
     if (!options) {
@@ -182,4 +185,7 @@ int main(int argc, char** argv)
 
     kiln::log::info("Shutting down");
     return (*renderer)->failed() ? 1 : 0;
+} catch (...) {
+    kiln::log::error("Unhandled exception; exiting");
+    return 1;
 }
