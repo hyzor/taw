@@ -438,6 +438,22 @@ review before any code. Until then: a polished finish (roughness 0.06, anisotrop
 tool marks fade out with the brushing (`metal.frag`: full at anisotropy 0.4, none at 0), and the floor reach is a
 1 m stopgap (supersedes G-033's 0.4 m).
 
+### G-035 · 2026-12-13 · Steel bounce playtested: restitution 0.7 stands
+**Finding:** the steel-bounce playtest left open by G-029 has been done (confirmed by the user 2026-12-13).
+The marble bouncing livelier off steel pegs than off wood (restitution 0.7 against 0.3, combined friction
+0.39 against 0.5, so a glancing marble slides round the peg) works as intended and needs no change. With
+the look playtested in G-030 to G-034, Step 10.2d's done-when is met; the remaining metal work is the
+reflection quality in 10.2f, not the peg's feel.
+
+### G-036 · 2026-12-13 · Levels 2 and 3 playtested start to finish
+**Finding:** the reworked level 2 ("Switchbacks") and level 3 ("The Gauntlet") have been playtested start
+to finish (confirmed by the user 2026-12-13). The harder versions — downhill gates, holes, the gap with
+its side-bridge alternative, small pads, speed bumps and steep climbs — are moving in the right direction
+(G-018), with challenge coming from commitment and speed rather than narrower static geometry (G-017).
+That meets Step 10.1's done-when: both levels load in the self test, CI is green, and both have been
+playtested complete. Further difficulty comes from the moving pieces in 10.2, not from retuning these
+courses narrower.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -859,6 +875,77 @@ validation clean, Release zero steady-state heap allocations), and `windows-prof
 ctest suite. Two Windows-only engine bugs were fixed along the way (F-034, F-035), plus one printf
 attribute guard (`__GNUC__` → also `__clang__`), two exception-escape tidy fixes (F-037) and the
 loader-layer issue in F-036.
+
+### A-059 · 2026-12-13 · Conventions for working on both systems (Track X.3)
+**Decision:** AGENTS.md gains a "Cross-platform" section: no platform APIs outside `kiln/src/platform/`
+(SDL covers windowing, input, user paths and timing), `std::filesystem` with joined paths everywhere,
+no platform `#if` or POSIX/Win32 headers elsewhere without a HANDBOOK entry, everything through CMake
+presets and CTest, project scripts in `.sh`/`.ps1` pairs with the same behaviour (flag spelling may
+follow each shell's idiom, documented in the script header) or as CMake scripts, `cmake -E` over shell
+utilities in CMake, no hard-coded path separators, no file names differing only in case, LF line endings,
+and the same major LLVM version on both systems with versions recorded in PLAN.md's Toolchain section.
+The Verification section (and the memory-safety rules and Don'ts that referenced only `tools/verify.sh`)
+now give both shells' commands.
+**Audit (2026-12-13):** the code already complies. The only platform `#if`s outside `platform/` are the
+two documented exceptions — `sanitizer_support.cpp` (`__linux__`, F-005) and `new_delete.cpp`
+(`_WIN32` `_aligned_malloc`, A-032) — so both are named in AGENTS.md as the known exceptions a new `#if`
+must be justified against. No POSIX/Win32 headers anywhere else, paths already go through
+`std::filesystem` (`platform.cpp` joins SDL's UTF-8 paths), no case-only filename collisions in the
+tree, and the `verify`/`tidy` script pairs are behaviour-matched (X.1).
+**Verification rule until X.5:** a change is done when it passes on the OS used and CI is green. Windows
+CI coverage is phased — none at all until X.4, then build-only until X.5 lands runtime checks — so until
+X.5 rendering/platform/startup changes must be run on the other OS's real machine too (and until X.4,
+anything that could affect the Windows build must at least be built there), and the PR/commit must say
+which systems were actually run. CI's lavapipe job covers the Linux runtime, leak and validation checks
+on a software driver, but not hardware-specific rendering behaviour, so a rendering change still needs
+a real Linux GPU run; Windows runtime remains the manual `verify.ps1` run.
+
+### A-060 · 2026-12-13 · Docs-only PRs skip build and CodeQL jobs in CI
+**Decision:** a PR that changes only documentation (`*.md` anywhere, or `docs/`) does not run the
+`build`, `clang-tidy` or `runtime` jobs in `ci.yml`, nor the CodeQL jobs in `codeql.yml` (and the X.4
+Windows jobs join the same gate when they land). Each workflow gains a small `changes` job — no checkout,
+no repository code executed, just a `gh api` compare of base...head — whose `code` output gates the rest
+with `if: needs.changes.outputs.code == 'true'`. Pushes to `main` and the weekly CodeQL schedule always
+run everything; so does any PR touching a workflow file, a level `.toml` or anything else non-docs.
+**Why not a workflow-level `paths` filter:** a workflow that never triggers leaves its required checks
+unreported and the PR unmergeable; jobs skipped by `if` inside a triggered workflow are reported as
+skipped, which branch protection treats as passing. That is the whole design.
+**Failure modes default safe:** a failed compare API call, or a compare truncated at the API's 300-file
+limit, classifies as "code" and runs everything; renamed files classify by *both* paths (a code file
+renamed into `docs/` is still a code change, a docs-to-docs rename still skips), always against complete
+filename strings in jq rather than decoded lines (a crafted newline inside a filename must not make
+every line look like documentation); and if the `changes`
+job itself fails or times out, the gated jobs' status-aware condition
+(`!cancelled() && (result != 'success' || code)`) makes them run rather than skip — a gate failure can
+only waste minutes, never skip verification silently. The classification logic was tested locally against
+docs-only, mixed, workflow-only, level-file and empty file lists (2026-12-13). To *watch* it skip, look
+at the first docs-only PR after this lands: `changes` green with `code=false`, every other job skipped,
+mergeable. CodeRabbit is a separate service with its own review triggers (`.coderabbit.yaml`); this gate
+covers only our workflows.
+**The `CodeQL` verdict check is not required** (ruleset change by the repo owner, flagged in the PR):
+that check is produced by the SARIF upload in `codeql-analyze`, which docs PRs skip, so it would stay
+"waiting to be reported" and block the merge forever. The two CodeQL jobs remain required, so a code PR
+still merges only when analysis ran and uploaded; new-alert verdicts no longer block merges (alerts
+still appear in the Security tab and as PR annotations).
+
+### A-061 · 2026-12-13 · Windows CI build jobs: pinned tools, sccache, PCH off (Track X.4)
+**Decision:** `ci.yml` gains a `build-windows` matrix job (`build (windows debug)`, `build (windows
+release)`) on `windows-latest` (Server 2025 + VS2026, supplying the MSVC STL and Windows SDK clang-cl
+drives), gated by the same docs-only `changes` job (A-060). The image's LLVM is 20.x, so the job installs
+pinned, SHA256-verified tools matching the dev machines: LLVM 23.1.7 (official `tar.zst` toolchain,
+extracted with 7-Zip, F-039), CMake 4.4.4, Ninja 1.13.2, sccache 0.21.0 and Vulkan SDK 1.4.363.0 (for
+`glslc` and the validation layers). Configure forces `KILN_WARNINGS_AS_ERRORS=ON` and `KILN_SANITIZE=ON`
+like the Linux jobs; dependency sources are cached per preset. Build-only: no `gpu` tests on the runners
+(X.5 investigates runtime checks); the Linux runtime job covers leaks and validation meanwhile.
+**Compiler cache:** sccache with `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON`, passed as
+`-DCMAKE_CXX_COMPILER_LAUNCHER=sccache` (KilnOptions only overrides the launcher when ccache is found,
+and the runner image has none). ccache cannot cache our clang-cl builds at all and sccache cannot cache
+MSVC-style PCH compiles, so PCH stays off in these jobs (F-039, mirroring the GCC job's precedent).
+The preset build paths are identical on every run, which sccache's hashing needs for cross-runner hits.
+**Verified (2026-12-13):** first green runs (cold caches, run 49054037658): windows debug 5m25s, windows
+release 5m39s, both warning-free with sanitizers on Debug. The two job names are listed as required in
+AGENTS.md; adding them to `main`'s ruleset is the maintainer's step (flagged in the PR), since GitHub
+matches required checks by job name.
 
 ### A-062 · 2026-12-13 · Screen-space reflections: a reflective pass, a depth copy, confidence blending
 **Decision:** polished metal mirrors the scene around it (Step 10.2f, G-034) through a third material pass,
@@ -1742,3 +1829,23 @@ build (LTO, no `/DEBUG`) links in minutes, so the full PDB generation over LTO o
 **Fix:** the Windows profile keeps `/Zi` (CodeView in the objects) but drops `/DEBUG` at link. Consequence:
 no PDB is produced by default, so Tracy on Windows gets no symbols from the profile build unless linked
 manually with `/DEBUG`. Linux profile builds keep `-g` (no PDB merge there).
+
+### F-039 · 2026-12-13 · Windows CI caching/extraction: ccache rejects clang-cl `-clang:` options; sccache cannot cache MSVC PCH; inbox tar refuses LLVM's zstd frame
+**Finding (measured on the Windows dev PC with pinned ccache 4.14.4 / sccache 0.21.0, then confirmed in CI):**
+- **ccache + clang-cl is unusable for our build:** 449/449 compile calls uncacheable. CMake generates
+  `-clang:-std=c++23` and `-clang:-MD/-MT/-MF` depfile options for the MSVC front end, and ccache logs
+  "Compiler option -clang:-std=c++23 is unsupported" and executes the real compiler uncached (by design
+  since 4.14.1). Without those options ccache caches fine (direct hit on the second identical compile).
+- **sccache handles `-clang:`** (0 non-cacheable on a minimal pair) **but not MSVC-style PCH:** with PCH
+  on, 395 dep TUs went non-cacheable for `/Fp` (3 more `/Yc`), leaving only our own 51 non-PCH TUs
+  cacheable — the F-013 problem in MSVC form. With `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` the whole
+  build is cacheable, and a same-build-path warm rebuild measured **100% hits** (316/316 cacheable
+  calls; build 14 s vs 42 s cold, 16 cores, self-tests passing from the cached build). Using a different
+  build directory defeats the hashing entirely (~3% hits) — CI's fixed preset paths avoid that.
+- **Inbox bsdtar cannot extract LLVM 23.1.7's `tar.zst`:** "Zstd decompression failed: Frame requires
+  too much memory for decoding" (reproduced identically locally and on the runner). 7-Zip (present on
+  the runner image) extracts it in two passes (`.tar.zst` → `.tar` → tree; ~4.3 GB) and the resulting
+  `clang-cl` runs. The X.4 job uses 7z with the reason in a workflow comment.
+- Process note: the first CI attempt also caught a transcription typo in a workflow SHA256 pin (65 hex
+  chars). The hash check did its job; pin strings are now also verified programmatically (length +
+  digest comparison) before pushing, not by eye.
