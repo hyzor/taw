@@ -883,6 +883,23 @@ anything that could affect the Windows build must at least be built there), and 
 which systems were actually run. Linux runtime is covered by CI's lavapipe job; Windows runtime remains
 the manual `verify.ps1` run.
 
+### A-060 · 2026-12-13 · Docs-only PRs skip build and CodeQL jobs in CI
+**Decision:** a PR that changes only documentation (`*.md` anywhere, or `docs/`) does not run the
+`build`, `clang-tidy` or `runtime` jobs in `ci.yml`, nor the CodeQL jobs in `codeql.yml` (and the X.4
+Windows jobs join the same gate when they land). Each workflow gains a small `changes` job — no checkout,
+no repository code executed, just a `gh api` compare of base...head — whose `code` output gates the rest
+with `if: needs.changes.outputs.code == 'true'`. Pushes to `main` and the weekly CodeQL schedule always
+run everything; so does any PR touching a workflow file, a level `.toml` or anything else non-docs.
+**Why not a workflow-level `paths` filter:** a workflow that never triggers leaves its required checks
+unreported and the PR unmergeable; jobs skipped by `if` inside a triggered workflow are reported as
+skipped, which branch protection treats as passing. That is the whole design.
+**Failure modes default safe:** a failed compare API call, or a compare truncated at the API's 300-file
+limit, classifies as "code" and runs everything — the gate can only ever waste minutes, never skip a
+needed run silently. The classification logic was tested locally against docs-only, mixed, workflow-only,
+level-file and empty file lists (2026-12-13). To *watch* it skip, look at the first docs-only PR after
+this lands: `changes` green with `code=false`, every other job skipped, mergeable. CodeRabbit is a
+separate service with its own review triggers (`.coderabbit.yaml`); this gate covers only our workflows.
+
 ## Findings
 
 ### F-001 · 2026-12-10 · Toolchain baseline

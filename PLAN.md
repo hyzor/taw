@@ -1071,6 +1071,8 @@ Concurrency group per PR cancels outdated runs.
   (F-013). C.2 generates its own compile database.
 - **Done when:** a PR shows green `build (clang debug)`, `build (clang release)` and `build (gcc release)`
   checks; a deliberately introduced warning turns them red; warm-cache builds finish in a few minutes.
+- Docs-only PRs (only `*.md`/`docs/` changed) skip the build, tidy, runtime and CodeQL jobs via a
+  `changes` job in each workflow (2026-12-13, A-060); pushes and the weekly CodeQL run always run all.
 
 #### C.2 Static analysis: clang-tidy and CodeQL · ✅ done (2026-12-10)
 - **`.clang-tidy`** at the repo root, used locally and in CI: `clang-analyzer-*` (Clang Static Analyzer: leaks,
@@ -1200,6 +1202,7 @@ AGENTS.md gets a "Cross-platform" section:
   Linux) and a pinned Vulkan SDK, configure with the Windows presets, build Debug and Release. Cache compiler
   output like the Linux jobs (ccache with clang-cl, or sccache; check which works and record it).
 - Tests labelled `gpu` are skipped on Windows CI (no GPU); the Linux runtime job (C.3) covers leak checks.
+  The Windows jobs carry the same docs-only gate as the Linux jobs (A-060).
 - **Done when:** `build (windows debug)` and `build (windows release)` are green on a PR, and a Windows-only
   compile error turns them red.
 

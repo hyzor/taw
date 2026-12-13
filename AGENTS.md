@@ -231,7 +231,9 @@ tools\tidy.ps1                        # clang-tidy: no findings (-Changed: only 
   `// NOLINT(check-name)` or `// NOLINTNEXTLINE(check-name)` and a reason on the line above. Disabling a check in
   `.clang-tidy` needs a one-line reason in that file.
 - **CI** runs on every PR: builds (clang Debug/Release, GCC Release), clang-tidy, runtime checks (lavapipe) and
-  CodeQL. All must be green before asking the user to merge; `main`'s ruleset blocks merging otherwise. Required
+  CodeQL — except docs-only PRs (only `*.md`/`docs/` changed), whose build/tidy/runtime/CodeQL jobs are
+  skipped by the workflows' `changes` job (HANDBOOK A-060; skipped required checks pass). All must be green
+  before asking the user to merge; `main`'s ruleset blocks merging otherwise. Required
   checks: `build (clang debug)`, `build (clang release)`, `build (gcc release)`, `clang-tidy`,
   `runtime (lavapipe, sanitizers)`, `CodeQL build (c-cpp)`, `CodeQL (c-cpp)` and `CodeQL` (code scanning's
   verdict). CodeRabbit isn't required. GitHub matches required checks by job name: a PR that renames, removes or
