@@ -35,7 +35,8 @@ piece catalogue, open questions) before proposing or tuning anything.
    - Push the branch and open a PR to `main` with `gh pr create`: summarize what changed, how it was verified,
      and any PLAN/HANDBOOK updates. The user reviews and merges; agents don't merge their own PRs.
    - After the merge, switch back to `main` and pull before starting the next branch.
-   - **CodeRabbit** reviews every PR to `main` (config: `.coderabbit.yaml`, thorough profile). Address each of its
+   - **CodeRabbit** reviews every PR to `main` (config: `.coderabbit.yaml`, chill profile since 2026-12-13,
+     relaxed from assertive/thorough by user decision to cut plan-doc nitpick rounds and review latency). Address each of its
      comments with a fix, or reply explaining why not; don't ignore them. Change `.coderabbit.yaml` only through the
      `coderabbit config` CLI, which validates it against the schema.
    - **Waiting for reviews and CI without polling:** after opening or pushing to a PR, run in the background
