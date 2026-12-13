@@ -983,6 +983,23 @@ reflect metal; peg-to-peg reflections would need another pass and aren't worth o
 reflection); planar reflections per peg (a render per reflector); ray tracing (no RT pipeline in Kiln, and the
 scene is small enough that screen space covers the floor a peg actually mirrors).
 
+### A-063 · 2026-12-13 · Windows runtime checks in CI run on lavapipe through a Win32 surface (Track X.5)
+**Decision:** `ci.yml` gains a `runtime (windows, lavapipe)` job (single non-matrix job, docs-gated like
+the Linux runtime job, F-040's pattern): pinned tools as in X.4, then pinned Mesa lavapipe 26.3.2
+(mmozeiko/build-mesa, SHA256-verified) driven through SDL's windows driver, running
+`tools\verify.ps1 -DebugOnly -NoTidy 3` — exit codes, ASan, the VMA leak check and validation messages
+(no LeakSanitizer on Windows). Dependency sources share the windows-debug build job's cache; there is no
+compiler cache because `verify.ps1` forces its own configure flags without a launcher.
+**Why Win32 surface:** Windows lavapipe has no `VK_EXT_headless_surface` in either downloadable build,
+so SDL's offscreen driver cannot be used (probed drivers in F-041); lavapipe's Win32 surface works and
+hidden-window creation works in the runner session (verified by the first green run).
+**Elevated-loader registry registration:** GitHub's Windows runners execute steps elevated, and the
+loader ignores `VK_DRIVER_FILES` for elevated processes, so the job also registers the ICD under
+`HKLM\SOFTWARE\Khronos\Vulkan\Drivers` (F-041). Required-checks list in AGENTS.md includes the new job;
+adding it (and X.4's two) to `main`'s ruleset is the maintainer's step, flagged in the PRs.
+**Verified (2026-12-13):** local worktree rehearsal of the exact job commands (Debug build + lavapipe
+ctest: self-test, game and playground runs clean), then green on the runner after the registry fix.
+
 ### A-065 · 2026-12-13 · Dynamic reflection probe planned for metal (PLAN 10.2g)
 **Decision:** plan a single dynamic cubemap reflection probe for conductors, rendered from an anchor offset
 from the marble (1.6 m toward the camera, 0.8 m up, spring-smoothed -- never at the marble centre, which is
@@ -1900,3 +1917,31 @@ reports under its own name. The gate moves to a job-level `RUN_CODE` env and eac
 run then starts the runner, skips every step, and passes. Cost per docs-only PR: runner start-up (and the
 Arch container pull on Linux), no build. Skipped cache steps run no post-step, so the warm caches aren't
 overwritten. If `changes` fails, `RUN_CODE` is `true` and everything runs, as before.
+
+### F-041 · 2026-12-13 · Software Vulkan on Windows has no headless surface; lavapipe works through a Win32 window
+**Finding (probed locally with pinned builds):** for Track X.5 (Windows runtime checks in CI), the
+software drivers divide sharply:
+- **Mesa lavapipe on Windows advertises no `VK_EXT_headless_surface`** — checked on both downloadable
+  builds (mmozeiko/build-mesa 26.3.2 and pal1000/mesa-dist-win 26.3.1, `vulkaninfo` instance-extension
+  lists). SDL's offscreen driver therefore fails surface creation ("VK_EXT_headless_surface extension
+  is not enabled"), so the Linux CI recipe (offscreen + lavapipe) cannot be copied to Windows.
+- **Microsoft dozen (mmozeiko 26.3.2)** also lacks headless surface and reports Vulkan 1.2 only —
+  unusable for Kiln (1.3 required).
+- **SwiftShader (jakoch/rasterizers 5.0.0.1)** advertises headless surface and a Vulkan 1.3 device, but
+  no `VK_KHR_push_descriptor`, so Kiln's device selection rejects it.
+- **The working path is lavapipe + SDL's windows driver:** lavapipe on Windows does advertise
+  `VK_KHR_win32_surface`, and `taw --self-test` passes on it locally (6 s, Release), as does the full
+  Debug ctest suite through `tools\verify.ps1 -DebugOnly -NoTidy 3` with `VK_DRIVER_FILES` pointed at
+  the pinned lavapipe ICD (mmozeiko 26.3.2, SHA256-verified) — in a worktree rehearsal of the CI job.
+**Consequence:** the X.5 job (`runtime (windows, lavapipe)`) uses the default SDL windows driver with
+`VK_DRIVER_FILES` set, no `SDL_VIDEO_DRIVER=offscreen`. The one unknown only CI can answer is whether
+hidden-window creation works in the runner's session; if it does not, X.5 falls back to PLAN's rule
+(recorded here, keep the manual Windows run) — the manual rule from A-059 applies until then.
+**First CI attempt (2026-12-13):** `SDL_CreateWindow failed: Installed Vulkan doesn't implement the
+VK_KHR_surface extension`. Loader diagnostics (`VK_LOADER_DEBUG=all` probe step, removed after) showed
+the cause verbatim: *"Loader is running with elevated permissions. Environment variable
+VK_DRIVER_FILES will be ignored"* (GitHub's Windows runners execute steps elevated; the loader ignores
+env-specified drivers and layers for elevated processes), after which the registry fallback found no
+drivers. The lavapipe DLL itself loaded fine. **Fix:** the job also registers the ICD in
+`HKLM\SOFTWARE\Khronos\Vulkan\Drivers` (REG_DWORD 0, the elevated-supported discovery path the loader
+falls back to); `VK_DRIVER_FILES` stays for non-elevated parity.
