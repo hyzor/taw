@@ -896,7 +896,9 @@ unreported and the PR unmergeable; jobs skipped by `if` inside a triggered workf
 skipped, which branch protection treats as passing. That is the whole design.
 **Failure modes default safe:** a failed compare API call, or a compare truncated at the API's 300-file
 limit, classifies as "code" and runs everything; renamed files classify by *both* paths (a code file
-renamed into `docs/` is still a code change, a docs-to-docs rename still skips); and if the `changes`
+renamed into `docs/` is still a code change, a docs-to-docs rename still skips), always against complete
+filename strings in jq rather than decoded lines (a crafted newline inside a filename must not make
+every line look like documentation); and if the `changes`
 job itself fails or times out, the gated jobs' status-aware condition
 (`!cancelled() && (result != 'success' || code)`) makes them run rather than skip — a gate failure can
 only waste minutes, never skip verification silently. The classification logic was tested locally against
