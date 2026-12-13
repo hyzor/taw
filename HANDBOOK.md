@@ -860,6 +860,27 @@ ctest suite. Two Windows-only engine bugs were fixed along the way (F-034, F-035
 attribute guard (`__GNUC__` → also `__clang__`), two exception-escape tidy fixes (F-037) and the
 loader-layer issue in F-036.
 
+### A-059 · 2026-12-13 · Conventions for working on both systems (Track X.3)
+**Decision:** AGENTS.md gains a "Cross-platform" section: no platform APIs outside `kiln/src/platform/`
+(SDL covers windowing, input, user paths and timing), `std::filesystem` with joined paths everywhere,
+no platform `#if` or POSIX/Win32 headers elsewhere without a HANDBOOK entry, everything through CMake
+presets and CTest, project scripts in `.sh`/`.ps1` pairs with the same behaviour (flag spelling may
+follow each shell's idiom, documented in the script header) or as CMake scripts, `cmake -E` over shell
+utilities in CMake, no hard-coded path separators, no file names differing only in case, LF line endings,
+and the same major LLVM version on both systems with versions recorded in PLAN.md's Toolchain section.
+The Verification section (and the memory-safety rules and Don'ts that referenced only `tools/verify.sh`)
+now give both shells' commands.
+**Audit (2026-12-13):** the code already complies. The only platform `#if`s outside `platform/` are the
+two documented exceptions — `sanitizer_support.cpp` (`__linux__`, F-005) and `new_delete.cpp`
+(`_WIN32` `_aligned_malloc`, A-032) — so both are named in AGENTS.md as the known exceptions a new `#if`
+must be justified against. No POSIX/Win32 headers anywhere else, paths already go through
+`std::filesystem` (`platform.cpp` joins SDL's UTF-8 paths), no case-only filename collisions in the
+tree, and the `verify`/`tidy` script pairs are behaviour-matched (X.1).
+**Verification rule until X.5:** a change is done when it passes on the OS used and CI is green; because
+Windows CI (X.4) proves builds only until X.5 lands runtime checks, rendering/platform/startup changes
+must be run on the other OS's real machine too, and the PR/commit must say which systems were actually
+run. Linux runtime is covered by CI's lavapipe job; Windows runtime remains the manual `verify.ps1` run.
+
 ## Findings
 
 ### F-001 · 2026-12-10 · Toolchain baseline

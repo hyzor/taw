@@ -102,6 +102,37 @@ piece catalogue, open questions) before proposing or tuning anything.
 - Comments explain *why*, not *what*. Every header starts with a short comment on the module's purpose.
 - No TODOs without a matching item in `PLAN.md`.
 
+## Cross-platform
+
+Linux (Arch) and Windows are both first-class development systems (PLAN.md Track X, HANDBOOK A-059).
+The same commands build, test and verify on both; CI keeps both green.
+
+- **Code:** no platform APIs outside `kiln/src/platform/` (SDL covers windowing, input, user paths and
+  timing; `kiln::base_path()`/`pref_path()` are the path entry points). Use `std::filesystem` for paths
+  and join them (`path / "shaders" / name`), never hard-coded separators in string literals.
+  No platform `#if` (`_WIN32`, `__linux__`, ...) and no POSIX/Win32 headers outside `platform/` without
+  a HANDBOOK entry explaining why. Known exceptions, both documented: `kiln/src/core/sanitizer_support.cpp`
+  (`__linux__` LeakSanitizer `dlclose` stub, F-005) and `kiln/src/core/new_delete.cpp`
+  (`_aligned_malloc`/`_aligned_free`, A-032).
+- **Build and tooling:** everything goes through CMake presets and CTest (`cmake --preset <preset>`,
+  `ctest --preset <preset>`). Project scripts come in pairs (`.sh` and `.ps1`) with the same behaviour —
+  flag spelling may follow each shell's idiom (`--debug-only` vs `-DebugOnly`), documented in the
+  script header — or are CMake scripts (`cmake -P`): logic shared between shells belongs in CMake
+  (e.g. `cmake/run_check.cmake`), not duplicated in both scripts. Prefer `cmake -E` over shell
+  utilities in CMake. No hard-coded path separators in scripts or CMake either (join paths; CMake
+  accepts `/` on Windows but joining is the portable habit). No file names that differ only in case:
+  Windows filesystems are case-insensitive.
+- **Line endings:** LF in the repository and in working trees (`.gitattributes`, `.editorconfig`).
+- **Verification:** a change is done when it passes verification on the OS used (see
+  [Verification](#verification) for both shells' commands) and CI is green. Until Windows runtime
+  checks land in CI (Track X.5), CI proves only that the other OS *builds*: changes to rendering,
+  platform or startup code made on Linux must also be run on the Windows PC (and vice versa —
+  Linux runtime is covered by CI's lavapipe job) before claiming they work there. Say which systems
+  a change was actually run on; say explicitly when one was not.
+- **Toolchain:** the same major LLVM version on both systems (clang-cl on Windows, HANDBOOK A-058).
+  The Toolchain section of PLAN.md records the versions on both, with the date checked; update it
+  when either side is upgraded.
+
 ## Performance and efficiency
 
 Performance and responsive controls are primary goals, not polish. The full strategy is in `PLAN.md`; the rules:
@@ -147,7 +178,8 @@ easy to introduce and hard to find later. Prevent them by construction, and dete
 | Slow growth over time | long run + memory logs (`--run-for 60`, compare GPU heap usage) | `GPU memory heap ...` lines |
 
 **Rules**
-- `tools/verify.sh` must pass before every PR: it builds Debug and Release and checks exit codes, sanitizer reports,
+- The verify wrapper for the OS used (`tools/verify.sh` on Linux, `tools\verify.ps1` on Windows) must pass
+  before every PR: it builds Debug and Release and checks exit codes, sanitizer reports,
   the GPU leak check and validation messages for the self test and a short game run. CI runs the same runtime
   checks on every PR (`runtime (lavapipe, sanitizers)` job: Debug, software Vulkan, no GPU or display needed);
   when it fails, download the `runtime-logs` artifact for the full output.
@@ -160,13 +192,18 @@ easy to introduce and hard to find later. Prevent them by construction, and dete
 
 ## Verification
 
-A change is done only when all of these hold:
+A change is done only when all of these hold, on the OS used (see [Cross-platform](#cross-platform)
+for what "done" means across systems):
 
 ```sh
-tools/verify.sh        # builds Debug + Release, runs clang-tidy, self tests and a game run, checks leaks and validation
+tools/verify.sh        # Linux: builds Debug + Release, runs clang-tidy, self tests and a game run, checks leaks and validation
+```
+```powershell
+tools\verify.ps1       # Windows: the same steps with the windows-* presets
 ```
 
-It replaces running these by hand:
+The wrappers pair up (`verify.sh`/`verify.ps1`, `tidy.sh`/`tidy.ps1`, same behaviour, each shell's
+flag idiom). They replace running these by hand:
 
 ```sh
 cmake --preset debug   && cmake --build --preset debug     # zero warnings in kiln/ and game/
@@ -175,10 +212,17 @@ tools/tidy.sh                                               # clang-tidy: no fin
 ./build/debug/taw --self-test                               # GPU self tests pass
 ./build/debug/taw --run-for 5                               # exit 0; no sanitizer, GPU-leak or validation errors
 ```
+```powershell
+cmake --preset windows-debug   && cmake --build --preset windows-debug
+cmake --preset windows-release && cmake --build --preset windows-release
+tools\tidy.ps1                                            # clang-tidy: no findings (-Changed: only changed files)
+.\build\windows-debug\taw.exe --self-test
+.\build\windows-debug\taw.exe --run-for 5
+```
 
 - Warnings are errors in our code; fix them, don't suppress them. Never disable a warning or sanitizer to make
   a build pass without a HANDBOOK entry explaining why.
-- **clang-tidy** findings are errors too. Fix the code; `tools/tidy.sh --fix` applies suggested fixes (review the
+- **clang-tidy** findings are errors too. Fix the code; `tools/tidy.sh --fix` (`tools\tidy.ps1 -Fix`) applies suggested fixes (review the
   diff: auto-fixes don't follow our formatting). Accept a finding only deliberately, with
   `// NOLINT(check-name)` or `// NOLINTNEXTLINE(check-name)` and a reason on the line above. Disabling a check in
   `.clang-tidy` needs a one-line reason in that file.
@@ -202,7 +246,8 @@ tools/tidy.sh                                               # clang-tidy: no fin
 ## Don'ts
 
 - Don't start a large task without a reviewed plan.
-- Don't open a PR with `tools/verify.sh` failing, and never "fix" a leak report by suppressing it in our own code.
+- Don't open a PR with the OS's verify wrapper (`tools/verify.sh` / `tools\verify.ps1`) failing, and never
+  "fix" a leak report by suppressing it in our own code.
 - Don't add a library, or write a custom replacement for one, without recording the reason in HANDBOOK.md.
 - Don't edit fetched dependency sources under `build/_deps/`; configure them through CMake options instead.
 - Don't let `PLAN.md`, `HANDBOOK.md` or `README.md` drift from reality.
