@@ -495,6 +495,16 @@ with that gap named (its "without tan or black bands" criterion holds for the fl
 marble at low angles); the marble in reflections, swirl included, is the dynamic probe's scope (PLAN 10.2g).
 GPU cost measured alongside (F-043).
 
+### G-041 · 2026-12-13 · Visible sky: simple blue with drifting clouds; panels stay reflection-only
+**Decision:** the background the player sees becomes a simple blue sky (existing zenith/horizon gradient,
+pale below the horizon) with slow procedural clouds drifting in the sky shader (PLAN 10.2h, spec'd
+2026-12-13 at the user's request). The workshop panels and dark ground are not removed — they stay in the
+environment cubemap, where they belong: IBL, the glass environment fallback and the conductor environment
+fallback need that ground/panel contrast (G-037–G-040). Consequences accepted for v1: the 10.2g probe
+draws the visible sky, so clouds appear in peg reflections frozen at capture time; the glass env fallback
+stays cloudless. Cloud coverage/speed/colour start from spec constants and are tuned by eye with the user;
+cost is measured against the F-043 views and recorded in PERF.md.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -1127,7 +1137,8 @@ the desktop resolution and refresh, and avoids exclusive-mode switching delays a
 **Verified:** Linux (Wayland, Radeon 780M): `--fullscreen --run-for 4` recreates the swapchain at the
 display size (1920×1200), validation clean, no leaked allocations; offscreen SDL run also clean.
 `tools/verify.sh` passes. The in-game F11/Alt+Enter toggle from a windowed start, and the Windows run,
-still want the user's manual check on the other machine (AGENTS.md cross-platform rule).
+still want the user's manual check on the other machine (AGENTS.md cross-platform rule). (Confirmed after
+merge, 2026-12-13: fullscreen working in-game, per the user; the Windows run is still outstanding.)
 ### A-070 · 2026-12-13 · Reflection probe capture (10.2g slice 1): mirrored face views, per-slot face data
 **Decision:** Slice 1 landed as planned (A-065), with three implementation choices worth recording. (1) Cube
 face bases are right-handed as axis triples (for +X: right (0,0,−1), up (0,1,0), right × up = forward
@@ -1144,6 +1155,21 @@ existing fallback with the march early-out on the capturing flag, and glass thro
 ping-pong pair, dummy 1×1 scene inputs, box-mip chain and "probe" GPU timestamp are in place for slice 2.
 **Cost:** two RGBA16F cubes with mips plus a D32 face depth, created once; capture itself is not called by
 the game yet, so no per-frame cost until slice 3 wires the anchor and cadence.
+
+### A-071 · 2026-12-13 · Analytically-drawn visible sky (gradient + clouds), environment cubemap untouched
+**Decision (spec, PLAN 10.2h):** `sky.frag` stops sampling the environment cube and computes the visible
+background analytically: gradient (`sky_background_radiance()` in `sky.glsl`, pale below the horizon) plus
+fbm clouds from a new Kiln `noise.glsl` (integer-hash value noise, CPU-mirrorable for `test_sky`), drifted
+by `FrameData.time.x`, faded at the horizon, sun disk attenuated by coverage toward the sun. The cube
+binding drops out of the sky pipeline (`record_sky` loses its `Environment` parameter; callers are the
+renderer, the 10.2g probe capture and the tests). The environment cubemap generation does not change.
+**Why:** the panels/dark ground read wrong as a visible sky but are load-bearing for reflections (G-040);
+splitting visible sky from lighting environment gives a clean background and keeps every reflection path
+exactly as tuned. Clouds in the sky shader cost a few ALU per background pixel (horizon early-out, sun
+coverage gated to a cone around the sun) against a billboard system's draws and sorting, and they appear
+in probe reflections for free.
+**Cost:** to be measured before/after in PERF.md (scene pass, 780M, the F-043 views); target under
+0.5 ms added at 1080p-class sizes.
 
 ## Findings
 

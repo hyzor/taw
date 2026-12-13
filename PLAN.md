@@ -19,7 +19,8 @@ stays a flat proxy and the peg views' `transparent` pass ran ≈ 0.50 ms (720p) 
 the no-metal baseline at the same sizes — a pass difference, not an isolated march cost, F-043); 10.2g
 (dynamic reflection probe) slice 1 (capture only) is implemented, pending review; slices 2–3 follow, before
 10.2e, and carry the remaining metal look (the marble with its swirl in reflections, rays that leave the
-screen). Track X done (X.1–X.5).
+screen); 10.2h (blue sky + clouds) is spec'd below, to be implemented after 10.2g slice 1. Track X done
+(X.1–X.5).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -1297,6 +1298,57 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   planks, sky, blocks, other pegs and the marble's swirl from low and high cameras, without tan, black or pale
   bands; GPU cost recorded against the 0.5 ms budget with the face size/cadence that met it; `tools/verify.sh`
   passes; the user has looked at it.
+
+**10.2h Blue sky and clouds (visible sky)** · ⏳ planned (spec for review, 2026-12-13; user request; after
+10.2g slice 1, alongside slices 2–3)
+- **Goal:** the visible background is a simple blue sky with slow drifting clouds. Today `sky.frag` samples the
+  environment cubemap, so the sky shows the three bright workshop panels and the dark ground hemisphere that
+  exist for reflections — floating rectangles in the sky and a dark void when looking down past the course.
+- **Approach (visible sky only; user decision 2026-12-13):** `sky.frag` computes everything analytically:
+  - **Gradient** (`sky_background_radiance()` in `sky.glsl`): existing `kHorizon`/`kZenith`, horizon → zenith
+    by `sqrt(max(dir.y, 0))`, so below the horizon stays at the pale horizon colour.
+  - **Clouds** in `sky.glsl` (+ a new `kiln/shaders/noise.glsl`: 3D value noise + fbm on an integer-hash
+    lattice, so the self test can mirror it on the CPU): `coverage(dir, time)` samples fbm at
+    `dir * kCloudScale + wind * time` (4 octaves), shapes it with a `smoothstep` coverage band, fades it out
+    at the horizon (`smoothstep(0.0, 0.08, dir.y)`, so looking down never evaluates or shows clouds), and
+    colours it from shadow to sunlit by density. `FrameData.time.x` drives the drift; wind is in dir-space
+    units/s. Early-outs keep the cost down: no fbm at or below the horizon, and the sun disk's cloud
+    attenuation (coverage sampled toward the sun direction) is evaluated only inside a cone around the sun.
+  - The **sun disk** stays analytic, multiplied by `(1 - coverage toward the sun)`.
+  - The environment cubemap is **unchanged**: `sky_radiance()` with its dark ground and the workshop panels
+    in `environment.glsl` still feeds IBL, the glass shader's environment fallback and the conductor
+    environment fallback, where the ground/panel contrast is what reflections need (G-037–G-040, A-067).
+    Consequences accepted for v1: 10.2g probe captures draw this visible sky, so clouds appear in peg
+    reflections (frozen at capture time — right, they are the sky); the glass env fallback stays cloudless.
+  - **Pipeline cleanup:** the sky pipeline drops its cube binding (no descriptor set; `record_sky(cmd, sky,
+    frame_data)` loses the `Environment` parameter — callers: `Renderer::draw_sky`, the 10.2g probe capture,
+    `test_sky`), so background pixels are ALU, not a cube sample plus fbm.
+- **Starting constants (tune by eye in the implementation PR, with the user):** cloud scale 3.0, 4 octaves,
+  coverage band 0.52–0.68, wind (0.008, 0, 0.003)/s, horizon fade height 0.08, cloud shadow colour
+  (0.42, 0.50, 0.72), lit colour (1.06, 1.03, 0.98) — linear HDR, before AgX.
+- **Files:** `kiln/shaders/noise.glsl` (new), `kiln/shaders/sky.glsl`, `kiln/shaders/sky.frag`,
+  `kiln/render/sky_draw.{hpp,cpp}`, `kiln/render/renderer.{hpp,cpp}` (call + comments),
+  `kiln/render/reflection_probe.cpp` (call site), `kiln/src/render/self_test.cpp` (`test_sky`: CPU mirror of
+  gradient + clouds + sun, centre checks, coverage/drift assertions; probe tests unchanged unless they assert
+  sky colours), PLAN, GAME_DESIGN §8, HANDBOOK G-041/A-071, PERF.md rows.
+- **Self tests:** `test_sky` compares per pixel against the CPU mirror (tolerances as today: 3%, 12% in the
+  horizon band; coverage edges are continuous, so threshold flips stay small). Looking down: centre is exactly
+  `kHorizon` (clouds faded out). Looking up: an asserted fraction of pixels is cloud-covered (guards a
+  degenerate always/never-cloud result even if both sides mirror wrong together). Drift: the same view at
+  t and t+60 differs above the horizon and is identical below it. Fallback if GPU/CPU float divergence makes
+  the mirror flaky in practice: exact checks only where clouds fade out (down/level views), statistical
+  checks (coverage fraction, mean colour bounds) above the horizon — recorded as an F- entry if it happens.
+- **Cost and measurement:** scene pass before/after on the 780M at 1280×720 and 1920×1142 (the F-043 views),
+  recorded in PERF.md. Target: clouds add under 0.5 ms at 1080p-class sizes; recorded honestly either way.
+- **Risks:** fullscreen fbm cost (mitigated by the early-outs above; if it misses target, drop to 3 octaves
+  or a coarser domain scale before touching quality); horizon stretching/shimmer (dir-space noise plus the
+  fade band; check in motion, not stills); CPU-mirror divergence (fallback above).
+- **Alternatives considered:** billboard cloud sprites (extra draws, transparency sorting against the glass
+  pass); clouds baked into the environment cubemap (static, and pollutes IBL); raymarched volumetrics
+  (disproportionate for a background).
+- **Done when:** self tests above pass; `tools/verify.sh` passes; scene-pass cost before/after recorded in
+  PERF.md against the target; the user has looked at low/high views and the sun through clouds and accepts
+  coverage and drift speed; 10.2g probe self tests stay green on the combined code.
 
 **10.2e Rail and banked platform** · ⏳ planned (split from 10.2d)
 - **Rail** `[[rail]]` (`position`, `length`, `height` (default 0.15 m), `direction`): a low walnut lip,
