@@ -3183,7 +3183,7 @@ void test_reflection_probe_capture(const GpuContext& gpu, Checker& c)
         return;
     }
     auto mirror = add_lit_material(gpu, r.cache, *pipelines,
-                                   {.fragment_shader = "screen_reflection_test.frag",
+                                   {.fragment_shader = "probe_capture_test.frag",
                                     .debug_name = "self-test probe mirror",
                                     .pass = MaterialPass::Reflective});
     auto glass = add_lit_material(gpu, r.cache, *pipelines,
@@ -3307,8 +3307,11 @@ void test_reflection_probe_capture(const GpuContext& gpu, Checker& c)
     c.check(probe->captured(), "probe reports a capture");
     c.check(centres[0].r > 0.15f && centres[0].r > 2.0f * centres[0].g && centres[0].r > 2.0f * centres[0].b,
             "the red opaque box lands at the +X face centre");
-    c.check(glm::all(glm::lessThan(glm::abs(glm::vec3{centres[1]} - glm::vec3{0.25f}), glm::vec3{1e-3f})),
-            "the reflective box lands at the -X face centre with its no-scene grey fallback");
+    // The -X box's material writes this colour only when probe_capturing() is set; without the flag its march
+    // towards the face camera would read the grey fallback instead, so this fails if the flag is not recorded.
+    c.check(glm::all(glm::lessThan(glm::abs(glm::vec3{centres[1]} - glm::vec3{0.125f, 0.625f, 0.875f}),
+                                   glm::vec3{1e-3f})),
+            "the reflective box lands at the -X face centre shaded with the capturing flag set");
     c.check(centres[2].g > 0.2f && centres[2].g > 2.0f * centres[2].r,
             "the green opaque box lands at the +Y face centre");
     c.check(centres[5].r > 0.2f && centres[5].b > 0.2f && centres[5].g < 0.5f * centres[5].r,

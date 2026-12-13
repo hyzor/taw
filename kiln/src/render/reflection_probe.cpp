@@ -11,6 +11,7 @@
 #include <glm/matrix.hpp>
 #include <glm/vec4.hpp>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -142,9 +143,13 @@ std::expected<ReflectionProbe, std::string> ReflectionProbe::create(const GpuCon
     }
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(gpu.physical_device(), &properties);
-    if (desc.face_size > properties.limits.maxImageDimensionCube) {
-        return std::unexpected(std::format("Reflection probe face size {} exceeds the cube limit {}",
-                                           desc.face_size, properties.limits.maxImageDimensionCube));
+    // Faces render as framebuffer attachments, so the framebuffer limits bind as well as the cube image limit.
+    const std::uint32_t limit = std::min({properties.limits.maxImageDimensionCube,
+                                          properties.limits.maxFramebufferWidth,
+                                          properties.limits.maxFramebufferHeight});
+    if (desc.face_size > limit) {
+        return std::unexpected(
+            std::format("Reflection probe face size {} exceeds the device limit {}", desc.face_size, limit));
     }
 
     ReflectionProbe probe;
