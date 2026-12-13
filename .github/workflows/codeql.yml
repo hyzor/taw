@@ -72,7 +72,7 @@ jobs:
           # .previous_filename): line-based checks would let a crafted filename containing a newline
           # slip through as docs-only. The 300-file compare limit also counts as code.
           code=$(printf '%s' "$json" | jq -r '.files | if length >= 300 then "true" else (if any(.[]; (.filename | (startswith("docs/") or endswith(".md")) | not) or (.previous_filename != null and (.previous_filename | (startswith("docs/") or endswith(".md")) | not))) then "true" else "false" end) end') || code=true
-          echo "changed files:"; printf '%s' "$json" | jq -r '.files[] | .filename, (.previous_filename // empty)'
+          echo "changed files:"; printf '%s' "$json" | jq '.files[] | .filename, (.previous_filename // empty)'
           echo "code changes: $code"
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
