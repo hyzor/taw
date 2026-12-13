@@ -455,7 +455,7 @@ playtested complete. Further difficulty comes from the moving pieces in 10.2, no
 courses narrower.
 
 ### G-039 · 2026-12-13 · SSR tuning re-look: flat tan pegs; proxies are the ceiling
-**Finding:** with A-064's floor-toned fallback (SSR bottom edge-clamp, maple ground proxy, marble contents
+**Finding:** with A-067's floor-toned fallback (SSR bottom edge-clamp, maple ground proxy, marble contents
 average), low-camera screenshots still show flat tan lower peg halves, grey uppers and a flat-coloured marble
 reflection. At low angles most reflection rays from a peg's side leave the screen, so the peg is mostly
 fallback, and no fallback colour reads as polished steel: near-black (G-037), pale sky (G-038) and flat tan
@@ -1017,7 +1017,8 @@ SSR floor hit behind the marble would outrank the probe image. A-063 on main nam
 runtime-CI decision (merged via #67/#69 before this entry), so PR #66's reflection entries (its A-063/A-064,
 G-037/G-038) renumber to the next free identifiers (A-066/A-067; its F-041 to F-042) when its branch updates;
 G-039/A-065 here are unaffected. (Entry revised 2026-12-13 in plan review, before merge: anchor offset,
-no-scene path, analytic-sphere shading drop with distance test kept, box fields.)
+no-scene path, analytic-sphere shading drop with distance test kept, box fields, marble-move staleness
+beyond 0.10 m falling back to the contents proxy.)
 **Why:** G-039 — off-screen reflection rays have no image to sample, so SSR plus proxies cannot meet 10.2f's
 done-when at low camera angles. Planar reflection was rejected (multiple floor heights; no blocks/pegs/marble),
 static per-level probe rejected (movers, spinner and marble frozen or absent), per-peg probes rejected (cost).

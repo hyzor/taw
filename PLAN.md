@@ -1113,19 +1113,32 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
     its swirl (anchor offset below puts it in frame), sun glint included from the marble's own shading in the
     capture. The lookup for that case is defined from the capture anchor, not box-projected from the surface
     point: direction = normalize(sphere_hit_point - probe_position.xyz), sampled plain (no parallax
-    correction), which is exactly the direction the capture saw the marble along. Box projection from the
+    correction), which is the direction the capture saw the marble along -- but only while the marble has
+    not moved since that capture. Staleness policy: the game tracks the marble centre at the last completed
+    capture; while the marble stays within 0.10 m of it (about 3 degrees at the 1.8 m anchor distance, small
+    against the marble's roughly 16 degree disc radius from the anchor) the sphere-hit probe lookup is
+    trusted. Beyond 0.10 m the capture is stale for the marble, and mode 3 (frame data, below) makes sphere
+    hits return the analytic contents-average proxy instead of sampling the probe where the marble no longer
+    is -- at 0.5 m of lateral movement the error reaches the disc's own radius, and hits in the outer band
+    would sample background captured behind the marble while still outranking the SSR hit through the
+    distance test. Non-sphere probe fill is unaffected: box projection does not depend on the marble's
+    captured position. Box projection from the
     reflecting point is only for the non-sphere probe fill, and can aim far from the marble at contact (the
     accepted trade-off below is approximate position, not a missing marble). Trade-off accepted: probe
     parallax at contact distance is worse than the analytic sphere's exact geometry (its intersection
-    distance, used for arbitration, stays exact; the sphere-hit lookup above is exact by the anchor
-    definition), mitigated by the anchor sitting near the marble and box projection; judge from screenshots,
+    distance, used for arbitration, stays exact; the sphere-hit lookup above is exact while the capture is
+    fresh, within the 0.10 m limit, and falls back to the analytic contents proxy beyond it), mitigated by
+    the anchor sitting near the marble and box projection; judge from screenshots,
     and only revisit (e.g. analytic
     glint blended over the probe marble image) if contact reflections read wrong. Analytic sphere shading,
-    ground proxy and contents average retire to the probe-disabled path only, unchanged. Dielectric/wood clear
+    ground proxy and contents average retire to the probe-disabled path (and, for sphere hits, the
+    stale-marble mode 3) only, unchanged. Dielectric/wood clear
     coat keep the environment specular cube in this step; switching them to the probe is a follow-up decision
     once the metal look is judged (their reflections are weaker and the environment already reads fine).
   - Frame data: `FrameData` gains `vec4 probe_position` (xyz = capture anchor, below; w = mode: 0 disabled,
-    1 enabled, 2 capturing), `vec4 probe_box_centre` (xyz = fixed parallax-box centre; w = roughness LOD
+    1 enabled, 2 capturing, 3 enabled but marble stale per the 0.10 m policy above -- set by the game per
+    frame from the marble's displacement since the last completed capture, no new field needed),
+    `vec4 probe_box_centre` (xyz = fixed parallax-box centre; w = roughness LOD
     scale) and `vec4 probe_box_half_extents` (xyz = per-axis half extents; w unused), mirrored in
     frame_data.glsl, static_assert updated. No push-constant change. The box is fixed per level, not derived
     from the moving anchor: centre and half extents come from `geometry.bounds` in taw_game.cpp
@@ -1160,8 +1173,11 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
     exactly where peg-side reflections sample.
   - Cadence: every frame at 256² first, measured; if over budget, amortise one face per frame (full refresh
     every 6 frames, mip rebuild only after the last face — reflections lag up to ~100 ms at 60 fps, invisible
-    for slow movers, possibly visible on the spinner), or recapture only when the marble has moved > 0.5 m since
-    the last capture or a mover/spinner is active. Forced recapture on level load, marble respawn/teleport, and
+    for slow movers, possibly visible on the spinner), or recapture only when the marble has moved > 0.10 m
+    since the last completed capture (the staleness limit above; mode 3 covers sphere hits while a capture
+    is in flight) or a mover/spinner is active. At a rolling 2 m/s that threshold is reached every 50 ms, so
+    movement-triggered cadence saves little while the marble rolls; it mainly avoids capturing a settled
+    scene every frame. Forced recapture on level load, marble respawn/teleport, and
     marble look change (N key). The cadence is a `ReflectionProbeDesc` field, not a shader constant, so the
     playtest can compare without recompiling shaders.
 - **Cost and measurement:** separate budget from 10.2f's SSR target (< 0.3 ms at 1080p on the 780M, still to be
@@ -1183,7 +1199,9 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
     probe disabled the contents-average path is unchanged. Marble occludes SSR: the marble sits on the steel
     face's reflection ray with a floor hit in the copy behind it -- SSR alone would return the floor colour,
     but the sphere-distance test keeps the probe marble; with the marble removed the SSR floor hit comes
-    through, proving the arbitration test is live.
+    through, proving the arbitration test is live. Stale marble: same scene captured, then the marble moved
+    0.30 m without recapture -- the sphere-hit centre pixel reads the analytic contents proxy (mode 3), not
+    the probe background behind where the marble was; moved only 0.05 m it still reads the probe marble.
   - Parallax: probe box correction unit-checked on CPU against the shader formula for a floor point.
   - Capture determinism: two captures of a static scene give identical centre pixels; reflective-in-probe uses
     the previous capture (first frame environment, second frame the other peg's colour).
@@ -1212,7 +1230,10 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   vertex cost; per-face frustum culling needs mesh bounds, or accept and measure); reflection swimming from a
   moving anchor (spring + box projection; judge in motion, not stills); one-frame-old peg-in-peg reflections
   (accepted, A-062 already accepted none); marble in probe without scene copy may read wrong (opaque proxy
-  material fallback, above); box-mip roughness approximation for brushed metal (prefilter refinement later);
+  material fallback, above); marble moved since capture (within 0.10 m the probe marble is trusted, beyond
+  it sphere hits fall back to the flat contents proxy until the next completed capture -- under amortised
+  cadence a fast-rolling marble's reflection reads flat between captures; accepted, measured in slice 3);
+  box-mip roughness approximation for brushed metal (prefilter refinement later);
   descriptor/binding change touches every lit material's pipeline layout (all materials recreate; self tests
   cover); cube rendering + barrier validation differences: CI now runs lavapipe runtime on both OSes
   (Track X.5, A-063), but lavapipe is a software driver, so the Windows probe run (validation layers, real
@@ -1225,8 +1246,10 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   that matters most); per-peg probes (rejected: capture cost × pegs, no benefit at peg spacing ≥ 1.4 m).
 - **Open questions for the user:** face size/cadence default (256² every frame vs amortised) once measured;
   anchor spring stiffness; keep SSR layered on top (plan says yes) or drop the march if the probe alone reads
-  well (saves the 0.3 ms SSR budget and the second scene copy); merge PR #66 as the interim look first (plan
-  says yes); dielectric clear coat onto the probe in the same step or later (plan says later).
+  well (saves the 0.3 ms SSR budget and the second scene copy); merge order for PR #66 (plan: this plan
+  merges first, #66 follows as the interim look with its entries renumbered to A-066/A-067/F-042 -- decided
+  in the plan text above) and the stale-marble 0.10 m trust limit (plan: as specified above, tuned from the
+  slice 3 measurement); dielectric clear coat onto the probe in the same step or later (plan says later).
 - **Done when:** self tests above pass with no validation errors; pegs in the playground and level 3 mirror
   planks, sky, blocks, other pegs and the marble's swirl from low and high cameras, without tan, black or pale
   bands; GPU cost recorded against the 0.5 ms budget with the face size/cadence that met it; `tools/verify.sh`
