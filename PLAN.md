@@ -12,8 +12,9 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 10.2 in progress (moving platforms and obstacles; screen-space reflections for metal,
-10.2f, next). Track X in progress: X.1–X.4 done, X.5 (Windows runtime in CI) planned.
+**Current step:** Step 10.2 in progress (moving platforms and obstacles). 10.2f (screen-space reflections for
+metal) is merged (PR #60) and waits on its GPU cost measurement and the user's look; 10.2e is next. Track X in
+progress: X.1–X.4 done, X.5 (Windows runtime in CI) planned.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -983,7 +984,7 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   indices and metal.frag, peg parsing and geometry, and the marble's rebound off steel and wood; screenshots of
   the pegs under the sun and in shade; `tools/verify.sh` passes; the user has playtested the bounce and look.
 
-**10.2f Screen-space reflections for metal** · 🚧 in progress (user decision 2026-12-12, G-034; done before 10.2e)
+**10.2f Screen-space reflections for metal** · 🚧 in progress (merged 2026-12-13 as PR #60; GPU cost and the user's look pending; user decision 2026-12-12, G-034; done before 10.2e)
 - **Goal:** polished steel mirrors what is actually around it: the planks and grain of the floor and the blocks,
   not a flat-colour stand-in (which reads as a tan tint) or the dark ground of the sky (which reads as near black).
   The marble keeps its analytic sphere proxy (A-054), which is exact and also works off screen. Metal does not
