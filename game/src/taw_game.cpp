@@ -126,8 +126,7 @@ kiln::FollowCamera follow_camera(float yaw, float floor)
 } // namespace
 
 TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions options)
-    : renderer_{renderer}, window_{window}, options_{std::move(options)}, marble_seed_{options_.marble_seed & kMaxMarbleSeed},
-      fullscreen_wanted_{window_.fullscreen()} // a --fullscreen start is already up
+    : renderer_{renderer}, window_{window}, options_{std::move(options)}, marble_seed_{options_.marble_seed & kMaxMarbleSeed}
 {
     actions_.bind(Action::RollForward, kiln::Key::Up);
     actions_.bind(Action::RollBack, kiln::Key::Down);
@@ -541,13 +540,11 @@ void TawGame::tick(const kiln::TickContext& ctx)
         kiln::log::info("{} camera", flying_ ? "Fly" : "Follow");
     }
     // Alt+Enter arrives latched from the event pump (Alt may be up again by tick time); F11 takes the same path.
-    if (actions_.pressed(ctx.keyboard, Action::ToggleFullscreen) || ctx.keyboard.alt_enter_pressed()) {
-        const bool wanted = !fullscreen_wanted_;
-        if (window_.set_fullscreen(wanted)) {
-            fullscreen_wanted_ = wanted;
-        } else {
-            kiln::log::warn("Fullscreen toggle failed");
-        }
+    // Toggle from fullscreen_wanted(): the pending target during an async configure, else the reported state
+    // (so a window-manager exit fullscreen is picked up on the next press instead of toggling the wrong way).
+    if ((actions_.pressed(ctx.keyboard, Action::ToggleFullscreen) || ctx.keyboard.alt_enter_pressed()) &&
+        !window_.set_fullscreen(!window_.fullscreen_wanted())) {
+        kiln::log::warn("Fullscreen toggle failed");
     }
     if (flying_) {
         const kiln::FlyInput input{

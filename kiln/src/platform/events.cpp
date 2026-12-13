@@ -45,6 +45,15 @@ void pump_events(Window& window, Keyboard& keyboard) noexcept
             }
             break;
 
+        case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+        case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+            if (event.window.windowID == window.id_) {
+                // SDL confirms the settled state (ours or the window manager's): any pending request is done.
+                window.fullscreen_pending_ = false;
+                window.fullscreen_target_ = event.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN;
+            }
+            break;
+
         case SDL_EVENT_WINDOW_MINIMIZED:
             window.minimized_ = true;
             log::debug("Window: minimized");
@@ -66,6 +75,11 @@ void pump_events(Window& window, Keyboard& keyboard) noexcept
         default:
             break;
         }
+    }
+
+    // A platform that settles a request without the enter/leave event: flags matching the target clears it.
+    if (window.fullscreen_pending_ && window.fullscreen() == window.fullscreen_target_) {
+        window.fullscreen_pending_ = false;
     }
 }
 

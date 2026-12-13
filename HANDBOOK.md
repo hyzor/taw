@@ -1112,9 +1112,12 @@ warm tint where the march misses far from the piece (bounded by the 3 m reach fa
 
 ### A-069 · 2026-12-13 · Fullscreen: SDL borderless toggle (F11 / Alt+Enter) and --fullscreen start
 **Decision:** `kiln::Window::set_fullscreen()` wraps `SDL_SetWindowFullscreen` (borderless desktop
-fullscreen: native display size, no mode switch, no exclusive mode), queried live via
-`SDL_GetWindowFlags` so there is no cached state to drift. `F11` toggles through the action map;
-`Alt+Enter` is checked as a chord in `TawGame::tick()` because the action map binds single keys.
+fullscreen: native display size, no mode switch, no exclusive mode), with the settled state queried live
+via `SDL_GetWindowFlags`. A request stays pending in `Window` until SDL's enter/leave-fullscreen event
+confirms it; `fullscreen_wanted()` toggles from the pending target meanwhile, so a second quick press during
+the async configure reverses correctly and a window-manager exit is taken as the settled state. `F11`
+toggles through the action map; `Alt+Enter` is latched by the event pump at the Return-down event (the
+action map binds single keys, and Alt may be released again before the tick reads it).
 `--fullscreen` sets `WindowDesc::fullscreen` at creation; a refusal there logs a warning and continues
 windowed rather than failing startup. The size change arrives as the usual pixel-size event, so the
 swapchain/target recreation path is the one resize already exercises — no new renderer code.

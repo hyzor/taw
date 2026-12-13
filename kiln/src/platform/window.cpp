@@ -43,7 +43,9 @@ Window::Window(Window&& other) noexcept
       pixel_size_{other.pixel_size_},
       minimized_{other.minimized_},
       close_requested_{other.close_requested_},
-      resized_{other.resized_}
+      resized_{other.resized_},
+      fullscreen_pending_{other.fullscreen_pending_},
+      fullscreen_target_{other.fullscreen_target_}
 {
 }
 
@@ -57,6 +59,8 @@ Window& Window::operator=(Window&& other) noexcept
         minimized_ = other.minimized_;
         close_requested_ = other.close_requested_;
         resized_ = other.resized_;
+        fullscreen_pending_ = other.fullscreen_pending_;
+        fullscreen_target_ = other.fullscreen_target_;
     }
     return *this;
 }
@@ -101,8 +105,11 @@ bool Window::fullscreen() const noexcept
 bool Window::set_fullscreen(bool fullscreen) noexcept
 {
     if (window_ == nullptr || !SDL_SetWindowFullscreen(window_, fullscreen)) {
+        fullscreen_pending_ = false; // nothing in flight: the reported state stands
         return false;
     }
+    fullscreen_pending_ = true;
+    fullscreen_target_ = fullscreen;
     refresh_pixel_size(); // the size event follows too; take what is already true now
     log::info("Window: fullscreen {}", fullscreen ? "on" : "off");
     return true;

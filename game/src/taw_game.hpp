@@ -150,9 +150,6 @@ private:
     kiln::FollowCamera follow_camera_; // set up at load, from the level's camera heading
     kiln::FlyCamera fly_camera_;
     bool flying_ = false; // the fly camera is active: arrows turn it, the marble stays put
-    // The fullscreen state we last asked SDL for. Tracked here because the configure is async (Wayland):
-    // SDL's flags lag the request, so a second quick toggle must flip from this, not from the flags.
-    bool fullscreen_wanted_ = false;
 };
 
 } // namespace taw

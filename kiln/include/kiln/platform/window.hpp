@@ -45,11 +45,19 @@ public:
     // Refresh rate of the display the window is on, in Hz; 0 if unknown.
     [[nodiscard]] float display_refresh_rate() const noexcept;
 
-    // Fullscreen state, asked from SDL each time so there is no cached copy to drift (the window manager can
-    // change it too). Toggling resizes the window, which arrives as the usual pixel-size-changed event.
+    // Fullscreen state as SDL reports it (settled). Asked live so an outside change (the window manager
+    // leaving fullscreen) is seen, not masked by a cached copy. Toggling resizes the window, which arrives
+    // as the usual pixel-size-changed event.
     [[nodiscard]] bool fullscreen() const noexcept;
+    // The state to toggle from: the pending target while a request is still completing, else the reported
+    // state. The configure is async (Wayland), so SDL's flags lag a request we just made.
+    [[nodiscard]] bool fullscreen_wanted() const noexcept
+    {
+        return fullscreen_pending_ ? fullscreen_target_ : fullscreen();
+    }
     // Switches fullscreen on or off (borderless, at the display's size; the windowed size is restored on the
-    // way back). Returns false, leaving the state unchanged, when SDL refuses.
+    // way back). Returns false, leaving the state unchanged, when SDL refuses. A successful request stays
+    // pending until SDL's enter/leave-fullscreen event confirms it (pump_events reconciles).
     [[nodiscard]] bool set_fullscreen(bool fullscreen) noexcept;
 
     // Returns true once after the pixel size changed, then resets.
@@ -76,6 +84,8 @@ private:
     bool minimized_ = false;
     bool close_requested_ = false;
     bool resized_ = false;
+    bool fullscreen_pending_ = false; // a set_fullscreen() request SDL has not confirmed yet
+    bool fullscreen_target_ = false;  // the state that request asked for
 };
 
 } // namespace kiln
