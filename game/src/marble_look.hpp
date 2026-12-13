@@ -76,6 +76,15 @@ struct MarbleLook {
     };
 }
 
+// The average colour of a look's swirl ribbons, weighted towards the first two (the third is usually pale):
+// what the marble's reflection proxy shows inside the ball (SunOccluder::contents), so it reads as this
+// marble rather than clear glass. No orientation: the proxy can't show the ribbons themselves.
+[[nodiscard]] constexpr glm::vec3 marble_contents(const MarbleLook& look) noexcept
+{
+    const std::array<glm::vec3, 3>& colors = kMarblePalettes[look.palette].colors;
+    return (0.5f * colors[0]) + (0.35f * colors[1]) + (0.15f * colors[2]);
+}
+
 // Seeds travel through MeshDraw::params.x as a float: exact up to 2^24.
 inline constexpr std::uint32_t kMaxMarbleSeed = (1U << 24U) - 1U;
 

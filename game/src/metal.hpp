@@ -75,12 +75,19 @@ struct MetalFinish {
     float tone = 1.0f;
 };
 
+// How far from a piece its reflections see the floor proxy (metres) where the screen-space march misses or
+// leaves the frame: the warm maple plane through the piece's origin, under any march hit. As the primary
+// reflection it read as a flat tan tint (G-034); as the miss fallback it keeps downward rays warm wood
+// instead of pale sky or near-black (G-037). Fades to the environment towards this reach.
+inline constexpr float kFloorReach = 3.0f;
+
 // MeshRenderer::params for a metal draw: kind, anisotropy, a per-draw `seed` (< 2^24, exact as a float) for the tool
-// marks, and 0 (the self tests use negative values for debug outputs); the roughness goes in
-// MeshRenderer::roughness. Reflections are screen-space (HANDBOOK A-062), so no floor proxy parameters remain.
-[[nodiscard]] constexpr glm::vec4 metal_params(MetalKind kind, std::uint32_t seed, const MetalFinish& finish) noexcept
+// marks, and the floor proxy's reach (the self tests use negative values for debug outputs); the roughness
+// goes in MeshRenderer::roughness.
+[[nodiscard]] constexpr glm::vec4 metal_params(MetalKind kind, std::uint32_t seed, const MetalFinish& finish,
+                                               float floor_reach = kFloorReach) noexcept
 {
-    return {static_cast<float>(kind), finish.anisotropy, static_cast<float>(seed & 0xffffffU), 0.0f};
+    return {static_cast<float>(kind), finish.anisotropy, static_cast<float>(seed & 0xffffffU), floor_reach};
 }
 
 } // namespace taw

@@ -643,7 +643,8 @@ bool TawGame::render(const kiln::FrameContext& ctx)
                                                  .radius = kMarbleRadius,
                                                  .transmittance = marble_tint_,
                                                  .ior = kGlassIor,
-                                                 .softness = kMarbleShadowSoftness}};
+                                                 .softness = kMarbleShadowSoftness,
+                                                 .contents = marble_contents_}};
     renderer_.set_frame_data(*frame, kiln::make_frame_data(camera, aspect, kSun, static_cast<float>(time_),
                                                            shadow_bounds_, occluders));
 
@@ -670,6 +671,7 @@ void TawGame::apply_marble_seed()
     scene_.set_mesh_renderer(marble_, marble_renderer_);
     const MarbleLook look = marble_look(marble_seed_);
     marble_tint_ = kMarbleTints[look.tint].transmittance;
+    marble_contents_ = marble_contents(look);
     kiln::log::info("Marble seed {}: {} ribbons, {} palette, twist {:.2f}, thickness {:.3f}, {} glass, core {:.2f}",
                     marble_seed_, look.ribbons, kMarblePalettes[look.palette].name, look.twist, look.thickness,
                     kMarbleTints[look.tint].name, look.core);

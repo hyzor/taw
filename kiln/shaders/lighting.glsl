@@ -145,8 +145,16 @@ float sphere_landing(float b, float ior, float d)
     return sin(exit_angle) - tan(deviation) * to_plane;
 }
 
-vec3 sun_occlusion(vec3 position, vec3 l)
+// The rings land on the plane through `position` facing the sun: exact for a floor, but on a vertical receiver
+// (a peg's side beside the marble) the planar projection paints a solid dark blob where a real glass ball would
+// throw a soft, spread-out dimming. Fade the whole effect out as the receiver turns away from horizontal, so
+// vertical surfaces keep their direct sun and floors keep the caustic (HANDBOOK A-066).
+vec3 sun_occlusion(vec3 position, vec3 n, vec3 l)
 {
+    const float receiver = smoothstep(0.0, 0.6, n.y);
+    if (receiver <= 0.0) {
+        return vec3(1.0);
+    }
     vec3 light = vec3(1.0);
     const int count = min(int(pc.frame.shadow.y), kMaxSunOccluders);
     for (int i = 0; i < count; ++i) {
@@ -219,7 +227,12 @@ vec3 sun_occlusion(vec3 position, vec3 l)
         const float fade = 1.0 - smoothstep(kTraceFade * radius, kTraceExtent * radius, rho);
         light *= mix(vec3(1.0), (1.0 - covered / overshoot) + refracted / overshoot, fade);
     }
-    return light;
+    return mix(vec3(1.0), light, receiver);
+}
+
+vec3 sun_occlusion(vec3 position, vec3 l)
+{
+    return sun_occlusion(position, vec3(0.0, 1.0, 0.0), l);
 }
 
 // Ambient light reflected towards v: diffuse and specular image-based lighting, under the clear coat if any. The coat
@@ -259,7 +272,7 @@ vec3 image_based_light(Material m, ClearCoat coat, vec3 n, vec3 v)
 // occluders.
 vec3 sun_light(vec3 position, vec3 n, vec3 l)
 {
-    return pc.frame.sun_color.rgb * sun_visibility(position, n, l) * sun_occlusion(position, l);
+    return pc.frame.sun_color.rgb * sun_visibility(position, n, l) * sun_occlusion(position, n, l);
 }
 
 // Light leaving the surface point `position` (world space, unit normal `n`) towards the camera: the sun, shadowed by
@@ -314,6 +327,10 @@ vec3 ground_radiance(GroundProxy g, vec3 p)
 }
 
 // What the ray origin + t r sees past the spheres: the ground (faded towards its reach) or `environment`.
+// A downward ray with no ground proxy sees the cube's dark lower hemisphere: materials whose reflections
+// should mirror a floor pass a ground proxy for it (metal does, as the march's miss fallback, A-066), rather
+// than the environment being brightened for everyone -- extending the horizon downwards made pegs pale
+// matte grey-blue, reflecting sky where the wooden floor should be (G-037 re-look).
 vec3 ground_or_environment(GroundProxy g, vec3 origin, vec3 r, float travelled, vec3 environment)
 {
     const float t = ground_distance(g, origin, r);
@@ -326,7 +343,8 @@ vec3 ground_or_environment(GroundProxy g, vec3 origin, vec3 r, float travelled, 
 
 // Radiance a glass sphere (centre `centre`, radius `radius`, transmittance per diameter `tint`, index `ior`) sends
 // back along -r from the point `p` where the ray origin + t r meets it.
-vec3 glass_sphere_radiance(vec3 centre, float radius, vec3 tint, float ior, vec3 p, vec3 r, GroundProxy g)
+vec3 glass_sphere_radiance(vec3 centre, float radius, vec3 tint, float ior, vec3 contents, vec3 p, vec3 r,
+                           GroundProxy g)
 {
     const vec3 ns = normalize(p - centre);
     const float cos_i = clamp(-dot(r, ns), 0.0, 1.0);
@@ -353,19 +371,32 @@ vec3 glass_sphere_radiance(vec3 centre, float radius, vec3 tint, float ior, vec3
     const float straight = 2.0 * max(dot(centre - p, r), 0.0);
     const vec3 behind =
         ground_or_environment(g, p + r * straight, r, 0.0, textureLod(specular_cube, r, 0.0).rgb);
-    return glint + mirrored + (1.0 - fresnel) * (1.0 - fresnel) * pow(tint, vec3(cos_t)) * behind;
+    // The ball's contents (a marble's swirl ribbons, as their average colour; black: none): seen through the
+    // glass they cover much of the disc, lit by the sun and ambient like a diffuse surface. Without them the
+    // proxy is clear glass over whatever is behind, and a green marble reflected in a peg read as a pale grey
+    // oval (G-037 re-look). A fixed coverage, not the ribbons themselves: the proxy has no orientation.
+    const float coverage = 0.6 * step(0.001, max(contents.r, max(contents.g, contents.b)));
+    const vec3 contents_radiance =
+        contents * (textureLod(irradiance_cube, vec3(0.0, 1.0, 0.0), 0.0).rgb +
+                    pc.frame.sun_color.rgb * max(l.y, 0.0) / kPi);
+    const vec3 through = mix(pow(tint, vec3(cos_t)) * behind, contents_radiance, coverage);
+    return glint + mirrored + (1.0 - fresnel) * (1.0 - fresnel) * through;
 }
 
 // What a screen-space reflection march found (screen_reflection.glsl): the copied scene's radiance where the ray
 // landed, the confidence to blend it in with (0: no hit, or nothing trustworthy), and how far along the ray the hit
 // is, so a nearer glass sphere still wins over it. Materials that don't march pass kNoScreenReflection.
+// validated_hit is false for screen_reflection.glsl's bottom-exit fallback: its radiance is the copy's bottom row
+// clamped, a stand-in for the floor just below the frame, and its distance is only where the ray left the screen,
+// not a surface distance — so it fills in where no sphere was hit but never wins over one.
 struct ScreenReflection {
     vec3 radiance;
     float confidence;
     float distance;
+    bool validated_hit;
 };
 
-const ScreenReflection kNoScreenReflection = ScreenReflection(vec3(0.0), 0.0, 1e30);
+const ScreenReflection kNoScreenReflection = ScreenReflection(vec3(0.0), 0.0, 1e30, false);
 
 // A local reflection and how far along the ray its glass sphere is (1e30: none), for comparing with a
 // screen-space hit's distance.
@@ -389,7 +420,9 @@ LocalReflection local_reflection_detail(vec3 origin, vec3 r, float roughness, Gr
         const float miss2 = dot(to_centre, to_centre) - along * along;
         const float r2 = sphere.w * sphere.w;
         const vec4 glass = pc.frame.occluder_glass[i];
-        const bool neutral = abs(glass.a - 1.0) < 1e-4 && all(greaterThan(glass.rgb, vec3(1.0 - 1e-4)));
+        const vec3 contents = pc.frame.occluder_lens[i].yzw;
+        const bool neutral = abs(glass.a - 1.0) < 1e-4 && all(greaterThan(glass.rgb, vec3(1.0 - 1e-4))) &&
+                             all(lessThanEqual(contents, vec3(0.001)));
         if (sphere.w <= 0.0 || neutral || along <= 0.0 || miss2 >= r2 || dot(to_centre, to_centre) <= r2) {
             continue; // empty, optically neutral (invisible), behind, missed, or around the origin
         }
@@ -405,8 +438,8 @@ LocalReflection local_reflection_detail(vec3 origin, vec3 r, float roughness, Gr
     if (hit >= 0 && (ground < 0.0 || nearest < ground) && sharpness > 0.0) {
         const vec4 sphere = pc.frame.occluder_spheres[hit];
         const vec4 glass = pc.frame.occluder_glass[hit];
-        const vec3 ball =
-            glass_sphere_radiance(sphere.xyz, sphere.w, glass.rgb, glass.a, origin + nearest * r, r, g);
+        const vec3 ball = glass_sphere_radiance(sphere.xyz, sphere.w, glass.rgb, glass.a,
+                                                pc.frame.occluder_lens[hit].yzw, origin + nearest * r, r, g);
         return LocalReflection(mix(past_spheres, ball, sharpness), nearest);
     }
     return LocalReflection(past_spheres, 1e30);
@@ -450,8 +483,11 @@ vec3 image_based_light_conductor(Conductor m, vec3 position, vec3 n, vec3 t, vec
     const LocalReflection local = local_reflection_detail(
         position, r, roughness, ground, textureLod(specular_cube, r, roughness * (mips - 1.0)).rgb);
     // The screen-space hit fills in where it is confident, unless a glass sphere is nearer along the ray: the
-    // marble isn't in the scene copy, so the march would otherwise reflect the floor through it.
-    const float screen_weight = screen.distance < local.sphere_distance ? clamp(screen.confidence, 0.0, 1.0) : 0.0;
+    // marble isn't in the scene copy, so the march would otherwise reflect the floor through it. A bottom-exit
+    // fallback (not validated_hit) has no surface distance to compare, so any sphere hit wins over it.
+    const bool sphere_wins = local.sphere_distance < 1e30 &&
+                             (!screen.validated_hit || local.sphere_distance < screen.distance);
+    const float screen_weight = sphere_wins ? 0.0 : clamp(screen.confidence, 0.0, 1.0);
     const vec3 radiance = mix(local.radiance, screen.radiance, screen_weight);
     const vec3 irradiance = textureLod(irradiance_cube, n, 0.0).rgb;
     const vec3 a = f82_factor(m.f0, m.f82_tint);

@@ -464,6 +464,26 @@ Conclusion: metal needs a real image of its surroundings. User decision 2026-12-
 cubemap probe (PLAN 10.2g, A-065) before 10.2e; SSR stays as the local-detail layer. GPU cost of SSR and of
 the probe both still to measure; 10.2f stays in progress until 10.2g lands and is playtested.
 
+### G-037 · 2026-12-13 · SSR playtest: peg brightness depended on distance; marble shadow blob on the peg
+**Finding:** first look at screen-space reflections (10.2f, PR #60) in the playground. Mid-distance pegs
+mirror the bright floor and read light; the nearest pegs are very dark and far pegs carry a dark band. The
+camera-facing side of a peg reflects downwards past itself: where that floor point is on screen the march
+finds bright wood, where it falls below the frame (near pegs) the march exits the screen and the fallback was
+the environment's dark lower hemisphere, so brightness tracked camera distance, not the peg. The boundary
+between the two staircased in march-step blocks. The marble reflected in the big peg read as a dark oval with
+a white glint (the analytic sphere proxy passing the dark environment behind it), and the marble cast a
+solid-looking dark blob on the peg's vertical side: the sun-occluder model (A-044) lands its rings on a
+sun-facing plane, which is a floor model, not a cylinder one. Fixes in A-066; GPU cost and the re-look are
+still open, so 10.2f stays in progress.
+
+### G-038 · 2026-12-13 · SSR re-look: horizon fallback made pegs pale matte; marble oval still grey
+**Finding:** with A-066's horizon extension, peg brightness no longer depends on distance and the shadow blob
+is gone, but the pegs read pale matte grey-blue, not shiny steel: camera-facing sides reflect downwards, and
+the fallback gave them horizon sky where the wooden floor behind/below the camera should be. Shiny metal
+needs the contrast -- warm floor below, sky above. The marble reflected in the big peg was likewise a pale
+grey oval with no green: the sphere proxy knew only the glass tint (near clear), not the swirl palette.
+Supersedes A-066's fallback choice; see A-067. GPU cost and the next re-look still open.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -999,7 +1019,6 @@ loader ignores `VK_DRIVER_FILES` for elevated processes, so the job also registe
 adding it (and X.4's two) to `main`'s ruleset is the maintainer's step, flagged in the PRs.
 **Verified (2026-12-13):** local worktree rehearsal of the exact job commands (Debug build + lavapipe
 ctest: self-test, game and playground runs clean), then green on the runner after the registry fix.
-
 ### A-065 · 2026-12-13 · Dynamic reflection probe planned for metal (PLAN 10.2g)
 **Decision:** plan a single dynamic cubemap reflection probe for conductors, rendered from an anchor offset
 from the marble (1.6 m toward the camera, 0.8 m up, spring-smoothed -- never at the marble centre, which is
@@ -1038,6 +1057,47 @@ the paused-review handling in AGENTS.md is unchanged.
 documents (the 10.2g rim/staleness rounds took three review cycles to close two specification gaps),
 slowing PRs down; chill keeps the second reviewer with fewer and faster rounds. Revisit if real defects
 start slipping through reviews.
+
+### A-066 · 2026-12-13 · Reflection fallback and occluder receiver: horizon extension, orientation fade, march jitter
+**Decision:** three fixes for the G-037 playtest, all in the fallback paths around the screen-space march,
+not the march's hits. (1) Where a downward reflection ray has no ground proxy and the march misses or leaves
+the screen, `ground_or_environment()` now extends the horizon downwards (`environment_below_horizon()` in
+`lighting.glsl`): the environment blends towards its horizon value as the ray dips, instead of the cube's
+near-black lower hemisphere. That is the near-peg darkness and the dark marble oval (the sphere proxy's
+behind-ray takes the same path). It is not the flat floor tint G-034 rejected: that was the primary
+reflection, flat and warm everywhere; this is only the miss fallback under any screen-space hit, it keeps the
+sky's colour and gradient, and mid pegs still mirror the real planks. Materials passing a ground proxy are
+unchanged. (2) `sun_occlusion()` takes the receiver normal and fades out as the receiver turns vertical
+(`smoothstep(0, 0.6, n.y)`): the caustic/shadow rings land on a sun-facing plane, exact for floors, a solid
+blob on a peg's side. Vertical surfaces lose the marble's dimming entirely rather than getting a wrong one;
+the marble is not a shadow-map caster (`casts_shadow = false`), so nothing else paints it. The sun-occluder
+self test's receiver rotated with it: its face is now a floor under an overhead sun (the geometry the model is
+exact for, all tint/core/ring/pattern assertions unchanged), plus a vertical-receiver case asserting full sun. (3) The march's
+steps are scaled per pixel by interleaved gradient noise (0.9–1.1, growth raised to 0.17 so the smallest
+scale still reaches 12 m) and the thickness test fades confidence instead of hard-rejecting, so the
+hit/fallback boundary dithers and softens instead of staircasing. The scene copy has no mip chain, so no
+LOD sampling; building one is a bigger change than the boundary now needs.
+**Cost:** one extra environment sample on downward fallback rays, the jitter hash per reflective pixel; no
+new passes or copies. GPU cost against the 0.3 ms target is still to be measured on the user's machine.
+
+### A-067 · 2026-12-13 · Reflection fallback corrected: floor, not sky (supersedes A-066 part 1)
+**Decision:** A-066's horizon extension is removed (G-038: pale matte pegs). Downward reflection rays now
+read as floor, in two layers under any march hit. (1) A march leaving the screen through the bottom edge on
+a downward ray samples the copy clamped to that edge (where the bottom row has scene, not sky), at 0.9
+confidence, and hits near the bottom edge no longer fade out: the near peg mirrors the real planks just
+below the frame, smeared vertically but with their colour and variation. (2) `metal.frag` passes the maple
+ground proxy again (plane through the piece's origin, reach 3 m in `params.w`), so other downward misses
+land on warm lit wood fading to the environment; this is the G-034 flat tint only as the miss fallback,
+never the primary reflection where the march hits. Upward rays keep the sky, so tops stay blue and sides
+warm -- the contrast that reads as polished steel. The marble proxy also gains contents: `SunOccluder`
+carries the swirl palette's average colour (`marble_contents()`, in `occluder_lens.yzw`), and
+`glass_sphere_radiance()` mixes it at fixed 0.6 coverage into what shows through the ball, lit like a
+diffuse surface. The shadow/caustic keep the glass transmittance, so the caustic colour is unchanged; the
+proxy still has no orientation, so no ribbons, just a recognisably coloured marble. A-066's occluder
+receiver fade and march jitter/thickness fade stand.
+**Cost:** a clamped sample on bottom-exit rays, the ground proxy's sun/ambient on downward misses; no new
+passes. Risks: bottom-row smear where the frame's bottom isn't floor (gated on scene depth there), flat
+warm tint where the march misses far from the piece (bounded by the 3 m reach fade).
 
 ## Findings
 
@@ -1958,3 +2018,16 @@ env-specified drivers and layers for elevated processes), after which the regist
 drivers. The lavapipe DLL itself loaded fine. **Fix:** the job also registers the ICD in
 `HKLM\SOFTWARE\Khronos\Vulkan\Drivers` (REG_DWORD 0, the elevated-supported discovery path the loader
 falls back to); `VK_DRIVER_FILES` stays for non-elevated parity.
+### F-042 · 2026-12-13 · GLM swizzle operators are off by default: `.yzw` does not compile
+**Finding:** Commit `763c88e` (10.2f tuning round 2) read the marble contents colour in the kiln self test's
+CPU reference as `frame.occluder_lens[i].yzw`. GLM 1.0 only provides swizzle members when
+`GLM_FORCE_SWIZZLE` is defined (the project defines only `GLM_FORCE_DEPTH_ZERO_TO_ONE` and
+`GLM_FORCE_RADIANS`), so both uses failed with "no member named 'yzw' in 'glm::vec<4, float>'" under
+clang-cl — and the same code cannot compile with Linux clang either. The GLSL `.yzw` in
+`lighting.glsl` is unaffected. The same commit also added a nested `std::max` that
+`modernize-min-max-use-initializer-list` rejects.
+**Fix:** extract the components explicitly (`glm::vec3{lens.y, lens.z, lens.w}`), as elsewhere in the
+codebase, and use `std::max({r, g, b})`. `tools\verify.ps1` then passes on Windows (Debug and Release
+builds, clang-tidy, ctests). Note: run it under `pwsh` (PowerShell 7); under Windows PowerShell 5.1 a
+native command's stderr becomes error records, `Test-NativeOk` sees `$?` false, the build step is
+skipped and ctest runs stale executables, so builds are misreported as failing.
