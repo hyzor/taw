@@ -26,6 +26,7 @@ add_library(kiln STATIC
     src/render/mesh.cpp
     src/render/mesh_draw.cpp
     src/render/pipeline.cpp
+    src/render/reflection_probe.cpp
     src/render/renderer.cpp
     src/render/scene_color.cpp
     src/render/scene_draws.cpp
@@ -84,6 +85,7 @@ kiln_add_shaders(kiln SOURCES
     shaders/lit_coated.frag
     shaders/lit_conductor.frag
     shaders/mesh.vert
+    shaders/probe_capture_test.frag
     shaders/scene_copy_test.frag
     shaders/screen_reflection_conductor_test.frag
     shaders/screen_reflection_test.frag

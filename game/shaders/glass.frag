@@ -50,6 +50,11 @@ bool on_screen(vec4 screen)
 // floor rather than the environment's ground.
 vec3 trace_scene(vec3 origin, vec3 direction, float start)
 {
+    if (probe_capturing()) {
+        // Inside a reflection-probe capture there is no scene copy to refract through (PLAN 10.2g): the
+        // environment stands in behind the ball, and the swirl still gathers over it.
+        return environment(direction);
+    }
     const vec3 forward = -vec3(pc.frame.view[0][2], pc.frame.view[1][2], pc.frame.view[2][2]);
     const float along = dot(direction, forward);
     const float origin_distance = view_axis_distance(origin);

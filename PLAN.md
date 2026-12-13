@@ -17,9 +17,9 @@ metal) is ✅ done as the interim step (2026-12-13: merged PR #60/#64, tuning PR
 re-looked, G-040/F-043 — planks mirror on pegs and the look is accepted for now, but the marble's reflection
 stays a flat proxy and the peg views' `transparent` pass ran ≈ 0.50 ms (720p) / ≈ 0.85 ms (1920×1142) above
 the no-metal baseline at the same sizes — a pass difference, not an isolated march cost, F-043); 10.2g
-(dynamic reflection probe) is next, before 10.2e, and carries the remaining metal
-look (the marble with its
-swirl in reflections, rays that leave the screen). Track X done (X.1–X.5).
+(dynamic reflection probe) slice 1 (capture only) is implemented, pending review; slices 2–3 follow, before
+10.2e, and carry the remaining metal look (the marble with its swirl in reflections, rays that leave the
+screen). Track X done (X.1–X.5).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -1043,7 +1043,8 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   measured with the march and second capture off. Whole-frame GPU stayed small (2.59 ms avg in the
   720p fly view, 3.97 ms at 1920×1142).
 
-**10.2g Dynamic reflection probe for metal** · ⏳ planned (plan for review, 2026-12-13; user decision after the
+**10.2g Dynamic reflection probe for metal** · 🚧 in progress (slice 1 implemented, pending review; plan reviewed
+2026-12-13; user decision after the
 10.2f re-looks, G-037 to G-039; before 10.2e, see Order below)
 - **Goal:** polished steel mirrors an actual image of its surroundings at every camera angle: planks and grain
   below, sky above, blocks, other pegs and the marble with its swirl, with the contrast that reads as shiny.
@@ -1255,7 +1256,7 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   `game/src/taw_game.cpp` (anchor smoothing, cadence, forced recapture), `kiln/src/render/self_test.cpp`,
   `kiln/CMakeLists.txt` (new sources/shaders if any), README, GAME_DESIGN, HANDBOOK A-065.
 - **Slices** (small, verifiable PRs; each CI-green and playtestable):
-  1. Probe capture only: `reflection_probe.{hpp,cpp}`, renderer entry point, timestamps, no-scene-input path
+  1. Probe capture only: 🚧 implemented, pending review (A-070). `reflection_probe.{hpp,cpp}`, renderer entry point, timestamps, no-scene-input path
      (dummy copies + capture-mode flag), self test capturing a coloured-box scene with reflective and
      transparent draws present and reading pixels back; nothing samples it in the game yet. Done when the test
      reads the box colour from the right face, the reflective/transparent draws appear in the faces, and
