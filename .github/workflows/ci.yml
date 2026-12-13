@@ -306,7 +306,7 @@ jobs:
           }
           $llvm = Get-VerifiedTool 'https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.zst' 'llvm.tar.zst' '525654AF41500B4EAD89A02F1657D23FC1351FFB3950A936155FD19BF77C5322'
           $cmake = Get-VerifiedTool 'https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-windows-x86_64.zip' 'cmake.zip' 'BACE36E94B31C68AB6FA295F26DFA11219E0701CF7C94B0284A7D1CB13DAC536'
-          $ninja = Get-VerifiedTool 'https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip' 'ninja.zip' '07FC8261B42B20E71D1720B39068C2E14FFCEEF6396B76FB7A795FB460B78DC65'
+          $ninja = Get-VerifiedTool 'https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip' 'ninja.zip' '07FC8261B42B20E71D1720B39068C2E14FFCEE6396B76FB7A795FB460B78DC65'
           $sccache = Get-VerifiedTool 'https://github.com/mozilla/sccache/releases/download/v0.21.0/sccache-v0.21.0-x86_64-pc-windows-msvc.zip' 'sccache.zip' '1A2B19E68170CE500784A9D252C2A63EECA37FE5649BCCB6A6BC681072241A34'
           $vulkan = Get-VerifiedTool 'https://sdk.lunarg.com/sdk/download/1.4.363.0/windows/vulkansdk-windows-X64-1.4.363.0.exe' 'vulkansdk.exe' '94A82D378F7A5E3E54C9DB7D2FB7016AF136E14AC0A18DBF0F2F67A36352D141'
           New-Item -ItemType Directory -Force (Join-Path $tools 'llvm') | Out-Null
@@ -363,12 +363,14 @@ jobs:
 
       - name: Compiler cache statistics
         if: always()
+        continue-on-error: true
         shell: pwsh
         run: sccache --show-stats
 
       # Stop the server so the cache saved after the job holds no lock files from a live daemon.
       - name: Stop compiler cache server
         if: always()
+        continue-on-error: true
         shell: pwsh
         run: sccache --stop-server
 
