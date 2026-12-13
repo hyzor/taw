@@ -79,6 +79,21 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
         }
         const vec3 screen = screen_view_project(point);
         if (any(lessThan(screen.xy, vec2(0.0))) || any(greaterThan(screen.xy, vec2(1.0)))) {
+            // Leaving through the bottom edge (uv.y > 1: uv's origin is top left) on a downward ray is the
+            // near-peg case (G-037): the floor it mirrors is just below the frame, and the copy's bottom row is
+            // that same floor near the camera. Sample it clamped, at slightly reduced confidence, so the peg
+            // mirrors real plank colour instead of falling back to a flat proxy or pale sky. Only where the
+            // bottom row actually has scene (depth > 0, not sky), and only near the bottom edge, so a ray
+            // leaving sideways doesn't smear the frame's edge across the metal.
+            if (direction.y < -0.05 && screen.y > 1.0 && screen.y < 1.1 && screen.x > -0.05 && screen.x < 1.05) {
+                const vec2 clamped_uv = clamp(screen.xy, vec2(0.001), vec2(0.999));
+                if (scene_depth_at(clamped_uv) > 0.0) {
+                    const float distance_fade = 1.0 - smoothstep(0.5 * kScreenReflectionMaxDistance,
+                                                                 kScreenReflectionMaxDistance, travelled);
+                    const float confidence = 0.9 * rough_fade * towards_camera * distance_fade;
+                    return ScreenReflection(textureLod(scene_color, clamped_uv, 0.0).rgb, confidence, travelled);
+                }
+            }
             break; // the ray left the screen; what it would hit isn't in the copy
         }
         const vec2 gap = screen_depth_gap(point, screen.xy);
@@ -111,8 +126,11 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
             if (thickness_fade <= 0.0) {
                 return ScreenReflection(vec3(0.0), 0.0, 1e30);
             }
-            const vec2 edge = min(hit_uv, 1.0 - hit_uv);
-            const float edge_fade = smoothstep(0.0, 0.08, min(edge.x, edge.y));
+            // The bottom edge doesn't fade a downward ray's hit: past it the clamped sample above continues
+            // the same floor, so fading here would dip to the fallback between the two (G-037).
+            const float edge_y = direction.y < -0.05 ? hit_uv.y : min(hit_uv.y, 1.0 - hit_uv.y);
+            const float edge = min(min(hit_uv.x, 1.0 - hit_uv.x), edge_y);
+            const float edge_fade = smoothstep(0.0, 0.08, edge);
             const float distance_fade = 1.0 - smoothstep(0.5 * kScreenReflectionMaxDistance,
                                                          kScreenReflectionMaxDistance, far_t);
             const float confidence = rough_fade * towards_camera * edge_fade * distance_fade * thickness_fade;

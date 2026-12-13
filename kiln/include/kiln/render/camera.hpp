@@ -51,7 +51,7 @@ struct FrameData {
     glm::vec4 shadow{0.0f}; // x: shadow bounds radius, 0 = no sun shadows; y: sun occluder count; zw reserved
     std::array<glm::vec4, kMaxSunOccluders> occluder_spheres{}; // xyz: centre, w: radius
     std::array<glm::vec4, kMaxSunOccluders> occluder_glass{};   // rgb: transmittance per diameter, a: IOR
-    std::array<glm::vec4, kMaxSunOccluders> occluder_lens{}; // x: softness; yzw reserved
+    std::array<glm::vec4, kMaxSunOccluders> occluder_lens{}; // x: softness; yzw: contents colour (SunOccluder)
 };
 static_assert(sizeof(FrameData) == (5 * 64) + (5 * 16) + (3 * kMaxSunOccluders * 16),
               "FrameData must match frame_data.glsl");
@@ -79,6 +79,10 @@ struct SunOccluder {
     // Extra blur of the shadow's and the focused spot's edges, as a fraction of the radius (0: only the sun disc's,
     // which is sharp). Stands in for the light's real spread (sky, bounce) that makes real glass shadows diffuse.
     float softness = 0.0f;
+    // Average colour of what's inside the ball (a marble's swirl ribbons), linear; black: clear. Only the
+    // reflection proxy reads it (lighting.glsl's glass_sphere_radiance): the shadow and caustic keep the
+    // transmittance above, so a coloured marble still casts a glass-coloured shadow.
+    glm::vec3 contents{0.0f};
 };
 
 // Orthographic sun view of `bounds`, in Vulkan clip space with reverse-Z: x and y in [-1, 1] across the sphere,

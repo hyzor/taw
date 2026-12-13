@@ -11,9 +11,13 @@
 //     anisotropy alone carries their effect).
 // Reflections mirror the scene around the piece (screen-space reflections, HANDBOOK A-062: this is a reflective
 // material, drawn after the scene copy) and the glass marble beside it (Kiln's analytic sphere proxy, A-054, nearer
-// hits winning); where the march finds nothing trustworthy they fall back to the environment.
-// Per draw: pc.params.x = metal kind (taw::MetalKind), y = anisotropy (-1..1), z = seed (tool marks), w = 0, or a
-// debug output when negative (self tests: -1 = the kind's F0, -2 = its F82 tint); pc.roughness = perceptual
+// hits winning); where the march finds nothing trustworthy, downward rays fall back to the maple floor plane
+// through the piece's origin (the ground proxy, reach pc.params.w) and the rest to the environment. The floor
+// proxy is only that fallback, under any march hit: as the primary reflection it read as a flat tan tint
+// (G-034), but pale sky or near-black under a miss read worse (G-037).
+// Per draw: pc.params.x = metal kind (taw::MetalKind), y = anisotropy (-1..1), z = seed (tool marks), w = the
+// floor proxy's reach in metres, or a debug output when negative (self tests: -1 = the kind's F0, -2 = its F82
+// tint); pc.roughness = perceptual
 // roughness; pc.color (times the vertex color) scales F0. Kinds and their Fresnel: taw::kMetalPresets
 // (game/src/metal.hpp), which the self tests check against these constants.
 
@@ -28,6 +32,10 @@ layout(location = 2) in vec4 in_color;
 layout(location = 3) in vec3 in_object_position;
 
 layout(location = 0) out vec4 out_color;
+
+// The floor the fallback sees below a piece: maple (taw::species_albedo) at wood.frag's average over its
+// rings, 0.9 of the early wood.
+const vec3 kFloorAlbedo = vec3(0.62, 0.40, 0.20) * 0.9;
 
 const int kMetalKinds = 2;
 const vec3 kMetalF0[kMetalKinds] = vec3[](vec3(0.5312, 0.5124, 0.4958),  // steel
@@ -83,5 +91,7 @@ void main()
     const vec3 v = normalize(pc.frame.camera_position.xyz - in_world_position);
     const vec3 r = conductor_reflection_vector(conductor, n, t, v);
     const ScreenReflection screen = screen_reflection(in_world_position, n, r, roughness);
-    out_color = vec4(shade_conductor(conductor, in_world_position, n, t, kNoGround, screen), 1.0);
+    const GroundProxy floor =
+        GroundProxy((pc.model * vec4(0.0, 0.0, 0.0, 1.0)).y, kFloorAlbedo, max(pc.params.w, 0.0));
+    out_color = vec4(shade_conductor(conductor, in_world_position, n, t, floor, screen), 1.0);
 }

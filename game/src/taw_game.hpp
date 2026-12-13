@@ -111,7 +111,8 @@ private:
     kiln::MeshRenderer marble_renderer_; // set at load; its params carry the seed
     GameOptions options_;
     std::uint32_t marble_seed_ = 1;
-    glm::vec3 marble_tint_{1.0f}; // the look's glass transmittance, for its sun occluder
+    glm::vec3 marble_tint_{1.0f};     // the look's glass transmittance, for its sun occluder
+    glm::vec3 marble_contents_{0.0f}; // the look's average swirl colour, for its reflection proxy
     glm::vec3 spawn_position_{0.0f};
     kiln::ShadowBounds shadow_bounds_{};
     float kill_height_ = 0.0f; // below it the marble has fallen off: respawn

@@ -326,31 +326,16 @@ vec3 ground_radiance(GroundProxy g, vec3 p)
     return g.albedo * (sun + textureLod(irradiance_cube, up, 0.0).rgb);
 }
 
-// The environment for a ray heading below the horizon with no ground proxy to land on. The cube's lower
-// hemisphere is the dark ground under the sky, but a downward reflection ray in the scene almost always meets
-// the wooden course first -- and where the screen-space march can't prove that (the floor it would hit is below
-// the frame, the near pegs in G-037), falling back to near-black made peg brightness depend on distance to the
-// camera. Extend the horizon downwards instead: blend towards the environment at the horizon as the ray dips,
-// so a missed downward ray reads as bright surroundings, close to the floor the march does find on mid pegs,
-// without the flat floor tint G-034 rejected as the primary reflection. This is only the miss fallback, under
-// any screen-space hit.
-vec3 environment_below_horizon(vec3 r, vec3 environment)
-{
-    if (r.y >= 0.0) {
-        return environment;
-    }
-    const vec3 horizon = normalize(vec3(r.x, 0.0, r.z) + vec3(0.0, 0.0, 1e-4));
-    const float extend = 0.92 * (1.0 - smoothstep(-0.45, 0.0, r.y));
-    return mix(environment, textureLod(specular_cube, horizon, 0.0).rgb, extend);
-}
-
-// What the ray origin + t r sees past the spheres: the ground (faded towards its reach) or `environment`
-// (horizon-extended below the horizon where there is no ground, above).
+// What the ray origin + t r sees past the spheres: the ground (faded towards its reach) or `environment`.
+// A downward ray with no ground proxy sees the cube's dark lower hemisphere: materials whose reflections
+// should mirror a floor pass a ground proxy for it (metal does, as the march's miss fallback, A-063), rather
+// than the environment being brightened for everyone -- extending the horizon downwards made pegs pale
+// matte grey-blue, reflecting sky where the wooden floor should be (G-037 re-look).
 vec3 ground_or_environment(GroundProxy g, vec3 origin, vec3 r, float travelled, vec3 environment)
 {
     const float t = ground_distance(g, origin, r);
     if (t < 0.0) {
-        return g.reach <= 0.0 ? environment_below_horizon(r, environment) : environment;
+        return environment;
     }
     const float fade = 1.0 - smoothstep(0.5 * g.reach, g.reach, travelled + t);
     return mix(environment, ground_radiance(g, origin + t * r), fade);
@@ -358,7 +343,8 @@ vec3 ground_or_environment(GroundProxy g, vec3 origin, vec3 r, float travelled, 
 
 // Radiance a glass sphere (centre `centre`, radius `radius`, transmittance per diameter `tint`, index `ior`) sends
 // back along -r from the point `p` where the ray origin + t r meets it.
-vec3 glass_sphere_radiance(vec3 centre, float radius, vec3 tint, float ior, vec3 p, vec3 r, GroundProxy g)
+vec3 glass_sphere_radiance(vec3 centre, float radius, vec3 tint, float ior, vec3 contents, vec3 p, vec3 r,
+                           GroundProxy g)
 {
     const vec3 ns = normalize(p - centre);
     const float cos_i = clamp(-dot(r, ns), 0.0, 1.0);
@@ -385,7 +371,16 @@ vec3 glass_sphere_radiance(vec3 centre, float radius, vec3 tint, float ior, vec3
     const float straight = 2.0 * max(dot(centre - p, r), 0.0);
     const vec3 behind =
         ground_or_environment(g, p + r * straight, r, 0.0, textureLod(specular_cube, r, 0.0).rgb);
-    return glint + mirrored + (1.0 - fresnel) * (1.0 - fresnel) * pow(tint, vec3(cos_t)) * behind;
+    // The ball's contents (a marble's swirl ribbons, as their average colour; black: none): seen through the
+    // glass they cover much of the disc, lit by the sun and ambient like a diffuse surface. Without them the
+    // proxy is clear glass over whatever is behind, and a green marble reflected in a peg read as a pale grey
+    // oval (G-037 re-look). A fixed coverage, not the ribbons themselves: the proxy has no orientation.
+    const float coverage = 0.6 * step(0.001, max(contents.r, max(contents.g, contents.b)));
+    const vec3 contents_radiance =
+        contents * (textureLod(irradiance_cube, vec3(0.0, 1.0, 0.0), 0.0).rgb +
+                    pc.frame.sun_color.rgb * max(l.y, 0.0) / kPi);
+    const vec3 through = mix(pow(tint, vec3(cos_t)) * behind, contents_radiance, coverage);
+    return glint + mirrored + (1.0 - fresnel) * (1.0 - fresnel) * through;
 }
 
 // What a screen-space reflection march found (screen_reflection.glsl): the copied scene's radiance where the ray
@@ -421,7 +416,9 @@ LocalReflection local_reflection_detail(vec3 origin, vec3 r, float roughness, Gr
         const float miss2 = dot(to_centre, to_centre) - along * along;
         const float r2 = sphere.w * sphere.w;
         const vec4 glass = pc.frame.occluder_glass[i];
-        const bool neutral = abs(glass.a - 1.0) < 1e-4 && all(greaterThan(glass.rgb, vec3(1.0 - 1e-4)));
+        const vec3 contents = pc.frame.occluder_lens[i].yzw;
+        const bool neutral = abs(glass.a - 1.0) < 1e-4 && all(greaterThan(glass.rgb, vec3(1.0 - 1e-4))) &&
+                             all(lessThanEqual(contents, vec3(0.001)));
         if (sphere.w <= 0.0 || neutral || along <= 0.0 || miss2 >= r2 || dot(to_centre, to_centre) <= r2) {
             continue; // empty, optically neutral (invisible), behind, missed, or around the origin
         }
@@ -437,8 +434,8 @@ LocalReflection local_reflection_detail(vec3 origin, vec3 r, float roughness, Gr
     if (hit >= 0 && (ground < 0.0 || nearest < ground) && sharpness > 0.0) {
         const vec4 sphere = pc.frame.occluder_spheres[hit];
         const vec4 glass = pc.frame.occluder_glass[hit];
-        const vec3 ball =
-            glass_sphere_radiance(sphere.xyz, sphere.w, glass.rgb, glass.a, origin + nearest * r, r, g);
+        const vec3 ball = glass_sphere_radiance(sphere.xyz, sphere.w, glass.rgb, glass.a,
+                                                pc.frame.occluder_lens[hit].yzw, origin + nearest * r, r, g);
         return LocalReflection(mix(past_spheres, ball, sharpness), nearest);
     }
     return LocalReflection(past_spheres, 1e30);

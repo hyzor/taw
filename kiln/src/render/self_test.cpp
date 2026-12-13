@@ -1825,8 +1825,8 @@ glm::vec3 ground_or_environment_reference(const FrameData& frame, const GroundPa
     return glm::mix(kLitAmbient, ground, fade);
 }
 
-glm::vec3 glass_sphere_reference(const FrameData& frame, glm::vec3 centre, glm::vec3 tint, float ior, glm::vec3 p,
-                                 glm::vec3 r, const GroundParams& g)
+glm::vec3 glass_sphere_reference(const FrameData& frame, glm::vec3 centre, glm::vec3 tint, float ior,
+                                 glm::vec3 contents, glm::vec3 p, glm::vec3 r, const GroundParams& g)
 {
     constexpr float kMinRoughness = 0.045f;
     const glm::vec3 ns = glm::normalize(p - centre);
@@ -1852,7 +1852,14 @@ glm::vec3 glass_sphere_reference(const FrameData& frame, glm::vec3 centre, glm::
     const float cos_t = std::sqrt(std::max(1.0f - (sin_t * sin_t), 0.0f));
     const float straight = 2.0f * std::max(glm::dot(centre - p, r), 0.0f);
     const glm::vec3 behind = ground_or_environment_reference(frame, g, p + (r * straight), r, 0.0f);
-    return glint + mirrored + ((1.0f - fresnel) * (1.0f - fresnel) * glm::pow(tint, glm::vec3{cos_t}) * behind);
+    // The contents (lighting.glsl): average swirl colour at fixed coverage, lit like a diffuse surface; the
+    // uniform environment stands in for the irradiance cube.
+    const float coverage =
+        0.6f * (std::max(contents.r, std::max(contents.g, contents.b)) > 0.001f ? 1.0f : 0.0f);
+    const glm::vec3 contents_radiance =
+        contents * (kLitAmbient + (glm::vec3{frame.sun_color} * std::max(l.y, 0.0f) / std::numbers::pi_v<float>));
+    const glm::vec3 through = glm::mix(glm::pow(tint, glm::vec3{cos_t}) * behind, contents_radiance, coverage);
+    return glint + mirrored + ((1.0f - fresnel) * (1.0f - fresnel) * through);
 }
 
 glm::vec3 local_reflection_reference(const FrameData& frame, glm::vec3 origin, glm::vec3 r, float roughness,
@@ -1868,8 +1875,10 @@ glm::vec3 local_reflection_reference(const FrameData& frame, glm::vec3 origin, g
         const float miss2 = glm::dot(to_centre, to_centre) - (along * along);
         const float r2 = sphere.w * sphere.w;
         const glm::vec4 glass = frame.occluder_glass[static_cast<std::size_t>(i)];
+        const glm::vec3 contents{frame.occluder_lens[static_cast<std::size_t>(i)].yzw};
         const bool neutral = std::abs(glass.a - 1.0f) < 1e-4f &&
-                             glm::all(glm::greaterThan(glm::vec3{glass}, glm::vec3{1.0f - 1e-4f}));
+                             glm::all(glm::greaterThan(glm::vec3{glass}, glm::vec3{1.0f - 1e-4f})) &&
+                             glm::all(glm::lessThanEqual(contents, glm::vec3{0.001f}));
         if (sphere.w <= 0.0f || neutral || along <= 0.0f || miss2 >= r2 || glm::dot(to_centre, to_centre) <= r2) {
             continue;
         }
@@ -1887,8 +1896,9 @@ glm::vec3 local_reflection_reference(const FrameData& frame, glm::vec3 origin, g
         const auto i = static_cast<std::size_t>(hit);
         const glm::vec4 sphere = frame.occluder_spheres[i];
         const glm::vec4 glass = frame.occluder_glass[i];
-        const glm::vec3 ball = glass_sphere_reference(frame, glm::vec3{sphere}, glm::vec3{glass}, glass.a,
-                                                      origin + (nearest * r), r, g);
+        const glm::vec3 ball =
+            glass_sphere_reference(frame, glm::vec3{sphere}, glm::vec3{glass}, glass.a,
+                                   glm::vec3{frame.occluder_lens[i].yzw}, origin + (nearest * r), r, g);
         return glm::mix(past_spheres, ball, sharpness);
     }
     return past_spheres;
@@ -3494,6 +3504,13 @@ void test_sun_occluders(const GpuContext& gpu, Checker& c)
                 const glm::vec3 position = face_point(x, y);
                 if (std::abs(position.x) > 1.4f || std::abs(position.z) > 1.4f) {
                     continue; // off the face, or too close to its edge
+                }
+                if (pattern != nullptr && position.z < -1.05f) {
+                    // The pattern case alone draws the shadow pass, and the harness's far box (top y = 1.5,
+                    // z <= -1.5) shadows the receiver's -Z strip: its PCF edge reaches ~5 shadow texels
+                    // (5 * 2 * 2.5 / 64 = 0.39 m) past z = -1.5. lit_reference() has no shadow map, so those
+                    // pixels can't match it; the pattern assertions live around the axis, well clear of here.
+                    continue;
                 }
                 const glm::vec3 normal{0.0f, 1.0f, 0.0f};
                 const glm::vec3 actual{pixels[(std::size_t{y} * kExtent.width) + x]};

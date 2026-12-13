@@ -466,6 +466,14 @@ solid-looking dark blob on the peg's vertical side: the sun-occluder model (A-04
 sun-facing plane, which is a floor model, not a cylinder one. Fixes in A-063; GPU cost and the re-look are
 still open, so 10.2f stays in progress.
 
+### G-038 · 2026-12-13 · SSR re-look: horizon fallback made pegs pale matte; marble oval still grey
+**Finding:** with A-063's horizon extension, peg brightness no longer depends on distance and the shadow blob
+is gone, but the pegs read pale matte grey-blue, not shiny steel: camera-facing sides reflect downwards, and
+the fallback gave them horizon sky where the wooden floor behind/below the camera should be. Shiny metal
+needs the contrast -- warm floor below, sky above. The marble reflected in the big peg was likewise a pale
+grey oval with no green: the sphere proxy knew only the glass tint (near clear), not the swirl palette.
+Supersedes A-063's fallback choice; see A-064. GPU cost and the next re-look still open.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -1006,6 +1014,25 @@ hit/fallback boundary dithers and softens instead of staircasing. The scene copy
 LOD sampling; building one is a bigger change than the boundary now needs.
 **Cost:** one extra environment sample on downward fallback rays, the jitter hash per reflective pixel; no
 new passes or copies. GPU cost against the 0.3 ms target is still to be measured on the user's machine.
+
+### A-064 · 2026-12-13 · Reflection fallback corrected: floor, not sky (supersedes A-063 part 1)
+**Decision:** A-063's horizon extension is removed (G-038: pale matte pegs). Downward reflection rays now
+read as floor, in two layers under any march hit. (1) A march leaving the screen through the bottom edge on
+a downward ray samples the copy clamped to that edge (where the bottom row has scene, not sky), at 0.9
+confidence, and hits near the bottom edge no longer fade out: the near peg mirrors the real planks just
+below the frame, smeared vertically but with their colour and variation. (2) `metal.frag` passes the maple
+ground proxy again (plane through the piece's origin, reach 3 m in `params.w`), so other downward misses
+land on warm lit wood fading to the environment; this is the G-034 flat tint only as the miss fallback,
+never the primary reflection where the march hits. Upward rays keep the sky, so tops stay blue and sides
+warm -- the contrast that reads as polished steel. The marble proxy also gains contents: `SunOccluder`
+carries the swirl palette's average colour (`marble_contents()`, in `occluder_lens.yzw`), and
+`glass_sphere_radiance()` mixes it at fixed 0.6 coverage into what shows through the ball, lit like a
+diffuse surface. The shadow/caustic keep the glass transmittance, so the caustic colour is unchanged; the
+proxy still has no orientation, so no ribbons, just a recognisably coloured marble. A-063's occluder
+receiver fade and march jitter/thickness fade stand.
+**Cost:** a clamped sample on bottom-exit rays, the ground proxy's sun/ambient on downward misses; no new
+passes. Risks: bottom-row smear where the frame's bottom isn't floor (gated on scene depth there), flat
+warm tint where the march misses far from the piece (bounded by the 3 m reach fade).
 
 ## Findings
 
