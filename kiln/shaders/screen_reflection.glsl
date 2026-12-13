@@ -1,4 +1,4 @@
-// Screen-space reflections for the reflective pass (MaterialPass::Reflective, HANDBOOK A-061): march a reflection
+// Screen-space reflections for the reflective pass (MaterialPass::Reflective, HANDBOOK A-062): march a reflection
 // ray through the copied scene depth and sample the copied scene color where it lands, so polished metal mirrors
 // the floor and blocks actually around it instead of a flat-colour proxy or the sky's dark ground (G-034).
 // Include after lighting.glsl (for ScreenReflection and pc.frame) and scene_inputs.glsl (the copies and their

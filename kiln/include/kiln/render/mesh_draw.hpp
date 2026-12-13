@@ -9,7 +9,7 @@
 // draw picks one by index. Draws are recorded in list order; the pipeline is rebound only when it changes, so sort
 // draws by material where that matters.
 //
-// Material passes (HANDBOOK A-043, A-061): an opaque material writes depth and is drawn before the scene color copy;
+// Material passes (HANDBOOK A-043, A-062): an opaque material writes depth and is drawn before the scene color copy;
 // a reflective one (e.g. metal) writes depth too, but is drawn after the copy and can read the copy and the copied
 // scene depth (bindings 5 and 6, scene_inputs.glsl) to reflect what surrounds it; a transparent one (e.g. glass) is
 // drawn after a second copy, tests depth without writing it, and reads the copy to compose what lies behind it.

@@ -1,4 +1,4 @@
-// Inputs of reflective and transparent materials (MaterialPass::Reflective / ::Transparent, HANDBOOK A-043, A-061):
+// Inputs of reflective and transparent materials (MaterialPass::Reflective / ::Transparent, HANDBOOK A-043, A-062):
 // the copies of the scene drawn before them (sky and opaque meshes, plus the reflective ones for the transparent
 // pass) and its depth, bindings 5 and 6 of the lit set, pushed only for those passes. Include after lighting.glsl
 // (or frame_data.glsl and mesh_push.glsl): the helpers read pc.frame.

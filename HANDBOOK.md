@@ -860,7 +860,7 @@ ctest suite. Two Windows-only engine bugs were fixed along the way (F-034, F-035
 attribute guard (`__GNUC__` → also `__clang__`), two exception-escape tidy fixes (F-037) and the
 loader-layer issue in F-036.
 
-### A-061 · 2026-12-13 · Screen-space reflections: a reflective pass, a depth copy, confidence blending
+### A-062 · 2026-12-13 · Screen-space reflections: a reflective pass, a depth copy, confidence blending
 **Decision:** polished metal mirrors the scene around it (Step 10.2f, G-034) through a third material pass,
 `MaterialPass::Reflective`: depth test and write like opaque, drawn after the scene capture and before
 transparent, with the scene inputs bound. `Renderer` tracks the pass from the captures (opaque → reflective →

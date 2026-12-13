@@ -2791,7 +2791,7 @@ void test_scene_color_capture(const GpuContext& gpu, Checker& c)
             "a transparent draw behind opaque geometry is depth-tested away");
 }
 
-// Screen-space reflections (HANDBOOK A-061): a reflective box at the centre marches a ray (screen_reflection_test.frag)
+// Screen-space reflections (HANDBOOK A-062): a reflective box at the centre marches a ray (screen_reflection_test.frag)
 // at a red opaque box beside and behind it, through the production capture and reflective pass; the centre pixel must
 // read the red box's colour. A ray that leaves the screen, and a rough surface (confidence fades out by roughness
 // 0.35), must read the shader's grey fallback instead. The reflective box writes depth like an opaque one, which the
@@ -2884,7 +2884,7 @@ void test_screen_reflection(const GpuContext& gpu, Checker& c)
             "a rough surface's screen-space reflection fades out (confidence 0)");
 }
 
-// The reflective-to-transparent handoff (HANDBOOK A-061): after the reflective pass, a second capture must put the
+// The reflective-to-transparent handoff (HANDBOOK A-062): after the reflective pass, a second capture must put the
 // reflective draws into the copies the transparent pass samples, colour and depth alike, and the reflective draws
 // must have written the depth attachment. A green opaque box fills the centre; a reflective box in front of it
 // writes the screen-reflection shader's exact grey fallback (its ray misses); a transparent consumer in front of
