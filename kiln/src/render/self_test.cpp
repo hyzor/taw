@@ -2875,7 +2875,13 @@ void test_screen_reflection(const GpuContext& gpu, Checker& c)
     const SceneInputs inputs = samplers->inputs(*copy, *depth_copy);
     // The centre pixel, for a march direction and roughness. The red box (centre x = 1.5, z = -3, half extent 1) is
     // in the copy; the mirror box (half extent 0.5 at the origin) is drawn after it and covers the centre.
-    const auto centre = [&](glm::vec3 direction, float roughness) -> std::optional<glm::vec3> {
+    const auto centre = [&](glm::vec3 direction, float roughness,
+                            bool capturing = false) -> std::optional<glm::vec3> {
+        FrameData variant = data;
+        variant.probe_position.w = capturing ? kProbeFlagEnabled + kProbeFlagCapturing : 0.0f;
+        if (r.frame_data.write(std::as_bytes(std::span{&variant, 1})) != VK_SUCCESS) {
+            return std::nullopt;
+        }
         const std::array draws{
             MeshDraw{.model = glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{1.5f, 0.0f, -3.0f}),
                                          glm::vec3{1.0f}),
@@ -2911,7 +2917,11 @@ void test_screen_reflection(const GpuContext& gpu, Checker& c)
     const auto hit = centre({0.45f, 0.0f, -1.0f}, 0.06f);
     const auto miss = centre({-0.45f, 0.8f, -0.4f}, 0.06f); // up and away: leaves the screen, hits nothing
     const auto rough = centre({0.45f, 0.0f, -1.0f}, 0.6f);  // same hit, but roughness fades confidence out
-    if (!hit || !miss || !rough) {
+    // Same known hit with the capturing flag set (PLAN 10.2g no-scene path): the march must early-out, so the
+    // result is the grey fallback even though the ray would hit. Toggling only the flag is what makes this
+    // check able to fail.
+    const auto capturing = centre({0.45f, 0.0f, -1.0f}, 0.06f, true);
+    if (!hit || !miss || !rough || !capturing) {
         return;
     }
     log::info("         mirror centre: hit ({:.4f}, {:.4f}, {:.4f}), miss ({:.4f}, {:.4f}, {:.4f}), rough ({:.4f}, "
@@ -2923,6 +2933,8 @@ void test_screen_reflection(const GpuContext& gpu, Checker& c)
             "a reflection ray that leaves the screen falls back (confidence 0)");
     c.check(glm::all(glm::lessThan(glm::abs(*rough - glm::vec3{0.25f}), glm::vec3{1e-4f})),
             "a rough surface's screen-space reflection fades out (confidence 0)");
+    c.check(glm::all(glm::lessThan(glm::abs(*capturing - glm::vec3{0.25f}), glm::vec3{1e-4f})),
+            "while capturing into the probe, the march early-outs on a ray that would otherwise hit");
 }
 
 // The environment fallback of the production metal path (HANDBOOK A-062, PLAN 10.2f): a polished conductor in the
@@ -3145,9 +3157,11 @@ void test_reflective_capture(const GpuContext& gpu, Checker& c)
 // Reflection probe capture (PLAN 10.2g slice 1): six faces rendered from the origin with no scene copies.
 // A red opaque box on +X, a reflective box on -X (its shader's grey fallback: the capturing flag early-outs
 // the march, and the dummy inputs must not be sampled), a magenta transparent box on -Z and a green opaque
-// box on +Y must each land at the centre of their face, which also pins the cube face order and the mirrored
-// view basis (a wrong basis puts boxes on wrong faces or culls them). The last mip's +X centre is the face
-// average: finite and brighter than black, proving the mip chain was built.
+// box on +Y must each land at the centre of their face, pinning the cube face placement (a wrong basis puts
+// boxes on wrong faces or culls them). Centre samples alone do not pin the in-face axes (a 180° roll
+// preserves forward and winding), so two off-centre boxes on +X pin those: yellow above centre (+Y is up)
+// and cyan right of centre (-Z is right on +X). The 64² cube has 7 mip levels; the last mip's +X texel is
+// compared with the mean of the +X base face, proving the mip chain was built from the capture.
 void test_reflection_probe_capture(const GpuContext& gpu, Checker& c)
 {
     log::info("Self test: reflection probe capture (six faces, no scene copies)");
@@ -3178,8 +3192,8 @@ void test_reflection_probe_capture(const GpuContext& gpu, Checker& c)
     if (!c.expect(mirror, "reflective material added") || !c.expect(glass, "transparent material added")) {
         return;
     }
-    const auto box_at = [](glm::vec3 position) {
-        return glm::scale(glm::translate(glm::mat4{1.0f}, position), glm::vec3{1.0f});
+    const auto box_at = [](glm::vec3 position, float scale = 1.0f) {
+        return glm::scale(glm::translate(glm::mat4{1.0f}, position), glm::vec3{scale});
     };
     const std::array draws{
         MeshDraw{.model = box_at({3.0f, 0.0f, 0.0f}), .mesh = r.box, .color = {0.8f, 0.1f, 0.1f, 1.0f}},
@@ -3192,12 +3206,18 @@ void test_reflection_probe_capture(const GpuContext& gpu, Checker& c)
                  .mesh = r.box,
                  .color = {0.8f, 0.1f, 0.8f, 1.0f},
                  .material = *glass},
+        // Off-centre on +X, pinning the in-face axes: yellow above centre, cyan towards -Z (right on +X).
+        MeshDraw{.model = box_at({3.0f, 1.8f, 0.0f}, 0.5f), .mesh = r.box, .color = {0.8f, 0.8f, 0.1f, 1.0f}},
+        MeshDraw{.model = box_at({3.0f, 0.0f, -1.8f}, 0.5f), .mesh = r.box, .color = {0.1f, 0.8f, 0.8f, 1.0f}},
     };
     const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
     const FrameData base =
         make_frame_data(camera, 1.0f, SunLight{.direction = {0.0f, 0.3f, 1.0f}, .color = glm::vec3{3.0f}}, 0.0f);
-    // Centre texel of every face (mip 0), then of the last mip's +X face: 7 RGBA16F texels.
-    constexpr std::uint32_t kTexels = ReflectionProbe::kFaces + 1;
+    c.check(probe->current().mip_levels() == 7, "a 64x64 probe cube has 7 mip levels");
+    // Centre texel of every face (mip 0), the two off-centre +X texels, the last mip's +X texel, then the
+    // whole +X base face for the mip-mean comparison. All RGBA16F texels.
+    constexpr std::uint32_t kFaceTexels = 64 * 64;
+    constexpr std::uint32_t kTexels = ReflectionProbe::kFaces + 3 + kFaceTexels;
     const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
         record_reflection_probe_capture(cmd, *probe, *pipelines, r.pool, r.environment, r.shadow_map, *sky, base,
                                         glm::vec3{0.0f}, draws, 0);
@@ -3221,25 +3241,26 @@ void test_reflection_probe_capture(const GpuContext& gpu, Checker& c)
                                           .imageMemoryBarrierCount = 1,
                                           .pImageMemoryBarriers = &to_transfer};
         vkCmdPipelineBarrier2(cmd, &dependency);
-        std::array<VkBufferImageCopy, kTexels> regions{};
+        const auto texel_region = [](std::uint32_t index, std::uint32_t mip, std::uint32_t layer, std::int32_t x,
+                                     std::int32_t y, std::uint32_t width = 1, std::uint32_t height = 1) {
+            return VkBufferImageCopy{.bufferOffset = index * sizeof(std::uint64_t),
+                                     .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                                                          .mipLevel = mip,
+                                                          .baseArrayLayer = layer,
+                                                          .layerCount = 1},
+                                     .imageOffset = {.x = x, .y = y},
+                                     .imageExtent = {.width = width, .height = height, .depth = 1}};
+        };
+        std::array<VkBufferImageCopy, ReflectionProbe::kFaces + 4> regions{};
         for (std::uint32_t face = 0; face < ReflectionProbe::kFaces; ++face) {
-            regions[face] = {.bufferOffset = face * sizeof(std::uint64_t),
-                             .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                                                  .mipLevel = 0,
-                                                  .baseArrayLayer = face,
-                                                  .layerCount = 1},
-                             .imageOffset = {.x = 32, .y = 32},
-                             .imageExtent = {.width = 1, .height = 1, .depth = 1}};
+            regions[face] = texel_region(face, 0, face, 32, 32);
         }
-        regions[ReflectionProbe::kFaces] = {
-            .bufferOffset = ReflectionProbe::kFaces * sizeof(std::uint64_t),
-            .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                                 .mipLevel = cube.mip_levels() - 1,
-                                 .baseArrayLayer = 0,
-                                 .layerCount = 1},
-            .imageExtent = {.width = 1, .height = 1, .depth = 1}};
-        vkCmdCopyImageToBuffer(cmd, cube.handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, kTexels,
-                               regions.data());
+        regions[6] = texel_region(6, 0, 0, 32, 12);  // above +X centre: the yellow box
+        regions[7] = texel_region(7, 0, 0, 51, 32);  // right of +X centre: the cyan box
+        regions[8] = texel_region(8, cube.mip_levels() - 1, 0, 0, 0); // last mip +X
+        regions[9] = texel_region(9, 0, 0, 0, 0, 64, 64);            // whole +X base face
+        vkCmdCopyImageToBuffer(cmd, cube.handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst,
+                               static_cast<std::uint32_t>(regions.size()), regions.data());
         VkImageMemoryBarrier2 to_sampled = to_transfer;
         to_sampled.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
         to_sampled.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
@@ -3256,20 +3277,32 @@ void test_reflection_probe_capture(const GpuContext& gpu, Checker& c)
     if (bytes.size() != kTexels * sizeof(std::uint64_t)) {
         return;
     }
-    std::array<glm::vec4, kTexels> centres{};
-    for (std::uint32_t i = 0; i < kTexels; ++i) {
+    std::array<glm::vec4, ReflectionProbe::kFaces + 3> centres{};
+    const std::span<const std::byte> view{bytes};
+    const auto texel_at = [&](std::uint32_t i) {
         std::uint64_t texel = 0;
-        std::memcpy(&texel, bytes.data() + (i * sizeof(texel)), sizeof(texel));
-        centres[i] = glm::unpackHalf4x16(texel);
-    }
-    const auto show = [&](std::string_view face, glm::vec4 colour) {
-        log::info("         probe {} centre: ({:.4f}, {:.4f}, {:.4f})", face, colour.r, colour.g, colour.b);
+        std::memcpy(&texel, view.subspan(i * sizeof(texel), sizeof(texel)).data(), sizeof(texel));
+        return glm::unpackHalf4x16(texel);
     };
-    show("+X", centres[0]);
-    show("-X", centres[1]);
-    show("+Y", centres[2]);
-    show("-Z", centres[5]);
-    show("last mip +X", centres[6]);
+    for (std::uint32_t i = 0; i < centres.size(); ++i) {
+        centres[i] = texel_at(i);
+    }
+    glm::vec4 base_mean{0.0f};
+    for (std::uint32_t i = 0; i < kFaceTexels; ++i) {
+        base_mean += texel_at(ReflectionProbe::kFaces + 3 + i);
+    }
+    base_mean /= static_cast<float>(kFaceTexels);
+    const auto show = [&](std::string_view face, glm::vec4 colour) {
+        log::info("         probe {}: ({:.4f}, {:.4f}, {:.4f})", face, colour.r, colour.g, colour.b);
+    };
+    show("+X centre", centres[0]);
+    show("-X centre", centres[1]);
+    show("+Y centre", centres[2]);
+    show("-Z centre", centres[5]);
+    show("+X above centre", centres[6]);
+    show("+X right of centre", centres[7]);
+    show("last mip +X texel", centres[8]);
+    log::info("         probe +X base mean: ({:.4f}, {:.4f}, {:.4f})", base_mean.r, base_mean.g, base_mean.b);
     c.check(probe->captured(), "probe reports a capture");
     c.check(centres[0].r > 0.15f && centres[0].r > 2.0f * centres[0].g && centres[0].r > 2.0f * centres[0].b,
             "the red opaque box lands at the +X face centre");
@@ -3279,9 +3312,13 @@ void test_reflection_probe_capture(const GpuContext& gpu, Checker& c)
             "the green opaque box lands at the +Y face centre");
     c.check(centres[5].r > 0.2f && centres[5].b > 0.2f && centres[5].g < 0.5f * centres[5].r,
             "the magenta transparent box lands at the -Z face centre");
-    c.check(glm::all(glm::greaterThan(glm::vec3{centres[6]}, glm::vec3{0.01f})) &&
-                glm::all(glm::lessThan(glm::vec3{centres[6]}, glm::vec3{10.0f})),
-            "the last mip holds the face average (mip chain built)");
+    c.check(centres[6].r > 0.15f && centres[6].g > 0.15f && centres[6].b < 0.5f * centres[6].r,
+            "the yellow box lands above the +X centre (+Y is up on the face)");
+    c.check(centres[7].g > 0.15f && centres[7].b > 0.15f && centres[7].r < 0.5f * centres[7].g,
+            "the cyan box lands right of the +X centre (-Z is right on the face)");
+    // Successive 2x2 box blits in FP16: the last texel is the base mean up to rounding at each level.
+    c.check(glm::all(glm::lessThan(glm::abs(glm::vec3{centres[8]} - glm::vec3{base_mean}), glm::vec3{0.01f})),
+            "the last mip texel is the mean of the +X base face (mip chain built)");
 }
 
 // lit.frag reads the specular mip of its roughness (lod = roughness × (mips − 1)): the lit tests' uniform specular

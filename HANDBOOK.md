@@ -484,6 +484,17 @@ needs the contrast -- warm floor below, sky above. The marble reflected in the b
 grey oval with no green: the sphere proxy knew only the glass tint (near clear), not the swirl palette.
 Supersedes A-066's fallback choice; see A-067. GPU cost and the next re-look still open.
 
+### G-040 · 2026-12-13 · SSR re-look for closeout: planks mirror, accepted interim; marble reflection still bad
+**Finding:** the final re-look for Step 10.2f's closeout (playground on the laptop: fly camera low at the big
+peg with the smaller pegs behind it at 1280×720, and the regular follow camera with the marble rolled to the
+back peg and every peg in view at 1920×1142). Pegs mirror the planks around their base — the march hitting
+the real floor, not a fallback colour — and the user accepts the look as the interim step. The marble's
+reflection on the pegs still looks bad: the analytic sphere proxy shows only the flat contents average
+(A-067), no swirl and no orientation, which is the G-039 ceiling. Decision: close 10.2f as the interim step
+with that gap named (its "without tan or black bands" criterion holds for the floor reflection, not the
+marble at low angles); the marble in reflections, swirl included, is the dynamic probe's scope (PLAN 10.2g).
+GPU cost measured alongside (F-043).
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -1101,10 +1112,13 @@ warm tint where the march misses far from the piece (bounded by the 3 m reach fa
 
 ### A-069 · 2026-12-13 · Reflection probe capture (10.2g slice 1): mirrored face views, per-slot face data
 **Decision:** Slice 1 landed as planned (A-065), with three implementation choices worth recording. (1) Cube
-faces render with a mirrored view basis (right × up = −forward), which is what Vulkan's cube sampling
-convention requires; `record_mesh_draws()` therefore takes a `mirrored_view` flag that flips its
-front-face pipeline choice, since the mirrored view reverses triangle winding on screen. The capture self
-test pins the face order and basis with coloured boxes on known faces. (2) The per-face frame data lives in
+face bases are right-handed as axis triples (for +X: right (0,0,−1), up (0,1,0), right × up = forward
+(1,0,0)); the view is mirrored because its rows are right, up, −forward (camera convention: view space
+looks along −Z), which is what Vulkan's cube sampling convention requires. `record_mesh_draws()` therefore
+takes a `mirrored_view` flag that flips its front-face pipeline choice, since the mirrored view reverses
+triangle winding on screen. The capture self test pins the face placement with coloured boxes on known
+faces and the in-face axes with off-centre boxes on +X (centre samples alone would not: a 180° roll
+preserves forward and winding). (2) The per-face frame data lives in
 two mapped buffers, one per frame in flight, each holding all six faces: the host must not rewrite the
 buffer a still-running frame's capture is reading. (3) Nothing samples the probe yet, and reflective draws
 inside the capture do not read the previous cube (that needs slice 2's binding 7); they shade through the
@@ -2045,3 +2059,25 @@ codebase, and use `std::max({r, g, b})`. `tools\verify.ps1` then passes on Windo
 builds, clang-tidy, ctests). Note: run it under `pwsh` (PowerShell 7); under Windows PowerShell 5.1 a
 native command's stderr becomes error records, `Test-NativeOk` sees `$?` false, the build step is
 skipped and ctest runs stale executables, so builds are misreported as failing.
+
+### F-043 · 2026-12-13 · SSR cost on the 780M: transparent pass ≈ 0.50 ms (720p) / ≈ 0.85 ms (1920×1142) above baseline
+**Finding:** Step 10.2f's deferred GPU-cost measurement, Debug build, uncapped, GPU clocks not pinned, Radeon
+780M (RADV, Mesa 26.3.2), laptop. The `transparent` pass covers both scene captures and the reflective draws
+(A-062), so a view with pegs can be compared with a no-metal baseline at the same size (one capture — color +
+depth — plus the glass draw, and no reflective draws). The difference is a pass difference, not an isolated
+march measurement: it also includes the pegs' own shading outside `screen_reflection` and any glass-coverage
+difference between the views, so it is an upper bound on march + second capture. At 1280×720: baseline
+`transparent` 0.290–0.302 ms (windowed
+level 1 samples 0.301/0.296 before a resize, and an 11-sample offscreen repeat of the same view, mean 0.296);
+playground fly-camera view of the big peg with the smaller pegs behind it, `transparent` 0.793–0.800 ms over
+~29 one-second samples — difference ≈ 0.50 ms, whole-frame GPU avg 2.59 ms. At 1920×1142 (window maximised,
+not fullscreen): baseline `transparent` 0.620–0.630 ms (level 1, stable over ~20 samples); regular camera,
+marble rolled to the back peg with every peg in view, `transparent` 1.461–1.517 ms stable — difference
+≈ 0.85 ms, whole-frame GPU avg 3.97 ms. Neither pair isolates the march + second capture, so neither proves
+the 0.3 ms target (stated at 1080p for a screen full of pegs) was missed by those two items alone; the
+second capture is another full color+depth copy and the march scales with metal pixels, so peg-dense 1080p
+pass totals will exceed either pair here regardless. Caveats: the two views per pair differ (level 1
+start vs playground pegs; glass-marble pixels in the baseline, peg coverage in the metal views unquantified),
+so the differences are the right order, not a laboratory isolation. Acceptable today — pegs are a small part
+of a normal frame and the total stays low — but recorded as a pass difference (an upper bound on march +
+second capture), not an isolated cost; the 10.2g probe has its own separate 0.5 ms amortised budget.

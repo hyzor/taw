@@ -292,7 +292,7 @@ std::expected<ReflectionProbe, std::string> ReflectionProbe::create(const GpuCon
     return probe;
 }
 
-void record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe, const LitPipelines& pipelines,
+bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe, const LitPipelines& pipelines,
                                      const MeshPool& pool, const Environment& environment,
                                      const ShadowMap& shadow_map, const SkyPipeline& sky, const FrameData& base,
                                      glm::vec3 position, std::span<const MeshDraw> draws,
@@ -300,8 +300,8 @@ void record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
 {
     KILN_ASSERT(probe.face_size_ != 0, "capture into a reflection probe that was never created");
     KILN_ASSERT(frame_slot < ReflectionProbe::kFrameSlots, "reflection probe frame slot out of range");
-    if (probe.face_size_ == 0 || frame_slot >= ReflectionProbe::kFrameSlots) {
-        return;
+    if (probe.face_size_ == 0) {
+        return false;
     }
     const std::uint32_t write = probe.current_ ^ 1u;
     const Image& cube = probe.cubes_[write];
@@ -332,7 +332,7 @@ void record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
     Buffer& buffer = probe.face_frame_data_[frame_slot];
     if (buffer.write(std::as_bytes(std::span{face_data})) != VK_SUCCESS) {
         log::error("Reflection probe: face frame data write failed; capture skipped");
-        return;
+        return false;
     }
 
     // The written cube was sampled as the previous capture (and as current() in the main view from slice 2
@@ -443,6 +443,7 @@ void record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
 
     probe.current_ = write;
     probe.captured_ = true;
+    return true;
 }
 
 } // namespace kiln

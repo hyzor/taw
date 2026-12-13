@@ -75,7 +75,7 @@ public:
     [[nodiscard]] bool captured() const noexcept { return captured_; }
 
 private:
-    friend void record_reflection_probe_capture(VkCommandBuffer, ReflectionProbe&, const LitPipelines&,
+    friend bool record_reflection_probe_capture(VkCommandBuffer, ReflectionProbe&, const LitPipelines&,
                                                 const MeshPool&, const Environment&, const ShadowMap&,
                                                 const SkyPipeline&, const FrameData&, glm::vec3,
                                                 std::span<const MeshDraw>, std::uint32_t) noexcept;
@@ -101,11 +101,18 @@ private:
 // position and probe_position (anchor + enabled|capturing flags, keeping base's stale flag). The shadow map
 // must already hold this frame's map if base has shadow bounds, as in the main view. `frame_slot` selects the
 // per-face frame-data buffer (< ReflectionProbe::kFrameSlots; the renderer passes its frame-in-flight index,
-// whose fence it has waited). Afterwards probe.current() is the new capture, in SHADER_READ_ONLY_OPTIMAL with
-// mips built. The caller must not record a second capture into the same probe in the same submission without
-// a barrier between them for the cube the first one wrote (the ping-pong makes consecutive captures in
-// consecutive frames safe through the renderer's frame serialisation).
-void record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe, const LitPipelines& pipelines,
+// whose fence it has waited). Slot reuse restriction: the face data is written into the slot's mapped buffer
+// at record time, so a second capture with the same frame_slot before the first capture's submission has
+// finished reading it overwrites that data and both captures render from the second one's faces. The caller
+// must preserve a slot until its capture's GPU reads complete (the renderer does: one capture per frame,
+// slot = frame in flight, fence waited); standalone callers recording several captures before submitting
+// must give each its own slot or submit and wait between them. Afterwards probe.current() is the new capture,
+// in SHADER_READ_ONLY_OPTIMAL with mips built. The caller must not record a second capture into the same
+// probe in the same submission without a barrier between them for the cube the first one wrote (the
+// ping-pong makes consecutive captures in consecutive frames safe through the renderer's frame
+// serialisation). Returns false, recording nothing, when the face frame-data upload fails (or the probe was
+// never created); the caller may retry the capture later in the frame.
+bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe, const LitPipelines& pipelines,
                                      const MeshPool& pool, const Environment& environment,
                                      const ShadowMap& shadow_map, const SkyPipeline& sky, const FrameData& base,
                                      glm::vec3 position, std::span<const MeshDraw> draws,

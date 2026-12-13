@@ -13,11 +13,13 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Current step:** Step 10.2 in progress (moving platforms and obstacles). 10.2f (screen-space reflections for
-metal) is merged (PR #60, environment-fallback self test in PR #64) and playtested (G-037:
-distance-dependent peg brightness, staircase boundary, marble shadow blob on vertical pegs; fixes A-066/A-067;
-G-038/G-039: proxies cannot make pegs read as polished steel at low camera angles); 10.2g (dynamic reflection
-probe) slice 1 (capture only) is implemented, pending review; slices 2–3 follow, before 10.2e, and close 10.2f.
-Track X done (X.1–X.5).
+metal) is ✅ done as the interim step (2026-12-13: merged PR #60/#64, tuning PR #66, cost measured and
+re-looked, G-040/F-043 — planks mirror on pegs and the look is accepted for now, but the marble's reflection
+stays a flat proxy and the peg views' `transparent` pass ran ≈ 0.50 ms (720p) / ≈ 0.85 ms (1920×1142) above
+the no-metal baseline at the same sizes — a pass difference, not an isolated march cost, F-043); 10.2g
+(dynamic reflection probe) slice 1 (capture only) is implemented, pending review; slices 2–3 follow, before
+10.2e, and carry the remaining metal look (the marble with its swirl in reflections, rays that leave the
+screen). Track X done (X.1–X.5).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -987,7 +989,7 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   indices and metal.frag, peg parsing and geometry, and the marble's rebound off steel and wood; screenshots of
   the pegs under the sun and in shade; `tools/verify.sh` passes; the user has playtested the bounce and look.
 
-**10.2f Screen-space reflections for metal** · 🚧 in progress (merged 2026-12-13 as PR #60; environment-fallback self test PR #64; playtested 2026-12-13, G-037, with fallback/jitter/occluder fixes in A-066/A-067; pending: the user's re-look and GPU cost measurement; user decision 2026-12-12, G-034; done before 10.2e)
+**10.2f Screen-space reflections for metal** · ✅ done (2026-12-13, as the interim step; merged as PR #60, environment-fallback self test PR #64, tuning PR #66 (A-066/A-067); playtested G-037 to G-039, re-looked and cost-measured 2026-12-13 (G-040, F-043); user decision 2026-12-12, G-034; done before 10.2e; remaining look gap carried by 10.2g)
 - **Goal:** polished steel mirrors what is actually around it: the planks and grain of the floor and the blocks,
   not a flat-colour stand-in (which reads as a tan tint) or the dark ground of the sky (which reads as near black).
   The marble keeps its analytic sphere proxy (A-054), which is exact and also works off screen. Metal does not
@@ -1025,6 +1027,21 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   conductor path against the CPU reference), with no validation errors; pegs in the playground mirror
   the planks around their base and the marble (not other pegs, A-062), without tan or black bands; screenshots from low and high
   cameras; GPU cost recorded; `tools/verify.sh` passes; the user has looked at it.
+- **Result** (HANDBOOK G-040, F-043; closed 2026-12-13 as the interim step, by user decision): the self tests
+  pass and `tools/verify.sh` passes. The final re-look (playground, fly camera low at the big peg and the
+  regular camera with every peg in view): pegs mirror the planks around their base and the user accepts the
+  look for now; the marble's reflection on the pegs still reads bad — the flat contents proxy has no swirl
+  (G-039), which the 10.2g probe carries. Closed with that gap named rather than met: "without tan or black
+  bands" holds for the floor reflection, not for the marble at low angles. **Cost** (Radeon 780M, Debug,
+  uncapped, clocks not pinned): `transparent` 0.793–0.800 ms at 1280×720 with the big peg and the pegs behind
+  it in view, against a 0.296 ms no-metal baseline at the same size (one capture + glass): the pass
+  difference is ≈ 0.50 ms at 720p; at 1920×1142 (regular camera, every peg in view) `transparent`
+  stabilised at 1.46–1.52 ms against a 0.62 ms no-metal baseline at that size, a ≈ 0.85 ms difference.
+  These differences are upper bounds on the march + second capture — they also carry the pegs' own shading
+  and any glass-coverage difference between the views — so they do not by themselves prove the 0.3 ms
+  march + copy target (stated at 1080p screen-full) was missed; isolating that cost needs the same view
+  measured with the march and second capture off. Whole-frame GPU stayed small (2.59 ms avg in the
+  720p fly view, 3.97 ms at 1920×1142).
 
 **10.2g Dynamic reflection probe for metal** · 🚧 in progress (slice 1 implemented, pending review; plan reviewed
 2026-12-13; user decision after the
@@ -1037,9 +1054,12 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   A dynamic cubemap probe rendered from near the action gives every reflection ray a real image; SSR stays as
   the local-detail layer on top where it hits.
 - **Order:** before 10.2e (rail and banked platform). 10.2f's done-when ("pegs mirror the planks around their
-  base and the marble, without tan or black bands; screenshots from low and high cameras") is not met by SSR
-  plus proxies, and 10.2e's mover brass strip is another metal surface that would inherit the same look problem.
-  10.2f closes when 10.2g lands and the combined look is playtested, or is folded into 10.2g's done-when.
+  base and the marble, without tan or black bands; screenshots from low and high cameras") is only partly met
+  by SSR plus proxies (10.2f closed 2026-12-13 as the interim step: planks mirror and the look is accepted
+  for now, the marble's reflection does not read, G-040/F-043), and 10.2e's mover brass strip is another
+  metal surface that would inherit the same look problem. What remains of that done-when — the marble with
+  its swirl in reflections, and rays that leave the screen — is carried by this step; its done-when below
+  states the combined look target directly.
   PR #66 (fallback tuning, G-037/G-038) merges after this plan as the interim look: it also carries the
   occluder receiver fade and march jitter, which stand either way, and its ground-proxy/contents fallbacks
   become the probe-disabled path. This plan's HANDBOOK entries are G-039/A-065. A-063 on main now names the
@@ -1276,7 +1296,7 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
 - **Done when:** self tests above pass with no validation errors; pegs in the playground and level 3 mirror
   planks, sky, blocks, other pegs and the marble's swirl from low and high cameras, without tan, black or pale
   bands; GPU cost recorded against the 0.5 ms budget with the face size/cadence that met it; `tools/verify.sh`
-  passes; the user has looked at it. 10.2f then closes with it.
+  passes; the user has looked at it.
 
 **10.2e Rail and banked platform** · ⏳ planned (split from 10.2d)
 - **Rail** `[[rail]]` (`position`, `length`, `height` (default 0.15 m), `direction`): a low walnut lip,

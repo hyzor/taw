@@ -544,8 +544,10 @@ void Renderer::capture_reflection_probe(const Frame& frame, std::span<const Mesh
         write_timestamp(frame.cmd, 1); // no shadow pass this frame: it takes no time
         shadows_recorded_ = true;
     }
-    record_reflection_probe_capture(frame.cmd, reflection_probe_, lit_, meshes_, environment_, shadow_map_, sky_,
-                                    frame_data_, position, draws, slot_index_);
+    if (!record_reflection_probe_capture(frame.cmd, reflection_probe_, lit_, meshes_, environment_, shadow_map_,
+                                         sky_, frame_data_, position, draws, slot_index_)) {
+        return; // skipped: begin_scene() writes the probe timestamp, and the capture may be retried
+    }
     write_timestamp(frame.cmd, 2);
     probe_recorded_ = true;
 }
