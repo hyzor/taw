@@ -3834,8 +3834,8 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
                                                .color = {0.1f, 0.8f, 0.2f, 1.0f}}};
         const std::array steel_draws{
             box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f}, *probe_sampling, glm::vec4{ray, 0.06f})};
-        const auto occluder = [&](glm::vec3 centre) {
-            return std::array{SunOccluder{.centre = centre,
+        const auto occluder = [&](glm::vec3 marble_centre) {
+            return std::array{SunOccluder{.centre = marble_centre,
                                           .radius = 0.5f,
                                           .transmittance = {0.9f, 0.9f, 0.9f},
                                           .ior = 1.5f,
