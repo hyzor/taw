@@ -12,7 +12,8 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 10 in progress (levels 1–3, then moving platforms and obstacles). Track X remains planned.
+**Current step:** Step 10.2 in progress (moving platforms and obstacles; screen-space reflections for metal,
+10.2f, next). Track X in progress (X.3, PR #58).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -866,7 +867,7 @@ Goal: a small set of courses worth replaying for a time, with the pieces a woode
 round pegs, checkpoints and banked surfaces. Split into sub-steps, **one PR each**, levels first so difficulty
 is tuned by playtest before new code depends on it.
 
-#### 10.1 Levels 2 and 3 with the existing pieces · 🚧 in progress
+#### 10.1 Levels 2 and 3 with the existing pieces · ✅ done (2026-12-12, PR #44; playtested, G-017, G-018)
 - **Files:** `game/levels/level1.toml` ("First steps" fleshed out as the introduction: ~48 m, bridges
   narrowing 1.6 m → 1.4 m → 1.2 m, a wide slalom, a small drop, a speed bump, a hole to roll round; easy
   throughout, no speed or timing asked), `game/levels/level2.toml` ("Switchbacks", ~57 m: a downhill gate slalom at speed, a platform
@@ -957,7 +958,7 @@ The rendering test scene (`--test-scene`) stays separate and grows with new mate
   runs), the direction, geometry, and an arm sweeping a resting marble without lifting it; the playground runs it with no
   validation errors and no steady-state allocations; the user has playtested it.
 
-**10.2d Steel peg and metal** · 🚧 in progress (PR open; split from rail and bank, G-029)
+**10.2d Steel peg and metal** · ✅ done (2026-12-12, PR #54; playtested, G-030 to G-034; split from rail and bank, G-029)
 - **Peg** `[[peg]]` (`position`, `radius` default 0.15 m, `height` default 0.6 m): a round **steel** post for
   slaloms and deflection, the metal fitting among the wood (user decision 2026-12-12). `procgen::cylinder()` mesh
   (rounded rims, radial normals) and a collision cylinder: Jolt's `CylinderShape` as
@@ -1169,7 +1170,7 @@ caught there (VMA leak check, validation layers), and host-memory leaks are caug
   and `tools/verify.ps1` passes (self test, run, validation clean, no GPU leaks). This needs the user's Windows
   machine; from Linux, agents can only check the build through CI (X.4).
 
-#### X.3 Conventions for working on both systems · ⏳ planned
+#### X.3 Conventions for working on both systems · 🚧 in progress (PR #58)
 AGENTS.md gets a "Cross-platform" section:
 - Code: no platform APIs outside `kiln/src/platform/` (SDL covers windowing, input, user paths and timing);
   `std::filesystem` for paths; no platform `#if` elsewhere without a HANDBOOK entry.
