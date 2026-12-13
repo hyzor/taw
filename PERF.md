@@ -46,11 +46,12 @@ Historical rows are transcribed from the step Results in PLAN.md (each cites its
 | Date | Commit / step | Cost | Notes |
 |---|---|---|---|
 | 2026-12-10 | Step 5.2 | Environment cube generation 0.39 ms GPU (Debug), 0.17 ms GPU (Release) | 256², 9 mips; CPU 1.1 ms incl. pipeline creation (Release, cache hit) |
-| 2026-12-10 | Step 5.3 | Environment + IBL generation 5.5 ms GPU (Release and Debug alike) | 13 ms CPU incl. pipeline creation (Release) |
+| 2026-12-10 | Step 5.3 | IBL generation 5.5 ms GPU (Release and Debug alike) | 13 ms CPU for environment + IBL, incl. pipeline creation (Release) |
 
 ## How to add a measurement
 
-1. Build Debug (`cmake --preset debug`), run uncapped (`--max-fps 0`) at a stated window size.
+1. Build Debug (`cmake --preset debug`; Windows: `cmake --preset windows-debug`), run uncapped
+   (`--max-fps 0`) at a stated window size.
 2. Hold the view steady for a few seconds; copy the stable `Frame stats:` lines (skip the first seconds —
    GPU clocks ramp).
 3. For a delta (a new pass, a capture), run the closest no-op baseline at the same size and view it against.
