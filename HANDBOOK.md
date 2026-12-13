@@ -1029,6 +1029,16 @@ roughness, revisit for brushed brass), peg-in-peg reflections one capture old, m
 scene copy to refract. Full plan, slices and open questions in PLAN 10.2g; implementation starts only after
 the user reviews it (AGENTS.md plan-first rule).
 
+### A-068 · 2026-12-13 · CodeRabbit profile relaxed: assertive to chill (supersedes A-014's profile choice)
+**Decision:** `.coderabbit.yaml` profile changed from `assertive` (thorough) to `chill` (balanced), made only
+through the `coderabbit config` CLI (inspect, generate `--profile chill`, dry-run apply, apply, validate;
+CLI 0.9.9). AGENTS.md's review-workflow note updated to match. CodeRabbit still reviews every PR to `main`;
+the paused-review handling in AGENTS.md is unchanged.
+**Why:** user decision 2026-12-13. The assertive profile produced repeated rounds of Minor findings on plan
+documents (the 10.2g rim/staleness rounds took three review cycles to close two specification gaps),
+slowing PRs down; chill keeps the second reviewer with fewer and faster rounds. Revisit if real defects
+start slipping through reviews.
+
 ## Findings
 
 ### F-001 · 2026-12-10 · Toolchain baseline
