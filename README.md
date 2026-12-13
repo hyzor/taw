@@ -36,8 +36,8 @@ behind it and casts a focused glass shadow.
 `--test-scene` shows the lighting test scene. See [PLAN.md](PLAN.md) for the roadmap.
 
 **Docs:** [PLAN.md](PLAN.md) (live roadmap) · [GAME_DESIGN.md](GAME_DESIGN.md) (game and level design) ·
-[HANDBOOK.md](HANDBOOK.md) (timestamped decisions and findings) ·
-[AGENTS.md](AGENTS.md) (working rules for contributors and AI agents).
+[HANDBOOK.md](HANDBOOK.md) (timestamped decisions and findings) · [PERF.md](PERF.md) (raw performance
+numbers, tabulated) · [AGENTS.md](AGENTS.md) (working rules for contributors and AI agents).
 
 ## Goals
 
