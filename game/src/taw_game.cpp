@@ -126,7 +126,8 @@ kiln::FollowCamera follow_camera(float yaw, float floor)
 } // namespace
 
 TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions options)
-    : renderer_{renderer}, window_{window}, options_{std::move(options)}, marble_seed_{options_.marble_seed & kMaxMarbleSeed}
+    : renderer_{renderer}, window_{window}, options_{std::move(options)}, marble_seed_{options_.marble_seed & kMaxMarbleSeed},
+      fullscreen_wanted_{window_.fullscreen()} // a --fullscreen start is already up
 {
     actions_.bind(Action::RollForward, kiln::Key::Up);
     actions_.bind(Action::RollBack, kiln::Key::Down);
@@ -539,12 +540,14 @@ void TawGame::tick(const kiln::TickContext& ctx)
         }
         kiln::log::info("{} camera", flying_ ? "Fly" : "Follow");
     }
-    // Alt+Enter is a chord the single-key action map cannot express; F11 takes the same path.
-    const bool alt_enter = ctx.keyboard.pressed(kiln::Key::Return) &&
-                           (ctx.keyboard.held(kiln::Key::LeftAlt) || ctx.keyboard.held(kiln::Key::RightAlt));
-    if ((actions_.pressed(ctx.keyboard, Action::ToggleFullscreen) || alt_enter) &&
-        !window_.set_fullscreen(!window_.fullscreen())) {
-        kiln::log::warn("Fullscreen toggle failed");
+    // Alt+Enter arrives latched from the event pump (Alt may be up again by tick time); F11 takes the same path.
+    if (actions_.pressed(ctx.keyboard, Action::ToggleFullscreen) || ctx.keyboard.alt_enter_pressed()) {
+        const bool wanted = !fullscreen_wanted_;
+        if (window_.set_fullscreen(wanted)) {
+            fullscreen_wanted_ = wanted;
+        } else {
+            kiln::log::warn("Fullscreen toggle failed");
+        }
     }
     if (flying_) {
         const kiln::FlyInput input{

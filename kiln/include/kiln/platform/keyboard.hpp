@@ -51,7 +51,13 @@ public:
     {
         pressed_.reset();
         released_.reset();
+        alt_enter_pressed_ = false;
     }
+
+    // Alt+Return captured at the Return-down event (pump_events latches it): pump_events() drains the queue
+    // before tick() runs, so Alt can already be released by tick time even though the chord was pressed.
+    [[nodiscard]] bool alt_enter_pressed() const noexcept { return alt_enter_pressed_; }
+    void latch_alt_enter() noexcept { alt_enter_pressed_ = true; }
 
     // Records a key transition. Auto-repeat events must be filtered out by the caller.
     void set_key(std::uint16_t scancode, bool down) noexcept;
@@ -65,6 +71,7 @@ private:
     std::bitset<kKeyCount> held_;
     std::bitset<kKeyCount> pressed_;
     std::bitset<kKeyCount> released_;
+    bool alt_enter_pressed_ = false;
 };
 
 } // namespace kiln
