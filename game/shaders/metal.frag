@@ -9,16 +9,18 @@
 //   - their pattern (fine grooves of varying depth, and slower bands where the tool chattered) modulates the
 //     roughness, the anisotropy and, slightly, the reflectance, fading out where it gets finer than a pixel (then the
 //     anisotropy alone carries their effect).
-// Reflections see the marble and the floor the piece stands on (Kiln's local reflection proxies, HANDBOOK A-054): the
-// floor is a plane through the object's origin, maple (kFloorAlbedo), shown out to the draw's reach (short: a flat
-// colour only reads as a reflection near the contact, G-033).
-// Per draw: pc.params.x = metal kind (taw::MetalKind), y = anisotropy (-1..1), z = seed (tool marks), w = the floor's
-// reach in metres (0: no floor), or a debug output when negative (self tests: -1 = the kind's F0, -2 = its F82 tint,
-// -3 = kFloorAlbedo); pc.roughness = perceptual roughness; pc.color (times the vertex color) scales F0. Kinds and their Fresnel: taw::kMetalPresets (game/src/metal.hpp), which the self tests check
-// against these constants.
+// Reflections mirror the scene around the piece (screen-space reflections, HANDBOOK A-062: this is a reflective
+// material, drawn after the scene copy) and the glass marble beside it (Kiln's analytic sphere proxy, A-054, nearer
+// hits winning); where the march finds nothing trustworthy they fall back to the environment.
+// Per draw: pc.params.x = metal kind (taw::MetalKind), y = anisotropy (-1..1), z = seed (tool marks), w = 0, or a
+// debug output when negative (self tests: -1 = the kind's F0, -2 = its F82 tint); pc.roughness = perceptual
+// roughness; pc.color (times the vertex color) scales F0. Kinds and their Fresnel: taw::kMetalPresets
+// (game/src/metal.hpp), which the self tests check against these constants.
 
 #include "lighting.glsl"
 #include "noise.glsl"
+#include "scene_inputs.glsl"
+#include "screen_reflection.glsl"
 
 layout(location = 0) in vec3 in_world_position;
 layout(location = 1) in vec3 in_world_normal;
@@ -31,9 +33,6 @@ const int kMetalKinds = 2;
 const vec3 kMetalF0[kMetalKinds] = vec3[](vec3(0.5312, 0.5124, 0.4958),  // steel
                                           vec3(0.8872, 0.7887, 0.4339)); // brass
 const vec3 kMetalF82Tint[kMetalKinds] = vec3[](vec3(0.7656, 0.7651, 0.7978), vec3(0.9561, 0.9737, 1.0210));
-// The floor seen in reflections: maple (taw::species_albedo) at wood.frag's average over its rings, 0.9 of the early
-// wood's albedo (taw::kFloorAlbedo).
-const vec3 kFloorAlbedo = vec3(0.558, 0.36, 0.18);
 
 // Tool marks per metre along the profile, scaled up like wood's rings (game-sized pieces: a 0.3 m peg would show real
 // 0.1 mm marks only as a flat average): a pitch of ~4 mm, and chatter bands ~10 cm apart.
@@ -51,10 +50,6 @@ void main()
     }
     if (debug == 2) {
         out_color = vec4(kMetalF82Tint[kind], 1.0);
-        return;
-    }
-    if (debug == 3) {
-        out_color = vec4(kFloorAlbedo, 1.0);
         return;
     }
 
@@ -85,6 +80,8 @@ void main()
     const float anisotropy = clamp(pc.params.y * (0.85 + 0.15 * bands), -1.0, 1.0);
     const vec3 f0 = kMetalF0[kind] * in_color.rgb * (1.0 + tooling * 0.015 * bands);
     const Conductor conductor = Conductor(f0, kMetalF82Tint[kind], roughness, anisotropy);
-    const GroundProxy floor = GroundProxy((pc.model * vec4(0.0, 0.0, 0.0, 1.0)).y, kFloorAlbedo, max(pc.params.w, 0.0));
-    out_color = vec4(shade_conductor(conductor, in_world_position, n, t, floor), 1.0);
+    const vec3 v = normalize(pc.frame.camera_position.xyz - in_world_position);
+    const vec3 r = conductor_reflection_vector(conductor, n, t, v);
+    const ScreenReflection screen = screen_reflection(in_world_position, n, r, roughness);
+    out_color = vec4(shade_conductor(conductor, in_world_position, n, t, kNoGround, screen), 1.0);
 }

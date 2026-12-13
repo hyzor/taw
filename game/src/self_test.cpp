@@ -117,6 +117,7 @@ struct GlassTestResources {
     kiln::Image output;
     kiln::Image depth;
     kiln::Image copy;
+    kiln::Image depth_copy;
     kiln::SceneSamplers samplers;
     kiln::PipelineCache cache;
     kiln::Environment environment;
@@ -154,11 +155,17 @@ std::optional<GlassTestResources> create_glass_test_resources(const kiln::GpuCon
                                           .extent = kExtent,
                                           .usage = kiln::kSceneColorCopyUsage,
                                           .debug_name = "glass test scene color copy"});
+    auto depth_copy = kiln::Image::create(gpu, {.format = VK_FORMAT_D32_SFLOAT,
+                                                .extent = kExtent,
+                                                .usage = kiln::kSceneDepthCopyUsage,
+                                                .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
+                                                .debug_name = "glass test scene depth copy"});
     auto samplers = kiln::SceneSamplers::create(gpu);
     auto cache = kiln::PipelineCache::create(gpu, {});
     if (!c.expect(pool, "mesh pool created") || !c.expect(frame_data, "frame data buffer created") ||
         !c.expect(output, "output image created") || !c.expect(depth, "depth image created") ||
-        !c.expect(copy, "scene color copy created") || !c.expect(samplers, "scene samplers created") ||
+        !c.expect(copy, "scene color copy created") || !c.expect(depth_copy, "scene depth copy created") ||
+        !c.expect(samplers, "scene samplers created") ||
         !c.expect(cache, "pipeline cache created")) {
         return std::nullopt;
     }
@@ -202,6 +209,7 @@ std::optional<GlassTestResources> create_glass_test_resources(const kiln::GpuCon
                               .output = std::move(*output),
                               .depth = std::move(*depth),
                               .copy = std::move(*copy),
+                              .depth_copy = std::move(*depth_copy),
                               .samplers = std::move(*samplers),
                               .cache = std::move(*cache),
                               .environment = std::move(*environment),
@@ -232,7 +240,7 @@ std::vector<glm::vec4> render_glass(const kiln::GpuContext& gpu, Checker& c, Gla
                        .params = {backdrop, 0.0f, 0.0f, 0.0f}},
     };
     const VkDeviceAddress frame_data = r.frame_data.device_address();
-    const kiln::SceneInputs inputs = r.samplers.inputs(r.copy, r.depth);
+    const kiln::SceneInputs inputs = r.samplers.inputs(r.copy, r.depth_copy);
     const auto opaque = [&](VkCommandBuffer cmd) {
         kiln::record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.shadow_map, frame_data, draws);
     };
@@ -244,7 +252,8 @@ std::vector<glm::vec4> render_glass(const kiln::GpuContext& gpu, Checker& c, Gla
     };
     const std::vector<std::byte> bytes =
         kiln::testing::read_back(gpu, c, kPixelCount * sizeof(glm::vec4), [&](VkCommandBuffer cmd, VkBuffer dst) {
-            kiln::testing::record_offscreen_scene_test(cmd, dst, r.output, r.depth, r.copy, opaque, transparent);
+            kiln::testing::record_offscreen_scene_test(cmd, dst, r.output, r.depth, r.copy, r.depth_copy, opaque,
+                                                       transparent);
         });
     std::vector<glm::vec4> pixels;
     if (bytes.size() == kPixelCount * sizeof(glm::vec4)) {
@@ -1250,8 +1259,9 @@ void test_metal(const kiln::GpuContext& gpu, Checker& c)
         return;
     }
     GlassTestResources& r = *resources;
-    auto metal = kiln::add_lit_material(gpu, r.cache, r.pipelines,
-                                        {.fragment_shader = "metal.frag", .debug_name = "metal test"});
+    auto metal = kiln::add_lit_material(
+        gpu, r.cache, r.pipelines,
+        {.fragment_shader = "metal.frag", .debug_name = "metal test", .pass = kiln::MaterialPass::Reflective});
     if (!c.expect(metal, "metal material added")) {
         return;
     }
@@ -1264,22 +1274,22 @@ void test_metal(const kiln::GpuContext& gpu, Checker& c)
     }
     const auto centre = [&](MetalKind kind, const MetalFinish& finish, float debug) -> std::optional<glm::vec3> {
         glm::vec4 params = metal_params(kind, 7, finish);
-        params.w = -debug; // debug outputs are negative; 0: no floor in the reflections
+        params.w = -debug; // debug outputs are negative; 0: shaded, reflecting the (empty) scene copy
         const std::array draws{kiln::MeshDraw{.model = glm::mat4{1.0f},
                                               .mesh = r.sphere,
                                               .roughness = finish.roughness,
                                               .material = *metal,
                                               .params = params}};
         const VkDeviceAddress frame_data = r.frame_data.device_address();
+        const kiln::SceneInputs inputs = r.samplers.inputs(r.copy, r.depth_copy);
         const std::vector<std::byte> bytes =
             kiln::testing::read_back(gpu, c, kPixelCount * sizeof(glm::vec4), [&](VkCommandBuffer cmd, VkBuffer dst) {
                 kiln::testing::record_offscreen_scene_test(
-                    cmd, dst, r.output, r.depth, r.copy,
+                    cmd, dst, r.output, r.depth, r.copy, r.depth_copy, [](VkCommandBuffer) {},
                     [&](VkCommandBuffer pass) {
                         kiln::record_mesh_draws(pass, r.pipelines, r.pool, r.environment, r.shadow_map, frame_data,
-                                                draws);
-                    },
-                    [](VkCommandBuffer) {});
+                                                draws, kiln::MaterialPass::Reflective, inputs);
+                    });
             });
         if (bytes.size() != kPixelCount * sizeof(glm::vec4)) {
             return std::nullopt;
@@ -1299,9 +1309,6 @@ void test_metal(const kiln::GpuContext& gpu, Checker& c)
         }
         c.check(close(*f0, preset.f0, 1e-4f) && close(*tint, preset.f82_tint, 1e-4f),
                 std::format("metal.frag's {} F0 and F82 tint are metal.hpp's", preset.name));
-    }
-    if (const auto floor = centre(MetalKind::Steel, {}, 3.0f)) {
-        c.check(close(*floor, kFloorAlbedo, 1e-4f), "metal.frag's floor albedo is metal.hpp's (maple)");
     }
     // Shaded: polished (near mirror) at normal incidence reflects F0 of the white environment, plus a little multiple
     // scattering; rough and anisotropic finishes give back about as much (energy kept, none created).

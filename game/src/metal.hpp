@@ -7,8 +7,6 @@
 // holds the same numbers as constants; the self tests check them against the exact conductor Fresnel of these indices
 // and against the shader.
 
-#include "wood.hpp"
-
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
@@ -77,20 +75,12 @@ struct MetalFinish {
     float tone = 1.0f;
 };
 
-// The floor metal.frag's reflections see below a piece (HANDBOOK A-054): maple at wood.frag's average over its rings.
-inline constexpr glm::vec3 kFloorAlbedo = species_albedo(WoodSpecies::Maple) * 0.9f;
-// How far from a piece its reflections see the floor (beyond, they fade to the sky; HANDBOOK G-033, G-034). The
-// floor proxy is a flat colour without the planks' grain, so it reads as a tan tint more than a reflection: a
-// stopgap until screen-space reflections (PLAN 10.2f) show the real floor.
-inline constexpr float kFloorReach = 1.0f;
-
 // MeshRenderer::params for a metal draw: kind, anisotropy, a per-draw `seed` (< 2^24, exact as a float) for the tool
-// marks, and how far the floor through the object's origin reaches (0 = no floor in its reflections); the roughness
-// goes in MeshRenderer::roughness.
-[[nodiscard]] constexpr glm::vec4 metal_params(MetalKind kind, std::uint32_t seed, const MetalFinish& finish,
-                                               float floor_reach = kFloorReach) noexcept
+// marks, and 0 (the self tests use negative values for debug outputs); the roughness goes in
+// MeshRenderer::roughness. Reflections are screen-space (HANDBOOK A-062), so no floor proxy parameters remain.
+[[nodiscard]] constexpr glm::vec4 metal_params(MetalKind kind, std::uint32_t seed, const MetalFinish& finish) noexcept
 {
-    return {static_cast<float>(kind), finish.anisotropy, static_cast<float>(seed & 0xffffffU), floor_reach};
+    return {static_cast<float>(kind), finish.anisotropy, static_cast<float>(seed & 0xffffffU), 0.0f};
 }
 
 } // namespace taw

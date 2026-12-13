@@ -85,6 +85,7 @@ kiln_add_shaders(kiln SOURCES
     shaders/lit_conductor.frag
     shaders/mesh.vert
     shaders/scene_copy_test.frag
+    shaders/screen_reflection_test.frag
     shaders/shadow.vert
     shaders/sky.frag
     shaders/specular.comp

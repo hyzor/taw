@@ -66,6 +66,7 @@ namespace {
 
 using testing::Checker;
 using testing::read_back;
+using testing::record_offscreen_reflective_scene_test;
 using testing::record_offscreen_scene_test;
 using testing::record_offscreen_test;
 
@@ -2676,8 +2677,9 @@ void test_conductor(const GpuContext& gpu, Checker& c)
 
 // The scene color capture through the production path: opaque boxes drawn by record_mesh_draws(), then
 // record_scene_color_capture(), then the transparent pass of the same draw list. A transparent box covering the whole
-// view with scene_copy_test.frag must reproduce the opaque image at every pixel (the copy, the resumed pass with color
-// loaded, bindings 4 and 5) and report the opaque depth (the near box's distance at the centre, the sky in a corner).
+// view with scene_copy_test.frag must reproduce the opaque image at every pixel (the copies, the resumed pass with
+// color loaded, bindings 5 and 6) and report the opaque depth (the near box's distance at the centre, the sky in a
+// corner).
 // Two transparent markers check the depth state: one between the two opaque boxes shows (the opaque depth is tested,
 // the covering box wrote none), one behind the near box doesn't. The opaque pass must skip the transparent draws.
 void test_scene_color_capture(const GpuContext& gpu, Checker& c)
@@ -2693,12 +2695,18 @@ void test_scene_color_capture(const GpuContext& gpu, Checker& c)
                                     .extent = kExtent,
                                     .usage = kSceneColorCopyUsage,
                                     .debug_name = "self-test scene color copy"});
+    auto depth_copy = Image::create(gpu, {.format = VK_FORMAT_D32_SFLOAT,
+                                          .extent = kExtent,
+                                          .usage = kSceneDepthCopyUsage,
+                                          .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
+                                          .debug_name = "self-test scene depth copy"});
     auto samplers = SceneSamplers::create(gpu);
     auto material = add_lit_material(gpu, r.cache, r.pipelines,
                                      {.fragment_shader = "scene_copy_test.frag",
                                       .debug_name = "self-test scene copy",
                                       .pass = MaterialPass::Transparent});
-    if (!c.expect(copy, "scene color copy created") || !c.expect(samplers, "scene samplers created") ||
+    if (!c.expect(copy, "scene color copy created") || !c.expect(depth_copy, "scene depth copy created") ||
+        !c.expect(samplers, "scene samplers created") ||
         !c.expect(material, "transparent material (scene_copy_test.frag) added")) {
         return;
     }
@@ -2727,7 +2735,7 @@ void test_scene_color_capture(const GpuContext& gpu, Checker& c)
         MeshDraw{.model = box_at({0.0f, 0.0f, -1.0f}, glm::vec3{0.2f}), .mesh = r.box, .material = *material,
                  .params = kMarker},
     };
-    const SceneInputs inputs = samplers->inputs(*copy, r.depth);
+    const SceneInputs inputs = samplers->inputs(*copy, *depth_copy);
     const std::size_t pixel_count = std::size_t{kExtent.width} * kExtent.height;
     const auto render = [&](bool transparent) {
         const auto opaque_pass = [&](VkCommandBuffer cmd) {
@@ -2742,7 +2750,8 @@ void test_scene_color_capture(const GpuContext& gpu, Checker& c)
         };
         const std::vector<std::byte> bytes =
             read_back(gpu, c, pixel_count * sizeof(glm::vec4), [&](VkCommandBuffer cmd, VkBuffer dst) {
-                record_offscreen_scene_test(cmd, dst, r.output, r.depth, *copy, opaque_pass, transparent_pass);
+                record_offscreen_scene_test(cmd, dst, r.output, r.depth, *copy, *depth_copy, opaque_pass,
+                                            transparent_pass);
             });
         std::vector<glm::vec4> pixels;
         if (bytes.size() == pixel_count * sizeof(glm::vec4)) {
@@ -2780,6 +2789,203 @@ void test_scene_color_capture(const GpuContext& gpu, Checker& c)
             "a transparent draw in front of opaque geometry shows (the covering transparent box wrote no depth)");
     c.check(glm::vec3{composed[pixel_count / 2]} == glm::vec3{opaque[pixel_count / 2]},
             "a transparent draw behind opaque geometry is depth-tested away");
+}
+
+// Screen-space reflections (HANDBOOK A-062): a reflective box at the centre marches a ray (screen_reflection_test.frag)
+// at a red opaque box beside and behind it, through the production capture and reflective pass; the centre pixel must
+// read the red box's colour. A ray that leaves the screen, and a rough surface (confidence fades out by roughness
+// 0.35), must read the shader's grey fallback instead. The reflective box writes depth like an opaque one, which the
+// capture's resumed writable depth attachment allows while the march samples the depth copy.
+void test_screen_reflection(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: screen-space reflections (reflective pass)");
+    constexpr VkExtent2D kExtent{.width = 65, .height = 65};
+    auto resources = create_lit_test_resources(gpu, c, kExtent);
+    if (!resources) {
+        return;
+    }
+    LitTestResources& r = *resources;
+    auto copy = Image::create(gpu, {.format = r.output.format(),
+                                    .extent = kExtent,
+                                    .usage = kSceneColorCopyUsage,
+                                    .debug_name = "self-test reflection color copy"});
+    auto depth_copy = Image::create(gpu, {.format = VK_FORMAT_D32_SFLOAT,
+                                          .extent = kExtent,
+                                          .usage = kSceneDepthCopyUsage,
+                                          .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
+                                          .debug_name = "self-test reflection depth copy"});
+    auto samplers = SceneSamplers::create(gpu);
+    auto mirror = add_lit_material(gpu, r.cache, r.pipelines,
+                                   {.fragment_shader = "screen_reflection_test.frag",
+                                    .debug_name = "self-test screen reflection",
+                                    .pass = MaterialPass::Reflective});
+    if (!c.expect(copy, "reflection color copy created") || !c.expect(depth_copy, "reflection depth copy created") ||
+        !c.expect(samplers, "scene samplers created") ||
+        !c.expect(mirror, "reflective material (screen_reflection_test.frag) added")) {
+        return;
+    }
+    const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
+    const FrameData data =
+        make_frame_data(camera, 1.0f, SunLight{.direction = {0.0f, 0.3f, 1.0f}, .color = glm::vec3{3.0f}}, 0.0f);
+    if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+        c.check(false, "frame data written");
+        return;
+    }
+    const SceneInputs inputs = samplers->inputs(*copy, *depth_copy);
+    // The centre pixel, for a march direction and roughness. The red box (centre x = 1.5, z = -3, half extent 1) is
+    // in the copy; the mirror box (half extent 0.5 at the origin) is drawn after it and covers the centre.
+    const auto centre = [&](glm::vec3 direction, float roughness) -> std::optional<glm::vec3> {
+        const std::array draws{
+            MeshDraw{.model = glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{1.5f, 0.0f, -3.0f}),
+                                         glm::vec3{1.0f}),
+                     .mesh = r.box,
+                     .color = {0.8f, 0.1f, 0.1f, 1.0f}},
+            MeshDraw{.model = glm::scale(glm::mat4{1.0f}, glm::vec3{0.5f}),
+                     .mesh = r.box,
+                     .material = *mirror,
+                     .params = glm::vec4{direction, roughness}},
+        };
+        const std::size_t pixel_count = std::size_t{kExtent.width} * kExtent.height;
+        const auto opaque_pass = [&](VkCommandBuffer cmd) {
+            record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.shadow_map, r.frame_data.device_address(),
+                              draws);
+        };
+        const auto reflective_pass = [&](VkCommandBuffer cmd) {
+            record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.shadow_map, r.frame_data.device_address(),
+                              draws, MaterialPass::Reflective, inputs);
+        };
+        const std::vector<std::byte> bytes =
+            read_back(gpu, c, pixel_count * sizeof(glm::vec4), [&](VkCommandBuffer cmd, VkBuffer dst) {
+                record_offscreen_scene_test(cmd, dst, r.output, r.depth, *copy, *depth_copy, opaque_pass,
+                                            reflective_pass);
+            });
+        if (bytes.size() != pixel_count * sizeof(glm::vec4)) {
+            return std::nullopt;
+        }
+        std::vector<glm::vec4> pixels(pixel_count);
+        std::memcpy(pixels.data(), bytes.data(), bytes.size());
+        return glm::vec3{pixels[pixel_count / 2]};
+    };
+    // From the mirror's front face (z = 0.5) this ray lands on the red box's front face (z = -2) near x = 1.1.
+    const auto hit = centre({0.45f, 0.0f, -1.0f}, 0.06f);
+    const auto miss = centre({-0.45f, 0.8f, -0.4f}, 0.06f); // up and away: leaves the screen, hits nothing
+    const auto rough = centre({0.45f, 0.0f, -1.0f}, 0.6f);  // same hit, but roughness fades confidence out
+    if (!hit || !miss || !rough) {
+        return;
+    }
+    log::info("         mirror centre: hit ({:.4f}, {:.4f}, {:.4f}), miss ({:.4f}, {:.4f}, {:.4f}), rough ({:.4f}, "
+              "{:.4f}, {:.4f})",
+              hit->r, hit->g, hit->b, miss->r, miss->g, miss->b, rough->r, rough->g, rough->b);
+    c.check(hit->r > 0.2f && hit->r > 2.0f * hit->g && hit->r > 2.0f * hit->b,
+            "a mirror facing a red box reads the box's colour (screen-space reflection hit)");
+    c.check(glm::all(glm::lessThan(glm::abs(*miss - glm::vec3{0.25f}), glm::vec3{1e-4f})),
+            "a reflection ray that leaves the screen falls back (confidence 0)");
+    c.check(glm::all(glm::lessThan(glm::abs(*rough - glm::vec3{0.25f}), glm::vec3{1e-4f})),
+            "a rough surface's screen-space reflection fades out (confidence 0)");
+}
+
+// The reflective-to-transparent handoff (HANDBOOK A-062): after the reflective pass, a second capture must put the
+// reflective draws into the copies the transparent pass samples, colour and depth alike, and the reflective draws
+// must have written the depth attachment. A green opaque box fills the centre; a reflective box in front of it
+// writes the screen-reflection shader's exact grey fallback (its ray misses); a transparent consumer in front of
+// that (scene_copy_test.frag) writes the copy's colour and depth distance at the centre; a magenta transparent
+// marker behind the reflective box must be depth-tested away by it. Without the second capture the centre reads
+// green at the opaque box's distance; with reflective depth writes disabled the copied distance is the opaque
+// box's and the marker shows through, overwriting the centre magenta.
+void test_reflective_capture(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: reflective capture for the transparent pass");
+    constexpr VkExtent2D kExtent{.width = 65, .height = 65};
+    auto resources = create_lit_test_resources(gpu, c, kExtent);
+    if (!resources) {
+        return;
+    }
+    LitTestResources& r = *resources;
+    auto copy = Image::create(gpu, {.format = r.output.format(),
+                                    .extent = kExtent,
+                                    .usage = kSceneColorCopyUsage,
+                                    .debug_name = "self-test reflective color copy"});
+    auto depth_copy = Image::create(gpu, {.format = VK_FORMAT_D32_SFLOAT,
+                                          .extent = kExtent,
+                                          .usage = kSceneDepthCopyUsage,
+                                          .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
+                                          .debug_name = "self-test reflective depth copy"});
+    auto samplers = SceneSamplers::create(gpu);
+    auto mirror = add_lit_material(gpu, r.cache, r.pipelines,
+                                   {.fragment_shader = "screen_reflection_test.frag",
+                                    .debug_name = "self-test reflective capture mirror",
+                                    .pass = MaterialPass::Reflective});
+    auto consumer = add_lit_material(gpu, r.cache, r.pipelines,
+                                     {.fragment_shader = "scene_copy_test.frag",
+                                      .debug_name = "self-test reflective capture consumer",
+                                      .pass = MaterialPass::Transparent});
+    if (!c.expect(copy, "reflective color copy created") || !c.expect(depth_copy, "reflective depth copy created") ||
+        !c.expect(samplers, "scene samplers created") ||
+        !c.expect(mirror, "reflective material (screen_reflection_test.frag) added") ||
+        !c.expect(consumer, "transparent material (scene_copy_test.frag) added")) {
+        return;
+    }
+    const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
+    const FrameData data =
+        make_frame_data(camera, 1.0f, SunLight{.direction = {0.0f, 0.3f, 1.0f}, .color = glm::vec3{3.0f}}, 0.0f);
+    if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+        c.check(false, "frame data written");
+        return;
+    }
+    const auto box_at = [](glm::vec3 position, glm::vec3 scale) {
+        return glm::scale(glm::translate(glm::mat4{1.0f}, position), scale);
+    };
+    constexpr glm::vec4 kMarker{1.0f, 0.0f, 1.0f, 1.0f};
+    const std::array draws{
+        // Opaque, behind everything: front face z = -1.5, centre distance 6.5 from the camera.
+        MeshDraw{.model = box_at({0.0f, 0.0f, -3.0f}, glm::vec3{1.5f}),
+                 .mesh = r.box,
+                 .color = {0.1f, 0.8f, 0.1f, 1.0f}},
+        // Reflective, in front of it: front face z = 0.5, centre distance 4.5. The march direction misses, so it
+        // writes the shader's exact grey (0.25) fallback.
+        MeshDraw{.model = box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}),
+                 .mesh = r.box,
+                 .material = *mirror,
+                 .params = {-0.45f, 0.8f, -0.4f, 0.06f}},
+        // Transparent consumer, in front of the reflective box: writes the second capture's colour (rgb) and depth
+        // distance (a) at the centre.
+        MeshDraw{.model = box_at({0.0f, 0.0f, 1.5f}, glm::vec3{0.5f}), .mesh = r.box, .material = *consumer},
+        // Transparent marker behind the reflective box (front face z = -0.8, centre distance 5.8), drawn after the
+        // consumer: only the reflective box's depth write keeps it from overwriting the centre.
+        MeshDraw{.model = box_at({0.0f, 0.0f, -1.0f}, glm::vec3{0.2f}),
+                 .mesh = r.box,
+                 .material = *consumer,
+                 .params = kMarker},
+    };
+    const SceneInputs inputs = samplers->inputs(*copy, *depth_copy);
+    const std::size_t pixel_count = std::size_t{kExtent.width} * kExtent.height;
+    const auto pass = [&](MaterialPass which) {
+        return [&, which](VkCommandBuffer cmd) {
+            record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.shadow_map, r.frame_data.device_address(),
+                              draws, which, inputs);
+        };
+    };
+    const std::vector<std::byte> bytes =
+        read_back(gpu, c, pixel_count * sizeof(glm::vec4), [&](VkCommandBuffer cmd, VkBuffer dst) {
+            record_offscreen_reflective_scene_test(cmd, dst, r.output, r.depth, *copy, *depth_copy,
+                                                   pass(MaterialPass::Opaque), pass(MaterialPass::Reflective),
+                                                   pass(MaterialPass::Transparent));
+        });
+    if (bytes.size() != pixel_count * sizeof(glm::vec4)) {
+        return;
+    }
+    std::vector<glm::vec4> pixels(pixel_count);
+    std::memcpy(pixels.data(), bytes.data(), bytes.size());
+    const glm::vec4 centre = pixels[pixel_count / 2];
+    log::info("         centre: copied colour ({:.4f}, {:.4f}, {:.4f}), copied depth distance {:.5f} "
+              "(reflective front face: 4.5, opaque: 6.5)",
+              centre.r, centre.g, centre.b, centre.a);
+    c.check(glm::all(glm::lessThan(glm::abs(glm::vec3{centre} - glm::vec3{0.25f}), glm::vec3{1e-4f})),
+            "the second capture puts the reflective colour in the copy the transparent pass samples");
+    c.check(std::abs(centre.a - 4.5f) < 1e-4f,
+            "the second capture puts the reflective depth in the copy (reflective draws write depth)");
+    c.check(glm::vec3{centre} != glm::vec3{kMarker},
+            "a transparent draw behind reflective geometry is depth-tested away");
 }
 
 // lit.frag reads the specular mip of its roughness (lod = roughness × (mips − 1)): the lit tests' uniform specular
@@ -3391,6 +3597,8 @@ bool run_render_self_test(const GpuContext& gpu)
     test_clear_coat(gpu, checker);
     test_conductor(gpu, checker);
     test_scene_color_capture(gpu, checker);
+    test_screen_reflection(gpu, checker);
+    test_reflective_capture(gpu, checker);
     test_specular_mips(gpu, checker);
     test_shadows(gpu, checker);
     test_sun_occluders(gpu, checker);

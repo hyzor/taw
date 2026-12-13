@@ -9,8 +9,10 @@
 //       renderer.begin_scene(*frame, hdr_clear_color); // renders into the HDR color + depth targets
 //       renderer.draw_sky(*frame);                     // optional skybox: environment cube + sun disk
 //       renderer.draw_meshes(*frame, draws);           // opaque lit pool meshes (depth-tested, back faces culled)
-//       renderer.capture_scene_color(*frame);          // optional: copies the scene for transparent materials
-//       renderer.draw_meshes(*frame, draws);           // after a capture: the transparent materials' draws
+//       renderer.capture_scene_color(*frame);          // optional: copies the scene for reflective materials
+//       renderer.draw_meshes(*frame, draws);           // after a capture: the reflective materials' draws
+//       renderer.capture_scene_color(*frame);          // again: copies the scene for transparent materials
+//       renderer.draw_meshes(*frame, draws);           // after the second capture: the transparent draws
 //       renderer.end_scene(*frame);
 //       renderer.end_frame(*frame);                    // tonemaps HDR → swapchain (AgX), presents
 //   }
@@ -22,8 +24,8 @@
 // Per-frame data lives in one small mapped buffer per frame in flight; shaders read it through
 // Frame::frame_data, a buffer device address passed in push constants (kiln/shaders/frame_data.glsl).
 // The lighting environment (environment.hpp) is generated once at creation; the sun's shadow map (shadow.hpp) is
-// one map shared by all frames in flight, like the HDR and depth targets, and so is the scene color copy
-// (scene_color.hpp) that transparent materials read.
+// one map shared by all frames in flight, like the HDR and depth targets, and so are the scene color and depth
+// copies (scene_color.hpp) that reflective and transparent materials read.
 
 #include "kiln/platform/window.hpp"
 #include "kiln/render/camera.hpp"
@@ -83,7 +85,7 @@ public:
     static constexpr std::uint32_t kFramesInFlight = 2;
     static constexpr VkFormat kHdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
     static constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
-    // "transparent" is the scene color copy plus the transparent draws (0 without a capture).
+    // "transparent" is the captures plus the reflective and transparent draws (0 without a capture).
     static constexpr std::array<std::string_view, 4> kGpuPassNames{"shadow", "scene", "transparent", "tonemap"};
 
     [[nodiscard]] static std::expected<std::unique_ptr<Renderer>, std::string> create(GpuContext& gpu, Window& window,
@@ -110,12 +112,15 @@ public:
     // Draws pool meshes with forward lighting (mesh.vert and each draw's material, lit.frag by default): the sun from
     // the frame data, shadowed through the shadow map; image-based ambient light from the environment; reverse-Z depth
     // test, back faces culled (mirrored models too; singular ones are skipped, see mesh_draw.hpp). Call between
-    // begin_scene() and end_scene(). Before capture_scene_color() it draws only the opaque materials' draws (which
-    // write depth), after it only the transparent ones, so the same list can be passed before and after.
+    // begin_scene() and end_scene(). Which materials' draws it records follows the captures: opaque before the first
+    // capture_scene_color(), reflective between the two captures, transparent after the second, so the same list can
+    // be passed each time.
     void draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
-    // Copies the scene drawn so far (sky and opaque meshes) for the transparent materials drawn after it, and keeps
-    // the depth target bound read-only (scene_color.hpp). At most once per frame, between begin_scene() and
-    // end_scene(); skip it when nothing transparent is drawn.
+    // Copies the scene drawn so far (color and depth) for the materials drawn after it (scene_color.hpp): the first
+    // capture ends the opaque pass and starts the reflective one, the second ends the reflective pass and starts the
+    // transparent one. The second copy is skipped when no reflective draw was recorded (the first copy is still
+    // current), so calling it unconditionally costs nothing without reflective materials. At most twice per frame,
+    // between begin_scene() and end_scene(); skip both when nothing reflective or transparent is drawn.
     void capture_scene_color(const Frame& frame) noexcept;
     // Tonemaps the HDR target into the swapchain image, submits and presents.
     void end_frame(const Frame& frame);
@@ -188,11 +193,14 @@ private:
     // One of each for all frames in flight: frames are serialized on the queue by the barriers in begin_frame().
     Image hdr_;
     Image depth_;
-    Image scene_color_; // copy of hdr_ for transparent materials (capture_scene_color())
+    Image scene_color_; // copy of hdr_ for reflective and transparent materials (capture_scene_color())
+    Image scene_depth_; // copy of depth_, likewise (reflective draws write depth_ while sampling this)
     SceneSamplers scene_samplers_;
     float exposure_ = 1.0f;
     bool in_scene_ = false;
-    bool scene_captured_ = false;
+    // Which material pass draw_meshes() records: opaque, then reflective after one capture, then transparent.
+    MaterialPass scene_pass_ = MaterialPass::Opaque;
+    bool reflective_drawn_ = false; // a reflective draw was recorded since the first capture
     bool scene_recorded_ = false;
     bool shadows_recorded_ = false;
     bool frame_data_written_ = false;

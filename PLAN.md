@@ -983,15 +983,18 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   indices and metal.frag, peg parsing and geometry, and the marble's rebound off steel and wood; screenshots of
   the pegs under the sun and in shade; `tools/verify.sh` passes; the user has playtested the bounce and look.
 
-**10.2f Screen-space reflections for metal** · ⏳ planned (user decision 2026-12-12, G-034; done before 10.2e)
-- **Goal:** polished steel mirrors what is actually around it: the planks and grain of the floor, the blocks and
-  other pegs, not a flat-colour stand-in (which reads as a tan tint) or the dark ground of the sky (which reads as
-  near black). The marble keeps its analytic sphere proxy (A-054), which is exact and also works off screen.
+**10.2f Screen-space reflections for metal** · 🚧 in progress (user decision 2026-12-12, G-034; done before 10.2e)
+- **Goal:** polished steel mirrors what is actually around it: the planks and grain of the floor and the blocks,
+  not a flat-colour stand-in (which reads as a tan tint) or the dark ground of the sky (which reads as near black).
+  The marble keeps its analytic sphere proxy (A-054), which is exact and also works off screen. Metal does not
+  reflect other metal: pegs draw in the `Reflective` pass, after the capture they sample, so other pegs are not in
+  the copy (A-062). Peg-to-peg reflections would need another pass; see Later.
 - **Approach** (Kiln, generic):
-  - A third `MaterialPass`, `Reflective`: depth test and write like `Opaque`, but drawn after the scene color copy
-    and before `Transparent`, with the scene inputs bound (`scene_color`, `scene_depth`). So the floor and every
-    other opaque surface are in the copy when the metal is shaded, and the marble still depth-tests against the
-    pegs.
+  - A third `MaterialPass`, `Reflective`: depth test and write like `Opaque`, but drawn after the scene copy and
+    before `Transparent`, with the scene inputs bound (`scene_color`, `scene_depth`). So the floor and every other
+    opaque surface are in the copy when the metal is shaded, and the marble still depth-tests against the pegs. The
+    capture copies the depth too, not just the color: reflective draws write the depth attachment while sampling
+    the depth copy, where sampling the attachment itself would be a feedback loop (A-062).
   - `screen_reflection()` in a new `kiln/shaders/screen_reflection.glsl`: march the reflection ray in view space
     against `scene_depth` (linear steps growing with distance, then a binary refinement, a thickness test so rays
     don't pass behind thin objects), sample `scene_color` at the hit. Confidence fades out near the screen edges,
@@ -1003,16 +1006,18 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
     `vkCmdCopyImage` of the HDR target; measured, and skipped when there is no metal on screen).
   - `metal.frag` moves to the `Reflective` pass and calls `screen_reflection()` in `image_based_light_conductor()`'s
     place of the plain environment lookup.
-- **Files:** `kiln/include/kiln/render/mesh_draw.hpp` (pass enum), `kiln/src/render/renderer.cpp` (pass order,
-  second capture), `kiln/shaders/screen_reflection.glsl` (new), `kiln/shaders/lighting.glsl` (conductor IBL
-  takes the screen reflection), `kiln/src/render/self_test.cpp`, `game/shaders/metal.frag`,
-  `game/src/taw_game.cpp`, HANDBOOK (A- entry: technique, costs, alternatives).
+- **Files:** `kiln/include/kiln/render/mesh_draw.hpp` (pass enum), `kiln/src/render/mesh_draw.cpp` (depth write,
+  scene bindings), `kiln/render/scene_color.{hpp,cpp}` (color and depth copies), `kiln/render/renderer.{hpp,cpp}`
+  (pass order, second capture), `kiln/shaders/screen_reflection.glsl` (new), `kiln/shaders/lighting.glsl`
+  (conductor IBL takes the screen reflection), `kiln/shaders/screen_reflection_test.frag` (new),
+  `kiln/src/render/self_test.cpp`, `game/shaders/metal.frag`, `game/src/metal.hpp`, `game/src/taw_game.cpp`,
+  `game/src/self_test.cpp`, HANDBOOK A-062.
 - **Cost and measurement:** the march runs only on metal pixels (pegs are a small part of the screen); target
   under 0.3 ms at 1080p on the 780M for a screen full of pegs, measured with GPU timestamps before/after, plus the
   second copy's cost.
 - **Done when:** a self test renders a mirror facing a coloured box and reads the box's colour in the mirror
   (and the environment where the ray leaves the screen), with no validation errors; pegs in the playground mirror
-  the planks around their base and the marble, without tan or black bands; screenshots from low and high
+  the planks around their base and the marble (not other pegs, A-062), without tan or black bands; screenshots from low and high
   cameras; GPU cost recorded; `tools/verify.sh` passes; the user has looked at it.
 
 **10.2e Rail and banked platform** · ⏳ planned (split from 10.2d)
@@ -1220,6 +1225,8 @@ AGENTS.md gets a "Cross-platform" section:
 
 ### Later (not in the first pass)
 - Bloom, SSAO or baked AO, fake caustics under the marble, MSAA or TAA.
+- Metal reflecting metal (HANDBOOK A-062): pegs draw after the scene capture they sample, so a peg never mirrors
+  another peg. Would need a second reflective pass or capture; only worth it if dense peg fields look wrong.
 - Per-occluder sun transmittance (array layers, one per SunOccluder): the shared map lets glass spheres that overlap as
   seen from the sun filter each other's light (HANDBOOK A-044). Only matters with several marbles.
 - On-screen HUD (timer), Dear ImGui debug panel (physics params, seeds, lighting params).
