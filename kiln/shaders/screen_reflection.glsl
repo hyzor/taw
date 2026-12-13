@@ -56,12 +56,13 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
     float previous = 0.0;
     float previous_gap = -1.0; // in front of the scene until a sample says otherwise
     for (int i = 0; i < kScreenReflectionSteps; ++i) {
-        const float step = 0.025 + travelled * 0.12; // growing steps: fine near the surface, coarse far away
+        // Growing steps: fine near the surface, coarse far away. The growth is sized so the budget reaches the
+        // distance fade's endpoint (unclamped, 32 steps of 0.025 + 0.15 * travelled cover about 14.4 m), and the
+        // clamp lands the last sample exactly at kScreenReflectionMaxDistance, where the fade is 0: a surface
+        // just beyond the march then fades out instead of popping from a strong reflection to the fallback.
+        const float step = 0.025 + travelled * 0.15;
         previous = travelled;
-        travelled += step;
-        if (travelled > kScreenReflectionMaxDistance) {
-            break;
-        }
+        travelled = min(travelled + step, kScreenReflectionMaxDistance);
         const vec3 point = view_origin + view_direction * travelled;
         if (point.z >= -pc.frame.projection[3][2]) {
             break; // at or behind the near plane: nothing more can be sampled
@@ -104,6 +105,9 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
             return ScreenReflection(textureLod(scene_color, hit_uv, 0.0).rgb, confidence, far_t);
         }
         previous_gap = gap.x;
+        if (travelled >= kScreenReflectionMaxDistance) {
+            break; // sampled the fade endpoint without a crossing; nothing beyond it can contribute
+        }
     }
     return ScreenReflection(vec3(0.0), 0.0, 1e30);
 }

@@ -199,4 +199,22 @@ void record_offscreen_scene_test(VkCommandBuffer cmd, VkBuffer dst, const Image&
     detail::end_offscreen_rendering(cmd, dst, output);
 }
 
+// The renderer's full sequence with a reflective pass (HANDBOOK A-059): `draw_opaque(cmd)`, a capture,
+// `draw_reflective(cmd)` sampling it, a second capture (so transparent materials see the reflective draws), then
+// `draw_transparent(cmd)` sampling that.
+template <class DrawOpaque, class DrawReflective, class DrawTransparent>
+void record_offscreen_reflective_scene_test(VkCommandBuffer cmd, VkBuffer dst, const Image& output,
+                                            const Image& depth, const Image& color_copy, const Image& depth_copy,
+                                            DrawOpaque&& draw_opaque, DrawReflective&& draw_reflective,
+                                            DrawTransparent&& draw_transparent)
+{
+    detail::begin_offscreen_rendering(cmd, output, &depth);
+    std::forward<DrawOpaque>(draw_opaque)(cmd);
+    record_scene_color_capture(cmd, output, depth, color_copy, depth_copy);
+    std::forward<DrawReflective>(draw_reflective)(cmd);
+    record_scene_color_capture(cmd, output, depth, color_copy, depth_copy);
+    std::forward<DrawTransparent>(draw_transparent)(cmd);
+    detail::end_offscreen_rendering(cmd, dst, output);
+}
+
 } // namespace kiln::testing
