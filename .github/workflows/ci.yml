@@ -65,7 +65,10 @@ jobs:
   build:
     name: build (${{ matrix.name }})
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
+    # Only !cancelled() here: a job-level if is evaluated before the matrix expands, so a skipped
+    # matrix job reports as "build (${{ matrix.name }})" and the required per-entry checks never
+    # report (HANDBOOK F-040). The docs-only gate is applied per step through RUN_CODE instead.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container: archlinux:latest
@@ -95,6 +98,7 @@ jobs:
             extra: -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
             self_test: true
     env:
+      RUN_CODE: ${{ (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') && 'true' || 'false' }}
       BUILD_DIR: build/ci
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 500M
@@ -104,7 +108,12 @@ jobs:
       CFLAGS: ${{ matrix.pch_flags }}
       CXXFLAGS: ${{ matrix.pch_flags }}
     steps:
+      - name: Docs-only change, nothing to build
+        if: env.RUN_CODE != 'true'
+        run: echo "Only documentation changed; build steps skipped (HANDBOOK A-060, F-040)."
+
       - name: Install toolchain and SDL build dependencies
+        if: env.RUN_CODE == 'true'
         run: |
           pacman -Syu --noconfirm --needed \
             base-devel clang lld cmake ninja ccache git shaderc python \
@@ -114,11 +123,13 @@ jobs:
           clang --version | head -1; gcc --version | head -1; cmake --version | head -1
 
       - name: Check out
+        if: env.RUN_CODE == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Dependency sources (FetchContent) only change when cmake/KilnDependencies.cmake changes. With CMP0168
       # (CMake 4), population stamps live in CMakeFiles/fc-stamp and fc-tmp; without them the sources are recloned.
       - name: Restore dependency sources
+        if: env.RUN_CODE == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -128,6 +139,7 @@ jobs:
           key: deps-v2-${{ matrix.cc }}-${{ matrix.preset }}-${{ hashFiles('cmake/KilnDependencies.cmake') }}
 
       - name: Restore compiler cache
+        if: env.RUN_CODE == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -135,25 +147,27 @@ jobs:
           restore-keys: ccache-${{ matrix.cc }}-${{ matrix.preset }}-
 
       - name: Configure
+        if: env.RUN_CODE == 'true'
         run: >
           cmake --preset ${{ matrix.preset }} -B "$BUILD_DIR"
           -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
           -DKILN_WARNINGS_AS_ERRORS=ON -DKILN_SANITIZE=ON ${{ matrix.extra }}
 
       - name: Build
+        if: env.RUN_CODE == 'true'
         run: |
           ccache --zero-stats  # report this run's hit rate, not the restored cache's history
           cmake --build "$BUILD_DIR"
 
       - name: Compiler cache statistics
-        if: always()
+        if: (always()) && env.RUN_CODE == 'true'
         run: ccache --show-stats --verbose
 
       # Release self tests per compiler, on lavapipe without a display: code only built in Release (allocation
       # tracking, optimizations such as GCC omitting allocations, HANDBOOK F-030) is otherwise only tested locally.
       # The Debug self tests run in the runtime job, with sanitizers and validation.
       - name: Self test (lavapipe)
-        if: matrix.self_test
+        if: (matrix.self_test) && env.RUN_CODE == 'true'
         env:
           SDL_VIDEO_DRIVER: offscreen
           VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.json
@@ -274,7 +288,10 @@ jobs:
   build-windows:
     name: build (${{ matrix.name }})
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
+    # Only !cancelled() here: a job-level if is evaluated before the matrix expands, so a skipped
+    # matrix job reports as "build (${{ matrix.name }})" and the required per-entry checks never
+    # report (HANDBOOK F-040). The docs-only gate is applied per step through RUN_CODE instead.
+    if: ${{ !cancelled() }}
     runs-on: windows-latest
     timeout-minutes: 45
     strategy:
@@ -286,13 +303,20 @@ jobs:
           - name: windows release
             preset: windows-release
     env:
+      RUN_CODE: ${{ (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') && 'true' || 'false' }}
       SCCACHE_DIR: ${{ github.workspace }}/.sccache
       SCCACHE_CACHE_SIZE: 500M
     steps:
+      - name: Docs-only change, nothing to build
+        if: env.RUN_CODE != 'true'
+        run: echo "Only documentation changed; build steps skipped (HANDBOOK A-060, F-040)."
+
       - name: Check out
+        if: env.RUN_CODE == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install pinned tools
+        if: env.RUN_CODE == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -329,6 +353,7 @@ jobs:
           'VULKAN_SDK=C:\VulkanSDK\1.4.363.0' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Tool versions
+        if: env.RUN_CODE == 'true'
         shell: pwsh
         run: |
           clang-cl --version | Select-Object -First 1
@@ -338,6 +363,7 @@ jobs:
           glslc --version
 
       - name: Restore dependency sources
+        if: env.RUN_CODE == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -347,6 +373,7 @@ jobs:
           key: deps-v2-windows-${{ matrix.preset }}-${{ hashFiles('cmake/KilnDependencies.cmake') }}
 
       - name: Restore compiler cache
+        if: env.RUN_CODE == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .sccache
@@ -354,12 +381,14 @@ jobs:
           restore-keys: sccache-windows-${{ matrix.preset }}-
 
       - name: Configure
+        if: env.RUN_CODE == 'true'
         shell: pwsh
         run: |
           cmake --preset ${{ matrix.preset }} -DKILN_WARNINGS_AS_ERRORS=ON -DKILN_SANITIZE=ON -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build
+        if: env.RUN_CODE == 'true'
         shell: pwsh
         run: |
           sccache --zero-stats
@@ -367,14 +396,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Compiler cache statistics
-        if: always()
+        if: (always()) && env.RUN_CODE == 'true'
         continue-on-error: true
         shell: pwsh
         run: sccache --show-stats
 
       # Stop the server so the cache saved after the job holds no lock files from a live daemon.
       - name: Stop compiler cache server
-        if: always()
+        if: (always()) && env.RUN_CODE == 'true'
         continue-on-error: true
         shell: pwsh
         run: sccache --stop-server
