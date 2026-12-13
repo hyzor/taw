@@ -445,6 +445,15 @@ The marble bouncing livelier off steel pegs than off wood (restitution 0.7 again
 the look playtested in G-030 to G-034, Step 10.2d's done-when is met; the remaining metal work is the
 reflection quality in 10.2f, not the peg's feel.
 
+### G-036 · 2026-12-13 · Levels 2 and 3 playtested start to finish
+**Finding:** the reworked level 2 ("Switchbacks") and level 3 ("The Gauntlet") have been playtested start
+to finish (confirmed by the user 2026-12-13). The harder versions — downhill gates, holes, the gap with
+its side-bridge alternative, small pads, speed bumps and steep climbs — are moving in the right direction
+(G-018), with challenge coming from commitment and speed rather than narrower static geometry (G-017).
+That meets Step 10.1's done-when: both levels load in the self test, CI is green, and both have been
+playtested complete. Further difficulty comes from the moving pieces in 10.2, not from retuning these
+courses narrower.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)

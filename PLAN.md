@@ -867,7 +867,7 @@ Goal: a small set of courses worth replaying for a time, with the pieces a woode
 round pegs, checkpoints and banked surfaces. Split into sub-steps, **one PR each**, levels first so difficulty
 is tuned by playtest before new code depends on it.
 
-#### 10.1 Levels 2 and 3 with the existing pieces · ✅ done (2026-12-12, PR #44; playtested, G-017, G-018)
+#### 10.1 Levels 2 and 3 with the existing pieces · ✅ done (2026-12-12, PR #44; playtested start to finish, G-017, G-018, G-036)
 - **Files:** `game/levels/level1.toml` ("First steps" fleshed out as the introduction: ~48 m, bridges
   narrowing 1.6 m → 1.4 m → 1.2 m, a wide slalom, a small drop, a speed bump, a hole to roll round; easy
   throughout, no speed or timing asked), `game/levels/level2.toml` ("Switchbacks", ~57 m: a downhill gate slalom at speed, a platform
