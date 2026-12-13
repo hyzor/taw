@@ -15,8 +15,9 @@ The marble and the levels are procedurally generated.
 **Current step:** Step 10.2 in progress (moving platforms and obstacles). 10.2f (screen-space reflections for
 metal) is ✅ done as the interim step (2026-12-13: merged PR #60/#64, tuning PR #66, cost measured and
 re-looked, G-040/F-043 — planks mirror on pegs and the look is accepted for now, but the marble's reflection
-stays a flat proxy and the march + second capture measured ≈ 0.50 ms at 720p / ≈ 0.85 ms at 1920×1142, over
-the 0.3 ms target); 10.2g (dynamic reflection probe) is next, before 10.2e, and carries the remaining metal
+stays a flat proxy and the peg views' `transparent` pass ran ≈ 0.50 ms (720p) / ≈ 0.85 ms (1920×1142) above
+the no-metal baseline at the same sizes — a pass difference, not an isolated march cost, F-043); 10.2g
+(dynamic reflection probe) is next, before 10.2e, and carries the remaining metal
 look (the marble with its
 swirl in reflections, rays that leave the screen). Track X done (X.1–X.5).
 
@@ -1033,10 +1034,13 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   (G-039), which the 10.2g probe carries. Closed with that gap named rather than met: "without tan or black
   bands" holds for the floor reflection, not for the marble at low angles. **Cost** (Radeon 780M, Debug,
   uncapped, clocks not pinned): `transparent` 0.793–0.800 ms at 1280×720 with the big peg and the pegs behind
-  it in view, against a 0.296 ms no-metal baseline at the same size (one capture + glass), so the march plus
-  the second capture cost ≈ 0.50 ms at 720p; at 1920×1142 (regular camera, every peg in view) `transparent`
-  stabilised at 1.46–1.52 ms against a 0.62 ms no-metal baseline at that size, a ≈ 0.85 ms difference. Both
-  are over the 0.3 ms target (stated at 1080p screen-full). Whole-frame GPU stayed small (2.59 ms avg in the
+  it in view, against a 0.296 ms no-metal baseline at the same size (one capture + glass): the pass
+  difference is ≈ 0.50 ms at 720p; at 1920×1142 (regular camera, every peg in view) `transparent`
+  stabilised at 1.46–1.52 ms against a 0.62 ms no-metal baseline at that size, a ≈ 0.85 ms difference.
+  These differences are upper bounds on the march + second capture — they also carry the pegs' own shading
+  and any glass-coverage difference between the views — so they do not by themselves prove the 0.3 ms
+  march + copy target (stated at 1080p screen-full) was missed; isolating that cost needs the same view
+  measured with the march and second capture off. Whole-frame GPU stayed small (2.59 ms avg in the
   720p fly view, 3.97 ms at 1920×1142).
 
 **10.2g Dynamic reflection probe for metal** · ⏳ planned (plan for review, 2026-12-13; user decision after the

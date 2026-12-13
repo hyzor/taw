@@ -2043,20 +2043,24 @@ builds, clang-tidy, ctests). Note: run it under `pwsh` (PowerShell 7); under Win
 native command's stderr becomes error records, `Test-NativeOk` sees `$?` false, the build step is
 skipped and ctest runs stale executables, so builds are misreported as failing.
 
-### F-043 · 2026-12-13 · SSR cost on the 780M: march + second capture ≈ 0.50 ms at 720p, ≈ 0.85 ms at 1920×1142 (over target)
+### F-043 · 2026-12-13 · SSR cost on the 780M: transparent pass ≈ 0.50 ms (720p) / ≈ 0.85 ms (1920×1142) above baseline
 **Finding:** Step 10.2f's deferred GPU-cost measurement, Debug build, uncapped, GPU clocks not pinned, Radeon
 780M (RADV, Mesa 26.3.2), laptop. The `transparent` pass covers both scene captures and the reflective draws
-(A-062), so the march + second capture show as the difference to a no-metal baseline at the same size (one
-capture — color + depth — plus the glass draw). At 1280×720: baseline `transparent` 0.290–0.302 ms (windowed
+(A-062), so a view with pegs can be compared with a no-metal baseline at the same size (one capture — color +
+depth — plus the glass draw, and no reflective draws). The difference is a pass difference, not an isolated
+march measurement: it also includes the pegs' own shading outside `screen_reflection` and any glass-coverage
+difference between the views, so it is an upper bound on march + second capture. At 1280×720: baseline
+`transparent` 0.290–0.302 ms (windowed
 level 1 samples 0.301/0.296 before a resize, and an 11-sample offscreen repeat of the same view, mean 0.296);
 playground fly-camera view of the big peg with the smaller pegs behind it, `transparent` 0.793–0.800 ms over
 ~29 one-second samples — difference ≈ 0.50 ms, whole-frame GPU avg 2.59 ms. At 1920×1142 (window maximised,
 not fullscreen): baseline `transparent` 0.620–0.630 ms (level 1, stable over ~20 samples); regular camera,
 marble rolled to the back peg with every peg in view, `transparent` 1.461–1.517 ms stable — difference
-≈ 0.85 ms, whole-frame GPU avg 3.97 ms. Both pairs miss the 0.3 ms target (stated at 1080p for a screen full
-of pegs): the second capture is another full color+depth copy, and the march scales with metal pixels, so
-peg-dense 1080p views will cost more than either pair here. Caveats: the two views per pair differ (level 1
+≈ 0.85 ms, whole-frame GPU avg 3.97 ms. Neither pair isolates the march + second capture, so neither proves
+the 0.3 ms target (stated at 1080p for a screen full of pegs) was missed by those two items alone; the
+second capture is another full color+depth copy and the march scales with metal pixels, so peg-dense 1080p
+pass totals will exceed either pair here regardless. Caveats: the two views per pair differ (level 1
 start vs playground pegs; glass-marble pixels in the baseline, peg coverage in the metal views unquantified),
 so the differences are the right order, not a laboratory isolation. Acceptable today — pegs are a small part
-of a normal frame and the total stays low — but recorded as over target, not met; the 10.2g probe has its
-own separate 0.5 ms amortised budget.
+of a normal frame and the total stays low — but recorded as a pass difference (an upper bound on march +
+second capture), not an isolated cost; the 10.2g probe has its own separate 0.5 ms amortised budget.
