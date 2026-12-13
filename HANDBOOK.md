@@ -1849,3 +1849,18 @@ manually with `/DEBUG`. Linux profile builds keep `-g` (no PDB merge there).
 - Process note: the first CI attempt also caught a transcription typo in a workflow SHA256 pin (65 hex
   chars). The hash check did its job; pin strings are now also verified programmatically (length +
   digest comparison) before pushing, not by eye.
+
+### F-040 · 2026-12-13 · A job-level `if` skips a matrix job before it expands: required checks never report
+The docs-only gate (A-060) put `if: needs.changes.outputs.code == 'true'` on every gated job. For the two
+matrix jobs (`build`, `build-windows`) GitHub evaluates a job-level `if` before expanding the matrix, so a
+skipped run reports one check per job under the unexpanded name `build (${{ matrix.name }})`. The required
+checks `build (clang debug)`, `build (clang release)`, `build (gcc release)`, `build (windows debug)` and
+`build (windows release)` never report, so a docs-only PR stays blocked. Found on PR #62, the first
+docs-only PR after the gate landed; non-matrix jobs (`clang-tidy`, `runtime`, the CodeQL jobs) skip under
+their real names and pass, as A-060 says. This corrects A-060's "skipped required checks pass", which
+holds only for non-matrix jobs.
+**Fix:** the matrix jobs keep only `!cancelled()` at job level, so the matrix expands and every entry
+reports under its own name. The gate moves to a job-level `RUN_CODE` env and each step's `if`. A docs-only
+run then starts the runner, skips every step, and passes. Cost per docs-only PR: runner start-up (and the
+Arch container pull on Linux), no build. Skipped cache steps run no post-step, so the warm caches aren't
+overwritten. If `changes` fails, `RUN_CODE` is `true` and everything runs, as before.
