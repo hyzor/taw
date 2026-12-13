@@ -1925,3 +1925,17 @@ reports under its own name. The gate moves to a job-level `RUN_CODE` env and eac
 run then starts the runner, skips every step, and passes. Cost per docs-only PR: runner start-up (and the
 Arch container pull on Linux), no build. Skipped cache steps run no post-step, so the warm caches aren't
 overwritten. If `changes` fails, `RUN_CODE` is `true` and everything runs, as before.
+
+### F-041 · 2026-12-13 · GLM swizzle operators are off by default: `.yzw` does not compile
+**Finding:** Commit `763c88e` (10.2f tuning round 2) read the marble contents colour in the kiln self test's
+CPU reference as `frame.occluder_lens[i].yzw`. GLM 1.0 only provides swizzle members when
+`GLM_FORCE_SWIZZLE` is defined (the project defines only `GLM_FORCE_DEPTH_ZERO_TO_ONE` and
+`GLM_FORCE_RADIANS`), so both uses failed with "no member named 'yzw' in 'glm::vec<4, float>'" under
+clang-cl — and the same code cannot compile with Linux clang either. The GLSL `.yzw` in
+`lighting.glsl` is unaffected. The same commit also added a nested `std::max` that
+`modernize-min-max-use-initializer-list` rejects.
+**Fix:** extract the components explicitly (`glm::vec3{lens.y, lens.z, lens.w}`), as elsewhere in the
+codebase, and use `std::max({r, g, b})`. `tools\verify.ps1` then passes on Windows (Debug and Release
+builds, clang-tidy, ctests). Note: run it under `pwsh` (PowerShell 7); under Windows PowerShell 5.1 a
+native command's stderr becomes error records, `Test-NativeOk` sees `$?` false, the build step is
+skipped and ctest runs stale executables, so builds are misreported as failing.

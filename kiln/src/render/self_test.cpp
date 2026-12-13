@@ -1855,7 +1855,7 @@ glm::vec3 glass_sphere_reference(const FrameData& frame, glm::vec3 centre, glm::
     // The contents (lighting.glsl): average swirl colour at fixed coverage, lit like a diffuse surface; the
     // uniform environment stands in for the irradiance cube.
     const float coverage =
-        0.6f * (std::max(contents.r, std::max(contents.g, contents.b)) > 0.001f ? 1.0f : 0.0f);
+        0.6f * (std::max({contents.r, contents.g, contents.b}) > 0.001f ? 1.0f : 0.0f);
     const glm::vec3 contents_radiance =
         contents * (kLitAmbient + (glm::vec3{frame.sun_color} * std::max(l.y, 0.0f) / std::numbers::pi_v<float>));
     const glm::vec3 through = glm::mix(glm::pow(tint, glm::vec3{cos_t}) * behind, contents_radiance, coverage);
@@ -1875,7 +1875,8 @@ glm::vec3 local_reflection_reference(const FrameData& frame, glm::vec3 origin, g
         const float miss2 = glm::dot(to_centre, to_centre) - (along * along);
         const float r2 = sphere.w * sphere.w;
         const glm::vec4 glass = frame.occluder_glass[static_cast<std::size_t>(i)];
-        const glm::vec3 contents{frame.occluder_lens[static_cast<std::size_t>(i)].yzw};
+        const glm::vec4 lens = frame.occluder_lens[static_cast<std::size_t>(i)];
+        const glm::vec3 contents{lens.y, lens.z, lens.w};
         const bool neutral = std::abs(glass.a - 1.0f) < 1e-4f &&
                              glm::all(glm::greaterThan(glm::vec3{glass}, glm::vec3{1.0f - 1e-4f})) &&
                              glm::all(glm::lessThanEqual(contents, glm::vec3{0.001f}));
@@ -1896,9 +1897,10 @@ glm::vec3 local_reflection_reference(const FrameData& frame, glm::vec3 origin, g
         const auto i = static_cast<std::size_t>(hit);
         const glm::vec4 sphere = frame.occluder_spheres[i];
         const glm::vec4 glass = frame.occluder_glass[i];
+        const glm::vec4 lens = frame.occluder_lens[i];
         const glm::vec3 ball =
             glass_sphere_reference(frame, glm::vec3{sphere}, glm::vec3{glass}, glass.a,
-                                   glm::vec3{frame.occluder_lens[i].yzw}, origin + (nearest * r), r, g);
+                                   glm::vec3{lens.y, lens.z, lens.w}, origin + (nearest * r), r, g);
         return glm::mix(past_spheres, ball, sharpness);
     }
     return past_spheres;
