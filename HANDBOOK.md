@@ -1155,6 +1155,36 @@ ping-pong pair, dummy 1×1 scene inputs, box-mip chain and "probe" GPU timestamp
 **Cost:** two RGBA16F cubes with mips plus a D32 face depth, created once; capture itself is not called by
 the game yet, so no per-frame cost until slice 3 wires the anchor and cadence.
 
+### A-071 · 2026-12-13 · Reflection probe sampling (10.2g slice 2): binding 7, fallback order, stale/rim guard
+**Decision:** Slice 2 landed as planned (A-065). Binding 7 joins the lit set (`kLitBindings` 7 → 8) and is
+pushed for every pass, opaque included (the opaque lit_conductor reaches `image_based_light_conductor()`);
+`record_mesh_draws()` takes a `ProbeInput` and binds the environment specular cube in its place when no
+capture exists yet, so the descriptor is always valid and the probe-disabled flag alone decides sampling.
+Inside a capture, binding 7 is the previous capture (the environment before the first), so reflective draws
+mirror each other one capture old; the face frame data therefore carries the previous capture's anchor
+(the probe records it, `capture_position()`), since box projection interprets the sampled cube from where
+it was taken, and before the first capture enabled stays clear so the environment stand-in is sampled
+plainly, not box-projected with the probe's box and LOD scale. After a capture the renderer rewrites the
+main view's probe anchor/enabled to the new capture. `probe_reflection()` box-projects against the frame's fixed box and samples
+at `roughness * probe_box_centre.w` (0 reads the LOD scale from the cube's mip count). In
+`local_reflection_detail()` the probe replaces the environment/ground/contents fallback; a glass-sphere hit
+nearer than the ground plane keeps the probe radiance sampled from the capture anchor towards the hit point
+while fresh and inside the travel-shrunk recorded disc, and the analytic contents proxy when stale or outside
+it (rim guard), reporting its distance either way so an SSR floor hit behind the marble never wins; a nearer
+validated SSR hit still wins over the probe fill. Probe disabled, the old proxy path is unchanged (#64's
+environment-fallback test passes unmodified, and a new check reads identical pixels with the probe or the
+environment bound). The game does not capture or set the enabled flag yet (anchor/cadence, slice 3), so play
+is unchanged; `metal.frag` needed no code change, only its comment, since `shade_conductor()` owns the order.
+Glass inside a capture now refracts the previous capture instead of the environment (same binding).
+**Verified:** debug build zero warnings; self test green on lavapipe including the new
+`test_reflection_probe_sampling` (mirror through the probe with SSR forced to miss and box projection pinned
+against a blue box on the uncorrected ray, opaque conductor on binding 7, marble colour through the probe vs
+contents proxy disabled, SSR arbitration with and without the marble, stale 0.30 m proxy vs 0.05 m probe, rim
+hit outside the recorded disc, per-face travel-shrunk disc, reflective-in-probe previous capture and capture
+determinism, CPU box-projection reference), validation clean, no leaked allocations.
+**Cost:** one more pushed descriptor per lit pass and one cube sample per conductor fragment where the probe
+replaces the proxies; capture cost is slice 3's measurement.
+
 ### A-072 · 2026-12-13 · Analytically-drawn visible sky (gradient + clouds), environment cubemap untouched
 **Decision (spec, PLAN 10.2h):** `sky.frag` stops sampling the environment cube and computes the visible
 background analytically: gradient (`sky_background_radiance()` in `sky.glsl`, pale below the horizon) plus

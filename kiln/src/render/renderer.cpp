@@ -548,6 +548,20 @@ void Renderer::capture_reflection_probe(const Frame& frame, std::span<const Mesh
                                          sky_, frame_data_, position, draws, slot_index_)) {
         return; // skipped: begin_scene() writes the probe timestamp, and the capture may be retried
     }
+    // The main view samples the capture just recorded (draw_meshes binds it), so its frame data must carry
+    // this capture's anchor with enabled set, whatever anchor the caller set for the previous cube. The
+    // stale flag is the caller's (it describes the marble against the recorded centre); capturing is not
+    // set here: the main view has scene copies. The slot's fence was waited in begin_frame(), so rewriting
+    // the mapped buffer before submission is safe, as in set_frame_data().
+    const float stale = (static_cast<unsigned>(frame_data_.probe_position.w) &
+                         static_cast<unsigned>(kProbeFlagStale)) != 0u
+                            ? kProbeFlagStale
+                            : 0.0f;
+    frame_data_.probe_position = glm::vec4{position, kProbeFlagEnabled + stale};
+    if (const VkResult r = slots_[slot_index_].frame_data.write(std::as_bytes(std::span{&frame_data_, 1}));
+        r != VK_SUCCESS) {
+        fail("frame data write", r);
+    }
     write_timestamp(frame.cmd, 2);
     probe_recorded_ = true;
 }
@@ -639,8 +653,12 @@ void Renderer::draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) 
     if (draws.empty() || !frame_data_written_) {
         return;
     }
+    // Binding 7: the latest probe capture, or the environment specular cube before the first one. Whether
+    // conductors sample it as a probe is the frame data's enabled flag (slice 3 sets it with the anchor).
+    const ProbeInput probe = reflection_probe_.input();
     if (scene_pass_ == MaterialPass::Opaque) {
-        record_mesh_draws(frame.cmd, lit_, meshes_, environment_, shadow_map_, frame.frame_data, draws);
+        record_mesh_draws(frame.cmd, lit_, meshes_, environment_, shadow_map_, frame.frame_data, draws,
+                          MaterialPass::Opaque, {}, false, probe);
         return;
     }
     if (scene_pass_ == MaterialPass::Reflective) {
@@ -654,7 +672,7 @@ void Renderer::draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) 
         }
     }
     record_mesh_draws(frame.cmd, lit_, meshes_, environment_, shadow_map_, frame.frame_data, draws, scene_pass_,
-                      scene_samplers_.inputs(scene_color_, scene_depth_));
+                      scene_samplers_.inputs(scene_color_, scene_depth_), false, probe);
 }
 
 void Renderer::capture_scene_color(const Frame& frame) noexcept
