@@ -217,7 +217,7 @@ Status: ✅ exists · 🚧 Step 10 · ⏳ later. Cost is engine work, not level 
 | Mover / shuttle ✅ | Ride across a drop; timing | `travel` vector, period, phase, dwell at ends (smoothstep legs) | Kinematic body + separate entity/mesh; cherry wood (G-022) |
 | Lift ✅ | Ride up/down; timing, verticality | height, period, dwell | Same `[[mover]]`, vertical `travel` |
 | Spinner ✅ | Sweeping arm; wait or dash | `length`, `speed` (°/s), `direction` (clockwise or counterclockwise), `angle`, one or two `arms`; arm 0.6 m tall, over the marble's centre, so it sweeps instead of being ridden | Kinematic rotation; cherry arm on a walnut hub (G-027) |
-| Peg ✅ | Round slalom, bumper deflection; **steel**, the metal fitting among the wood | `radius` (0.15 m default), `height` (0.6 m), spacing ≥ 1.4 m clear for the 1 m marble; steel bounces livelier than wood (restitution 0.7 vs 0.3) and grips less | Rounded cylinder mesh + collision; turned-steel conductor material (G-029, A-053); look and steel bounce playtested (G-030 to G-035); polished finish, screen-space reflections merged and in tuning (PLAN 10.2f, G-037/G-038) |
+| Peg ✅ | Round slalom, bumper deflection; **steel**, the metal fitting among the wood | `radius` (0.15 m default), `height` (0.6 m), spacing ≥ 1.4 m clear for the 1 m marble; steel bounces livelier than wood (restitution 0.7 vs 0.3) and grips less | Rounded cylinder mesh + collision; turned-steel conductor material (G-029, A-053); look and steel bounce playtested (G-030 to G-035); polished finish, screen-space reflections merged and in tuning (PLAN 10.2f, playtested G-037 to G-039); dynamic cubemap probe planned, not yet implemented (PLAN 10.2g) |
 | Rail 🚧 | Channel edge; catches slow, hops fast | height, side, length | Box mesh/collision (cheap) |
 | Checkpoint 🚧 | Respawn point; section boundaries | position, look | Run state + pad rendering |
 | Banked platform 🚧 | Banked turn, camber, funnel wall | tilt angle and axis | Rotated box (physics already supports) |
@@ -362,7 +362,7 @@ Mapping to PLAN.md steps; engine work only where a design need pulls it:
 | Step | Design goal | Engine work it pulls |
 |---|---|---|
 | 10.1 ✅ | Levels 1–3: easy introduction, then commitment and speed with existing pieces | None (data, CMake list, self test) |
-| 10.2 🚧 | Timing: movers, spinner, steel pegs done; screen-space reflections, rails, banked platform next | Kinematic bodies, mover entities, cylinder mesh/shape, conductor material, SSR |
+| 10.2 🚧 | Timing: movers, spinner, steel pegs done; reflection probe, rails, banked platform next | Kinematic bodies, mover entities, cylinder mesh/shape, conductor material, SSR, dynamic reflection probe |
 | 10.3 ⏳ | Checkpoints, progression, course select basics | Run state, persistence, menu/HUD groundwork |
 | 10.4 ⏳ | Level 4 that cannot be crawled, built from movers, spinner, pegs, rails and banked turns (10.2) | None beyond 10.2/10.3; level data and tuning |
 | 11 ⏳ | Aesthetics pass: colour coding, supports, environment, HUD, finish moment | Materials, background, UI rendering |

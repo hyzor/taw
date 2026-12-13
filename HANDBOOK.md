@@ -473,6 +473,15 @@ the fallback gave them horizon sky where the wooden floor behind/below the camer
 needs the contrast -- warm floor below, sky above. The marble reflected in the big peg was likewise a pale
 grey oval with no green: the sphere proxy knew only the glass tint (near clear), not the swirl palette.
 Supersedes A-066's fallback choice; see A-067. GPU cost and the next re-look still open.
+### G-039 · 2026-12-13 · SSR tuning re-look: flat tan pegs; proxies are the ceiling
+**Finding:** with A-067's floor-toned fallback (SSR bottom edge-clamp, maple ground proxy, marble contents
+average), low-camera screenshots still show flat tan lower peg halves, grey uppers and a flat-coloured marble
+reflection. At low angles most reflection rays from a peg's side leave the screen, so the peg is mostly
+fallback, and no fallback colour reads as polished steel: near-black (G-037), pale sky (G-038) and flat tan
+(this entry) are the same failure in different colours. The marble proxy likewise has no swirl to show.
+Conclusion: metal needs a real image of its surroundings. User decision 2026-12-13: plan a dynamic reflection
+cubemap probe (PLAN 10.2g, A-065) before 10.2e; SSR stays as the local-detail layer. GPU cost of SSR and of
+the probe both still to measure; 10.2f stays in progress until 10.2g lands and is playtested.
 
 ## Architecture and tooling decisions
 
@@ -1009,6 +1018,35 @@ loader ignores `VK_DRIVER_FILES` for elevated processes, so the job also registe
 adding it (and X.4's two) to `main`'s ruleset is the maintainer's step, flagged in the PRs.
 **Verified (2026-12-13):** local worktree rehearsal of the exact job commands (Debug build + lavapipe
 ctest: self-test, game and playground runs clean), then green on the runner after the registry fix.
+### A-065 · 2026-12-13 · Dynamic reflection probe planned for metal (PLAN 10.2g)
+**Decision:** plan a single dynamic cubemap reflection probe for conductors, rendered from an anchor offset
+from the marble (1.6 m toward the camera, 0.8 m up, spring-smoothed -- never at the marble centre, which is
+inside the marble mesh and would cull it from its own probe), with fixed level-bounds box projection
+(centre + per-axis half extents in frame data), ping-ponged so reflective draws in the probe sample the
+previous capture, with box-mip roughness LOD matching the specular cube's mapping. Capture draws reflective
+and transparent passes through a no-scene-input path (dummy 1x1 scene copies bound, capture-mode flag in
+frame data; SSR early-outs, glass traces the environment), since `record_mesh_draws()` otherwise rejects
+those passes without scene copies. It replaces the environment/ground-proxy/contents-average fallback in
+`image_based_light_conductor()`; SSR (A-062) stays as the nearer-hit layer, and the analytic glass-sphere
+proxy's shading (A-054) is dropped for conductors while the probe is enabled -- it would win at contact
+distance and show flat tint/contents colour instead of the swirl the probe now contains -- but its
+intersection test is kept for distance arbitration: the marble is absent from the SSR copy, so without it an
+SSR floor hit behind the marble would outrank the probe image. A-063 on main names the Track X.5
+runtime-CI decision (merged via #67/#69 before this entry), so PR #66's reflection entries (its A-063/A-064,
+G-037/G-038) renumber to the next free identifiers (A-066/A-067; its F-041 to F-042) when its branch updates;
+G-039/A-065 here are unaffected. (Entry revised 2026-12-13 in plan review, before merge: anchor offset,
+no-scene path, analytic-sphere shading drop with distance test kept, box fields, marble-move staleness
+(displacement + capture travel beyond 0.10 m, plus a per-hit rim guard on the disc shrunk by travel; probe state is flags, not a mode
+enum) falling back to the contents proxy.)
+**Why:** G-039 — off-screen reflection rays have no image to sample, so SSR plus proxies cannot meet 10.2f's
+done-when at low camera angles. Planar reflection was rejected (multiple floor heights; no blocks/pegs/marble),
+static per-level probe rejected (movers, spinner and marble frozen or absent), per-peg probes rejected (cost).
+**Cost:** budget under 0.5 ms/frame amortised at 256² faces on the 780M, separate from 10.2f's 0.3 ms SSR
+target; 128² fallback. Known approximations: box mips are not GGX prefiltering (fine at steel's 0.06
+roughness, revisit for brushed brass), peg-in-peg reflections one capture old, marble in the probe without a
+scene copy to refract. Full plan, slices and open questions in PLAN 10.2g; implementation starts only after
+the user reviews it (AGENTS.md plan-first rule).
+
 ### A-066 · 2026-12-13 · Reflection fallback and occluder receiver: horizon extension, orientation fade, march jitter
 **Decision:** three fixes for the G-037 playtest, all in the fallback paths around the screen-space march,
 not the march's hits. (1) Where a downward reflection ray has no ground proxy and the march misses or leaves
@@ -1049,6 +1087,16 @@ receiver fade and march jitter/thickness fade stand.
 **Cost:** a clamped sample on bottom-exit rays, the ground proxy's sun/ambient on downward misses; no new
 passes. Risks: bottom-row smear where the frame's bottom isn't floor (gated on scene depth there), flat
 warm tint where the march misses far from the piece (bounded by the 3 m reach fade).
+
+### A-068 · 2026-12-13 · CodeRabbit profile relaxed: assertive to chill (supersedes A-014's profile choice)
+**Decision:** `.coderabbit.yaml` profile changed from `assertive` (thorough) to `chill` (balanced), made only
+through the `coderabbit config` CLI (inspect, generate `--profile chill`, dry-run apply, apply, validate;
+CLI 0.9.9). AGENTS.md's review-workflow note updated to match. CodeRabbit still reviews every PR to `main`;
+the paused-review handling in AGENTS.md is unchanged.
+**Why:** user decision 2026-12-13. The assertive profile produced repeated rounds of Minor findings on plan
+documents (the 10.2g rim/staleness rounds took three review cycles to close two specification gaps),
+slowing PRs down; chill keeps the second reviewer with fewer and faster rounds. Revisit if real defects
+start slipping through reviews.
 
 ## Findings
 
