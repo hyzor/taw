@@ -454,6 +454,18 @@ That meets Step 10.1's done-when: both levels load in the self test, CI is green
 playtested complete. Further difficulty comes from the moving pieces in 10.2, not from retuning these
 courses narrower.
 
+### G-037 · 2026-12-13 · SSR playtest: peg brightness depended on distance; marble shadow blob on the peg
+**Finding:** first look at screen-space reflections (10.2f, PR #60) in the playground. Mid-distance pegs
+mirror the bright floor and read light; the nearest pegs are very dark and far pegs carry a dark band. The
+camera-facing side of a peg reflects downwards past itself: where that floor point is on screen the march
+finds bright wood, where it falls below the frame (near pegs) the march exits the screen and the fallback was
+the environment's dark lower hemisphere, so brightness tracked camera distance, not the peg. The boundary
+between the two staircased in march-step blocks. The marble reflected in the big peg read as a dark oval with
+a white glint (the analytic sphere proxy passing the dark environment behind it), and the marble cast a
+solid-looking dark blob on the peg's vertical side: the sun-occluder model (A-044) lands its rings on a
+sun-facing plane, which is a floor model, not a cylinder one. Fixes in A-063; GPU cost and the re-look are
+still open, so 10.2f stays in progress.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -972,6 +984,26 @@ reflect metal; peg-to-peg reflections would need another pass and aren't worth o
 **Alternatives:** keeping the ground proxy with a longer reach (rejected in G-034: it reads as a tint, not a
 reflection); planar reflections per peg (a render per reflector); ray tracing (no RT pipeline in Kiln, and the
 scene is small enough that screen space covers the floor a peg actually mirrors).
+
+### A-063 · 2026-12-13 · Reflection fallback and occluder receiver: horizon extension, orientation fade, march jitter
+**Decision:** three fixes for the G-037 playtest, all in the fallback paths around the screen-space march,
+not the march's hits. (1) Where a downward reflection ray has no ground proxy and the march misses or leaves
+the screen, `ground_or_environment()` now extends the horizon downwards (`environment_below_horizon()` in
+`lighting.glsl`): the environment blends towards its horizon value as the ray dips, instead of the cube's
+near-black lower hemisphere. That is the near-peg darkness and the dark marble oval (the sphere proxy's
+behind-ray takes the same path). It is not the flat floor tint G-034 rejected: that was the primary
+reflection, flat and warm everywhere; this is only the miss fallback under any screen-space hit, it keeps the
+sky's colour and gradient, and mid pegs still mirror the real planks. Materials passing a ground proxy are
+unchanged. (2) `sun_occlusion()` takes the receiver normal and fades out as the receiver turns vertical
+(`smoothstep(0, 0.6, n.y)`): the caustic/shadow rings land on a sun-facing plane, exact for floors, a solid
+blob on a peg's side. Vertical surfaces lose the marble's dimming entirely rather than getting a wrong one;
+the marble is not a shadow-map caster (`casts_shadow = false`), so nothing else paints it. (3) The march's
+steps are scaled per pixel by interleaved gradient noise (0.9–1.1, growth raised to 0.17 so the smallest
+scale still reaches 12 m) and the thickness test fades confidence instead of hard-rejecting, so the
+hit/fallback boundary dithers and softens instead of staircasing. The scene copy has no mip chain, so no
+LOD sampling; building one is a bigger change than the boundary now needs.
+**Cost:** one extra environment sample on downward fallback rays, the jitter hash per reflective pixel; no
+new passes or copies. GPU cost against the 0.3 ms target is still to be measured on the user's machine.
 
 ## Findings
 

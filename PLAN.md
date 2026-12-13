@@ -13,8 +13,8 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Current step:** Step 10.2 in progress (moving platforms and obstacles). 10.2f (screen-space reflections for
-metal) is merged (PR #60) and waits on a self test of the environment fallback, its GPU cost measurement and the
-user's look; 10.2e is next. Track X in progress: X.1–X.4 done, X.5 (Windows runtime in CI) planned.
+metal) is merged (PR #60) and playtested (G-037: distance-dependent peg brightness, staircase boundary, marble
+shadow blob on vertical pegs; fixes A-063); it waits on the re-look and its GPU cost measurement. 10.2e is next. Track X in progress: X.1–X.4 done, X.5 (Windows runtime in CI) planned.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -984,7 +984,9 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   indices and metal.frag, peg parsing and geometry, and the marble's rebound off steel and wood; screenshots of
   the pegs under the sun and in shade; `tools/verify.sh` passes; the user has playtested the bounce and look.
 
-**10.2f Screen-space reflections for metal** · 🚧 in progress (merged 2026-12-13 as PR #60; pending: a self test that a ray leaving the screen reads the environment (the current test only checks the confidence falls to 0), GPU cost and the user's look; user decision 2026-12-12, G-034; done before 10.2e)
+**10.2f Screen-space reflections for metal** · 🚧 in progress (merged 2026-12-13 as PR #60; playtested
+2026-12-13, G-037, with fallback/jitter/occluder fixes in A-063; pending: the user's re-look and GPU cost
+measurement; user decision 2026-12-12, G-034; done before 10.2e)
 - **Goal:** polished steel mirrors what is actually around it: the planks and grain of the floor and the blocks,
   not a flat-colour stand-in (which reads as a tan tint) or the dark ground of the sky (which reads as near black).
   The marble keeps its analytic sphere proxy (A-054), which is exact and also works off screen. Metal does not
