@@ -1225,6 +1225,10 @@ AGENTS.md gets a "Cross-platform" section:
   LeakSanitizer; these runs check exit code, ASan, the VMA leak check and validation messages.
 - If no reliable software driver works on the runners, record that in HANDBOOK and keep the manual Windows run
   from X.3 as the rule.
+- **Probe (2026-12-13, HANDBOOK F-041):** Windows lavapipe has no headless surface (both downloadable
+  builds), dozen is Vulkan 1.2, SwiftShader lacks push descriptors — but lavapipe + SDL's windows driver
+  (Win32 surface) passes the full Debug ctest suite locally. The `runtime (windows, lavapipe)` job
+  implements that path; its first CI run answers whether hidden windows work on the runners.
 
 ### Later (not in the first pass)
 - Bloom, SSAO or baked AO, fake caustics under the marble, MSAA or TAA.
