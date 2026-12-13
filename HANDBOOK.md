@@ -984,12 +984,19 @@ reflection); planar reflections per peg (a render per reflector); ray tracing (n
 scene is small enough that screen space covers the floor a peg actually mirrors).
 
 ### A-065 · 2026-12-13 · Dynamic reflection probe planned for metal (PLAN 10.2g)
-**Decision:** plan a single dynamic cubemap reflection probe for conductors, rendered from near the marble
-(smoothed anchor, level-bounds box projection), ping-ponged so reflective draws in the probe sample the
-previous capture, with box-mip roughness LOD matching the specular cube's mapping. It replaces the
-environment/ground-proxy/contents-average fallback in `image_based_light_conductor()`; SSR (A-062) and the
-analytic glass-sphere proxy (A-054) stay as nearer-hit layers. Numbering assumes PR #66 (G-037/G-038,
-A-063/A-064) merges first as the interim look; renumber if it does not.
+**Decision:** plan a single dynamic cubemap reflection probe for conductors, rendered from an anchor offset
+from the marble (1.6 m toward the camera, 0.8 m up, spring-smoothed -- never at the marble centre, which is
+inside the marble mesh and would cull it from its own probe), with fixed level-bounds box projection
+(centre + per-axis half extents in frame data), ping-ponged so reflective draws in the probe sample the
+previous capture, with box-mip roughness LOD matching the specular cube's mapping. Capture draws reflective
+and transparent passes through a no-scene-input path (dummy 1x1 scene copies bound, capture-mode flag in
+frame data; SSR early-outs, glass traces the environment), since `record_mesh_draws()` otherwise rejects
+those passes without scene copies. It replaces the environment/ground-proxy/contents-average fallback in
+`image_based_light_conductor()`; SSR (A-062) stays as the nearer-hit layer, and the analytic glass-sphere
+proxy (A-054) is dropped for conductors while the probe is enabled -- it would win at contact distance and
+show flat tint/contents colour instead of the swirl the probe now contains. Numbering assumes PR #66
+(G-037/G-038, A-063/A-064) merges first as the interim look; renumber if it does not. (Entry revised
+2026-12-13 in plan review, before merge: anchor offset, no-scene path, analytic-sphere drop, box fields.)
 **Why:** G-039 — off-screen reflection rays have no image to sample, so SSR plus proxies cannot meet 10.2f's
 done-when at low camera angles. Planar reflection was rejected (multiple floor heights; no blocks/pegs/marble),
 static per-level probe rejected (movers, spinner and marble frozen or absent), per-peg probes rejected (cost).
