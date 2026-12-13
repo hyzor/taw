@@ -1,0 +1,109 @@
+// Screen-space reflections for the reflective pass (MaterialPass::Reflective, HANDBOOK A-059): march a reflection
+// ray through the copied scene depth and sample the copied scene color where it lands, so polished metal mirrors
+// the floor and blocks actually around it instead of a flat-colour proxy or the sky's dark ground (G-034).
+// Include after lighting.glsl (for ScreenReflection and pc.frame) and scene_inputs.glsl (the copies and their
+// helpers).
+//
+// The march is in view space (the camera at the origin looking along -Z, so a point's view depth is -z, matching
+// view_depth()): steps grow with distance, a crossing is refined by bisection, and a hit must land within a
+// thickness of the sampled surface, so rays don't report hits far behind thin objects they jumped over. The
+// reflective draws themselves are not in the copy (they are drawn after it), so metal doesn't reflect metal, and
+// the glass marble isn't either: lighting.glsl's analytic sphere proxy covers it, nearer hits winning.
+//
+// Confidence says how much to trust the sample over the proxies and the environment: it fades out near the screen
+// edges (the reflected scene ends there), for rays heading back towards the camera (what they would hit is mostly
+// off screen or behind the reflecting surface), with distance, and with roughness (fully off above 0.35: the copy
+// has no blur chain, so a rough reflection sampled sharp would sparkle). A miss has confidence 0.
+
+const int kScreenReflectionSteps = 32;
+const int kScreenReflectionRefinements = 6;
+const float kScreenReflectionMaxDistance = 12.0; // metres; confidence fades out over the last half
+
+// Screen position (uv, view depth) of a view-space point, or uv outside 0..1 behind the camera.
+vec3 screen_view_project(vec3 view_position)
+{
+    const vec4 clip = pc.frame.projection * vec4(view_position, 1.0);
+    return vec3(clip.xy / clip.w * 0.5 + 0.5, -view_position.z);
+}
+
+// How far the ray at view-space `point` is behind the copied scene's surface there (negative: still in front of
+// it), and the surface's view depth. The sky is infinitely far, so the ray is always in front of it.
+vec2 screen_depth_gap(vec3 point, vec2 uv)
+{
+    const float surface = view_depth(scene_depth_at(uv));
+    return vec2(-point.z - surface, surface);
+}
+
+// The reflection of the unit ray `direction` from the world-space surface point `origin` with unit normal `n`, at
+// perceptual `roughness`: the copied scene's radiance where the ray lands, how far along the ray that is, and the
+// confidence to blend it with (lighting.glsl's ScreenReflection).
+ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float roughness)
+{
+    const float rough_fade = 1.0 - smoothstep(0.15, 0.35, roughness);
+    const vec3 to_camera = normalize(pc.frame.camera_position.xyz - origin);
+    const float towards_camera = 1.0 - smoothstep(-0.2, 0.35, dot(direction, to_camera));
+    if (rough_fade <= 0.0 || towards_camera <= 0.0) {
+        return ScreenReflection(vec3(0.0), 0.0, 1e30);
+    }
+
+    // Bias off the surface along the normal and the ray, so the first samples don't land on the surface's own
+    // neighbourhood in the copy (the reflecting draw isn't in the copy, but the floor it stands on is).
+    const vec3 start = origin + n * 0.01 + direction * 0.01;
+    const vec3 view_origin = (pc.frame.view * vec4(start, 1.0)).xyz;
+    const vec3 view_direction = mat3(pc.frame.view) * direction;
+
+    float travelled = 0.0;
+    float previous = 0.0;
+    float previous_gap = -1.0; // in front of the scene until a sample says otherwise
+    for (int i = 0; i < kScreenReflectionSteps; ++i) {
+        const float step = 0.025 + travelled * 0.12; // growing steps: fine near the surface, coarse far away
+        previous = travelled;
+        travelled += step;
+        if (travelled > kScreenReflectionMaxDistance) {
+            break;
+        }
+        const vec3 point = view_origin + view_direction * travelled;
+        if (point.z >= -pc.frame.projection[3][2]) {
+            break; // at or behind the near plane: nothing more can be sampled
+        }
+        const vec3 screen = screen_view_project(point);
+        if (any(lessThan(screen.xy, vec2(0.0))) || any(greaterThan(screen.xy, vec2(1.0)))) {
+            break; // the ray left the screen; what it would hit isn't in the copy
+        }
+        const vec2 gap = screen_depth_gap(point, screen.xy);
+        if (gap.x > 0.0 && previous_gap <= 0.0) {
+            // Crossed a surface between the previous sample and this one: bisect for the crossing, so a coarse
+            // step doesn't report a hit metres behind a thin object (or miss the floor at a grazing angle).
+            float near_t = previous;
+            float far_t = travelled;
+            vec2 hit_uv = screen.xy;
+            float hit_gap = gap.x;
+            float hit_surface = gap.y;
+            for (int j = 0; j < kScreenReflectionRefinements; ++j) {
+                const float mid_t = 0.5 * (near_t + far_t);
+                const vec3 mid = view_origin + view_direction * mid_t;
+                const vec3 mid_screen = screen_view_project(mid);
+                const vec2 mid_gap = screen_depth_gap(mid, mid_screen.xy);
+                if (mid_gap.x > 0.0) {
+                    far_t = mid_t;
+                    hit_uv = mid_screen.xy;
+                    hit_gap = mid_gap.x;
+                    hit_surface = mid_gap.y;
+                } else {
+                    near_t = mid_t;
+                }
+            }
+            if (hit_gap > max(0.05, 0.03 * hit_surface)) {
+                return ScreenReflection(vec3(0.0), 0.0, 1e30); // passed behind something thin: no trustworthy hit
+            }
+            const vec2 edge = min(hit_uv, 1.0 - hit_uv);
+            const float edge_fade = smoothstep(0.0, 0.08, min(edge.x, edge.y));
+            const float distance_fade = 1.0 - smoothstep(0.5 * kScreenReflectionMaxDistance,
+                                                         kScreenReflectionMaxDistance, far_t);
+            const float confidence = rough_fade * towards_camera * edge_fade * distance_fade;
+            return ScreenReflection(textureLod(scene_color, hit_uv, 0.0).rgb, confidence, far_t);
+        }
+        previous_gap = gap.x;
+    }
+    return ScreenReflection(vec3(0.0), 0.0, 1e30);
+}

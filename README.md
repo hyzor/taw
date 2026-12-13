@@ -30,8 +30,9 @@ climbs and descends ramps, and falls off open edges into a respawn. The arrow ke
 by a smoothed follow camera with a fixed heading per level. Reaching the goal pad ends the run; the time (from the
 first push) and the falls show in the title bar. Rendering: physically based (GGX) sun lighting, soft sun shadows
 (shadow map with PCF), image-based lighting from a procedural environment generated on the GPU at startup (HDR, AgX
-tonemapping), procedural wood, turned steel (anisotropic GGX with F82-tint Fresnel from measured optical constants),
-and a glass marble that refracts the scene behind it and casts a focused glass shadow.
+tonemapping), procedural wood, turned steel (anisotropic GGX with F82-tint Fresnel from measured optical
+constants) reflecting the scene around it (screen-space reflections), and a glass marble that refracts the scene
+behind it and casts a focused glass shadow.
 `--test-scene` shows the lighting test scene. See [PLAN.md](PLAN.md) for the roadmap.
 
 **Docs:** [PLAN.md](PLAN.md) (live roadmap) · [HANDBOOK.md](HANDBOOK.md) (timestamped decisions and findings) ·

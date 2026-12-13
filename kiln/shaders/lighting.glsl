@@ -7,7 +7,8 @@
 //     (prefiltered cube times the BRDF LUT's f0 scale and bias), with multiple-scattering energy compensation
 //     (Fdez-Aguera 2019), so rough metals don't lose the energy single-scattering GGX drops. Not shadowed (no ambient
 //     occlusion yet).
-// Conductors (brdf.glsl's Conductor: anisotropic, F82 Fresnel) get the same light through shade_conductor().
+// Conductors (brdf.glsl's Conductor: anisotropic, F82 Fresnel) get the same light through shade_conductor(); a
+// reflective material also passes a ScreenReflection (screen_reflection.glsl) for the scene around it.
 // Mirrored on the CPU by the self tests (lit_reference()).
 //
 // Declares the lit pipelines' descriptor set (set 0, pushed by record_mesh_draws()) and uses the per-draw push
@@ -355,10 +356,28 @@ vec3 glass_sphere_radiance(vec3 centre, float radius, vec3 tint, float ior, vec3
     return glint + mirrored + (1.0 - fresnel) * (1.0 - fresnel) * pow(tint, vec3(cos_t)) * behind;
 }
 
+// What a screen-space reflection march found (screen_reflection.glsl): the copied scene's radiance where the ray
+// landed, the confidence to blend it in with (0: no hit, or nothing trustworthy), and how far along the ray the hit
+// is, so a nearer glass sphere still wins over it. Materials that don't march pass kNoScreenReflection.
+struct ScreenReflection {
+    vec3 radiance;
+    float confidence;
+    float distance;
+};
+
+const ScreenReflection kNoScreenReflection = ScreenReflection(vec3(0.0), 0.0, 1e30);
+
+// A local reflection and how far along the ray its glass sphere is (1e30: none), for comparing with a
+// screen-space hit's distance.
+struct LocalReflection {
+    vec3 radiance;
+    float sphere_distance;
+};
+
 // Radiance reaching `origin` along the unit reflection ray r: the nearest glass sphere or the ground, else
 // `environment` (the prefiltered cube's value for r at the surface's perceptual `roughness`). The spheres' sharp image
 // fades out from roughness 0.25 to 0.6, where a blurred ball would barely show; the ground is smooth enough already.
-vec3 local_reflection(vec3 origin, vec3 r, float roughness, GroundProxy g, vec3 environment)
+LocalReflection local_reflection_detail(vec3 origin, vec3 r, float roughness, GroundProxy g, vec3 environment)
 {
     float nearest = 1e30;
     int hit = -1;
@@ -388,9 +407,29 @@ vec3 local_reflection(vec3 origin, vec3 r, float roughness, GroundProxy g, vec3 
         const vec4 glass = pc.frame.occluder_glass[hit];
         const vec3 ball =
             glass_sphere_radiance(sphere.xyz, sphere.w, glass.rgb, glass.a, origin + nearest * r, r, g);
-        return mix(past_spheres, ball, sharpness);
+        return LocalReflection(mix(past_spheres, ball, sharpness), nearest);
     }
-    return past_spheres;
+    return LocalReflection(past_spheres, 1e30);
+}
+
+vec3 local_reflection(vec3 origin, vec3 r, float roughness, GroundProxy g, vec3 environment)
+{
+    return local_reflection_detail(origin, r, roughness, g, environment).radiance;
+}
+
+// The direction a conductor's image-based reflection reads along: reflect(-v, n) with the normal bent for
+// anisotropy (McAuley 2019, Filament, in image_based_light_conductor() below). A reflective material marches its
+// screen-space reflection along the same direction, so the two agree about where the reflection comes from.
+vec3 conductor_reflection_vector(Conductor m, vec3 n, vec3 t, vec3 v)
+{
+    const float roughness = clamp(m.roughness, kMinRoughness, 1.0);
+    const float anisotropy = clamp(m.anisotropy, -1.0, 1.0);
+    const vec3 smooth_direction = anisotropy >= 0.0 ? cross(n, t) : t;
+    const vec3 across = cross(smooth_direction, v);
+    const vec3 anisotropic_normal = cross(across, smooth_direction);
+    const float bend = abs(anisotropy) * clamp(5.0 * roughness, 0.0, 1.0);
+    const vec3 bent = length(anisotropic_normal) > 1e-4 ? normalize(mix(n, normalize(anisotropic_normal), bend)) : n;
+    return reflect(-v, bent);
 }
 
 // Ambient light a conductor reflects towards v (brdf.glsl's Conductor, tangent `t`). The split sum with F82: the
@@ -399,22 +438,21 @@ vec3 local_reflection(vec3 origin, vec3 r, float roughness, GroundProxy g, vec3 
 // environment along a bent reflection vector (McAuley 2019, Filament): the normal leans towards the plane of the
 // smoother direction and v, by up to |anisotropy|, so reflections stretch along the rougher direction like the sun's
 // highlight. The LUT and the mip use the base roughness. The reflection ray then meets the local proxies (above).
-vec3 image_based_light_conductor(Conductor m, vec3 position, vec3 n, vec3 t, vec3 v, GroundProxy ground)
+vec3 image_based_light_conductor(Conductor m, vec3 position, vec3 n, vec3 t, vec3 v, GroundProxy ground,
+                                 ScreenReflection screen)
 {
     const float n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
     const float roughness = clamp(m.roughness, kMinRoughness, 1.0);
-    const float anisotropy = clamp(m.anisotropy, -1.0, 1.0);
-    const vec3 smooth_direction = anisotropy >= 0.0 ? cross(n, t) : t;
-    const vec3 across = cross(smooth_direction, v);
-    const vec3 anisotropic_normal = cross(across, smooth_direction);
-    const float bend = abs(anisotropy) * clamp(5.0 * roughness, 0.0, 1.0);
-    const vec3 bent = length(anisotropic_normal) > 1e-4 ? normalize(mix(n, normalize(anisotropic_normal), bend)) : n;
-    const vec3 r = reflect(-v, bent);
+    const vec3 r = conductor_reflection_vector(m, n, t, v);
 
     const vec3 abc = textureLod(brdf_lut, vec2(n_dot_v, roughness), 0.0).rgb;
     const float mips = float(textureQueryLevels(specular_cube));
-    const vec3 radiance =
-        local_reflection(position, r, roughness, ground, textureLod(specular_cube, r, roughness * (mips - 1.0)).rgb);
+    const LocalReflection local = local_reflection_detail(
+        position, r, roughness, ground, textureLod(specular_cube, r, roughness * (mips - 1.0)).rgb);
+    // The screen-space hit fills in where it is confident, unless a glass sphere is nearer along the ray: the
+    // marble isn't in the scene copy, so the march would otherwise reflect the floor through it.
+    const float screen_weight = screen.distance < local.sphere_distance ? clamp(screen.confidence, 0.0, 1.0) : 0.0;
+    const vec3 radiance = mix(local.radiance, screen.radiance, screen_weight);
     const vec3 irradiance = textureLod(irradiance_cube, n, 0.0).rgb;
     const vec3 a = f82_factor(m.f0, m.f82_tint);
     const vec3 single = m.f0 * abc.x + abc.y - a * abc.z;
@@ -425,11 +463,17 @@ vec3 image_based_light_conductor(Conductor m, vec3 position, vec3 n, vec3 t, vec
 }
 
 // shade_surface() for a conductor with unit tangent `t` perpendicular to `n`. Its reflections see the frame's glass
-// spheres and `ground` (kNoGround for none) as local proxies.
-vec3 shade_conductor(Conductor m, vec3 position, vec3 n, vec3 t, GroundProxy ground)
+// spheres and `ground` (kNoGround for none) as local proxies, and `screen` where a screen-space march found the
+// scene around it (kNoScreenReflection for materials that don't march).
+vec3 shade_conductor(Conductor m, vec3 position, vec3 n, vec3 t, GroundProxy ground, ScreenReflection screen)
 {
     const vec3 l = pc.frame.sun_direction.xyz;
     const vec3 v = normalize(pc.frame.camera_position.xyz - position);
     const vec3 direct = brdf_directional_conductor(m, n, t, v, l, kSunSinRadius) * sun_light(position, n, l);
-    return direct + image_based_light_conductor(m, position, n, t, v, ground);
+    return direct + image_based_light_conductor(m, position, n, t, v, ground, screen);
+}
+
+vec3 shade_conductor(Conductor m, vec3 position, vec3 n, vec3 t, GroundProxy ground)
+{
+    return shade_conductor(m, position, n, t, ground, kNoScreenReflection);
 }

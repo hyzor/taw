@@ -860,6 +860,32 @@ ctest suite. Two Windows-only engine bugs were fixed along the way (F-034, F-035
 attribute guard (`__GNUC__` → also `__clang__`), two exception-escape tidy fixes (F-037) and the
 loader-layer issue in F-036.
 
+### A-059 · 2026-12-13 · Screen-space reflections: a reflective pass, a depth copy, confidence blending
+**Decision:** polished metal mirrors the scene around it (Step 10.2f, G-034) through a third material pass,
+`MaterialPass::Reflective`: depth test and write like opaque, drawn after the scene capture and before
+transparent, with the scene inputs bound. `Renderer` tracks the pass from the captures (opaque → reflective →
+transparent); the second capture, which puts the pegs into the copy the marble refracts, is recorded only when a
+reflective draw was actually recorded, so frames without metal pay for one copy as before.
+**Depth copy:** the capture now copies the depth target as well as the color, and resumes with the depth
+attachment writable. Reflective draws write depth while sampling `scene_depth`; sampling the attachment itself
+would be a feedback loop, so the sampled depth is the copy (one more full-screen copy per capture, D32). The
+transparent pass reads the same copies, so its depth is the copy's, refreshed by the second capture.
+**March:** `kiln/shaders/screen_reflection.glsl` marches the reflection ray in view space against the copied
+depth: steps growing with distance (32, to 12 m), bisection refinement at a crossing, and a thickness test so a
+ray that jumps behind a thin object reports no hit instead of a false one. Confidence fades near the screen
+edges, for rays heading back towards the camera, with distance, and with roughness (fully off above 0.35: the
+copy has no blur chain). Where confidence is below 1, `lighting.glsl`'s existing path fills in — the analytic
+glass-sphere proxy first (a nearer sphere beats the screen hit, since the marble isn't in the copy), then the
+environment. The flat-colour ground proxy is gone for metal; it stays in `lighting.glsl` for the conductor self
+tests and any future material that wants it. Reflective draws aren't in the copy they sample, so metal doesn't
+reflect metal; peg-to-peg reflections would need another pass and aren't worth one yet.
+**Cost:** the march runs only on reflective pixels; the captures add a depth copy each. The target is under
+0.3 ms at 1080p on the 780M for a screen full of pegs, to be measured with GPU timestamps on the user's machine
+(the "transparent" GPU pass now covers both captures and the reflective draws).
+**Alternatives:** keeping the ground proxy with a longer reach (rejected in G-034: it reads as a tint, not a
+reflection); planar reflections per peg (a render per reflector); ray tracing (no RT pipeline in Kiln, and the
+scene is small enough that screen space covers the floor a peg actually mirrors).
+
 ## Findings
 
 ### F-001 · 2026-12-10 · Toolchain baseline

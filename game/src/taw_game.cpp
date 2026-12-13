@@ -173,7 +173,8 @@ std::expected<void, std::string> TawGame::load()
     if (!wood) {
         return std::unexpected("wood material: " + wood.error());
     }
-    auto metal = renderer_.add_material({.fragment_shader = "metal.frag", .debug_name = "metal"});
+    auto metal = renderer_.add_material(
+        {.fragment_shader = "metal.frag", .debug_name = "metal", .pass = kiln::MaterialPass::Reflective});
     if (!metal) {
         return std::unexpected("metal material: " + metal.error());
     }
@@ -655,6 +656,8 @@ bool TawGame::render(const kiln::FrameContext& ctx)
     renderer_.draw_sky(*frame);
     renderer_.draw_meshes(*frame, draws); // opaque: wood, spheres
     renderer_.capture_scene_color(*frame);
+    renderer_.draw_meshes(*frame, draws); // reflective: steel pegs, mirroring the copy
+    renderer_.capture_scene_color(*frame); // again, so the marble refracts the pegs too (skipped without them)
     renderer_.draw_meshes(*frame, draws); // transparent: the glass marble, refracting the copy
     renderer_.end_scene(*frame);
     renderer_.end_frame(*frame);
