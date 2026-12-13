@@ -19,7 +19,7 @@ stays a flat proxy and the peg views' `transparent` pass ran ≈ 0.50 ms (720p) 
 the no-metal baseline at the same sizes — a pass difference, not an isolated march cost, F-043); 10.2g
 (dynamic reflection probe) slice 1 (capture only) is implemented, pending review; slices 2–3 follow, before
 10.2e, and carry the remaining metal look (the marble with its swirl in reflections, rays that leave the
-screen); 10.2h (blue sky + clouds) is spec'd below, to be implemented after 10.2g slice 1. Track X done
+screen); 10.2h (blue sky + clouds) is spec'd below, to be implemented after 10.2g slice 2. Track X done
 (X.1–X.5).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
@@ -1299,8 +1299,8 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   bands; GPU cost recorded against the 0.5 ms budget with the face size/cadence that met it; `tools/verify.sh`
   passes; the user has looked at it.
 
-**10.2h Blue sky and clouds (visible sky)** · ⏳ planned (spec for review, 2026-12-13; user request; after
-10.2g slice 1, alongside slices 2–3)
+**10.2h Blue sky and clouds (visible sky)** · ⏳ planned (spec for review, 2026-12-13; user request; implement
+after 10.2g slice 2 (PR #76) merges — slice 1 is on main)
 - **Goal:** the visible background is a simple blue sky with slow drifting clouds. Today `sky.frag` samples the
   environment cubemap, so the sky shows the three bright workshop panels and the dark ground hemisphere that
   exist for reflections — floating rectangles in the sky and a dark void when looking down past the course.
@@ -1330,7 +1330,7 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   `kiln/render/sky_draw.{hpp,cpp}`, `kiln/render/renderer.{hpp,cpp}` (call + comments),
   `kiln/render/reflection_probe.cpp` (call site), `kiln/src/render/self_test.cpp` (`test_sky`: CPU mirror of
   gradient + clouds + sun, centre checks, coverage/drift assertions; probe tests unchanged unless they assert
-  sky colours), PLAN, GAME_DESIGN §8, HANDBOOK G-041/A-071, PERF.md rows.
+  sky colours), PLAN, GAME_DESIGN §8, HANDBOOK G-041/A-072, PERF.md rows.
 - **Self tests:** `test_sky` compares per pixel against the CPU mirror (tolerances as today: 3%, 12% in the
   horizon band; coverage edges are continuous, so threshold flips stay small). Looking down: centre is exactly
   `kHorizon` (clouds faded out). Looking up: an asserted fraction of pixels is cloud-covered (guards a

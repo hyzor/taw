@@ -1156,7 +1156,7 @@ ping-pong pair, dummy 1×1 scene inputs, box-mip chain and "probe" GPU timestamp
 **Cost:** two RGBA16F cubes with mips plus a D32 face depth, created once; capture itself is not called by
 the game yet, so no per-frame cost until slice 3 wires the anchor and cadence.
 
-### A-071 · 2026-12-13 · Analytically-drawn visible sky (gradient + clouds), environment cubemap untouched
+### A-072 · 2026-12-13 · Analytically-drawn visible sky (gradient + clouds), environment cubemap untouched
 **Decision (spec, PLAN 10.2h):** `sky.frag` stops sampling the environment cube and computes the visible
 background analytically: gradient (`sky_background_radiance()` in `sky.glsl`, pale below the horizon) plus
 fbm clouds from a new Kiln `noise.glsl` (integer-hash value noise, CPU-mirrorable for `test_sky`), drifted
