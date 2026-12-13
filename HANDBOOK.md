@@ -1110,6 +1110,21 @@ receiver fade and march jitter/thickness fade stand.
 passes. Risks: bottom-row smear where the frame's bottom isn't floor (gated on scene depth there), flat
 warm tint where the march misses far from the piece (bounded by the 3 m reach fade).
 
+### A-069 · 2026-12-13 · Fullscreen: SDL borderless toggle (F11 / Alt+Enter) and --fullscreen start
+**Decision:** `kiln::Window::set_fullscreen()` wraps `SDL_SetWindowFullscreen` (borderless desktop
+fullscreen: native display size, no mode switch, no exclusive mode), queried live via
+`SDL_GetWindowFlags` so there is no cached state to drift. `F11` toggles through the action map;
+`Alt+Enter` is checked as a chord in `TawGame::tick()` because the action map binds single keys.
+`--fullscreen` sets `WindowDesc::fullscreen` at creation; a refusal there logs a warning and continues
+windowed rather than failing startup. The size change arrives as the usual pixel-size event, so the
+swapchain/target recreation path is the one resize already exercises — no new renderer code.
+**Why borderless:** one SDL call behaves the same on Wayland, X11 and Windows (clang-cl included), keeps
+the desktop resolution and refresh, and avoids exclusive-mode switching delays and restore bugs.
+**Verified:** Linux (Wayland, Radeon 780M): `--fullscreen --run-for 4` recreates the swapchain at the
+display size (1920×1200), validation clean, no leaked allocations; offscreen SDL run also clean.
+`tools/verify.sh` passes. The in-game F11/Alt+Enter toggle from a windowed start, and the Windows run,
+still want the user's manual check on the other machine (AGENTS.md cross-platform rule).
+
 ## Findings
 
 ### F-001 · 2026-12-10 · Toolchain baseline

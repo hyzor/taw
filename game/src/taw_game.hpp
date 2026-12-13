@@ -49,6 +49,7 @@ enum class Action {
     FlyDown,
     FlyUp,
     FlyFast,
+    ToggleFullscreen, // F11; Alt+Enter is checked as a chord in tick() (the action map binds single keys)
     Quit,
     Count,
 };
@@ -58,6 +59,7 @@ struct GameOptions {
     std::filesystem::path level_path;  // the level file to load; empty = `shipped_level` from the levels directory
     std::string shipped_level = "level1.toml"; // a file in the levels directory (level_path empty)
     bool test_scene = false;           // the lighting test scene instead of a level (tests and debugging)
+    bool fullscreen = false;           // start fullscreen (--fullscreen); F11 / Alt+Enter toggles at runtime
 };
 
 class TawGame {

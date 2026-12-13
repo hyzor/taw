@@ -143,6 +143,7 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::FlyUp, kiln::Key::E);
     actions_.bind(Action::FlyFast, kiln::Key::LeftShift);
     actions_.bind(Action::FlyFast, kiln::Key::RightShift);
+    actions_.bind(Action::ToggleFullscreen, kiln::Key::F11);
     actions_.bind(Action::Quit, kiln::Key::Escape);
 
     marble_ = scene_.create(kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
@@ -537,6 +538,13 @@ void TawGame::tick(const kiln::TickContext& ctx)
             fly_camera_.place(follow.position, follow_camera_.settings().yaw, follow_camera_.pitch());
         }
         kiln::log::info("{} camera", flying_ ? "Fly" : "Follow");
+    }
+    // Alt+Enter is a chord the single-key action map cannot express; F11 takes the same path.
+    const bool alt_enter = ctx.keyboard.pressed(kiln::Key::Return) &&
+                           (ctx.keyboard.held(kiln::Key::LeftAlt) || ctx.keyboard.held(kiln::Key::RightAlt));
+    if ((actions_.pressed(ctx.keyboard, Action::ToggleFullscreen) || alt_enter) &&
+        !window_.set_fullscreen(!window_.fullscreen())) {
+        kiln::log::warn("Fullscreen toggle failed");
     }
     if (flying_) {
         const kiln::FlyInput input{

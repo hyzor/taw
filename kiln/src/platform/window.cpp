@@ -31,6 +31,9 @@ std::expected<Window, std::string> Window::create(const WindowDesc& desc)
 
     log::info("Window: created {}x{} (pixels {}x{})", desc.width, desc.height, window.pixel_size_.width,
               window.pixel_size_.height);
+    if (desc.fullscreen && !window.set_fullscreen(true)) {
+        log::warn("Window: could not start fullscreen ({}); continuing windowed", SDL_GetError());
+    }
     return window;
 }
 
@@ -88,6 +91,21 @@ float Window::display_refresh_rate() const noexcept
 {
     const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window_));
     return mode != nullptr ? mode->refresh_rate : 0.0f;
+}
+
+bool Window::fullscreen() const noexcept
+{
+    return window_ != nullptr && (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0;
+}
+
+bool Window::set_fullscreen(bool fullscreen) noexcept
+{
+    if (window_ == nullptr || !SDL_SetWindowFullscreen(window_, fullscreen)) {
+        return false;
+    }
+    refresh_pixel_size(); // the size event follows too; take what is already true now
+    log::info("Window: fullscreen {}", fullscreen ? "on" : "off");
+    return true;
 }
 
 void Window::refresh_pixel_size() noexcept

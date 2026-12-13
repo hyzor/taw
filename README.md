@@ -56,6 +56,7 @@ numbers, tabulated) · [AGENTS.md](AGENTS.md) (working rules for contributors an
 | `R` | Restart the run: back to the start, time and falls to 0 (falling off respawns, the clock keeps running) |
 | `N` | Next marble (steps the marble's seed) |
 | `F` | Toggle the fly camera (debug): `W`/`S` forward/back, `A`/`D` strafe, `Q`/`E` down/up, arrow keys turn, `Shift` faster |
+| `F11` or `Alt+Enter` | Toggle fullscreen (borderless, at the display's size; `--fullscreen` starts that way) |
 | `Esc` | Quit |
 
 ## Tech stack
@@ -92,8 +93,8 @@ cmake --build --preset release
 
 Options: `--present-mode mailbox|fifo|immediate`, `--max-fps <n>` (0 = uncapped), `--run-for <seconds>`,
 `--marble-seed <n>` (the marble's look, 0 to 16777215; default 1), `--level <file.toml>` (load a level file; default
-`levels/level1.toml` next to the executable), `--playground` (the physics and handling playground, `levels/playground.toml`), `--test-scene` (the lighting test scene instead of a level),
-`--self-test` (run Kiln's and Taw's GPU self tests and exit with 0 on success).
+`levels/level1.toml` next to the executable), `--playground` (the physics and handling playground, `levels/playground.toml`), `--test-scene` (the lighting test scene instead of a level), `--fullscreen` (start fullscreen; `F11`/`Alt+Enter`
+toggles it in game), `--self-test` (run Kiln's and Taw's GPU self tests and exit with 0 on success).
 
 Levels are data: `game/levels/*.toml` lists a level's platforms, ramps and blocks, its start and goal (the format is
 described in `game/levels/level1.toml` and HANDBOOK G-008). The build copies them next to the executable; to try an
