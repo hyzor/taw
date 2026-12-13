@@ -928,6 +928,25 @@ that check is produced by the SARIF upload in `codeql-analyze`, which docs PRs s
 still merges only when analysis ran and uploaded; new-alert verdicts no longer block merges (alerts
 still appear in the Security tab and as PR annotations).
 
+### A-061 · 2026-12-13 · Windows CI build jobs: pinned tools, sccache, PCH off (Track X.4)
+**Decision:** `ci.yml` gains a `build-windows` matrix job (`build (windows debug)`, `build (windows
+release)`) on `windows-latest` (Server 2025 + VS2026, supplying the MSVC STL and Windows SDK clang-cl
+drives), gated by the same docs-only `changes` job (A-060). The image's LLVM is 20.x, so the job installs
+pinned, SHA256-verified tools matching the dev machines: LLVM 23.1.7 (official `tar.zst` toolchain,
+extracted with 7-Zip, F-039), CMake 4.4.4, Ninja 1.13.2, sccache 0.21.0 and Vulkan SDK 1.4.363.0 (for
+`glslc` and the validation layers). Configure forces `KILN_WARNINGS_AS_ERRORS=ON` and `KILN_SANITIZE=ON`
+like the Linux jobs; dependency sources are cached per preset. Build-only: no `gpu` tests on the runners
+(X.5 investigates runtime checks); the Linux runtime job covers leaks and validation meanwhile.
+**Compiler cache:** sccache with `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON`, passed as
+`-DCMAKE_CXX_COMPILER_LAUNCHER=sccache` (KilnOptions only overrides the launcher when ccache is found,
+and the runner image has none). ccache cannot cache our clang-cl builds at all and sccache cannot cache
+MSVC-style PCH compiles, so PCH stays off in these jobs (F-039, mirroring the GCC job's precedent).
+The preset build paths are identical on every run, which sccache's hashing needs for cross-runner hits.
+**Verified (2026-12-13):** first green runs (cold caches, run 49054037658): windows debug 5m25s, windows
+release 5m39s, both warning-free with sanitizers on Debug. The two job names are listed as required in
+AGENTS.md; adding them to `main`'s ruleset is the maintainer's step (flagged in the PR), since GitHub
+matches required checks by job name.
+
 ## Findings
 
 ### F-001 · 2026-12-10 · Toolchain baseline
@@ -1784,3 +1803,23 @@ build (LTO, no `/DEBUG`) links in minutes, so the full PDB generation over LTO o
 **Fix:** the Windows profile keeps `/Zi` (CodeView in the objects) but drops `/DEBUG` at link. Consequence:
 no PDB is produced by default, so Tracy on Windows gets no symbols from the profile build unless linked
 manually with `/DEBUG`. Linux profile builds keep `-g` (no PDB merge there).
+
+### F-039 · 2026-12-13 · Windows CI caching/extraction: ccache rejects clang-cl `-clang:` options; sccache cannot cache MSVC PCH; inbox tar refuses LLVM's zstd frame
+**Finding (measured on the Windows dev PC with pinned ccache 4.14.4 / sccache 0.21.0, then confirmed in CI):**
+- **ccache + clang-cl is unusable for our build:** 449/449 compile calls uncacheable. CMake generates
+  `-clang:-std=c++23` and `-clang:-MD/-MT/-MF` depfile options for the MSVC front end, and ccache logs
+  "Compiler option -clang:-std=c++23 is unsupported" and executes the real compiler uncached (by design
+  since 4.14.1). Without those options ccache caches fine (direct hit on the second identical compile).
+- **sccache handles `-clang:`** (0 non-cacheable on a minimal pair) **but not MSVC-style PCH:** with PCH
+  on, 395 dep TUs went non-cacheable for `/Fp` (3 more `/Yc`), leaving only our own 51 non-PCH TUs
+  cacheable — the F-013 problem in MSVC form. With `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` the whole
+  build is cacheable, and a same-build-path warm rebuild measured **100% hits** (316/316 cacheable
+  calls; build 14 s vs 42 s cold, 16 cores, self-tests passing from the cached build). Using a different
+  build directory defeats the hashing entirely (~3% hits) — CI's fixed preset paths avoid that.
+- **Inbox bsdtar cannot extract LLVM 23.1.7's `tar.zst`:** "Zstd decompression failed: Frame requires
+  too much memory for decoding" (reproduced identically locally and on the runner). 7-Zip (present on
+  the runner image) extracts it in two passes (`.tar.zst` → `.tar` → tree; ~4.3 GB) and the resulting
+  `clang-cl` runs. The X.4 job uses 7z with the reason in a workflow comment.
+- Process note: the first CI attempt also caught a transcription typo in a workflow SHA256 pin (65 hex
+  chars). The hash check did its job; pin strings are now also verified programmatically (length +
+  digest comparison) before pushing, not by eye.

@@ -13,8 +13,7 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Current step:** Step 10.2 in progress (moving platforms and obstacles; screen-space reflections for metal,
-10.2f, next). Track X (cross-platform) is in progress: X.1–X.3 done, X.4 (Windows CI) and X.5 (Windows runtime
-in CI) planned.
+10.2f, next). Track X in progress: X.1–X.4 done, X.5 (Windows runtime in CI) planned.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -1128,11 +1127,9 @@ and verify on both systems, and CI keeps both green. Runs alongside the main ste
 Windows CI job (X.4) depends on Track C.1 (PR #8).
 
 **State today:** X.1 (CTest verification, `verify.ps1`, LF hygiene), X.2 (Windows presets with clang-cl,
-ASan-only Debug) and X.3 (working conventions in AGENTS.md) are implemented; the remaining gaps are the
-Windows CI jobs (X.4, X.5): CI currently runs only on Linux and does not check Windows builds at all.
-Until X.4 that means a Windows build is a manual local step for anything that could affect it, and until
-X.5 (build-only from X.4 on) Windows runtime coverage is the manual `tools\verify.ps1` run
-(AGENTS.md "Cross-platform"). The engine code was already
+ASan-only Debug), X.3 (working conventions in AGENTS.md) and X.4 (Windows build jobs in CI) are implemented;
+X.5 (Windows runtime in CI) is still planned. Until X.5, Windows CI proves builds only, so Windows runtime
+coverage is the manual `tools\verify.ps1` run (AGENTS.md "Cross-platform"). The engine code was already
 portable (SDL3, Vulkan through volk, `std::` only; the two documented platform `#if` exceptions outside
 `kiln/src/platform/` are `sanitizer_support.cpp`, F-005, and `new_delete.cpp`, A-032).
 
@@ -1200,7 +1197,7 @@ AGENTS.md gets a "Cross-platform" section:
   `#if` exceptions, paths through `std::filesystem`, no case-only filename collisions, and the script
   pairs (`verify`, `tidy`) behaviour-matched.
 
-#### X.4 Windows CI job · ⏳ planned (after C.1)
+#### X.4 Windows CI job · ✅ done (2026-12-13)
 - Add a `windows-latest` job to `.github/workflows/ci.yml`: install a pinned LLVM version (same major version as
   Linux) and a pinned Vulkan SDK, configure with the Windows presets, build Debug and Release. Cache compiler
   output like the Linux jobs (ccache with clang-cl, or sccache; check which works and record it).
@@ -1208,6 +1205,11 @@ AGENTS.md gets a "Cross-platform" section:
   The Windows jobs carry the same docs-only gate as the Linux jobs (A-060).
 - **Done when:** `build (windows debug)` and `build (windows release)` are green on a PR, and a Windows-only
   compile error turns them red.
+- **Result** (HANDBOOK A-061, F-039): `build-windows` matrix job on `windows-latest` (Server 2025 + VS2026
+  for the MSVC STL/SDK), pinned SHA256-verified LLVM 23.1.7 / CMake 4.4.4 / Ninja 1.13.2 / sccache 0.21.0 /
+  Vulkan SDK 1.4.363.0, sccache with PCH off (ccache cannot cache clang-cl builds, F-039). First green runs
+  (2026-12-13, cold caches): debug 5m25s, release 5m39s. The two job names are to be added to `main`'s
+  required checks by the maintainer (flagged in the PR).
 
 #### X.5 Windows runtime checks in CI · ⏳ planned (investigate)
 - Run the `gpu` tests on Windows CI with a software Vulkan driver (Mesa's lavapipe builds for Windows, e.g. from
