@@ -1137,8 +1137,7 @@ the desktop resolution and refresh, and avoids exclusive-mode switching delays a
 **Verified:** Linux (Wayland, Radeon 780M): `--fullscreen --run-for 4` recreates the swapchain at the
 display size (1920×1200), validation clean, no leaked allocations; offscreen SDL run also clean.
 `tools/verify.sh` passes. The in-game F11/Alt+Enter toggle from a windowed start, and the Windows run,
-still want the user's manual check on the other machine (AGENTS.md cross-platform rule). (Confirmed after
-merge, 2026-12-13: fullscreen working in-game, per the user; the Windows run is still outstanding.)
+still want the user's manual check on the other machine (AGENTS.md cross-platform rule).
 ### A-070 · 2026-12-13 · Reflection probe capture (10.2g slice 1): mirrored face views, per-slot face data
 **Decision:** Slice 1 landed as planned (A-065), with three implementation choices worth recording. (1) Cube
 face bases are right-handed as axis triples (for +X: right (0,0,−1), up (0,1,0), right × up = forward
@@ -1170,6 +1169,11 @@ coverage gated to a cone around the sun) against a billboard system's draws and 
 in probe reflections for free.
 **Cost:** to be measured before/after in PERF.md (scene pass, 780M, the F-043 views); target under
 0.5 ms added at 1080p-class sizes.
+
+### A-073 · 2026-12-13 · Fullscreen confirmed working in-game (follow-up to A-069)
+**Finding:** after A-069 merged (#71), the user confirmed fullscreen working in-game on the laptop (toggle
+from a windowed start included). The Windows-machine run (`tools\verify.ps1`) is still outstanding; CI's
+Windows build and lavapipe runtime jobs pass, but per AGENTS.md that does not cover real-GPU behaviour there.
 
 ## Findings
 

@@ -1327,8 +1327,9 @@ after 10.2g slice 2 (PR #76) merges — slice 1 is on main)
   coverage band 0.52–0.68, wind (0.008, 0, 0.003)/s, horizon fade height 0.08, cloud shadow colour
   (0.42, 0.50, 0.72), lit colour (1.06, 1.03, 0.98) — linear HDR, before AgX.
 - **Files:** `kiln/shaders/noise.glsl` (new), `kiln/shaders/sky.glsl`, `kiln/shaders/sky.frag`,
-  `kiln/render/sky_draw.{hpp,cpp}`, `kiln/render/renderer.{hpp,cpp}` (call + comments),
-  `kiln/render/reflection_probe.cpp` (call site), `kiln/src/render/self_test.cpp` (`test_sky`: CPU mirror of
+  `kiln/include/kiln/render/sky_draw.hpp` + `kiln/src/render/sky_draw.cpp`,
+  `kiln/include/kiln/render/renderer.hpp` + `kiln/src/render/renderer.cpp` (call + comments),
+  `kiln/src/render/reflection_probe.cpp` (call site), `kiln/src/render/self_test.cpp` (`test_sky`: CPU mirror of
   gradient + clouds + sun, centre checks, coverage/drift assertions; probe tests unchanged unless they assert
   sky colours), PLAN, GAME_DESIGN §8, HANDBOOK G-041/A-072, PERF.md rows.
 - **Self tests:** `test_sky` compares per pixel against the CPU mirror (tolerances as today: 3%, 12% in the
