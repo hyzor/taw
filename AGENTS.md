@@ -147,7 +147,7 @@ Performance and responsive controls are primary goals, not polish. The full stra
 - **GPU:** minimize draw calls (merge static geometry), upload once to device-local memory, use push constants for
   small per-draw data, create pipelines up front, generate expensive data (IBL, noise) once, not per frame.
 - **Measure, don't guess.** Optimizations need a before/after number (frame stats, GPU timestamps or Tracy).
-  Record significant measurements in HANDBOOK.md.
+  Record significant measurements in HANDBOOK.md, with the raw numbers as a row in PERF.md.
 - Design for performance up front, but don't make code obscure for micro-gains that haven't been measured.
 - Mind build cost too: keep headers light, forward-declare where it helps, don't include heavy third-party
   headers (Jolt, Vulkan, SDL) in widely used Kiln public headers unless needed.
