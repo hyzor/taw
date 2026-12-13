@@ -1121,14 +1121,17 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
     marble sits within (travel + current displacement from the recorded centre) of the recorded centre, so
     that sum is the freshness measure for the whole cube: sphere hits are trusted only while it stays within
     0.10 m (about 3 degrees at the 1.8 m anchor distance); an amortised capture of a fast-rolling marble is
-    stale on completion, as it should be. Beyond the limit, mode 3 (frame data, below) makes sphere hits
+    stale on completion, as it should be. Beyond the limit, the stale flag (frame data, below) makes sphere hits
     return the analytic contents-average proxy. The global limit does not protect rim hits: any lateral move
     shifts the captured disc, so at 0.05 m the far rim of the current sphere already lies outside it (17.3
     degrees from the capture axis against the disc's 16.1 degree radius) and would sample background while
     still outranking SSR. The sphere-hit lookup therefore also gets a per-hit rim guard: the hit direction
-    from the capture anchor must fall inside the recorded disc -- angle to the recorded centre at most
-    `asin(radius / distance(anchor, recorded_centre))` -- or that hit alone falls back to the analytic
-    contents proxy. Non-sphere probe fill is unaffected: box projection does not depend on the marble's
+    from the capture anchor must fall inside the recorded disc shrunk by the capture's travel -- angle to
+    the recorded centre at most `asin(max(radius - travel, 0) / distance(anchor, recorded_centre))` -- or
+    that hit alone falls back to the analytic contents proxy. The shrink covers faces captured after the
+    first: each face's disc is displaced by at most the travel from the recorded centre (the marble may
+    move between faces and return, ending with zero displacement), so a direction inside the shrunk disc
+    is inside every face's captured disc. Non-sphere probe fill is unaffected: box projection does not depend on the marble's
     captured position. Box projection from the
     reflecting point is only for the non-sphere probe fill, and can aim far from the marble at contact (the
     accepted trade-off below is approximate position, not a missing marble). Trade-off accepted: probe
@@ -1139,15 +1142,18 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
     and only revisit (e.g. analytic
     glint blended over the probe marble image) if contact reflections read wrong. Analytic sphere shading,
     ground proxy and contents average retire to the probe-disabled path (and, for sphere hits, the
-    stale-marble mode 3) only, unchanged. Dielectric/wood clear
+    stale-marble flag) only, unchanged. Dielectric/wood clear
     coat keep the environment specular cube in this step; switching them to the probe is a follow-up decision
     once the metal look is judged (their reflections are weaker and the environment already reads fine).
-  - Frame data: `FrameData` gains `vec4 probe_position` (xyz = capture anchor, below; w = mode: 0 disabled,
-    1 enabled, 2 capturing, 3 enabled but marble stale per the 0.10 m policy above -- set by the game per
-    frame from displacement + capture travel since the recorded centre),
+  - Frame data: `FrameData` gains `vec4 probe_position` (xyz = capture anchor, below; w = flags, not a mode
+    enum: 1 enabled (0 = probe disabled), 2 capturing (no-scene-input path), 4 marble stale per the 0.10 m
+    policy above -- set by the game per frame from displacement + capture travel since the recorded centre.
+    Flags combine: a reflective draw inside a capture whose previous cube is already stale carries 1|2|4, so
+    it takes the no-scene path and the stale sphere-hit proxy at once),
     `vec4 probe_marble` (xyz = recorded marble centre, w = marble radius at capture; the rim guard's disc),
     `vec4 probe_box_centre` (xyz = fixed parallax-box centre; w = roughness LOD
-    scale) and `vec4 probe_box_half_extents` (xyz = per-axis half extents; w unused), mirrored in
+    scale) and `vec4 probe_box_half_extents` (xyz = per-axis half extents; w = capture travel, the rim
+    guard's shrink), mirrored in
     frame_data.glsl, static_assert updated. No push-constant change. The box is fixed per level, not derived
     from the moving anchor: centre and half extents come from `geometry.bounds` in taw_game.cpp
     (centre = (min + max) / 2, half extents = (max - min) / 2 -- the same bounds `shadow_bounds_` already
@@ -1183,7 +1189,7 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
     every 6 frames, mip rebuild only after the last face — reflections lag up to ~100 ms at 60 fps, invisible
     for slow movers, possibly visible on the spinner), or recapture only when the marble has moved > 0.10 m
     from the recorded centre (first-face sample; the staleness limit above also counts the capture's travel,
-    and mode 3 covers sphere hits while a capture is in flight) or a mover/spinner is active. At a rolling 2 m/s that threshold is reached every 50 ms, so
+    and the stale flag covers sphere hits while a capture is in flight) or a mover/spinner is active. At a rolling 2 m/s that threshold is reached every 50 ms, so
     movement-triggered cadence saves little while the marble rolls; it mainly avoids capturing a settled
     scene every frame. Forced recapture on level load, marble respawn/teleport, and
     marble look change (N key). The cadence is a `ReflectionProbeDesc` field, not a shader constant, so the
@@ -1208,10 +1214,12 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
     face's reflection ray with a floor hit in the copy behind it -- SSR alone would return the floor colour,
     but the sphere-distance test keeps the probe marble; with the marble removed the SSR floor hit comes
     through, proving the arbitration test is live. Stale marble: same scene captured, then the marble moved
-    0.30 m without recapture -- the sphere-hit centre pixel reads the analytic contents proxy (mode 3), not
+    0.30 m without recapture -- the sphere-hit centre pixel reads the analytic contents proxy (stale flag), not
     the probe background behind where the marble was; moved only 0.05 m it still reads the probe marble. Rim
     hit: at that same 0.05 m move, a ray grazing the far rim (outside the recorded disc) reads the contents
-    proxy through the rim guard while the centre pixel still reads the probe marble.
+    proxy through the rim guard while the centre pixel still reads the probe marble. Per-face disc: the
+    marble moves 0.05 m between faces and returns (travel 0.05, displacement 0, stale flag off) -- a
+    rim-edge direction inside the unshrunk recorded disc but outside the travel-shrunk disc reads the proxy.
   - Parallax: probe box correction unit-checked on CPU against the shader formula for a floor point.
   - Capture determinism: two captures of a static scene give identical centre pixels; reflective-in-probe uses
     the previous capture (first frame environment, second frame the other peg's colour).
