@@ -18,6 +18,7 @@
 #include "kiln/render/mesh.hpp"
 #include "kiln/render/mesh_draw.hpp"
 #include "kiln/render/pipeline.hpp"
+#include "kiln/render/reflection_probe.hpp"
 #include "kiln/render/scene_color.hpp"
 #include "kiln/render/shadow.hpp"
 #include "kiln/render/sky_draw.hpp"
@@ -3140,6 +3141,149 @@ void test_reflective_capture(const GpuContext& gpu, Checker& c)
             "a transparent draw behind reflective geometry is depth-tested away");
 }
 
+
+// Reflection probe capture (PLAN 10.2g slice 1): six faces rendered from the origin with no scene copies.
+// A red opaque box on +X, a reflective box on -X (its shader's grey fallback: the capturing flag early-outs
+// the march, and the dummy inputs must not be sampled), a magenta transparent box on -Z and a green opaque
+// box on +Y must each land at the centre of their face, which also pins the cube face order and the mirrored
+// view basis (a wrong basis puts boxes on wrong faces or culls them). The last mip's +X centre is the face
+// average: finite and brighter than black, proving the mip chain was built.
+void test_reflection_probe_capture(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: reflection probe capture (six faces, no scene copies)");
+    constexpr VkExtent2D kExtent{.width = 65, .height = 65}; // lit resources; the probe faces are 64²
+    auto resources = create_lit_test_resources(gpu, c, kExtent);
+    if (!resources) {
+        return;
+    }
+    LitTestResources& r = *resources;
+    // Pipelines for the probe's colour format (the lit resources render into RGBA32F).
+    auto pipelines = create_lit_pipelines(gpu, r.cache, ReflectionProbe::kFormat, ReflectionProbe::kDepthFormat,
+                                          "self-test probe lit");
+    auto sky = create_sky_pipeline(gpu, r.cache, ReflectionProbe::kFormat, ReflectionProbe::kDepthFormat,
+                                   "self-test probe sky");
+    auto probe = ReflectionProbe::create(gpu, {.face_size = 64});
+    if (!c.expect(pipelines, "probe lit pipelines created") || !c.expect(sky, "probe sky pipeline created") ||
+        !c.expect(probe, "reflection probe created")) {
+        return;
+    }
+    auto mirror = add_lit_material(gpu, r.cache, *pipelines,
+                                   {.fragment_shader = "screen_reflection_test.frag",
+                                    .debug_name = "self-test probe mirror",
+                                    .pass = MaterialPass::Reflective});
+    auto glass = add_lit_material(gpu, r.cache, *pipelines,
+                                  {.fragment_shader = "lit.frag",
+                                   .debug_name = "self-test probe transparent",
+                                   .pass = MaterialPass::Transparent});
+    if (!c.expect(mirror, "reflective material added") || !c.expect(glass, "transparent material added")) {
+        return;
+    }
+    const auto box_at = [](glm::vec3 position) {
+        return glm::scale(glm::translate(glm::mat4{1.0f}, position), glm::vec3{1.0f});
+    };
+    const std::array draws{
+        MeshDraw{.model = box_at({3.0f, 0.0f, 0.0f}), .mesh = r.box, .color = {0.8f, 0.1f, 0.1f, 1.0f}},
+        MeshDraw{.model = box_at({-3.0f, 0.0f, 0.0f}),
+                 .mesh = r.box,
+                 .material = *mirror,
+                 .params = {1.0f, 0.0f, 0.0f, 0.06f}},
+        MeshDraw{.model = box_at({0.0f, 3.0f, 0.0f}), .mesh = r.box, .color = {0.1f, 0.8f, 0.1f, 1.0f}},
+        MeshDraw{.model = box_at({0.0f, 0.0f, -3.0f}),
+                 .mesh = r.box,
+                 .color = {0.8f, 0.1f, 0.8f, 1.0f},
+                 .material = *glass},
+    };
+    const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
+    const FrameData base =
+        make_frame_data(camera, 1.0f, SunLight{.direction = {0.0f, 0.3f, 1.0f}, .color = glm::vec3{3.0f}}, 0.0f);
+    // Centre texel of every face (mip 0), then of the last mip's +X face: 7 RGBA16F texels.
+    constexpr std::uint32_t kTexels = ReflectionProbe::kFaces + 1;
+    const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
+        record_reflection_probe_capture(cmd, *probe, *pipelines, r.pool, r.environment, r.shadow_map, *sky, base,
+                                        glm::vec3{0.0f}, draws, 0);
+        const Image& cube = probe->current();
+        const VkImageMemoryBarrier2 to_transfer{
+            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+            .srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+            .srcAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+            .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+            .dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT,
+            .oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image = cube.handle(),
+            .subresourceRange = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                                 .levelCount = cube.mip_levels(),
+                                 .layerCount = ReflectionProbe::kFaces},
+        };
+        const VkDependencyInfo dependency{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                                          .imageMemoryBarrierCount = 1,
+                                          .pImageMemoryBarriers = &to_transfer};
+        vkCmdPipelineBarrier2(cmd, &dependency);
+        std::array<VkBufferImageCopy, kTexels> regions{};
+        for (std::uint32_t face = 0; face < ReflectionProbe::kFaces; ++face) {
+            regions[face] = {.bufferOffset = face * sizeof(std::uint64_t),
+                             .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                                                  .mipLevel = 0,
+                                                  .baseArrayLayer = face,
+                                                  .layerCount = 1},
+                             .imageOffset = {.x = 32, .y = 32},
+                             .imageExtent = {.width = 1, .height = 1, .depth = 1}};
+        }
+        regions[ReflectionProbe::kFaces] = {
+            .bufferOffset = ReflectionProbe::kFaces * sizeof(std::uint64_t),
+            .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                                 .mipLevel = cube.mip_levels() - 1,
+                                 .baseArrayLayer = 0,
+                                 .layerCount = 1},
+            .imageExtent = {.width = 1, .height = 1, .depth = 1}};
+        vkCmdCopyImageToBuffer(cmd, cube.handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, kTexels,
+                               regions.data());
+        VkImageMemoryBarrier2 to_sampled = to_transfer;
+        to_sampled.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+        to_sampled.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
+        to_sampled.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        to_sampled.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+        to_sampled.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        to_sampled.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        const VkDependencyInfo back{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                                    .imageMemoryBarrierCount = 1,
+                                    .pImageMemoryBarriers = &to_sampled};
+        vkCmdPipelineBarrier2(cmd, &back);
+    };
+    const std::vector<std::byte> bytes = read_back(gpu, c, kTexels * sizeof(std::uint64_t), record);
+    if (bytes.size() != kTexels * sizeof(std::uint64_t)) {
+        return;
+    }
+    std::array<glm::vec4, kTexels> centres{};
+    for (std::uint32_t i = 0; i < kTexels; ++i) {
+        std::uint64_t texel = 0;
+        std::memcpy(&texel, bytes.data() + (i * sizeof(texel)), sizeof(texel));
+        centres[i] = glm::unpackHalf4x16(texel);
+    }
+    const auto show = [&](std::string_view face, glm::vec4 colour) {
+        log::info("         probe {} centre: ({:.4f}, {:.4f}, {:.4f})", face, colour.r, colour.g, colour.b);
+    };
+    show("+X", centres[0]);
+    show("-X", centres[1]);
+    show("+Y", centres[2]);
+    show("-Z", centres[5]);
+    show("last mip +X", centres[6]);
+    c.check(probe->captured(), "probe reports a capture");
+    c.check(centres[0].r > 0.15f && centres[0].r > 2.0f * centres[0].g && centres[0].r > 2.0f * centres[0].b,
+            "the red opaque box lands at the +X face centre");
+    c.check(glm::all(glm::lessThan(glm::abs(glm::vec3{centres[1]} - glm::vec3{0.25f}), glm::vec3{1e-3f})),
+            "the reflective box lands at the -X face centre with its no-scene grey fallback");
+    c.check(centres[2].g > 0.2f && centres[2].g > 2.0f * centres[2].r,
+            "the green opaque box lands at the +Y face centre");
+    c.check(centres[5].r > 0.2f && centres[5].b > 0.2f && centres[5].g < 0.5f * centres[5].r,
+            "the magenta transparent box lands at the -Z face centre");
+    c.check(glm::all(glm::greaterThan(glm::vec3{centres[6]}, glm::vec3{0.01f})) &&
+                glm::all(glm::lessThan(glm::vec3{centres[6]}, glm::vec3{10.0f})),
+            "the last mip holds the face average (mip chain built)");
+}
+
 // lit.frag reads the specular mip of its roughness (lod = roughness × (mips − 1)): the lit tests' uniform specular
 // cube is cleared to a distinct color per mip, and a smooth-enough metal box (sun behind it: ambient only) must show
 // mip 2's color at roughness 0.5 (lod 2) and the even blend of mips 2 and 3 at roughness 0.625 (lod 2.5). Reading
@@ -3805,6 +3949,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_screen_reflection(gpu, checker);
     test_screen_reflection_environment(gpu, checker);
     test_reflective_capture(gpu, checker);
+    test_reflection_probe_capture(gpu, checker);
     test_specular_mips(gpu, checker);
     test_shadows(gpu, checker);
     test_sun_occluders(gpu, checker);

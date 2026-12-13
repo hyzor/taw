@@ -15,9 +15,9 @@
 namespace kiln {
 namespace {
 
-// Timestamps: frame start, after the shadow pass, after the scene (opaque) pass, after the transparent pass, after the
-// tonemap pass.
-constexpr std::uint32_t kTimestampCount = 5;
+// Timestamps: frame start, after the shadow pass, after the probe capture, after the scene (opaque) pass, after
+// the transparent pass, after the tonemap pass.
+constexpr std::uint32_t kTimestampCount = 6;
 
 struct Transition {
     VkImage image = VK_NULL_HANDLE;
@@ -107,6 +107,11 @@ std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create(GpuContex
         return std::unexpected(std::move(shadow_map.error()));
     }
     renderer->shadow_map_ = std::move(*shadow_map);
+    auto reflection_probe = ReflectionProbe::create(gpu, desc.reflection_probe);
+    if (!reflection_probe) {
+        return std::unexpected(std::move(reflection_probe.error()));
+    }
+    renderer->reflection_probe_ = std::move(*reflection_probe);
     if (auto semaphores = renderer->create_present_semaphores(); !semaphores) {
         return std::unexpected(std::move(semaphores.error()));
     }
@@ -404,9 +409,9 @@ void Renderer::read_timestamps(FrameSlot& slot) noexcept
                 ((ticks[to] & timestamp_mask_) - (ticks[from] & timestamp_mask_)) & timestamp_mask_;
             return static_cast<double>(elapsed) * timestamp_period_ns_ * 1e-9;
         };
-        last_gpu_times_ =
-            GpuFrameTimes{.total = seconds(0, 4),
-                          .passes = {seconds(0, 1), seconds(1, 2), seconds(2, 3), seconds(3, 4)}};
+        last_gpu_times_ = GpuFrameTimes{.total = seconds(0, 5),
+                                        .passes = {seconds(0, 1), seconds(1, 2), seconds(2, 3), seconds(3, 4),
+                                                   seconds(4, 5)}};
     }
     slot.timestamps_written = false;
 }
@@ -506,6 +511,7 @@ std::optional<Frame> Renderer::begin_frame()
     scene_pass_ = MaterialPass::Opaque;
     reflective_drawn_ = false;
     shadows_recorded_ = false;
+    probe_recorded_ = false;
     frame_data_written_ = false;
     return Frame{.cmd = slot.cmd,
                  .extent = swapchain_.extent(),
@@ -525,11 +531,33 @@ void Renderer::draw_shadows(const Frame& frame, std::span<const MeshDraw> draws)
     shadows_recorded_ = true;
 }
 
+void Renderer::capture_reflection_probe(const Frame& frame, std::span<const MeshDraw> draws,
+                                        glm::vec3 position) noexcept
+{
+    KILN_ASSERT(!in_scene_ && !scene_recorded_ && !probe_recorded_,
+                "capture_reflection_probe must come once, before begin_scene");
+    KILN_ASSERT(frame_data_written_ || failed_, "capture_reflection_probe before set_frame_data");
+    if (!frame_data_written_ || in_scene_ || scene_recorded_ || probe_recorded_) {
+        return;
+    }
+    if (!shadows_recorded_) {
+        write_timestamp(frame.cmd, 1); // no shadow pass this frame: it takes no time
+        shadows_recorded_ = true;
+    }
+    record_reflection_probe_capture(frame.cmd, reflection_probe_, lit_, meshes_, environment_, shadow_map_, sky_,
+                                    frame_data_, position, draws, slot_index_);
+    write_timestamp(frame.cmd, 2);
+    probe_recorded_ = true;
+}
+
 void Renderer::begin_scene(const Frame& frame, const glm::vec4& clear_color) noexcept
 {
     KILN_ASSERT(!in_scene_ && !scene_recorded_, "begin_scene called twice in one frame");
     if (!shadows_recorded_) {
         write_timestamp(frame.cmd, 1); // no shadow pass this frame: it takes no time
+    }
+    if (!probe_recorded_) {
+        write_timestamp(frame.cmd, 2); // no probe capture this frame: it takes no time
     }
     const VkRenderingAttachmentInfo color{
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
@@ -571,9 +599,9 @@ void Renderer::end_scene(const Frame& frame) noexcept
     KILN_ASSERT(in_scene_, "end_scene without begin_scene");
     vkCmdEndRendering(frame.cmd);
     if (scene_pass_ == MaterialPass::Opaque) {
-        write_timestamp(frame.cmd, 2); // no capture this frame: the reflective/transparent pass takes no time
+        write_timestamp(frame.cmd, 3); // no capture this frame: the reflective/transparent pass takes no time
     }
-    write_timestamp(frame.cmd, 3);
+    write_timestamp(frame.cmd, 4);
     in_scene_ = false;
     scene_recorded_ = true;
 }
@@ -588,6 +616,7 @@ void Renderer::set_frame_data([[maybe_unused]] const Frame& frame, const FrameDa
         fail("frame data write", r);
         return;
     }
+    frame_data_ = data;
     frame_data_written_ = true;
 }
 
@@ -634,7 +663,7 @@ void Renderer::capture_scene_color(const Frame& frame) noexcept
         return;
     }
     if (scene_pass_ == MaterialPass::Opaque) {
-        write_timestamp(frame.cmd, 2); // inside the rendering pass: the opaque scene ends here
+        write_timestamp(frame.cmd, 3); // inside the rendering pass: the opaque scene ends here
         record_scene_color_capture(frame.cmd, hdr_, depth_, scene_color_, scene_depth_);
         scene_pass_ = MaterialPass::Reflective;
         return;
@@ -706,7 +735,7 @@ void Renderer::record_tonemap(const Frame& frame) noexcept
                        sizeof(exposure_), &exposure_);
     vkCmdDraw(frame.cmd, 3, 1, 0, 0);
     vkCmdEndRendering(frame.cmd);
-    write_timestamp(frame.cmd, 4);
+    write_timestamp(frame.cmd, 5);
 }
 
 void Renderer::end_frame(const Frame& frame)

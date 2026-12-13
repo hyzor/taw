@@ -52,9 +52,21 @@ struct FrameData {
     std::array<glm::vec4, kMaxSunOccluders> occluder_spheres{}; // xyz: centre, w: radius
     std::array<glm::vec4, kMaxSunOccluders> occluder_glass{};   // rgb: transmittance per diameter, a: IOR
     std::array<glm::vec4, kMaxSunOccluders> occluder_lens{}; // x: softness; yzw: contents colour (SunOccluder)
+    // Dynamic reflection probe (PLAN 10.2g): xyz = capture anchor; w = flags (kProbeFlag* below, stored as a
+    // float so the field stays a vec4; exact for these small integers).
+    glm::vec4 probe_position{0.0f};
+    glm::vec4 probe_marble{0.0f};            // xyz: marble centre recorded at capture; w: its radius
+    glm::vec4 probe_box_centre{0.0f};        // xyz: fixed parallax-box centre; w: roughness LOD scale
+    glm::vec4 probe_box_half_extents{0.0f};  // xyz: per-axis half extents; w: capture travel (rim guard)
 };
-static_assert(sizeof(FrameData) == (5 * 64) + (5 * 16) + (3 * kMaxSunOccluders * 16),
+static_assert(sizeof(FrameData) == (5 * 64) + (9 * 16) + (3 * kMaxSunOccluders * 16),
               "FrameData must match frame_data.glsl");
+
+// probe_position.w flags (PLAN 10.2g). They combine: a reflective draw inside a capture whose previous cube is
+// already stale carries enabled|capturing|stale.
+inline constexpr float kProbeFlagEnabled = 1.0f;   // the probe holds (or is capturing) a usable image
+inline constexpr float kProbeFlagCapturing = 2.0f; // recording into the probe: no scene copies (dummy inputs)
+inline constexpr float kProbeFlagStale = 4.0f;     // the marble moved past the trust limit since the capture
 
 struct SunLight {
     glm::vec3 direction{0.0f, 1.0f, 0.0f}; // towards the sun; normalized by make_frame_data()

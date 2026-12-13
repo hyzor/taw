@@ -1099,6 +1099,20 @@ receiver fade and march jitter/thickness fade stand.
 passes. Risks: bottom-row smear where the frame's bottom isn't floor (gated on scene depth there), flat
 warm tint where the march misses far from the piece (bounded by the 3 m reach fade).
 
+### A-069 · 2026-12-13 · Reflection probe capture (10.2g slice 1): mirrored face views, per-slot face data
+**Decision:** Slice 1 landed as planned (A-065), with three implementation choices worth recording. (1) Cube
+faces render with a mirrored view basis (right × up = −forward), which is what Vulkan's cube sampling
+convention requires; `record_mesh_draws()` therefore takes a `mirrored_view` flag that flips its
+front-face pipeline choice, since the mirrored view reverses triangle winding on screen. The capture self
+test pins the face order and basis with coloured boxes on known faces. (2) The per-face frame data lives in
+two mapped buffers, one per frame in flight, each holding all six faces: the host must not rewrite the
+buffer a still-running frame's capture is reading. (3) Nothing samples the probe yet, and reflective draws
+inside the capture do not read the previous cube (that needs slice 2's binding 7); they shade through the
+existing fallback with the march early-out on the capturing flag, and glass through the environment. The
+ping-pong pair, dummy 1×1 scene inputs, box-mip chain and "probe" GPU timestamp are in place for slice 2.
+**Cost:** two RGBA16F cubes with mips plus a D32 face depth, created once; capture itself is not called by
+the game yet, so no per-frame cost until slice 3 wires the anchor and cadence.
+
 ## Findings
 
 ### F-001 · 2026-12-10 · Toolchain baseline
