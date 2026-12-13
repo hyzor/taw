@@ -103,7 +103,7 @@ void record_scene_color_capture(VkCommandBuffer cmd, const Image& color, const I
                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &depth_region);
 
     // Color and depth: copy reads -> attachments again (write-after-read, plus load-op reads). Copies: written ->
-    // sampled. Depth resumes writable: the reflective pass writes it while sampling the copy (A-059).
+    // sampled. Depth resumes writable: the reflective pass writes it while sampling the copy (A-061).
     pipeline_barrier(
         cmd, std::array{
                  barrier(color.handle(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,

@@ -77,7 +77,7 @@ struct MetalFinish {
 
 // MeshRenderer::params for a metal draw: kind, anisotropy, a per-draw `seed` (< 2^24, exact as a float) for the tool
 // marks, and 0 (the self tests use negative values for debug outputs); the roughness goes in
-// MeshRenderer::roughness. Reflections are screen-space (HANDBOOK A-059), so no floor proxy parameters remain.
+// MeshRenderer::roughness. Reflections are screen-space (HANDBOOK A-061), so no floor proxy parameters remain.
 [[nodiscard]] constexpr glm::vec4 metal_params(MetalKind kind, std::uint32_t seed, const MetalFinish& finish) noexcept
 {
     return {static_cast<float>(kind), finish.anisotropy, static_cast<float>(seed & 0xffffffU), 0.0f};

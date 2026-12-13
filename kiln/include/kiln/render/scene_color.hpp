@@ -1,6 +1,6 @@
 #pragma once
 
-// Scene color and depth copies for reflections and refraction (HANDBOOK A-043, A-059): after the opaque draws, the
+// Scene color and depth copies for reflections and refraction (HANDBOOK A-043, A-061): after the opaque draws, the
 // HDR color and depth targets are copied into second images, so reflective materials (metal) can sample what
 // surrounds them and transparent materials (glass) what lies behind them, while drawing into the targets. The depth
 // is copied rather than sampled in place: reflective draws write the depth attachment, and sampling it in the same

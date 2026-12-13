@@ -9,7 +9,7 @@
 //   - their pattern (fine grooves of varying depth, and slower bands where the tool chattered) modulates the
 //     roughness, the anisotropy and, slightly, the reflectance, fading out where it gets finer than a pixel (then the
 //     anisotropy alone carries their effect).
-// Reflections mirror the scene around the piece (screen-space reflections, HANDBOOK A-059: this is a reflective
+// Reflections mirror the scene around the piece (screen-space reflections, HANDBOOK A-061: this is a reflective
 // material, drawn after the scene copy) and the glass marble beside it (Kiln's analytic sphere proxy, A-054, nearer
 // hits winning); where the march finds nothing trustworthy they fall back to the environment.
 // Per draw: pc.params.x = metal kind (taw::MetalKind), y = anisotropy (-1..1), z = seed (tool marks), w = 0, or a

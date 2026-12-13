@@ -990,7 +990,7 @@ The rendering test scene (`--test-scene`) stays separate and grows with new mate
     before `Transparent`, with the scene inputs bound (`scene_color`, `scene_depth`). So the floor and every other
     opaque surface are in the copy when the metal is shaded, and the marble still depth-tests against the pegs. The
     capture copies the depth too, not just the color: reflective draws write the depth attachment while sampling
-    the depth copy, where sampling the attachment itself would be a feedback loop (A-059).
+    the depth copy, where sampling the attachment itself would be a feedback loop (A-061).
   - `screen_reflection()` in a new `kiln/shaders/screen_reflection.glsl`: march the reflection ray in view space
     against `scene_depth` (linear steps growing with distance, then a binary refinement, a thickness test so rays
     don't pass behind thin objects), sample `scene_color` at the hit. Confidence fades out near the screen edges,
@@ -1007,7 +1007,7 @@ The rendering test scene (`--test-scene`) stays separate and grows with new mate
   (pass order, second capture), `kiln/shaders/screen_reflection.glsl` (new), `kiln/shaders/lighting.glsl`
   (conductor IBL takes the screen reflection), `kiln/shaders/screen_reflection_test.frag` (new),
   `kiln/src/render/self_test.cpp`, `game/shaders/metal.frag`, `game/src/metal.hpp`, `game/src/taw_game.cpp`,
-  `game/src/self_test.cpp`, HANDBOOK A-059.
+  `game/src/self_test.cpp`, HANDBOOK A-061.
 - **Cost and measurement:** the march runs only on metal pixels (pegs are a small part of the screen); target
   under 0.3 ms at 1080p on the 780M for a screen full of pegs, measured with GPU timestamps before/after, plus the
   second copy's cost.

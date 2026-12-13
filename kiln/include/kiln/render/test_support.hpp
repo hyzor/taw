@@ -199,7 +199,7 @@ void record_offscreen_scene_test(VkCommandBuffer cmd, VkBuffer dst, const Image&
     detail::end_offscreen_rendering(cmd, dst, output);
 }
 
-// The renderer's full sequence with a reflective pass (HANDBOOK A-059): `draw_opaque(cmd)`, a capture,
+// The renderer's full sequence with a reflective pass (HANDBOOK A-061): `draw_opaque(cmd)`, a capture,
 // `draw_reflective(cmd)` sampling it, a second capture (so transparent materials see the reflective draws), then
 // `draw_transparent(cmd)` sampling that.
 template <class DrawOpaque, class DrawReflective, class DrawTransparent>
