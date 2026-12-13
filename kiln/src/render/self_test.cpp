@@ -3404,11 +3404,17 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
                                         {.fragment_shader = "probe_bottom_exit_test.frag",
                                          .debug_name = "self-test probe bottom exit",
                                          .pass = MaterialPass::Reflective});
+    // The controlled-ray material again, in the probe's format: a reflective draw inside a capture.
+    auto probe_sampling = add_lit_material(gpu, r.cache, *pipelines,
+                                           {.fragment_shader = "probe_sampling_test.frag",
+                                            .debug_name = "self-test probe sampling in capture",
+                                            .pass = MaterialPass::Reflective});
     if (!c.expect(box, "box added") || !c.expect(sphere, "sphere added") || !c.expect(uploaded, "meshes uploaded") ||
         !c.expect(sampling, "probe sampling material added") ||
         !c.expect(opaque_conductor, "opaque conductor material added") ||
         !c.expect(probe_conductor, "probe reflective conductor material added") ||
-        !c.expect(bottom_exit, "probe bottom-exit material added")) {
+        !c.expect(bottom_exit, "probe bottom-exit material added") ||
+        !c.expect(probe_sampling, "probe sampling-in-capture material added")) {
         return;
     }
     const SceneInputs inputs = samplers->inputs(*copy, *depth_copy);
@@ -3808,6 +3814,66 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
         }
         c.check(probe->capture_marble() == marble_b && probe->capture_travel() == 0.0f && !probe->capture_stale(),
                 "a recapture switches the marble metadata with the cube, freshness recovered");
+    }
+
+    // Freshness inside a capture is recomputed, not replayed: the previous capture was fresh when recorded,
+    // but the marble has since moved 0.30 m, so a reflective draw in the next capture whose ray hits the
+    // moved marble (inside the recorded disc, so the rim guard passes) must read the contents proxy, not
+    // the previous cube's marble image. Stationary, the same draw reads the marble through the previous
+    // capture. The steel geometry and ray are the marble block's; the capture anchor sits on +Z of the
+    // steel face, so the -Z face centre is the steel centre pixel.
+    {
+        const glm::vec3 origin{0.0f, 0.0f, 0.5f}; // the steel face's centre
+        const glm::vec3 ray{0.8f, 0.0f, -0.6f};
+        const glm::vec3 marble = origin + (1.2f * ray);
+        const glm::vec3 anchor{0.672f, 0.8f, 1.354f}; // the marble capture's anchor, as above
+        const glm::vec3 steel_anchor{0.0f, 0.0f, 2.5f};
+        const std::array marble_draws{MeshDraw{.model = glm::scale(glm::translate(glm::mat4{1.0f}, marble),
+                                                                    glm::vec3{0.5f}),
+                                               .mesh = *sphere,
+                                               .color = {0.1f, 0.8f, 0.2f, 1.0f}}};
+        const std::array steel_draws{
+            box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f}, *probe_sampling, glm::vec4{ray, 0.06f})};
+        const auto occluder = [&](glm::vec3 centre) {
+            return std::array{SunOccluder{.centre = centre,
+                                          .radius = 0.5f,
+                                          .transmittance = {0.9f, 0.9f, 0.9f},
+                                          .ior = 1.5f,
+                                          .contents = {0.8f, 0.05f, 0.8f}}};
+        };
+        const auto capture_marble = [&] {
+            return capture(marble_draws, anchor,
+                           frame(0.0f, anchor, glm::vec3{0.0f}, glm::vec3{4.0f}, glm::vec4{marble, 0.5f}, 0.0f,
+                                 {}, 3.0f));
+        };
+        if (!capture_marble()) {
+            return;
+        }
+        const glm::vec3 moved_marble = marble + glm::vec3{0.0f, 0.3f, 0.0f};
+        const auto moved_occluders = occluder(moved_marble);
+        const auto moved = capture_face_centre(
+            steel_draws, steel_anchor,
+            frame(0.0f, steel_anchor, glm::vec3{0.0f}, glm::vec3{4.0f}, glm::vec4{moved_marble, 0.5f}, 0.0f,
+                  moved_occluders),
+            5); // -Z face
+        if (!moved || !capture_marble()) {
+            return;
+        }
+        const auto fresh_occluders = occluder(marble);
+        const auto stationary = capture_face_centre(
+            steel_draws, steel_anchor,
+            frame(0.0f, steel_anchor, glm::vec3{0.0f}, glm::vec3{4.0f}, glm::vec4{marble, 0.5f}, 0.0f,
+                  fresh_occluders),
+            5);
+        if (!stationary) {
+            return;
+        }
+        show("in capture, marble moved", glm::vec3{*moved});
+        show("in capture, marble still", glm::vec3{*stationary});
+        c.check(moved->r > moved->g && moved->b > moved->g,
+                "a marble moved since the previous capture reads the contents proxy inside the next capture");
+        c.check(stationary->g > 1.5f * stationary->r && stationary->g > 1.5f * stationary->b,
+                "a stationary marble reads through the previous capture inside the next capture");
     }
 }
 

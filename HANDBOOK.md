@@ -1164,8 +1164,12 @@ Inside a capture, binding 7 is the previous capture (the environment before the 
 mirror each other one capture old; the face frame data therefore carries the previous capture's anchor
 (the probe records it, `capture_position()`), since box projection interprets the sampled cube from where
 it was taken, and before the first capture enabled stays clear so the environment stand-in is sampled
-plainly, not box-projected with the probe's box and LOD scale. After a capture the renderer rewrites the
-main view's probe anchor/enabled to the new capture. `probe_reflection()` box-projects against the frame's fixed box and samples
+plainly, not box-projected with the probe's box and LOD scale. The marble metadata switches with the cube
+the same way (recorded centre, travel; the renderer rewrites the main view's after a capture, so freshness
+recovers on recapture), except the stale flag inside a capture is recomputed against where the marble is
+now -- displacement from the previous recorded centre plus its travel past the 0.10 m limit
+(`kProbeStaleLimit`) -- since the recorded flag alone misses movement between captures. After a capture the
+renderer rewrites the main view's probe anchor/enabled to the new capture. `probe_reflection()` box-projects against the frame's fixed box and samples
 at `roughness * probe_box_centre.w` (0 reads the LOD scale from the cube's mip count). In
 `local_reflection_detail()` the probe replaces the environment/ground/contents fallback; a glass-sphere hit
 nearer than the ground plane keeps the probe radiance sampled from the capture anchor towards the hit point
@@ -1181,7 +1185,8 @@ Glass inside a capture now refracts the previous capture instead of the environm
 against a blue box on the uncorrected ray, opaque conductor on binding 7, marble colour through the probe vs
 contents proxy disabled, SSR arbitration with and without the marble, stale 0.30 m proxy vs 0.05 m probe, rim
 hit outside the recorded disc, per-face travel-shrunk disc, reflective-in-probe previous capture and capture
-determinism, CPU box-projection reference), validation clean, no leaked allocations.
+determinism, marble moved 0.30 m between captures reading the proxy inside the next capture vs stationary
+reading through the previous one, CPU box-projection reference), validation clean, no leaked allocations.
 **Cost:** one more pushed descriptor per lit pass and one cube sample per conductor fragment where the probe
 replaces the proxies, plus a second probe sample on trusted glass-sphere hits (the anchor-direction lookup
 for the marble, blended over the base sample); capture cost is slice 3's measurement.

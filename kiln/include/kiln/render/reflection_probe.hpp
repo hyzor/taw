@@ -126,8 +126,10 @@ private:
 // each other one capture old. `base` is the frame's data (sun, shadow matrix, occluders, probe box fields,
 // and the marble metadata this capture is recorded with: probe_marble, the travel in
 // probe_box_half_extents.w, base's stale flag); each face overrides the camera matrices, camera position and
-// probe fields with the previous capture's anchor and marble metadata (enabled|capturing flags, plus its
-// stale flag), because binding 7 holds that cube and box projection and the rim guard must sample it as it
+// probe fields with the previous capture's anchor and marble metadata (enabled|capturing flags, plus a
+// stale flag recomputed at capture time: the previous capture's own stale state, or the marble -- base's
+// recorded centre -- having moved since it was taken, displacement plus its travel past kProbeStaleLimit),
+// because binding 7 holds that cube and box projection and the rim guard must sample it as it
 // was taken. The new capture's metadata is stored on the probe for the main view;
 // before the first capture binding 7 is the environment stand-in, so only capturing is set and conductors
 // take the plain environment path instead of box-projecting the stand-in as a local capture. The shadow map

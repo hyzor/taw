@@ -327,9 +327,22 @@ bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
     const bool have_previous = probe.captured_;
     const glm::vec3 sampled_anchor = have_previous ? probe.capture_position_ : position;
     // The marble metadata switches with the cube too: faces sample the previous capture, so they carry its
-    // recorded marble, travel and stale flag, not this capture's (base's, stored below for the main view).
+    // recorded marble and travel, not this capture's (base's, stored below for the main view). Its stale
+    // flag is recomputed, not replayed: capture_stale_ only says the previous capture was fresh when it was
+    // recorded, and the marble may have moved past the trust limit since (base.probe_marble is this
+    // capture's recorded centre, i.e. where the marble is now). Without this a centre-ray sphere hit --
+    // inside the recorded disc, so the rim guard passes -- would trust a marble image taken 0.30 m ago.
+    // No current recorded marble (radius 0) cannot prove freshness, so it counts as stale too; the shader
+    // already trusts nothing when the previous capture recorded no marble.
+    const bool previous_stale =
+        have_previous &&
+        (probe.capture_stale_ ||
+         (probe.capture_marble_.w > 0.0f &&
+          (base.probe_marble.w <= 0.0f ||
+           glm::length(glm::vec3{base.probe_marble} - glm::vec3{probe.capture_marble_}) + probe.capture_travel_ >
+               kProbeStaleLimit)));
     const float flags = kProbeFlagCapturing + (have_previous ? kProbeFlagEnabled : 0.0f) +
-                        (have_previous && probe.capture_stale_ ? kProbeFlagStale : 0.0f);
+                        (previous_stale ? kProbeFlagStale : 0.0f);
     std::array<FrameData, ReflectionProbe::kFaces> face_data;
     for (std::uint32_t face = 0; face < ReflectionProbe::kFaces; ++face) {
         FrameData& data = face_data[face];

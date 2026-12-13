@@ -67,6 +67,9 @@ static_assert(sizeof(FrameData) == (5 * 64) + (9 * 16) + (3 * kMaxSunOccluders *
 inline constexpr float kProbeFlagEnabled = 1.0f;   // the probe holds (or is capturing) a usable image
 inline constexpr float kProbeFlagCapturing = 2.0f; // recording into the probe: no scene copies (dummy inputs)
 inline constexpr float kProbeFlagStale = 4.0f;     // the marble moved past the trust limit since the capture
+// The trust limit (PLAN 10.2g): a capture's marble image is trusted only while the marble's displacement
+// from the recorded centre plus that capture's travel stays within this many metres.
+inline constexpr float kProbeStaleLimit = 0.10f;
 
 struct SunLight {
     glm::vec3 direction{0.0f, 1.0f, 0.0f}; // towards the sun; normalized by make_frame_data()
