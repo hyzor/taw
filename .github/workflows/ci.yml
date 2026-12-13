@@ -4,10 +4,11 @@
 # code, so a warning fails the build.
 #
 # Docs-only PRs (only *.md / docs/ changed) skip the build, tidy, runtime and Windows jobs: the `changes`
-# job below classifies the PR and the rest carry `if: needs.changes.outputs.code == 'true'`. Skipped jobs
-# are reported as skipped, which branch protection treats as passing a required check; a workflow-level
-# paths filter would instead leave required checks unreported and block the merge. Any hiccup in the
-# classification (API error, 300-file compare limit) defaults to running everything. Pushes always run.
+# job below classifies the PR (renames count both paths) and the rest carry a status-aware condition that
+# skips only when `changes` succeeded with code=false. Skipped jobs are reported as skipped, which branch
+# protection treats as passing a required check; a workflow-level paths filter would instead leave
+# required checks unreported and block the merge. Any hiccup — API error, 300-file compare limit, or the
+# `changes` job itself failing — defaults to running everything. Pushes always run.
 
 name: CI
 
@@ -49,7 +50,7 @@ jobs:
           if [ "$EVENT_NAME" != "pull_request" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          if ! files=$(gh api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA" --jq '.files[].filename'); then
+          if ! files=$(gh api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA" --jq '.files[] | .filename, (.previous_filename // empty)'); then
             echo "compare failed; running everything" >&2
             echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -63,7 +64,7 @@ jobs:
   build:
     name: build (${{ matrix.name }})
     needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container: archlinux:latest
@@ -162,7 +163,7 @@ jobs:
   clang-tidy:
     name: clang-tidy
     needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container: archlinux:latest
@@ -203,7 +204,7 @@ jobs:
   runtime:
     name: runtime (lavapipe, sanitizers)
     needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container: archlinux:latest

@@ -880,8 +880,9 @@ tree, and the `verify`/`tidy` script pairs are behaviour-matched (X.1).
 CI coverage is phased — none at all until X.4, then build-only until X.5 lands runtime checks — so until
 X.5 rendering/platform/startup changes must be run on the other OS's real machine too (and until X.4,
 anything that could affect the Windows build must at least be built there), and the PR/commit must say
-which systems were actually run. Linux runtime is covered by CI's lavapipe job; Windows runtime remains
-the manual `verify.ps1` run.
+which systems were actually run. CI's lavapipe job covers the Linux runtime, leak and validation checks
+on a software driver, but not hardware-specific rendering behaviour, so a rendering change still needs
+a real Linux GPU run; Windows runtime remains the manual `verify.ps1` run.
 
 ### A-060 · 2026-12-13 · Docs-only PRs skip build and CodeQL jobs in CI
 **Decision:** a PR that changes only documentation (`*.md` anywhere, or `docs/`) does not run the
@@ -894,11 +895,20 @@ run everything; so does any PR touching a workflow file, a level `.toml` or anyt
 unreported and the PR unmergeable; jobs skipped by `if` inside a triggered workflow are reported as
 skipped, which branch protection treats as passing. That is the whole design.
 **Failure modes default safe:** a failed compare API call, or a compare truncated at the API's 300-file
-limit, classifies as "code" and runs everything — the gate can only ever waste minutes, never skip a
-needed run silently. The classification logic was tested locally against docs-only, mixed, workflow-only,
-level-file and empty file lists (2026-12-13). To *watch* it skip, look at the first docs-only PR after
-this lands: `changes` green with `code=false`, every other job skipped, mergeable. CodeRabbit is a
-separate service with its own review triggers (`.coderabbit.yaml`); this gate covers only our workflows.
+limit, classifies as "code" and runs everything; renamed files classify by *both* paths (a code file
+renamed into `docs/` is still a code change, a docs-to-docs rename still skips); and if the `changes`
+job itself fails or times out, the gated jobs' status-aware condition
+(`!cancelled() && (result != 'success' || code)`) makes them run rather than skip — a gate failure can
+only waste minutes, never skip verification silently. The classification logic was tested locally against
+docs-only, mixed, workflow-only, level-file and empty file lists (2026-12-13). To *watch* it skip, look
+at the first docs-only PR after this lands: `changes` green with `code=false`, every other job skipped,
+mergeable. CodeRabbit is a separate service with its own review triggers (`.coderabbit.yaml`); this gate
+covers only our workflows.
+**The `CodeQL` verdict check is not required** (ruleset change by the repo owner, flagged in the PR):
+that check is produced by the SARIF upload in `codeql-analyze`, which docs PRs skip, so it would stay
+"waiting to be reported" and block the merge forever. The two CodeQL jobs remain required, so a code PR
+still merges only when analysis ran and uploaded; new-alert verdicts no longer block merges (alerts
+still appear in the Security tab and as PR annotations).
 
 ## Findings
 

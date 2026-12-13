@@ -1185,10 +1185,11 @@ AGENTS.md gets a "Cross-platform" section:
   CMake. No hard-coded path separators, no file names that differ only in case.
 - Line endings are LF in the repository.
 - Verification lists the commands for both shells. A change is done when it passes verification on the OS used
-  and CI is green. Until there is runtime coverage on Windows (X.5), CI only proves that the other OS *builds*:
-  changes to rendering, platform or startup code that were made on Linux must also be run on the Windows PC (and
-  vice versa for Linux runtime checks, which CI covers in C.3) before claiming they work there; say which systems
-  a change was actually run on.
+  and CI is green. Windows CI coverage is phased (none until X.4, build-only until X.5): until X.5, changes to
+  rendering, platform or startup code that were made on Linux must also be run on the Windows PC (and vice versa
+  — CI's lavapipe job covers the Linux runtime, leak and validation checks on a software driver, but not
+  hardware-specific rendering behaviour) before claiming they work there; say which systems a change was
+  actually run on.
 - Toolchain: the same major LLVM version on both systems; the Toolchain section of PLAN.md records Windows
   versions too.
 - **Result** (HANDBOOK A-059): AGENTS.md has the "Cross-platform" section, and its Verification section

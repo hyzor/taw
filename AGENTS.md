@@ -105,7 +105,9 @@ piece catalogue, open questions) before proposing or tuning anything.
 ## Cross-platform
 
 Linux (Arch) and Windows are both first-class development systems (PLAN.md Track X, HANDBOOK A-059).
-The same commands build, test and verify on both; CI keeps both green.
+The same commands build, test and verify on both. CI coverage is phased (see Verification below):
+Linux fully, Windows builds from Track X.4 and Windows runtime from X.5 — until then, Windows
+checks are the local verify wrapper.
 
 - **Code:** no platform APIs outside `kiln/src/platform/` (SDL covers windowing, input, user paths and
   timing; `kiln::base_path()`/`pref_path()` are the path entry points). Use `std::filesystem` for paths
@@ -127,8 +129,10 @@ The same commands build, test and verify on both; CI keeps both green.
   [Verification](#verification) for both shells' commands) and CI is green. Windows CI coverage is
   phased: none at all until Track X.4, then build-only until X.5 adds runtime checks. So until X.5,
   changes to rendering, platform or startup code made on Linux must also be run on the Windows PC
-  (and vice versa — Linux runtime is covered by CI's lavapipe job) before claiming they work there;
-  until X.4, anything that could affect the Windows build must also be built on the Windows PC.
+  (and vice versa — CI's lavapipe job covers the Linux runtime, leak and validation checks on a
+  software driver, but not hardware-specific rendering behaviour, so a real Linux GPU run is still
+  needed) before claiming they work there; until X.4, anything that could affect the Windows build
+  must also be built on the Windows PC.
   Say which systems a change was actually run on; say explicitly when one was not.
 - **Toolchain:** the same major LLVM version on both systems (clang-cl on Windows, HANDBOOK A-058).
   The Toolchain section of PLAN.md records the versions on both, with the date checked; update it
@@ -235,8 +239,11 @@ tools\tidy.ps1                        # clang-tidy: no findings (-Changed: only 
   skipped by the workflows' `changes` job (HANDBOOK A-060; skipped required checks pass). All must be green
   before asking the user to merge; `main`'s ruleset blocks merging otherwise. Required
   checks: `build (clang debug)`, `build (clang release)`, `build (gcc release)`, `clang-tidy`,
-  `runtime (lavapipe, sanitizers)`, `CodeQL build (c-cpp)`, `CodeQL (c-cpp)` and `CodeQL` (code scanning's
-  verdict). CodeRabbit isn't required. GitHub matches required checks by job name: a PR that renames, removes or
+  `runtime (lavapipe, sanitizers)`, `CodeQL build (c-cpp)` and `CodeQL (c-cpp)`. The `CodeQL` verdict
+  (code scanning's own check, from the SARIF upload) is deliberately not required: on docs-only PRs the
+  analysis jobs skip and upload nothing for the head, so the verdict would wait forever (A-060); the two
+  CodeQL jobs being required still means a code PR merges only when analysis ran and uploaded.
+  CodeRabbit isn't required. GitHub matches required checks by job name: a PR that renames, removes or
   adds a CI job must say so in its description and ask the user to update the ruleset, or merges block on a
   check that never reports.
   CodeQL analyzes all of Kiln and Taw on every run, not just the diff, as compiled by the Debug preset without
