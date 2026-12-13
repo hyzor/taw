@@ -454,6 +454,16 @@ That meets Step 10.1's done-when: both levels load in the self test, CI is green
 playtested complete. Further difficulty comes from the moving pieces in 10.2, not from retuning these
 courses narrower.
 
+### G-039 · 2026-12-13 · SSR tuning re-look: flat tan pegs; proxies are the ceiling
+**Finding:** with A-067's floor-toned fallback (SSR bottom edge-clamp, maple ground proxy, marble contents
+average), low-camera screenshots still show flat tan lower peg halves, grey uppers and a flat-coloured marble
+reflection. At low angles most reflection rays from a peg's side leave the screen, so the peg is mostly
+fallback, and no fallback colour reads as polished steel: near-black (G-037), pale sky (G-038) and flat tan
+(this entry) are the same failure in different colours. The marble proxy likewise has no swirl to show.
+Conclusion: metal needs a real image of its surroundings. User decision 2026-12-13: plan a dynamic reflection
+cubemap probe (PLAN 10.2g, A-065) before 10.2e; SSR stays as the local-detail layer. GPU cost of SSR and of
+the probe both still to measure; 10.2f stays in progress until 10.2g lands and is playtested.
+
 ### G-037 · 2026-12-13 · SSR playtest: peg brightness depended on distance; marble shadow blob on the peg
 **Finding:** first look at screen-space reflections (10.2f, PR #60) in the playground. Mid-distance pegs
 mirror the bright floor and read light; the nearest pegs are very dark and far pegs carry a dark band. The
@@ -473,15 +483,6 @@ the fallback gave them horizon sky where the wooden floor behind/below the camer
 needs the contrast -- warm floor below, sky above. The marble reflected in the big peg was likewise a pale
 grey oval with no green: the sphere proxy knew only the glass tint (near clear), not the swirl palette.
 Supersedes A-066's fallback choice; see A-067. GPU cost and the next re-look still open.
-### G-039 · 2026-12-13 · SSR tuning re-look: flat tan pegs; proxies are the ceiling
-**Finding:** with A-067's floor-toned fallback (SSR bottom edge-clamp, maple ground proxy, marble contents
-average), low-camera screenshots still show flat tan lower peg halves, grey uppers and a flat-coloured marble
-reflection. At low angles most reflection rays from a peg's side leave the screen, so the peg is mostly
-fallback, and no fallback colour reads as polished steel: near-black (G-037), pale sky (G-038) and flat tan
-(this entry) are the same failure in different colours. The marble proxy likewise has no swirl to show.
-Conclusion: metal needs a real image of its surroundings. User decision 2026-12-13: plan a dynamic reflection
-cubemap probe (PLAN 10.2g, A-065) before 10.2e; SSR stays as the local-detail layer. GPU cost of SSR and of
-the probe both still to measure; 10.2f stays in progress until 10.2g lands and is playtested.
 
 ## Architecture and tooling decisions
 
@@ -1047,6 +1048,16 @@ roughness, revisit for brushed brass), peg-in-peg reflections one capture old, m
 scene copy to refract. Full plan, slices and open questions in PLAN 10.2g; implementation starts only after
 the user reviews it (AGENTS.md plan-first rule).
 
+### A-068 · 2026-12-13 · CodeRabbit profile relaxed: assertive to chill (supersedes A-014's profile choice)
+**Decision:** `.coderabbit.yaml` profile changed from `assertive` (thorough) to `chill` (balanced), made only
+through the `coderabbit config` CLI (inspect, generate `--profile chill`, dry-run apply, apply, validate;
+CLI 0.9.9). AGENTS.md's review-workflow note updated to match. CodeRabbit still reviews every PR to `main`;
+the paused-review handling in AGENTS.md is unchanged.
+**Why:** user decision 2026-12-13. The assertive profile produced repeated rounds of Minor findings on plan
+documents (the 10.2g rim/staleness rounds took three review cycles to close two specification gaps),
+slowing PRs down; chill keeps the second reviewer with fewer and faster rounds. Revisit if real defects
+start slipping through reviews.
+
 ### A-066 · 2026-12-13 · Reflection fallback and occluder receiver: horizon extension, orientation fade, march jitter
 **Decision:** three fixes for the G-037 playtest, all in the fallback paths around the screen-space march,
 not the march's hits. (1) Where a downward reflection ray has no ground proxy and the march misses or leaves
@@ -1087,16 +1098,6 @@ receiver fade and march jitter/thickness fade stand.
 **Cost:** a clamped sample on bottom-exit rays, the ground proxy's sun/ambient on downward misses; no new
 passes. Risks: bottom-row smear where the frame's bottom isn't floor (gated on scene depth there), flat
 warm tint where the march misses far from the piece (bounded by the 3 m reach fade).
-
-### A-068 · 2026-12-13 · CodeRabbit profile relaxed: assertive to chill (supersedes A-014's profile choice)
-**Decision:** `.coderabbit.yaml` profile changed from `assertive` (thorough) to `chill` (balanced), made only
-through the `coderabbit config` CLI (inspect, generate `--profile chill`, dry-run apply, apply, validate;
-CLI 0.9.9). AGENTS.md's review-workflow note updated to match. CodeRabbit still reviews every PR to `main`;
-the paused-review handling in AGENTS.md is unchanged.
-**Why:** user decision 2026-12-13. The assertive profile produced repeated rounds of Minor findings on plan
-documents (the 10.2g rim/staleness rounds took three review cycles to close two specification gaps),
-slowing PRs down; chill keeps the second reviewer with fewer and faster rounds. Revisit if real defects
-start slipping through reviews.
 
 ## Findings
 
