@@ -876,10 +876,12 @@ two documented exceptions — `sanitizer_support.cpp` (`__linux__`, F-005) and `
 must be justified against. No POSIX/Win32 headers anywhere else, paths already go through
 `std::filesystem` (`platform.cpp` joins SDL's UTF-8 paths), no case-only filename collisions in the
 tree, and the `verify`/`tidy` script pairs are behaviour-matched (X.1).
-**Verification rule until X.5:** a change is done when it passes on the OS used and CI is green; because
-Windows CI (X.4) proves builds only until X.5 lands runtime checks, rendering/platform/startup changes
-must be run on the other OS's real machine too, and the PR/commit must say which systems were actually
-run. Linux runtime is covered by CI's lavapipe job; Windows runtime remains the manual `verify.ps1` run.
+**Verification rule until X.5:** a change is done when it passes on the OS used and CI is green. Windows
+CI coverage is phased — none at all until X.4, then build-only until X.5 lands runtime checks — so until
+X.5 rendering/platform/startup changes must be run on the other OS's real machine too (and until X.4,
+anything that could affect the Windows build must at least be built there), and the PR/commit must say
+which systems were actually run. Linux runtime is covered by CI's lavapipe job; Windows runtime remains
+the manual `verify.ps1` run.
 
 ## Findings
 

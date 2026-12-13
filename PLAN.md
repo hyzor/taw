@@ -1125,8 +1125,10 @@ Windows CI job (X.4) depends on Track C.1 (PR #8).
 
 **State today:** X.1 (CTest verification, `verify.ps1`, LF hygiene), X.2 (Windows presets with clang-cl,
 ASan-only Debug) and X.3 (working conventions in AGENTS.md) are implemented; the remaining gaps are the
-Windows CI jobs (X.4, X.5). Until X.5, Windows CI proves only that the other OS builds, so Windows runtime
-coverage is the manual `tools\verify.ps1` run (AGENTS.md "Cross-platform"). The engine code was already
+Windows CI jobs (X.4, X.5): CI currently runs only on Linux and does not check Windows builds at all.
+Until X.4 that means a Windows build is a manual local step for anything that could affect it, and until
+X.5 (build-only from X.4 on) Windows runtime coverage is the manual `tools\verify.ps1` run
+(AGENTS.md "Cross-platform"). The engine code was already
 portable (SDL3, Vulkan through volk, `std::` only; the two documented platform `#if` exceptions outside
 `kiln/src/platform/` are `sanitizer_support.cpp`, F-005, and `new_delete.cpp`, A-032).
 

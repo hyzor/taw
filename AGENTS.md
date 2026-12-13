@@ -124,11 +124,12 @@ The same commands build, test and verify on both; CI keeps both green.
   Windows filesystems are case-insensitive.
 - **Line endings:** LF in the repository and in working trees (`.gitattributes`, `.editorconfig`).
 - **Verification:** a change is done when it passes verification on the OS used (see
-  [Verification](#verification) for both shells' commands) and CI is green. Until Windows runtime
-  checks land in CI (Track X.5), CI proves only that the other OS *builds*: changes to rendering,
-  platform or startup code made on Linux must also be run on the Windows PC (and vice versa —
-  Linux runtime is covered by CI's lavapipe job) before claiming they work there. Say which systems
-  a change was actually run on; say explicitly when one was not.
+  [Verification](#verification) for both shells' commands) and CI is green. Windows CI coverage is
+  phased: none at all until Track X.4, then build-only until X.5 adds runtime checks. So until X.5,
+  changes to rendering, platform or startup code made on Linux must also be run on the Windows PC
+  (and vice versa — Linux runtime is covered by CI's lavapipe job) before claiming they work there;
+  until X.4, anything that could affect the Windows build must also be built on the Windows PC.
+  Say which systems a change was actually run on; say explicitly when one was not.
 - **Toolchain:** the same major LLVM version on both systems (clang-cl on Windows, HANDBOOK A-058).
   The Toolchain section of PLAN.md records the versions on both, with the date checked; update it
   when either side is upgraded.
@@ -213,12 +214,15 @@ tools/tidy.sh                                               # clang-tidy: no fin
 ./build/debug/taw --run-for 5                               # exit 0; no sanitizer, GPU-leak or validation errors
 ```
 ```powershell
-cmake --preset windows-debug   && cmake --build --preset windows-debug
-cmake --preset windows-release && cmake --build --preset windows-release
-tools\tidy.ps1                                            # clang-tidy: no findings (-Changed: only changed files)
+cmake --preset windows-debug          # then, only if the configure succeeded:
+cmake --build --preset windows-debug
+cmake --preset windows-release        # then, only if the configure succeeded:
+cmake --build --preset windows-release
+tools\tidy.ps1                        # clang-tidy: no findings (-Changed: only changed files)
 .\build\windows-debug\taw.exe --self-test
 .\build\windows-debug\taw.exe --run-for 5
 ```
+(No `&&` chains: they need PowerShell 7, and the documented setup does not require it.)
 
 - Warnings are errors in our code; fix them, don't suppress them. Never disable a warning or sanitizer to make
   a build pass without a HANDBOOK entry explaining why.
