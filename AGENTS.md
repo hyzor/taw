@@ -238,7 +238,8 @@ tools\tidy.ps1                        # clang-tidy: no findings (-Changed: only 
   CodeQL — except docs-only PRs (only `*.md`/`docs/` changed), whose build/tidy/runtime/CodeQL jobs are
   skipped by the workflows' `changes` job (HANDBOOK A-060; skipped required checks pass). All must be green
   before asking the user to merge; `main`'s ruleset blocks merging otherwise. Required
-  checks: `build (clang debug)`, `build (clang release)`, `build (gcc release)`, `clang-tidy`,
+  checks: `build (clang debug)`, `build (clang release)`, `build (gcc release)`,
+  `build (windows debug)`, `build (windows release)`, `clang-tidy`,
   `runtime (lavapipe, sanitizers)`, `CodeQL build (c-cpp)` and `CodeQL (c-cpp)`. The `CodeQL` verdict
   (code scanning's own check, from the SARIF upload) is deliberately not required: on docs-only PRs the
   analysis jobs skip and upload nothing for the head, so the verdict would wait forever (A-060); the two
