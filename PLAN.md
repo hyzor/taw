@@ -1037,10 +1037,11 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   base and the marble, without tan or black bands; screenshots from low and high cameras") is not met by SSR
   plus proxies, and 10.2e's mover brass strip is another metal surface that would inherit the same look problem.
   10.2f closes when 10.2g lands and the combined look is playtested, or is folded into 10.2g's done-when.
-  PR #66 (fallback tuning, G-037/G-038, A-063/A-064) merges first as the interim look: it also carries the
+  PR #66 (fallback tuning, G-037/G-038) merges after this plan as the interim look: it also carries the
   occluder receiver fade and march jitter, which stand either way, and its ground-proxy/contents fallbacks
-  become the probe-disabled path. This plan's HANDBOOK entries are numbered G-039/A-065 assuming #66 merges
-  first; renumber if it does not.
+  become the probe-disabled path. This plan's HANDBOOK entries are G-039/A-065. A-063 on main now names the
+  Track X.5 runtime-CI decision (merged via #67/#69, before this plan), so #66's reflection entries renumber
+  to the next free identifiers (A-066/A-067, its F-041 to F-042) when its branch updates.
 - **Approach** (Kiln, generic; one probe, no per-object probes):
   - New `kiln/render/reflection_probe.{hpp,cpp}`: owns an RGBA16F cube (`Environment::kFormat`) with a full mip
     chain, a D32 depth target reused per face, and its own sampler (trilinear, clamp; seamless cube sampling).
@@ -1093,9 +1094,10 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
     the difference could show, and a specular-style prefilter pass over the probe is a later refinement if it
     does. Record this as a known approximation in A-065.
   - Sampling: new binding 7 in the lit descriptor set (`kLitBindings` 7 → 8 in mesh_draw.cpp; bindings 0–4
-    lighting, 5–6 scene inputs, 7 probe cube), pushed for reflective and transparent passes like the scene
-    inputs, and bound to the environment specular cube when the probe is disabled or not yet captured, so
-    shaders never see a null descriptor. `lighting.glsl` gains `probe_reflection(position, r, roughness)`:
+    lighting, 5–6 scene inputs, 7 probe cube), pushed for every pass that can reach conductor shading --
+    reflective and transparent like the scene inputs, and opaque too (the opaque lit_conductor test material
+    reaches `image_based_light_conductor()`) -- and bound to the environment specular cube when the probe is
+    disabled or not yet captured, so shaders never see a null descriptor. `lighting.glsl` gains `probe_reflection(position, r, roughness)`:
     box-projected parallax correction against a probe box (centre + half extents in the frame data, below), then
     `textureLod(probe_cube, corrected_r, roughness * (mips - 1))`. In
     `image_based_light_conductor()`, the probe replaces the environment + ground proxy + contents-average
@@ -1107,11 +1109,17 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
     kept, for distance arbitration only: the marble is not in the SSR copy (transparent pass, drawn after the
     reflective capture), so without the test an SSR floor hit behind the marble would outrank the probe image
     and reflect floor through it. A sphere hit nearer than the SSR hit (or any sphere hit with no SSR hit,
-    validated or bottom-exit fallback alike) therefore keeps the probe radiance along the ray -- which is the
-    marble with its swirl (anchor offset below puts it in frame), sun glint included from the marble's own
-    shading in the capture. Trade-off accepted: probe parallax at contact distance is worse than the analytic
-    sphere's exact geometry (its intersection distance, used for arbitration, stays exact), mitigated by the
-    anchor sitting near the marble and box projection; judge from screenshots, and only revisit (e.g. analytic
+    validated or bottom-exit fallback alike) therefore keeps the probe radiance -- which is the marble with
+    its swirl (anchor offset below puts it in frame), sun glint included from the marble's own shading in the
+    capture. The lookup for that case is defined from the capture anchor, not box-projected from the surface
+    point: direction = normalize(sphere_hit_point - probe_position.xyz), sampled plain (no parallax
+    correction), which is exactly the direction the capture saw the marble along. Box projection from the
+    reflecting point is only for the non-sphere probe fill, and can aim far from the marble at contact (the
+    accepted trade-off below is approximate position, not a missing marble). Trade-off accepted: probe
+    parallax at contact distance is worse than the analytic sphere's exact geometry (its intersection
+    distance, used for arbitration, stays exact; the sphere-hit lookup above is exact by the anchor
+    definition), mitigated by the anchor sitting near the marble and box projection; judge from screenshots,
+    and only revisit (e.g. analytic
     glint blended over the probe marble image) if contact reflections read wrong. Analytic sphere shading,
     ground proxy and contents average retire to the probe-disabled path only, unchanged. Dielectric/wood clear
     coat keep the environment specular cube in this step; switching them to the probe is a follow-up decision
@@ -1206,9 +1214,9 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   (accepted, A-062 already accepted none); marble in probe without scene copy may read wrong (opaque proxy
   material fallback, above); box-mip roughness approximation for brushed metal (prefilter refinement later);
   descriptor/binding change touches every lit material's pipeline layout (all materials recreate; self tests
-  cover); cube rendering + barrier validation differences: lavapipe runtime in CI is Linux only, and Windows
-  CI is build-only until Track X.5, so the Windows probe run (validation layers, real GPU) is manual on the
-  user's machine per AGENTS.md, in slice 3 before the step is called done.
+  cover); cube rendering + barrier validation differences: CI now runs lavapipe runtime on both OSes
+  (Track X.5, A-063), but lavapipe is a software driver, so the Windows probe run (validation layers, real
+  GPU) is still manual on the user's machine per AGENTS.md, in slice 3 before the step is called done.
 - **Alternatives considered:** planar reflection across the floor plane (exact floor, cheaper: one extra render;
   rejected: pegs would not mirror blocks, movers, other pegs or the marble correctly, and courses have multiple
   floor heights, ramps and drops, so no single plane); SSR only with more tuning (rejected by G-037 to G-039:

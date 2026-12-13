@@ -1013,10 +1013,11 @@ those passes without scene copies. It replaces the environment/ground-proxy/cont
 proxy's shading (A-054) is dropped for conductors while the probe is enabled -- it would win at contact
 distance and show flat tint/contents colour instead of the swirl the probe now contains -- but its
 intersection test is kept for distance arbitration: the marble is absent from the SSR copy, so without it an
-SSR floor hit behind the marble would outrank the probe image. Numbering assumes PR #66
-(G-037/G-038, A-063/A-064) merges first as the interim look; renumber if it does not. (Entry revised
-2026-12-13 in plan review, before merge: anchor offset, no-scene path, analytic-sphere shading drop with
-distance test kept, box fields.)
+SSR floor hit behind the marble would outrank the probe image. A-063 on main names the Track X.5
+runtime-CI decision (merged via #67/#69 before this entry), so PR #66's reflection entries (its A-063/A-064,
+G-037/G-038) renumber to the next free identifiers (A-066/A-067; its F-041 to F-042) when its branch updates;
+G-039/A-065 here are unaffected. (Entry revised 2026-12-13 in plan review, before merge: anchor offset,
+no-scene path, analytic-sphere shading drop with distance test kept, box fields.)
 **Why:** G-039 — off-screen reflection rays have no image to sample, so SSR plus proxies cannot meet 10.2f's
 done-when at low camera angles. Planar reflection was rejected (multiple floor heights; no blocks/pegs/marble),
 static per-level probe rejected (movers, spinner and marble frozen or absent), per-peg probes rejected (cost).
