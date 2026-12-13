@@ -24,6 +24,7 @@ struct WindowDesc {
     std::string_view title = "Kiln";
     std::uint32_t width = 1280;  // logical size; the pixel size may be larger on HiDPI displays
     std::uint32_t height = 720;
+    bool fullscreen = false;  // start fullscreen (borderless, at the display's size)
 };
 
 class Window {
@@ -44,6 +45,21 @@ public:
     // Refresh rate of the display the window is on, in Hz; 0 if unknown.
     [[nodiscard]] float display_refresh_rate() const noexcept;
 
+    // Fullscreen state as SDL reports it (settled). Asked live so an outside change (the window manager
+    // leaving fullscreen) is seen, not masked by a cached copy. Toggling resizes the window, which arrives
+    // as the usual pixel-size-changed event.
+    [[nodiscard]] bool fullscreen() const noexcept;
+    // The state to toggle from: the pending target while a request is still completing, else the reported
+    // state. The configure is async (Wayland), so SDL's flags lag a request we just made.
+    [[nodiscard]] bool fullscreen_wanted() const noexcept
+    {
+        return fullscreen_pending_ ? fullscreen_target_ : fullscreen();
+    }
+    // Switches fullscreen on or off (borderless, at the display's size; the windowed size is restored on the
+    // way back). Returns false, leaving the state unchanged, when SDL refuses. A successful request stays
+    // pending until SDL's enter/leave-fullscreen event confirms it (pump_events reconciles).
+    [[nodiscard]] bool set_fullscreen(bool fullscreen) noexcept;
+
     // Returns true once after the pixel size changed, then resets.
     [[nodiscard]] bool consume_resized() noexcept;
 
@@ -61,6 +77,9 @@ private:
     Window() = default;
     void destroy() noexcept;
     void refresh_pixel_size() noexcept;
+    // SDL entered/left fullscreen: settles a pending request only when the event matches its target. A late
+    // event for a superseded request must not clear a newer reversal still in flight.
+    void note_fullscreen_event(bool entered) noexcept;
 
     SDL_Window* window_ = nullptr;
     std::uint32_t id_ = 0;
@@ -68,6 +87,8 @@ private:
     bool minimized_ = false;
     bool close_requested_ = false;
     bool resized_ = false;
+    bool fullscreen_pending_ = false; // a set_fullscreen() request SDL has not confirmed yet
+    bool fullscreen_target_ = false;  // the state that request asked for
 };
 
 } // namespace kiln

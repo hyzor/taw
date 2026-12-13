@@ -1526,6 +1526,9 @@ AGENTS.md gets a "Cross-platform" section:
 - Audio (glass rolling on wood, tied to speed), gamepad, mouse camera; a follow camera that turns with the course
   (auto-yaw, Step 9 keeps the yaw fixed per level).
 - macOS via MoltenVK (Windows is Track X).
+- Fullscreen window (`F11` / `Alt+Enter` toggle, `--fullscreen` start; borderless via SDL, A-069): ✅ done
+  (2026-12-13). Exclusive mode-setting fullscreen is not used; if tearing or presentation behaviour ever
+  demands it, `SDL_SetWindowFullscreenMode` is the place.
 
 ## Toolchain (checked 2026-12-10)
 

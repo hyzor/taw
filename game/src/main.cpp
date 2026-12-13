@@ -49,7 +49,7 @@ std::optional<Options> parse_options(std::span<char*> args)
 {
     constexpr std::string_view kUsage =
         "Usage: taw [--run-for <seconds>] [--max-fps <n, 0 = uncapped>] [--present-mode mailbox|fifo|immediate] "
-        "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--self-test]";
+        "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--fullscreen] [--self-test]";
     Options options;
     // A cursor rather than a for-loop counter: options with a value consume the next argument too.
     std::size_t next = 1;
@@ -82,6 +82,8 @@ std::optional<Options> parse_options(std::span<char*> args)
             options.game.shipped_level = "playground.toml";
         } else if (arg == "--test-scene") {
             options.game.test_scene = true;
+        } else if (arg == "--fullscreen") {
+            options.game.fullscreen = true;
         } else if (arg == "--self-test") {
             options.self_test = true;
         } else if (arg == "--present-mode" && has_value) {
@@ -128,7 +130,8 @@ int main(int argc, char** argv) try
         return 1;
     }
 
-    auto window = kiln::Window::create({.title = "Taw", .width = 1280, .height = 720});
+    auto window = kiln::Window::create(
+        {.title = "Taw", .width = 1280, .height = 720, .fullscreen = options->game.fullscreen});
     if (!window) {
         kiln::log::error("{}", window.error());
         return 1;
