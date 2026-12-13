@@ -549,15 +549,15 @@ void Renderer::capture_reflection_probe(const Frame& frame, std::span<const Mesh
         return; // skipped: begin_scene() writes the probe timestamp, and the capture may be retried
     }
     // The main view samples the capture just recorded (draw_meshes binds it), so its frame data must carry
-    // this capture's anchor with enabled set, whatever anchor the caller set for the previous cube. The
-    // stale flag is the caller's (it describes the marble against the recorded centre); capturing is not
-    // set here: the main view has scene copies. The slot's fence was waited in begin_frame(), so rewriting
-    // the mapped buffer before submission is safe, as in set_frame_data().
-    const float stale = (static_cast<unsigned>(frame_data_.probe_position.w) &
-                         static_cast<unsigned>(kProbeFlagStale)) != 0u
-                            ? kProbeFlagStale
-                            : 0.0f;
-    frame_data_.probe_position = glm::vec4{position, kProbeFlagEnabled + stale};
+    // this capture's anchor and marble metadata with enabled set, whatever the caller set for the previous
+    // cube: the recorded marble, travel and stale flag belong to the cube just written, and keeping the
+    // previous capture's would leave freshness describing it (stale forever, however often recaptured).
+    // Capturing is not set here: the main view has scene copies. The slot's fence was waited in
+    // begin_frame(), so rewriting the mapped buffer before submission is safe, as in set_frame_data().
+    frame_data_.probe_position =
+        glm::vec4{position, kProbeFlagEnabled + (reflection_probe_.capture_stale() ? kProbeFlagStale : 0.0f)};
+    frame_data_.probe_marble = reflection_probe_.capture_marble();
+    frame_data_.probe_box_half_extents.w = reflection_probe_.capture_travel();
     if (const VkResult r = slots_[slot_index_].frame_data.write(std::as_bytes(std::span{&frame_data_, 1}));
         r != VK_SUCCESS) {
         fail("frame data write", r);

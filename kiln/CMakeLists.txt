@@ -85,6 +85,7 @@ kiln_add_shaders(kiln SOURCES
     shaders/lit_coated.frag
     shaders/lit_conductor.frag
     shaders/mesh.vert
+    shaders/probe_bottom_exit_test.frag
     shaders/probe_capture_test.frag
     shaders/probe_sampling_test.frag
     shaders/scene_copy_test.frag

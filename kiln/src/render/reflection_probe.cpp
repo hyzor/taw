@@ -326,10 +326,10 @@ bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
     // disabled path) rather than box-projecting the stand-in with the probe's box and LOD scale.
     const bool have_previous = probe.captured_;
     const glm::vec3 sampled_anchor = have_previous ? probe.capture_position_ : position;
+    // The marble metadata switches with the cube too: faces sample the previous capture, so they carry its
+    // recorded marble, travel and stale flag, not this capture's (base's, stored below for the main view).
     const float flags = kProbeFlagCapturing + (have_previous ? kProbeFlagEnabled : 0.0f) +
-                        (std::fmod(base.probe_position.w, 2.0f * kProbeFlagStale) >= kProbeFlagStale
-                             ? kProbeFlagStale
-                             : 0.0f);
+                        (have_previous && probe.capture_stale_ ? kProbeFlagStale : 0.0f);
     std::array<FrameData, ReflectionProbe::kFaces> face_data;
     for (std::uint32_t face = 0; face < ReflectionProbe::kFaces; ++face) {
         FrameData& data = face_data[face];
@@ -340,6 +340,8 @@ bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
         data.inverse_view_projection = glm::inverse(data.view_projection);
         data.camera_position = glm::vec4{position, 1.0f};
         data.probe_position = glm::vec4{sampled_anchor, flags};
+        data.probe_marble = have_previous ? probe.capture_marble_ : glm::vec4{0.0f};
+        data.probe_box_half_extents.w = have_previous ? probe.capture_travel_ : 0.0f;
     }
     Buffer& buffer = probe.face_frame_data_[frame_slot];
     if (buffer.write(std::as_bytes(std::span{face_data})) != VK_SUCCESS) {
@@ -459,6 +461,9 @@ bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
 
     probe.current_ = write;
     probe.capture_position_ = position;
+    probe.capture_marble_ = base.probe_marble;
+    probe.capture_travel_ = base.probe_box_half_extents.w;
+    probe.capture_stale_ = std::fmod(base.probe_position.w, 2.0f * kProbeFlagStale) >= kProbeFlagStale;
     probe.captured_ = true;
     return true;
 }

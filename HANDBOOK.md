@@ -1183,7 +1183,8 @@ contents proxy disabled, SSR arbitration with and without the marble, stale 0.30
 hit outside the recorded disc, per-face travel-shrunk disc, reflective-in-probe previous capture and capture
 determinism, CPU box-projection reference), validation clean, no leaked allocations.
 **Cost:** one more pushed descriptor per lit pass and one cube sample per conductor fragment where the probe
-replaces the proxies; capture cost is slice 3's measurement.
+replaces the proxies, plus a second probe sample on trusted glass-sphere hits (the anchor-direction lookup
+for the marble, blended over the base sample); capture cost is slice 3's measurement.
 
 ### A-072 · 2026-12-13 · Analytically-drawn visible sky (gradient + clouds), environment cubemap untouched
 **Decision (spec, PLAN 10.2h):** `sky.frag` stops sampling the environment cube and computes the visible

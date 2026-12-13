@@ -3400,10 +3400,15 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
                                             {.fragment_shader = "screen_reflection_conductor_test.frag",
                                              .debug_name = "self-test probe reflective conductor",
                                              .pass = MaterialPass::Reflective});
+    auto bottom_exit = add_lit_material(gpu, r.cache, r.pipelines,
+                                        {.fragment_shader = "probe_bottom_exit_test.frag",
+                                         .debug_name = "self-test probe bottom exit",
+                                         .pass = MaterialPass::Reflective});
     if (!c.expect(box, "box added") || !c.expect(sphere, "sphere added") || !c.expect(uploaded, "meshes uploaded") ||
         !c.expect(sampling, "probe sampling material added") ||
         !c.expect(opaque_conductor, "opaque conductor material added") ||
-        !c.expect(probe_conductor, "probe reflective conductor material added")) {
+        !c.expect(probe_conductor, "probe reflective conductor material added") ||
+        !c.expect(bottom_exit, "probe bottom-exit material added")) {
         return;
     }
     const SceneInputs inputs = samplers->inputs(*copy, *depth_copy);
@@ -3755,6 +3760,54 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
                 "a hit outside the travel-shrunk disc reads the contents proxy");
         c.check(edge_still->g > edge_still->r && edge_still->g > edge_still->b,
                 "the same hit inside the unshrunk disc reads the probe marble");
+    }
+
+    // Bottom-exit arbitration: the material hands shade_conductor() an unvalidated red fallback at 0.9
+    // confidence (probe_bottom_exit_test.frag). Enabled, it must not blend over the probe's blue box;
+    // disabled, it fills in over the environment as before the probe.
+    {
+        const std::array capture_draws{box_at({0.0f, 0.0f, 3.0f}, glm::vec3{1.0f}, {0.1f, 0.1f, 0.8f})};
+        if (!capture(capture_draws, glm::vec3{0.0f},
+                     frame(0.0f, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec4{0.0f}, 0.0f, {}, 3.0f))) {
+            return;
+        }
+        const std::array draws{box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f}, *bottom_exit,
+                                      glm::vec4{0.0f, 0.0f, 1.0f, 0.06f})};
+        const auto enabled = centre(frame(kProbeFlagEnabled, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}),
+                                    draws, probe->input());
+        const auto disabled = centre(frame(0.0f, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}), draws,
+                                     probe->input());
+        if (!enabled || !disabled) {
+            return;
+        }
+        show("bottom exit, probe on", *enabled);
+        show("bottom exit, probe off", *disabled);
+        c.check(enabled->b > 1.5f * enabled->r,
+                "an unvalidated bottom-exit fallback does not blend over the probe image");
+        c.check(disabled->r > disabled->g && disabled->r > disabled->b,
+                "with the probe disabled the bottom-exit fallback still fills in");
+    }
+
+    // Marble metadata belongs to the cube: a capture recorded stale with the marble at A, then a recapture
+    // with the marble moved to B, must leave the probe describing B and fresh -- the renderer writes exactly
+    // this metadata into the main view after a capture, so freshness recovers on recapture instead of
+    // describing the previous cube forever.
+    {
+        const glm::vec4 marble_a{0.0f, 0.5f, 0.0f, 0.5f};
+        const glm::vec4 marble_b{1.0f, 0.5f, 0.0f, 0.5f};
+        const std::array draws{box_at({0.0f, 0.0f, 3.0f}, glm::vec3{1.0f}, {0.1f, 0.1f, 0.8f})};
+        if (!capture(draws, glm::vec3{0.0f},
+                     frame(kProbeFlagStale, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{4.0f}, marble_a, 0.05f))) {
+            return;
+        }
+        c.check(probe->capture_marble() == marble_a && probe->capture_travel() == 0.05f && probe->capture_stale(),
+                "the probe records the capture's marble metadata, stale included");
+        if (!capture(draws, glm::vec3{0.0f},
+                     frame(0.0f, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{4.0f}, marble_b, 0.0f))) {
+            return;
+        }
+        c.check(probe->capture_marble() == marble_b && probe->capture_travel() == 0.0f && !probe->capture_stale(),
+                "a recapture switches the marble metadata with the cube, freshness recovered");
     }
 }
 

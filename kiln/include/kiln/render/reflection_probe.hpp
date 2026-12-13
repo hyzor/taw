@@ -79,6 +79,15 @@ public:
     // and sphere-hit lookups must sample it from. Inside a capture, the face frame data carries the previous
     // capture's anchor, since binding 7 holds that cube; the new anchor takes over for the main view.
     [[nodiscard]] glm::vec3 capture_position() const noexcept { return capture_position_; }
+    // The marble metadata current() was captured with (meaningful only once captured()): recorded centre and
+    // radius, the capture's travel, and whether it was already stale when recorded. They belong to the cube,
+    // not the frame: after a recapture the main view must sample the new cube with its own metadata, or
+    // freshness (probe_stale()) would keep describing the previous capture and never recover. The renderer
+    // writes these into the main-view frame data after a capture, alongside the anchor; inside a capture the
+    // face frame data carries the previous capture's, since binding 7 holds that cube.
+    [[nodiscard]] glm::vec4 capture_marble() const noexcept { return capture_marble_; }
+    [[nodiscard]] float capture_travel() const noexcept { return capture_travel_; }
+    [[nodiscard]] bool capture_stale() const noexcept { return capture_stale_; }
     // Binding 7 for the main view: the most recent capture, or null handles before the first one (the caller
     // then binds the environment specular cube, mesh_draw.hpp's ProbeInput).
     [[nodiscard]] ProbeInput input() const noexcept
@@ -103,6 +112,9 @@ private:
     std::uint32_t face_size_ = 0;
     std::uint32_t current_ = 0; // index of the cube current() returns; a capture writes the other one
     glm::vec3 capture_position_{0.0f}; // anchor of the cube current() returns
+    glm::vec4 capture_marble_{0.0f};   // marble centre/radius recorded for that capture
+    float capture_travel_ = 0.0f;      // that capture's travel (rim guard)
+    bool capture_stale_ = false;       // that capture was already stale when recorded
     bool captured_ = false;
 };
 
@@ -111,10 +123,12 @@ private:
 // transparent draws get the dummy scene inputs and the capturing flag (frame_data.glsl), so their shaders take
 // the no-scene path instead of sampling copies that don't exist inside the probe; every pass gets the previous
 // capture on binding 7 (the environment specular cube before the first capture), so reflective draws mirror
-// each other one capture old. `base` is the frame's data
-// (sun, shadow matrix, occluders, probe box/marble fields); each face overrides the camera matrices, camera
-// position and probe_position: the previous capture's anchor with enabled|capturing flags (keeping base's
-// stale flag), because binding 7 holds that cube and box projection must sample it from where it was taken;
+// each other one capture old. `base` is the frame's data (sun, shadow matrix, occluders, probe box fields,
+// and the marble metadata this capture is recorded with: probe_marble, the travel in
+// probe_box_half_extents.w, base's stale flag); each face overrides the camera matrices, camera position and
+// probe fields with the previous capture's anchor and marble metadata (enabled|capturing flags, plus its
+// stale flag), because binding 7 holds that cube and box projection and the rim guard must sample it as it
+// was taken. The new capture's metadata is stored on the probe for the main view;
 // before the first capture binding 7 is the environment stand-in, so only capturing is set and conductors
 // take the plain environment path instead of box-projecting the stand-in as a local capture. The shadow map
 // must already hold this frame's map if base has shadow bounds, as in the main view. `frame_slot` selects the

@@ -582,10 +582,15 @@ vec3 image_based_light_conductor(Conductor m, vec3 position, vec3 n, vec3 t, vec
     // The screen-space hit fills in where it is confident, over the probe image (or, probe disabled, the
     // proxies and environment), unless a glass sphere is nearer along the ray: the marble isn't in the scene
     // copy, so the march would otherwise reflect the floor through it. A bottom-exit fallback (not
-    // validated_hit) has no surface distance to compare, so any sphere hit wins over it.
+    // validated_hit) has no surface distance to compare, so any sphere hit wins over it; and with the probe
+    // enabled it never blends at all -- it is a clamped bottom-row stand-in for the floor below the frame,
+    // which the probe image already holds properly, so only a validated hit may replace the probe fill.
+    // Probe disabled, the fallback keeps its pre-probe role over the proxies and environment.
     const bool sphere_wins = local.sphere_distance < 1e30 &&
                              (!screen.validated_hit || local.sphere_distance < screen.distance);
-    const float screen_weight = sphere_wins ? 0.0 : clamp(screen.confidence, 0.0, 1.0);
+    const bool unvalidated_over_probe = probe_enabled() && !screen.validated_hit;
+    const float screen_weight =
+        sphere_wins || unvalidated_over_probe ? 0.0 : clamp(screen.confidence, 0.0, 1.0);
     const vec3 radiance = mix(local.radiance, screen.radiance, screen_weight);
     const vec3 irradiance = textureLod(irradiance_cube, n, 0.0).rgb;
     const vec3 a = f82_factor(m.f0, m.f82_tint);
