@@ -2884,6 +2884,118 @@ void test_screen_reflection(const GpuContext& gpu, Checker& c)
             "a rough surface's screen-space reflection fades out (confidence 0)");
 }
 
+// The environment fallback of the production metal path (HANDBOOK A-062, PLAN 10.2f): a polished conductor in the
+// reflective pass (screen_reflection_conductor_test.frag: shade_conductor() with a screen-space reflection marched
+// along its own reflection vector, as game/shaders/metal.frag does) whose reflection ray leaves the screen past an
+// empty scene must read the environment: the GPU result equals the CPU reference of the plain conductor in the lit
+// tests' uniform environment, as in test_conductor. With a red box on the same ray, the result must move away from
+// that reference, so the fallback check can't pass by the shader ignoring the screen reflection.
+void test_screen_reflection_environment(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: screen-space reflection falls back to the environment (production conductor path)");
+    constexpr VkExtent2D kExtent{.width = 65, .height = 65};
+    auto resources = create_lit_test_resources(gpu, c, kExtent);
+    if (!resources) {
+        return;
+    }
+    LitTestResources& r = *resources;
+    auto copy = Image::create(gpu, {.format = r.output.format(),
+                                    .extent = kExtent,
+                                    .usage = kSceneColorCopyUsage,
+                                    .debug_name = "self-test environment fallback color copy"});
+    auto depth_copy = Image::create(gpu, {.format = VK_FORMAT_D32_SFLOAT,
+                                          .extent = kExtent,
+                                          .usage = kSceneDepthCopyUsage,
+                                          .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
+                                          .debug_name = "self-test environment fallback depth copy"});
+    auto samplers = SceneSamplers::create(gpu);
+    auto metal = add_lit_material(gpu, r.cache, r.pipelines,
+                                  {.fragment_shader = "screen_reflection_conductor_test.frag",
+                                   .debug_name = "self-test reflective conductor",
+                                   .pass = MaterialPass::Reflective});
+    if (!c.expect(copy, "environment fallback color copy created") ||
+        !c.expect(depth_copy, "environment fallback depth copy created") ||
+        !c.expect(samplers, "scene samplers created") ||
+        !c.expect(metal, "reflective conductor material (screen_reflection_conductor_test.frag) added")) {
+        return;
+    }
+    // A polished, untinted, isotropic steel face turned by kTurn about +Y (normal (sin, 0, cos), tangent (cos, 0, -sin))
+    // seen from the camera at z = 5: its mirror ray (sin 2a, 0, cos 2a) runs right and slightly away from the camera,
+    // out of the screen's right edge. Polished (roughness 0.06), so the screen reflection is at full strength where
+    // it hits anything.
+    constexpr float kTurn = 0.9f;
+    const ConductorParams steel{.f0 = {0.53f, 0.51f, 0.50f}, .roughness = 0.06f};
+    const glm::vec3 normal{std::sin(kTurn), 0.0f, std::cos(kTurn)};
+    const glm::vec3 tangent{std::cos(kTurn), 0.0f, -std::sin(kTurn)};
+    const glm::vec3 position{0.0f, 0.0f, 0.5f / std::cos(kTurn)}; // the front face (half depth 0.5) at the centre
+    const glm::vec3 ray = glm::reflect(-glm::normalize(glm::vec3{0.0f, 0.0f, 5.0f} - position), normal);
+    const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
+    const FrameData data =
+        make_frame_data(camera, 1.0f, SunLight{.direction = {0.0f, 1.0f, 0.4f}, .color = glm::vec3{3.0f}}, 0.0f);
+    if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+        c.check(false, "frame data written");
+        return;
+    }
+    const SceneInputs inputs = samplers->inputs(*copy, *depth_copy);
+    // The centre pixel with the steel face, and a red slab 1.5 m along its mirror ray (in the copy, on screen, in
+    // front of the steel face) when `with_box`.
+    const auto centre = [&](bool with_box) -> std::optional<glm::vec3> {
+        const MeshDraw steel_face{
+            .model = glm::scale(glm::rotate(glm::mat4{1.0f}, kTurn, glm::vec3{0.0f, 1.0f, 0.0f}),
+                                glm::vec3{3.0f, 3.0f, 0.5f}),
+            .mesh = r.box,
+            .color = {steel.f0, 1.0f},
+            .roughness = steel.roughness,
+            .material = *metal,
+            .params = glm::vec4{steel.tint, steel.anisotropy}};
+        // Wide and thin, its front face through the ray 1.5 m out: the ray, running mostly sideways, crosses that
+        // camera-facing face. A small cube would be entered through its side, which the camera can't see, and the
+        // march's thickness test would rightly reject it.
+        const glm::vec3 landing = position + (1.5f * ray);
+        const glm::mat4 slab = glm::translate(glm::mat4{1.0f}, landing - glm::vec3{0.0f, 0.0f, 0.2f});
+        const MeshDraw red_box{.model = glm::scale(slab, glm::vec3{0.6f, 0.6f, 0.2f}),
+                               .mesh = r.box,
+                               .color = {0.8f, 0.1f, 0.1f, 1.0f}};
+        const std::array with{red_box, steel_face};
+        const std::span<const MeshDraw> all{with};
+        const std::span<const MeshDraw> draws = with_box ? all : all.subspan(1);
+        const std::size_t pixel_count = std::size_t{kExtent.width} * kExtent.height;
+        const auto opaque_pass = [&](VkCommandBuffer cmd) {
+            record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.shadow_map, r.frame_data.device_address(),
+                              draws);
+        };
+        const auto reflective_pass = [&](VkCommandBuffer cmd) {
+            record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.shadow_map, r.frame_data.device_address(),
+                              draws, MaterialPass::Reflective, inputs);
+        };
+        const std::vector<std::byte> bytes =
+            read_back(gpu, c, pixel_count * sizeof(glm::vec4), [&](VkCommandBuffer cmd, VkBuffer dst) {
+                record_offscreen_scene_test(cmd, dst, r.output, r.depth, *copy, *depth_copy, opaque_pass,
+                                            reflective_pass);
+            });
+        if (bytes.size() != pixel_count * sizeof(glm::vec4)) {
+            return std::nullopt;
+        }
+        std::vector<glm::vec4> pixels(pixel_count);
+        std::memcpy(pixels.data(), bytes.data(), bytes.size());
+        return glm::vec3{pixels[pixel_count / 2]};
+    };
+    const auto miss = centre(false);
+    const auto hit = centre(true);
+    if (!miss || !hit) {
+        return;
+    }
+    const glm::vec3 expected = conductor_lit_reference(data, steel, position, normal, tangent);
+    log::info("         steel centre: miss ({:.4f}, {:.4f}, {:.4f}), box on the ray ({:.4f}, {:.4f}, {:.4f}), "
+              "environment reference ({:.4f}, {:.4f}, {:.4f})",
+              miss->r, miss->g, miss->b, hit->r, hit->g, hit->b, expected.r, expected.g, expected.b);
+    const glm::vec3 error = glm::abs(*miss - expected) / glm::max(expected, glm::vec3{0.05f});
+    c.check(glm::all(glm::lessThan(error, glm::vec3{1e-3f})),
+            "a metal reflection ray that leaves the screen reads the environment (CPU conductor reference)");
+    c.check(hit->r - expected.r > 0.05f * expected.r && hit->r > 1.5f * hit->b,
+            "with a box on the same ray, the screen-space reflection replaces the environment (the check is live)");
+}
+
 // The reflective-to-transparent handoff (HANDBOOK A-062): after the reflective pass, a second capture must put the
 // reflective draws into the copies the transparent pass samples, colour and depth alike, and the reflective draws
 // must have written the depth attachment. A green opaque box fills the centre; a reflective box in front of it
@@ -3598,6 +3710,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_conductor(gpu, checker);
     test_scene_color_capture(gpu, checker);
     test_screen_reflection(gpu, checker);
+    test_screen_reflection_environment(gpu, checker);
     test_reflective_capture(gpu, checker);
     test_specular_mips(gpu, checker);
     test_shadows(gpu, checker);
