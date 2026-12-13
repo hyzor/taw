@@ -145,8 +145,16 @@ float sphere_landing(float b, float ior, float d)
     return sin(exit_angle) - tan(deviation) * to_plane;
 }
 
-vec3 sun_occlusion(vec3 position, vec3 l)
+// The rings land on the plane through `position` facing the sun: exact for a floor, but on a vertical receiver
+// (a peg's side beside the marble) the planar projection paints a solid dark blob where a real glass ball would
+// throw a soft, spread-out dimming. Fade the whole effect out as the receiver turns away from horizontal, so
+// vertical surfaces keep their direct sun and floors keep the caustic (HANDBOOK A-063).
+vec3 sun_occlusion(vec3 position, vec3 n, vec3 l)
 {
+    const float receiver = smoothstep(0.0, 0.6, n.y);
+    if (receiver <= 0.0) {
+        return vec3(1.0);
+    }
     vec3 light = vec3(1.0);
     const int count = min(int(pc.frame.shadow.y), kMaxSunOccluders);
     for (int i = 0; i < count; ++i) {
@@ -219,7 +227,12 @@ vec3 sun_occlusion(vec3 position, vec3 l)
         const float fade = 1.0 - smoothstep(kTraceFade * radius, kTraceExtent * radius, rho);
         light *= mix(vec3(1.0), (1.0 - covered / overshoot) + refracted / overshoot, fade);
     }
-    return light;
+    return mix(vec3(1.0), light, receiver);
+}
+
+vec3 sun_occlusion(vec3 position, vec3 l)
+{
+    return sun_occlusion(position, vec3(0.0, 1.0, 0.0), l);
 }
 
 // Ambient light reflected towards v: diffuse and specular image-based lighting, under the clear coat if any. The coat
@@ -259,7 +272,7 @@ vec3 image_based_light(Material m, ClearCoat coat, vec3 n, vec3 v)
 // occluders.
 vec3 sun_light(vec3 position, vec3 n, vec3 l)
 {
-    return pc.frame.sun_color.rgb * sun_visibility(position, n, l) * sun_occlusion(position, l);
+    return pc.frame.sun_color.rgb * sun_visibility(position, n, l) * sun_occlusion(position, n, l);
 }
 
 // Light leaving the surface point `position` (world space, unit normal `n`) towards the camera: the sun, shadowed by
@@ -313,12 +326,31 @@ vec3 ground_radiance(GroundProxy g, vec3 p)
     return g.albedo * (sun + textureLod(irradiance_cube, up, 0.0).rgb);
 }
 
-// What the ray origin + t r sees past the spheres: the ground (faded towards its reach) or `environment`.
+// The environment for a ray heading below the horizon with no ground proxy to land on. The cube's lower
+// hemisphere is the dark ground under the sky, but a downward reflection ray in the scene almost always meets
+// the wooden course first -- and where the screen-space march can't prove that (the floor it would hit is below
+// the frame, the near pegs in G-037), falling back to near-black made peg brightness depend on distance to the
+// camera. Extend the horizon downwards instead: blend towards the environment at the horizon as the ray dips,
+// so a missed downward ray reads as bright surroundings, close to the floor the march does find on mid pegs,
+// without the flat floor tint G-034 rejected as the primary reflection. This is only the miss fallback, under
+// any screen-space hit.
+vec3 environment_below_horizon(vec3 r, vec3 environment)
+{
+    if (r.y >= 0.0) {
+        return environment;
+    }
+    const vec3 horizon = normalize(vec3(r.x, 0.0, r.z) + vec3(0.0, 0.0, 1e-4));
+    const float extend = 0.92 * (1.0 - smoothstep(-0.45, 0.0, r.y));
+    return mix(environment, textureLod(specular_cube, horizon, 0.0).rgb, extend);
+}
+
+// What the ray origin + t r sees past the spheres: the ground (faded towards its reach) or `environment`
+// (horizon-extended below the horizon where there is no ground, above).
 vec3 ground_or_environment(GroundProxy g, vec3 origin, vec3 r, float travelled, vec3 environment)
 {
     const float t = ground_distance(g, origin, r);
     if (t < 0.0) {
-        return environment;
+        return g.reach <= 0.0 ? environment_below_horizon(r, environment) : environment;
     }
     const float fade = 1.0 - smoothstep(0.5 * g.reach, g.reach, travelled + t);
     return mix(environment, ground_radiance(g, origin + t * r), fade);
