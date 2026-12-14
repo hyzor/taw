@@ -1422,7 +1422,55 @@ one-shot and consistent. Slice 1, the runner, implemented; slice 2, screenshots 
   saved by SDL as BMP/PNG under a run directory), so a visual check doesn't depend on desktop screenshot tools,
   window focus or timing (desktop captures during slice 1 caught the wrong window and drifted between views).
   Later, possibly: comparing images against references with a tolerance.
-- **Not in this step:** a CI job (lavapipe timings mean nothing; the self tests already cover the paths).
+- **Slice 2 plan** (refined 2026-12-14, revised 2026-12-15 with the user; for review):
+  - **When:** one extra, unmeasured *capture frame* at the end of each view (after its 4 s hold), not at the
+    midpoint: the copy, the wait for it and the PNG write would otherwise land inside the measured window. Pieces
+    that move show their pose at about 4 s into the view (tick-driven, so the same pose to within a frame or two).
+  - **Kiln, render:** `Renderer::request_capture()` makes the next `end_frame()` copy the tonemapped swapchain
+    image into a host-visible readback buffer (after tonemapping, before presentation; layout transitions
+    included). `Renderer::take_capture()` returns it once that frame's fence has signalled (as the GPU timestamps
+    are read): `CapturedImage{width, height, format, pixels}`, 8-bit sRGB BGRA or RGBA as the swapchain is. The
+    swapchain gains `TRANSFER_SRC` usage where the surface supports it; elsewhere `request_capture()` reports
+    that capture is unavailable (logged once, the benchmark still runs). The buffer is created per capture and
+    freed when taken: captures are rare and never in a measured frame, so no steady-state allocation.
+  - **Kiln, platform:** `kiln::save_png(path, image)` writes it with SDL 3.4's `SDL_SavePNG` (no new
+    dependency), converting byte order through an SDL surface.
+  - **Two modes, one runner:** `--benchmark` (timings, then one capture frame per view, as above) and the new
+    `--screenshots`, for looking rather than measuring: each view is cut to as in the benchmark, held only until
+    the probe and the image have settled (about 1 s), captured and left; no timings, about 1.5 s per view, then
+    exit. `--view <name>` (either mode) keeps a single view.
+  - **For agents** (user direction 2026-12-15: "allow AI agents to take screenshots, to autonomously review
+    visuals"): an agent looks at a change by running `taw --screenshots` (or with `--level`, or a scratch level of
+    its own with its own `[[view]]`s outside the repo) and reading the PNGs. No desktop capture tool, no window
+    focus, no key presses; the same images on every machine. AGENTS.md gets a short "Looking at the game" section
+    with the commands; the `[[view]]` format is already documented with the levels.
+  - **Screenshots at any point** (user direction 2026-12-15: "trigger a screenshot at any point, so an agent could
+    fly the camera to a certain point, screenshot, and review"):
+    - *The player:* F12 in normal play (follow or fly camera) saves the current frame to
+      `screenshots/manual/<date-time>.png`. The log line gives the path and the exact camera pose, as a ready
+      `[[view]]` block and as the command-line flags below, so whatever the user saw can be reproduced by an agent
+      or turned into a fixed view.
+    - *An agent:* `taw --screenshot --camera x,y,z --target x,y,z [--marble x,y,z] [--level ...] [--at <s>]` places the
+      fly camera there (the marble too, else at the start), lets the scene run `--at` seconds (default 1: probe
+      settled; movers at that time), saves one image to `screenshots/<level>/shot.png`, prints its path and exits:
+      about 2 s per shot, so an agent "flies" by changing the pose and running again, reading each image.
+    - Not in this slice (Later): driving a running game from outside (a command channel: move, wait, shoot),
+      for shots that need live play such as the marble mid-roll.
+  - **Where, and no bloat** (user direction 2026-12-15: in the repo, gitignored, not growing over time):
+    `screenshots/<level>/latest/<NN>-<view>.png` under the working directory (the repo root when run as
+    documented), with `/screenshots/` in `.gitignore`. Each run first moves `latest/` to `previous/` (replacing
+    the old `previous/`), so at most two sets per level exist: the current one and the one before, which is what a
+    before/after comparison needs. Only `.png` files the game wrote are ever deleted. `--shots <directory>`
+    overrides the root (the CTest test writes into the build tree). About 1-2 MB per image at 1280×720.
+    `manual/` keeps the newest 20 images (older ones the game wrote are deleted on the next F12); `shot.png` is
+    overwritten.
+  - A failed capture or write is a warning; a benchmark's numbers stay valid and its exit status 0, while
+    `--screenshots` exits 1 when an image is missing (that run exists only for its images). Paths are logged.
+  - **Done when:** `taw --screenshots` and `taw --benchmark` write six PNGs that match what the window showed, on
+    Linux (Windows when available); a second run leaves exactly `latest/` and `previous/`; verify and CI green; the
+    user has looked at the images.
+- **Not in this step:** a CI job that measures timings (lavapipe timings mean nothing). Slice 2's CTest test only
+  checks that the capture path works.
 - **The hard-coded lighting test scene** (`--test-scene`: material sphere rows, roughness sweep) stays for lighting
   work; it gains a small steel peg field (already written on this branch) so peg shading can be looked at there too.
 - **Files:** `game/levels/benchmark.toml` (new), `game/src/level.{hpp,cpp}` (`[[view]]`), `game/src/main.cpp`
