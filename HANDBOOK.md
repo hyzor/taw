@@ -2204,10 +2204,11 @@ so the differences are the right order, not a laboratory isolation. Acceptable t
 of a normal frame and the total stays low — but recorded as a pass difference (an upper bound on march +
 second capture), not an isolated cost; the 10.2g probe has its own separate 0.5 ms amortised budget.
 
-### F-044 · 2026-12-14 · Cloud-sea sky cost on the 780M: +0.32 ms (4 octaves) / +0.215 ms (3 octaves) at 720p
+### F-044 · 2026-12-14 · Cloud-sea sky cost on the 780M: +0.32 ms (4 octaves) / +0.217 ms (3 octaves) at 720p
 **Finding:** scene pass, level 1 start view (mostly sky and deck), 1280×720, Debug build (pass times log at
 debug level, as F-043), uncapped, Radeon 780M, laptop, clocks not pinned, same session: 0.520 ms with main's
-cube-sampling sky, 0.842 ms with the cloud sea at 4 octaves, 0.735–0.743 ms at 3 octaves. Scaling the 3-octave
+cube-sampling sky, 0.843 ms with the cloud sea at 4 octaves, 0.737 ms at 3 octaves (means of 8 stable
+per-second samples each; 3-octave samples 0.732–0.743). Scaling the 3-octave
 delta by pixel count gives ≈ 0.51 ms at 1920×1142, about at the 10.2h target of 0.5 ms (4 octaves ≈ 0.76 ms
 would miss it); not measured at that size, since agents can't resize or maximize the window. The sky
 draws under every pixel, including those the course covers later; drawing it after the opaque pass with a

@@ -1319,14 +1319,16 @@ after #78 merged)
   `sky_clouds.glsl`.
 - **Result (2026-12-14):** self tests pass (`test_sky`: CPU mirror within ~2e-4 relative, horizon haze at the
   level centre, deck with sunlit tops and gaps looking down, 16–40% cloudy pixels looking up, drift over 60 s
-  in both layers, sun disk through the clouds; `test_environment_sampling`; 10.2g probe capture and sampling
-  tests green on the combined code after rebasing onto #78). Scene pass at 1280×720, level 1 start view, Debug: 0.520 → 0.735 ms (+0.215; 4 octaves were
+  in both layers, the sun disk clear at 0 s and dimmed by its coverage under a cloud at 120 s; `test_environment_sampling`; 10.2g probe capture and sampling
+  tests green on the combined code after rebasing onto #78). Scene pass at 1280×720, level 1 start view, Debug: 0.520 → 0.737 ms (+0.217; 4 octaves were
   +0.32); 1920×1142 not measured, ≈ 0.51 ms by pixel scaling — about at the 0.5 ms target (F-044, PERF.md). The
   user accepted the look from low, side and up views; drift speed still to be checked in motion.
 - **Goal:** the visible background is a simple blue sky with slow drifting clouds. Today `sky.frag` samples the
   environment cubemap, so the sky shows the three bright workshop panels and the dark ground hemisphere that
   exist for reflections — floating rectangles in the sky and a dark void when looking down past the course.
-- **Approach (visible sky only; user decision 2026-12-13):** `sky.frag` computes everything analytically:
+- **Approach (original spec, visible sky only; user decision 2026-12-13 — the gradient-below, clouds and file
+  bullets are superseded by the revision above; the sun disk, unchanged environment and pipeline cleanup
+  stand):** `sky.frag` computes everything analytically:
   - **Gradient** (`sky_background_radiance()` in `sky.glsl`): existing `kHorizon`/`kZenith`, horizon → zenith
     by `sqrt(max(dir.y, 0))`, so below the horizon stays at the pale horizon colour.
   - **Clouds** in `sky.glsl` (+ a new `kiln/shaders/noise.glsl`: 3D value noise + fbm on an integer-hash
@@ -1345,16 +1347,20 @@ after #78 merged)
   - **Pipeline cleanup:** the sky pipeline drops its cube binding (no descriptor set; `record_sky(cmd, sky,
     frame_data)` loses the `Environment` parameter — callers: `Renderer::draw_sky`, the 10.2g probe capture,
     `test_sky`), so background pixels are ALU, not a cube sample plus fbm.
-- **Starting constants (tune by eye in the implementation PR, with the user):** cloud scale 3.0, 4 octaves,
+- **Starting constants (original spec, superseded: final values in `sky_clouds.glsl`, G-042):** cloud scale 3.0, 4 octaves,
   coverage band 0.52–0.68, wind (0.008, 0, 0.003)/s, horizon fade height 0.08, cloud shadow colour
   (0.42, 0.50, 0.72), lit colour (1.06, 1.03, 0.98) — linear HDR, before AgX.
-- **Files:** `kiln/shaders/noise.glsl` (new), `kiln/shaders/sky.glsl`, `kiln/shaders/sky.frag`,
+- **Files (original spec; as built: `lattice_noise.glsl` and `sky_clouds.glsl` instead of `noise.glsl`, plus
+  `environment_sample_test.frag`, A-074):** `kiln/shaders/noise.glsl` (new), `kiln/shaders/sky.glsl`, `kiln/shaders/sky.frag`,
   `kiln/include/kiln/render/sky_draw.hpp` + `kiln/src/render/sky_draw.cpp`,
   `kiln/include/kiln/render/renderer.hpp` + `kiln/src/render/renderer.cpp` (call + comments),
   `kiln/src/render/reflection_probe.cpp` (call site), `kiln/src/render/self_test.cpp` (`test_sky`: CPU mirror of
   gradient + clouds + sun, centre checks, coverage/drift assertions; probe tests unchanged unless they assert
   sky colours), PLAN, GAME_DESIGN §8, HANDBOOK G-041/A-072, PERF.md rows.
-- **Self tests:** `test_sky` compares per pixel against the CPU mirror (tolerances as today: 3%, 12% in the
+- **Self tests (original spec; superseded below the horizon by the cloud sea: looking down now asserts a deck
+  with sunlit tops and gaps that changes over 60 s instead of exactly `kHorizon`; the level centre is the
+  horizon haze; a covered-sun view at 120 s checks the disk's attenuation — see Result):** `test_sky` compares
+  per pixel against the CPU mirror (tolerances as today: 3%, 12% in the
   horizon band; coverage edges are continuous, so threshold flips stay small). Looking down: centre is exactly
   `kHorizon` (clouds faded out). Looking up: an asserted fraction of pixels is cloud-covered (guards a
   degenerate always/never-cloud result even if both sides mirror wrong together). Drift: the same view at

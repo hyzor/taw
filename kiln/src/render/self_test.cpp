@@ -1303,9 +1303,11 @@ void test_sky(const GpuContext& gpu, Checker& c)
         float pitch;
         float time;
     };
-    // The sun sits 20° up along +X (yaw -90°): only "at the sun" looks straight at it. "looking up" and "looking down"
-    // are drawn again 60 s later for the drift checks.
+    // The sun sits 20° up along +X (yaw -90°): only the "sun" views look straight at it. "looking up" and "looking
+    // down" are drawn again 60 s later for the drift checks; the sun again at 120 s, when a cloud covers part of it
+    // (at 0 s its ray is clear: the control).
     constexpr float kDriftSeconds = 60.0f;
+    constexpr float kSunCoveredSeconds = 120.0f;
     const SunLight sun{.direction = {std::cos(0.349f), std::sin(0.349f), 0.0f}, .color = glm::vec3{50.0f}};
     constexpr std::array kViews{View{.name = "level", .yaw = 0.0f, .pitch = 0.0f, .time = 0.0f},
                                 View{.name = "looking up", .yaw = 0.0f, .pitch = 1.0f, .time = 0.0f},
@@ -1313,12 +1315,17 @@ void test_sky(const GpuContext& gpu, Checker& c)
                                 View{.name = "behind", .yaw = std::numbers::pi_v<float>, .pitch = 0.3f, .time = 0.0f},
                                 View{.name = "looking down", .yaw = 0.0f, .pitch = -1.45f, .time = 0.0f},
                                 View{.name = "up, later", .yaw = 0.0f, .pitch = 1.0f, .time = kDriftSeconds},
-                                View{.name = "down, later", .yaw = 0.0f, .pitch = -1.45f, .time = kDriftSeconds}};
+                                View{.name = "down, later", .yaw = 0.0f, .pitch = -1.45f, .time = kDriftSeconds},
+                                View{.name = "sun, covered",
+                                     .yaw = -1.5707964f,
+                                     .pitch = 0.349f,
+                                     .time = kSunCoveredSeconds}};
     constexpr std::size_t kUp = 1;
     constexpr std::size_t kSun = 2;
     constexpr std::size_t kDown = 4;
     constexpr std::size_t kUpLater = 5;
     constexpr std::size_t kDownLater = 6;
+    constexpr std::size_t kSunCovered = 7;
     std::vector<std::array<glm::vec4, kPixels>> images(kViews.size());
     std::array<FrameData, kViews.size()> frames{};
     for (std::size_t v = 0; v < kViews.size(); ++v) {
@@ -1361,8 +1368,8 @@ void test_sky(const GpuContext& gpu, Checker& c)
         std::size_t tops = 0;
         std::size_t gaps = 0;
         for (const glm::vec4& p : images[v]) {
-            tops += p.g > 1.0f ? 1 : 0;
-            gaps += p.g < 0.5f ? 1 : 0;
+            tops += static_cast<std::size_t>(p.g > 1.0f);
+            gaps += static_cast<std::size_t>(p.g < 0.5f);
         }
         return std::pair{static_cast<float>(tops) / static_cast<float>(kPixels),
                          static_cast<float>(gaps) / static_cast<float>(kPixels)};
@@ -1390,7 +1397,8 @@ void test_sky(const GpuContext& gpu, Checker& c)
                 const glm::vec2 ndc{(static_cast<float>(x) + 0.5f) / static_cast<float>(kExtent.width) * 2.0f - 1.0f,
                                     (static_cast<float>(y) + 0.5f) / static_cast<float>(kExtent.height) * 2.0f - 1.0f};
                 const glm::vec3 clear = sky_background_reference(view_direction_reference(frames[v], ndc));
-                cloudy += glm::length(glm::vec3{images[v][(y * kExtent.width) + x]} - clear) > 0.1f ? 1 : 0;
+                cloudy += static_cast<std::size_t>(
+                    glm::length(glm::vec3{images[v][(y * kExtent.width) + x]} - clear) > 0.1f);
             }
         }
         return static_cast<float>(cloudy) / static_cast<float>(kPixels);
@@ -1408,14 +1416,27 @@ void test_sky(const GpuContext& gpu, Checker& c)
     c.check(drift > 0.1f, std::format("clouds drift over {:.0f} s (largest change {:.3f})", kDriftSeconds, drift));
 
     // The sun disk shows through whatever cloud covers it. visible_sky() is affine in the open sky, so the share of
-    // the open sky (and the sun disk) left at a direction is the difference of two evaluations.
+    // the open sky (and the sun disk) left at a direction is the difference of two evaluations. At 0 s the sun's ray
+    // is clear (the control); at kSunCoveredSeconds a cloud covers part of it, and the centre must match the
+    // attenuated disk, so a shader that drew the disk over the clouds fails.
     const glm::vec3 sun_dir = glm::normalize(sun.direction);
-    const float sun_left =
-        visible_sky_reference(sun_dir, glm::vec3{1.0f}, 0.0f).r - visible_sky_reference(sun_dir, glm::vec3{0.0f}, 0.0f).r;
-    const float sun_centre = images[kSun][kPixels / 2].r;
-    log::info("         open sky left toward the sun: {:.3f}", sun_left);
-    c.check(sun_left > 0.1f && sun_centre > 50.0f * 15.0f * 0.9f * sun_left,
-            "looking at the sun shows the sun disk at the centre, dimmed only by the clouds over it");
+    const auto open_sky_left = [&](float time) {
+        return visible_sky_reference(sun_dir, glm::vec3{1.0f}, time).r -
+               visible_sky_reference(sun_dir, glm::vec3{0.0f}, time).r;
+    };
+    const float clear_left = open_sky_left(0.0f);
+    const float covered_left = open_sky_left(kSunCoveredSeconds);
+    const float clear_centre = images[kSun][kPixels / 2].r;
+    const float covered_centre = images[kSunCovered][kPixels / 2].r;
+    const float covered_expected = sky_reference(frames[kSunCovered], glm::vec2{0.0f}).r;
+    log::info("         open sky left toward the sun: {:.3f} at 0 s, {:.3f} at {:.0f} s (centre {:.1f}, expected {:.1f})",
+              clear_left, covered_left, kSunCoveredSeconds, covered_centre, covered_expected);
+    c.check(clear_left > 0.99f && clear_centre > 50.0f * 15.0f * 0.99f,
+            "looking at the sun shows the full sun disk at the centre when no cloud covers it");
+    c.check(covered_left > 0.1f && covered_left < 0.9f &&
+                std::abs(covered_centre - covered_expected) < 0.03f * covered_expected &&
+                covered_centre < clear_centre * (covered_left + 0.05f),
+            "a cloud over the sun dims the sun disk by its coverage");
     c.check(glm::vec3{images[kUp][kPixels / 2]}.b > glm::vec3{images[0][kPixels / 2]}.r * 0.5f,
             "looking up is lit sky (not black)");
 }
