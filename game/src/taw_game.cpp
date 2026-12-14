@@ -665,7 +665,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     // Alt+Enter arrives latched from the event pump (Alt may be up again by tick time); F11 takes the same path.
     // Toggle from fullscreen_wanted(): the pending target during an async configure, else the reported state
     // (so a window-manager exit fullscreen is picked up on the next press instead of toggling the wrong way).
-    if ((actions_.pressed(ctx.keyboard, Action::ToggleFullscreen) || ctx.keyboard.alt_enter_pressed()) &&
+    if (input && (actions_.pressed(ctx.keyboard, Action::ToggleFullscreen) || ctx.keyboard.alt_enter_pressed()) &&
         !window_.set_fullscreen(!window_.fullscreen_wanted())) {
         kiln::log::warn("Fullscreen toggle failed");
     }
@@ -710,6 +710,10 @@ void TawGame::tick(const kiln::TickContext& ctx)
     const glm::vec3 velocity_before = physics().linear_velocity(marble_body_); // after a respawn: no false knock
     const auto step_start = std::chrono::steady_clock::now();
     physics().step(static_cast<float>(ctx.dt));
+    if (const std::optional<glm::vec3> held = held_marble_; held.has_value()) {
+        // Benchmark views keep the marble on its spot (a view on a slope would roll away); movers still move.
+        physics().reset(marble_body_, *held, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+    }
     const auto step_time = std::chrono::steady_clock::now() - step_start;
     step_time_total_ += step_time;
     step_time_max_ = std::max(step_time_max_, step_time);
@@ -860,6 +864,7 @@ void TawGame::show_view(const View& view)
     // Like respawn(), at the view's spot: the marble at rest, every camera and the probe cut there, not swept.
     const glm::vec3 marble = view.marble + glm::vec3{0.0f, kMarbleRadius, 0.0f};
     physics().reset(marble_body_, marble, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+    held_marble_ = marble;
     scene_.teleport(marble_, kiln::Transform{.position = marble, .scale = glm::vec3{kMarbleRadius}});
     follow_camera_.place(marble);
     probe_anchor_.place(marble, follow_camera_.settings().yaw);
@@ -875,6 +880,11 @@ void TawGame::step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx
 {
     if (benchmark.finished()) {
         return;
+    }
+    // A resize mid-view (the window manager, a display change) would mix two render sizes in one row: start over.
+    if (benchmark_size_ != glm::uvec2{last_width_, last_height_}) {
+        benchmark_size_ = {last_width_, last_height_};
+        benchmark.restart_view();
     }
     const double* gpu_total = gpu != nullptr ? &gpu->total : nullptr;
     const std::span<const double> passes = gpu != nullptr ? std::span<const double>{gpu->passes} : std::span<const double>{};

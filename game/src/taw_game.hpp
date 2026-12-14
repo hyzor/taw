@@ -18,6 +18,7 @@
 #include <kiln/render/renderer.hpp>
 #include <kiln/scene/scene.hpp>
 
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include <array>
@@ -185,6 +186,8 @@ private:
     std::vector<Peg> pegs_; // the level's (or test scene's) steel pegs: an impact against one knocks in steel
     std::vector<View> views_;            // the level's benchmark views
     std::optional<Benchmark> benchmark_; // benchmark mode (GameOptions::benchmark), created at load
+    std::optional<glm::vec3> held_marble_; // benchmark mode: the marble's centre, put back there every tick
+    glm::uvec2 benchmark_size_{0};         // benchmark mode: the render size the current view is measured at
     std::uint32_t last_width_ = 0;       // the last frame's size, for the benchmark's report
     std::uint32_t last_height_ = 0;
 };

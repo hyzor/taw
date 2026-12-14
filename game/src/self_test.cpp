@@ -545,6 +545,12 @@ void test_level_parsing(Checker& c)
         BadLevel{.what = "view looking at its own camera",
                  .text = "[[view]]\nname = \"v\"\ncamera = [0, 1, 0]\ntarget = [0, 1, 0]\nmarble = [0, 0, 0]\n",
                  .expected = "'target' must differ from its 'camera'"},
+        BadLevel{.what = "view name that would split a table cell",
+                 .text = "[[view]]\nname = \"a | b\"\ncamera = [0, 1, 0]\ntarget = [0, 0, -1]\nmarble = [0, 0, 0]\n",
+                 .expected = "bad.toml:2:8: 'name' may only use letters, digits"},
+        BadLevel{.what = "view looking straight down",
+                 .text = "[[view]]\nname = \"v\"\ncamera = [0, 10, 0]\ntarget = [0, 0, 0]\nmarble = [0, 0, 0]\n",
+                 .expected = "a [[view]] may look at most 85 degrees up or down"},
         BadLevel{.what = "too large",
                  .text = "[[platform]]\nposition = [0, 0, 0]\nsize = [200, 0.3, 200]\n",
                  .expected = "the level is too large"},
@@ -1680,6 +1686,27 @@ void test_benchmark(Checker& c)
     c.check(step == Benchmark::Step::Finished && benchmark.finished() &&
                 benchmark.frame(kFrame, nullptr, {}) == Benchmark::Step::Finished,
             "after the last view the run is finished, and stays so");
+
+    // GPU samples arrive frames late: the first gpu_lag_frames of a view never count, even past the settle time.
+    Benchmark lagged{1, BenchmarkTimes{.settle = 0.0, .hold = 1.0, .gpu_lag_frames = 4}};
+    (void)lagged.frame(kFrame, nullptr, {});
+    for (int i = 0; i < 8; ++i) {
+        (void)lagged.frame(kFrame, &gpu_total, passes);
+    }
+    c.check(lagged.results()[0].frames == 8 && lagged.results()[0].gpu_samples == 4,
+            "a view's first frames' GPU samples (still the previous view's) are not counted");
+    // An interrupted render (a minimized window) arrives as one long frame: the view starts over instead of counting it.
+    Benchmark interrupted{1, BenchmarkTimes{.settle = 0.0, .hold = 1.0}};
+    (void)interrupted.frame(kFrame, nullptr, {});
+    for (int i = 0; i < 64; ++i) {
+        (void)interrupted.frame(kFrame, &gpu_total, passes);
+    }
+    const Benchmark::Step after_gap = interrupted.frame(5.0, &gpu_total, passes);
+    c.check(after_gap == Benchmark::Step::Hold && interrupted.results()[0].frames == 0 && !interrupted.finished(),
+            "a long gap restarts the view instead of finishing it");
+    interrupted.restart_view();
+    c.check(interrupted.results()[0].frames == 0, "restart_view() clears the current view's measurement");
+
     const std::array<std::string, 2> names{"first", "second"};
     const std::array<std::string_view, 2> pass_names{"shadow", "probe"};
     const std::string table = format_benchmark_table(names, benchmark.results(), pass_names);

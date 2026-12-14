@@ -19,6 +19,13 @@ namespace taw {
 struct BenchmarkTimes {
     double settle = 1.0; // seconds at the start of each view that are not measured
     double hold = 4.0;   // seconds each view is shown, settle included
+    // GPU times arrive some frames after their submission (the renderer's frames in flight): a sample counts only
+    // after this many frames of the current view, so one from the previous view never lands in it, whatever the
+    // frame rate.
+    std::uint32_t gpu_lag_frames = 8;
+    // A longer frame means rendering was interrupted (minimized window, a stall): the view starts over rather than
+    // count the gap. The benchmark therefore needs more than 2 fps (it runs uncapped by default).
+    double max_frame = 0.5;
 };
 
 // One view's averages, over the frames after the settle period.
@@ -50,6 +57,9 @@ public:
     // (seconds). The first call starts view 0 and measures nothing.
     [[nodiscard]] Step frame(double frame_seconds, const double* gpu_seconds, std::span<const double> passes) noexcept;
 
+    // Starts the current view's measurement over (e.g. the render size changed); a no-op before start and after the end.
+    void restart_view() noexcept;
+
     [[nodiscard]] std::size_t view() const noexcept { return view_; }
     [[nodiscard]] bool finished() const noexcept { return finished_; }
     [[nodiscard]] std::span<const BenchmarkResult> results() const noexcept { return results_; }
@@ -58,7 +68,8 @@ private:
     BenchmarkTimes times_;
     std::vector<BenchmarkResult> results_;
     std::size_t view_ = 0;
-    double elapsed_ = 0.0; // in the current view
+    double elapsed_ = 0.0;        // in the current view
+    std::uint32_t view_frames_ = 0; // frames of the current view so far
     bool started_ = false;
     bool finished_ = false;
 };

@@ -46,12 +46,17 @@ Benchmark::Step Benchmark::frame(double frame_seconds, const double* gpu_seconds
         started_ = true;
         return Step::NextView;
     }
+    if (frame_seconds > times_.max_frame) {
+        restart_view();
+        return Step::Hold;
+    }
     elapsed_ += frame_seconds;
+    ++view_frames_;
     if (elapsed_ > times_.settle) {
         BenchmarkResult& r = results_[view_];
         ++r.frames;
         r.frame_seconds += frame_seconds;
-        if (gpu_seconds != nullptr) {
+        if (gpu_seconds != nullptr && view_frames_ > times_.gpu_lag_frames) {
             ++r.gpu_samples;
             r.gpu_seconds += *gpu_seconds;
             const std::size_t count = std::min(passes.size(), r.pass_seconds.size());
@@ -69,7 +74,18 @@ Benchmark::Step Benchmark::frame(double frame_seconds, const double* gpu_seconds
     }
     ++view_;
     elapsed_ = 0.0;
+    view_frames_ = 0;
     return Step::NextView;
+}
+
+void Benchmark::restart_view() noexcept
+{
+    if (!started_ || finished_) {
+        return;
+    }
+    results_[view_] = BenchmarkResult{};
+    elapsed_ = 0.0;
+    view_frames_ = 0;
 }
 
 std::string format_benchmark_table(std::span<const std::string> view_names, std::span<const BenchmarkResult> results,

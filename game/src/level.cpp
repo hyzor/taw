@@ -37,6 +37,8 @@ namespace {
 constexpr std::size_t kMaxLevelFileSize = std::size_t{1} << 20;
 // Coordinates and sizes are limited to a sane range, so a typo (an extra zero) fails instead of building a giant mesh.
 constexpr double kMaxCoordinate = 1000.0;
+// The steepest a benchmark view may look up or down (under the fly camera's 1.5 rad limit).
+constexpr float kMaxViewPitchDegrees = 85.0f;
 constexpr double kMaxSize = 200.0;
 // Most planks and blocks in a level: ~600 indices and ~110 vertices each, so 1000 fit the renderer's mesh pool
 // (1 Mi indices, 256 Ki vertices) next to the marble. Level 1 has 45.
@@ -432,6 +434,15 @@ std::expected<View, std::string> parse_view(const Parser& p, const toml::table& 
     if (!text || text->empty()) {
         return std::unexpected(p.error_at((*name)->source(), "'name' must be a non-empty string"));
     }
+    // Names head rows of the benchmark's Markdown table: no characters that would split a cell or a row.
+    const auto plain = [](char ch) {
+        return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' ||
+               ch == '_' || ch == ' ';
+    };
+    if (!std::ranges::all_of(*text, plain)) {
+        return std::unexpected(
+            p.error_at((*name)->source(), "'name' may only use letters, digits, '-', '_' and spaces"));
+    }
     View view{.name = std::string{*text}};
     for (const auto& [key, value] : {std::pair{std::string_view{"camera"}, &view.camera},
                                      std::pair{std::string_view{"target"}, &view.target},
@@ -445,6 +456,13 @@ std::expected<View, std::string> parse_view(const Parser& p, const toml::table& 
     // The camera looks from `camera` towards `target`: the same point has no direction.
     if (glm::distance(view.camera, view.target) < 0.01f) {
         return std::unexpected(p.error_at(t.source(), "a [[view]]'s 'target' must differ from its 'camera'"));
+    }
+    // The fly camera that shows the view stops short of straight up or down (kiln::FlySettings::max_pitch, 1.5 rad):
+    // a steeper view would silently render another direction.
+    const glm::vec3 direction = glm::normalize(view.target - view.camera);
+    if (std::abs(direction.y) > std::sin(glm::radians(kMaxViewPitchDegrees))) {
+        return std::unexpected(p.error_at(
+            t.source(), std::format("a [[view]] may look at most {:.0f} degrees up or down", kMaxViewPitchDegrees)));
     }
     return view;
 }
