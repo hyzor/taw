@@ -3281,7 +3281,11 @@ void test_screen_reflection(const GpuContext& gpu, Checker& c)
     // the centre column), the cloud-sea-below-the-edge case (G-045). The march must report a floor exit
     // (magenta in screen_reflection_test.frag), not a miss and not the sky colour clamped.
     const auto floor_exit = centre({0.0f, -0.6f, 0.8f}, 0.06f);
-    if (!hit || !miss || !rough || !capturing || !floor_exit) {
+    // Down and away, shallow enough to stay in frame for the whole march and crossing nothing: a floor exit
+    // at the full march distance. Its confidence must not carry the march-distance fade (0 there), or the
+    // ground proxy lighting.glsl substitutes would blend at weight 0; the proxy's reach fade is the guard.
+    const auto full_distance_exit = centre({0.0f, -0.1f, -1.0f}, 0.06f);
+    if (!hit || !miss || !rough || !capturing || !floor_exit || !full_distance_exit) {
         return;
     }
     log::info("         mirror centre: hit ({:.4f}, {:.4f}, {:.4f}), miss ({:.4f}, {:.4f}, {:.4f}), rough ({:.4f}, "
@@ -3299,6 +3303,10 @@ void test_screen_reflection(const GpuContext& gpu, Checker& c)
               floor_exit->b);
     c.check(floor_exit->r > 0.5f && floor_exit->b > 0.5f && floor_exit->g < 0.2f,
             "a downward ray out of the bottom over sky reports a floor exit, not a miss or clamped sky");
+    log::info("         mirror centre: full-distance floor exit ({:.4f}, {:.4f}, {:.4f})", full_distance_exit->r,
+              full_distance_exit->g, full_distance_exit->b);
+    c.check(full_distance_exit->r > 0.5f && full_distance_exit->b > 0.5f && full_distance_exit->g < 0.2f,
+            "a downward ray marching the full distance reports a floor exit at nonzero confidence");
 }
 
 // The environment fallback of the production metal path (HANDBOOK A-062, PLAN 10.2f): a polished conductor in the
@@ -4121,7 +4129,7 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
     // about Y per screen pixel: at 0.001 rad/px the centre pixel magnifies the probe image (well under a
     // texel per pixel on the 64² face) and reads the box at the plain roughness LOD; at 0.6 rad/px its
     // footprint sweeps ~24 texels horizontally and none vertically -- a peg side's long thin ellipse -- so
-    // the anisotropic textureGrad average must pull the sky beside the box into the centre pixel: the red
+    // the footprint average must pull the sky beside the box into the centre pixel: the red
     // desaturates towards the sky (blue up several-fold, red/blue ratio collapsing). Isotropic LOD at the
     // roughness floor would read the box nearly as saturated as the slow sweep (the box fills the roughness
     // blur), so this pins the footprint path, not just a blur.

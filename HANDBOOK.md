@@ -574,6 +574,8 @@ the fallback is now the reflection probe's captured scene when one is bound, els
 Pinned by a glass self test with no backdrop (sky depth, black clear): the centre keeps only the F0
 environment reflection, where the old path refracted the white environment through. Re-playtest wanted:
 marble against sky/cloud sea at low camera, translucency over wood unchanged, probe ms still unmeasured.
+The ball-lens inversion itself (top of the marble showing the floor, bottom showing the sky) is physical
+and intended -- user decision 2026-12-14, keep it.
 
 ### G-047 · 2026-12-14 · Probe re-playtest 3: close camera still streaks the peg side; footprint is anisotropic
 **Playtest (user, PR #81 screenshots after A-077 and the G-046 glass fix):** "Better. Still kind of messed
@@ -2367,3 +2369,17 @@ depth test would skip covered pixels, if the cost ever matters.
 to the 8-bit swapchain without dithering. Not caused by 10.2h (the old cube sky had the same gradient); a dither
 before quantization fixes it (PLAN Look and lighting, Later).
 
+
+### F-046 · 2026-12-14 · CI lavapipe does not average textureGrad cube footprints; probe footprint uses explicit taps
+**Finding:** PR #81's footprint self test (G-047) passed locally on lavapipe (fast sweep desaturated
+(0.244, 0.145, 0.177) against the slow sweep's saturated red) and failed on CI's lavapipe, where the fast
+sweep read (0.2019, 0.0680, 0.0510), identical to the slow sweep: `textureGrad` on the probe cube averaged
+nothing there, despite `samplerAnisotropy` being a required device feature and the sampler requesting 8x --
+so checking anisotropy availability would not have caught it, and an isotropic-LOD fallback keyed on the
+reported limit would not have triggered. **Fix:** `probe_reflection()` averages four explicit `textureLod`
+taps along the footprint's major gradient at the roughness mip, scaled to cover at least the roughness
+blur as before. Same averaging on every driver, including where anisotropy is unavailable or low; the
+sampler keeps its anisotropy for each tap's own filtering. Also from the same CI/CodeRabbit round: a
+full-distance downward floor exit now reports confidence without the march-distance fade (0 at the full
+distance, which zeroed the ground proxy it exists to blend; the proxy's reach fade is the guard), pinned
+by a screen-reflection self test.

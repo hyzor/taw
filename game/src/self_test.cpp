@@ -384,7 +384,7 @@ void test_glass(const kiln::GpuContext& gpu, Checker& c)
     }
     float worst_jump = 0.0f;
     for (std::size_t x = 24; x < 41; ++x) {
-        const std::size_t i = (32 * kExtent.width) + x;
+        const std::size_t i = (std::size_t{32} * kExtent.width) + x;
         worst_jump = std::max(worst_jump, std::abs(edge[i + 1].r - edge[i].r));
     }
     kiln::log::info("         backdrop edge through glass: worst adjacent red jump {:.4f}", worst_jump);

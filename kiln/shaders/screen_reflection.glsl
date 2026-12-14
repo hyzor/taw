@@ -186,10 +186,13 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
             break; // sampled the fade endpoint without a crossing; nothing beyond it can contribute
         }
     }
-    // Marched the full distance without a crossing: downward, a floor exit at zero distance fade (the ground
-    // proxy's reach fade in lighting.glsl is the real guard); otherwise a plain miss.
+    // Marched the full distance without a crossing: downward, a floor exit whose confidence does not carry
+    // the march-distance fade -- at the full distance that fade is 0, which would zero the ground proxy
+    // lighting.glsl substitutes, and the proxy's own reach fade there is the real guard (a floor crossing
+    // metres past the edge keeps the probe's cloud sea). Otherwise a plain miss.
     if (direction.y < -0.05) {
-        return ScreenReflection(vec3(0.0), 0.0, kScreenReflectionMaxDistance, false, true);
+        return ScreenReflection(vec3(0.0), 0.9 * rough_fade * towards_camera, kScreenReflectionMaxDistance,
+                                false, true);
     }
     return ScreenReflection(vec3(0.0), 0.0, 1e30, false, false);
 }

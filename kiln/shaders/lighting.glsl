@@ -97,12 +97,17 @@ vec3 probe_reflection(vec3 position, vec3 r, float roughness)
     // a peg's side it is long and thin -- the direction rotates fast around the circumference (minified:
     // several probe texels per pixel) and slowly along the height (magnified). The isotropic roughness LOD
     // above blurs both axes by the same mip, so texel-scale shapes streak vertically down the side and the
-    // horizon transition stays hard at close camera. textureGrad with the anisotropic probe sampler averages
-    // along the footprint's long axis at the mip its short axis earns, softening the streaks while the image
-    // keeps its contrast. The gradients are scaled up so the long axis covers at least the roughness blur
-    // (2^lod texels): footprint alone would sharpen polished steel back to the texel-scale shapes the
-    // roughness floor exists to hide (G-043). Where the footprint magnifies on both axes (a flat cap close
-    // up, a constant test ray) there is no ellipse to average along and the plain roughness LOD stands.
+    // horizon transition stays hard at close camera. Averaging along the footprint's long axis at the
+    // roughness mip softens the streaks while the image keeps its contrast. The average is four explicit
+    // taps along the major gradient, not textureGrad with the anisotropic sampler: CI's lavapipe returned
+    // the footprint self test's fast sweep identical to its slow one -- no gradient averaging at all, despite
+    // samplerAnisotropy being a required feature -- so the hardware path cannot be relied on to average, and
+    // an availability check would not have caught it (F-046). Explicit taps average the same on every driver
+    // (and where anisotropy is unavailable or low, this is the fallback). The footprint is scaled up so the
+    // long axis covers at least the roughness blur (2^lod texels): footprint alone would sharpen polished
+    // steel back to the texel-scale shapes the roughness floor exists to hide (G-043). Where the footprint
+    // magnifies on both axes (a flat cap close up, a constant test ray) there is no ellipse to average along
+    // and the plain roughness LOD stands.
     const vec3 grad_x = dFdx(dir);
     const vec3 grad_y = dFdy(dir);
     const float texel_angle = (0.5 * kPi) / max(float(textureSize(probe_cube, 0).x), 1.0);
@@ -110,8 +115,16 @@ vec3 probe_reflection(vec3 position, vec3 r, float roughness)
     if (major <= 1.0) {
         return textureLod(probe_cube, dir, lod).rgb;
     }
-    const float scale = max(1.0, exp2(lod) / major);
-    return textureGrad(probe_cube, dir, grad_x * scale, grad_y * scale).rgb;
+    const vec3 major_grad = length(grad_x) >= length(grad_y) ? grad_x : grad_y;
+    const vec3 step = major_grad * max(1.0, exp2(lod) / major);
+    // Taps at +-3/8 and +-9/8 of the footprint step: a kernel a little over two pixels wide along the major
+    // axis, matching the span the anisotropic hardware average covered where it worked (the footprint self
+    // test's box subtends more than the +-3/8 taps alone reach, and they read it saturated).
+    vec3 sum = textureLod(probe_cube, dir - 1.125 * step, lod).rgb;
+    sum += textureLod(probe_cube, dir - 0.375 * step, lod).rgb;
+    sum += textureLod(probe_cube, dir + 0.375 * step, lod).rgb;
+    sum += textureLod(probe_cube, dir + 1.125 * step, lod).rgb;
+    return sum * 0.25;
 }
 
 // Normal offset in shadow map texels, scaled up as the surface turns away from the sun: moves the lookup off the
