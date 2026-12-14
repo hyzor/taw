@@ -95,7 +95,15 @@ cmake --build --preset release
 Options: `--present-mode mailbox|fifo|immediate`, `--max-fps <n>` (0 = uncapped), `--run-for <seconds>`,
 `--marble-seed <n>` (the marble's look, 0 to 16777215; default 1), `--level <file.toml>` (load a level file; default
 `levels/level1.toml` next to the executable), `--playground` (the physics and handling playground, `levels/playground.toml`), `--test-scene` (the lighting test scene instead of a level), `--fullscreen` (start fullscreen; `F11`/`Alt+Enter`
-toggles it in game), `--self-test` (run Kiln's and Taw's GPU self tests and exit with 0 on success).
+toggles it in game), `--self-test` (run Kiln's and Taw's GPU self tests and exit with 0 on success),
+`--benchmark` (see below), `--probe-size <64..512>` and `--probe-interval <frames>` (the metal reflection probe's
+face size and capture cadence; defaults 256 and every frame).
+
+**Benchmark:** `taw --benchmark` loads `levels/benchmark.toml` (every piece type in a compact space), shows each of
+its `[[view]]`s in turn for 4 s with the marble at rest and the movers restarted, and logs one table of fps and
+per-pass GPU times (measured after a 1 s settle per view), then exits. It runs uncapped unless `--max-fps` is given,
+and takes `--level` for another level with views. Use it for before/after numbers on rendering changes (PERF.md) and
+to look at the same views every time.
 
 Levels are data: `game/levels/*.toml` lists a level's platforms, ramps and blocks, its start and goal (the format is
 described in `game/levels/level1.toml` and HANDBOOK G-008). The build copies them next to the executable; to try an

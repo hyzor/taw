@@ -15,6 +15,7 @@
 #include <kiln/render/renderer.hpp>
 #include <kiln/render/self_test.hpp>
 
+#include <bit>
 #include <charconv>
 #include <chrono>
 #include <cmath>
@@ -32,6 +33,7 @@ struct Options {
     std::optional<std::uint32_t> max_fps;                 // override the frame cap; 0 = uncapped
     kiln::PresentMode present_mode = kiln::PresentMode::Mailbox;
     bool self_test = false; // run GPU self tests and exit
+    kiln::ReflectionProbeDesc probe; // --probe-size / --probe-interval (PLAN 10.2i): compared without a rebuild
     taw::GameOptions game;
 };
 
@@ -50,7 +52,8 @@ std::optional<Options> parse_options(std::span<char*> args)
 {
     constexpr std::string_view kUsage =
         "Usage: taw [--run-for <seconds>] [--max-fps <n, 0 = uncapped>] [--present-mode mailbox|fifo|immediate] "
-        "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--fullscreen] [--self-test]";
+        "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--fullscreen] [--self-test] "
+        "[--benchmark] [--probe-size <64..512, power of two>] [--probe-interval <frames>]";
     Options options;
     // A cursor rather than a for-loop counter: options with a value consume the next argument too.
     std::size_t next = 1;
@@ -87,6 +90,22 @@ std::optional<Options> parse_options(std::span<char*> args)
             options.game.fullscreen = true;
         } else if (arg == "--self-test") {
             options.self_test = true;
+        } else if (arg == "--benchmark") {
+            options.game.benchmark = true;
+        } else if (arg == "--probe-size" && has_value) {
+            const auto size = parse_number<std::uint32_t>(args[next++]);
+            if (!size || *size < 64 || *size > 512 || !std::has_single_bit(*size)) {
+                kiln::log::error("Invalid --probe-size value. {}", kUsage);
+                return std::nullopt;
+            }
+            options.probe.face_size = *size;
+        } else if (arg == "--probe-interval" && has_value) {
+            const auto interval = parse_number<std::uint32_t>(args[next++]);
+            if (!interval || *interval < 1 || *interval > 60) {
+                kiln::log::error("Invalid --probe-interval value (1 to 60). {}", kUsage);
+                return std::nullopt;
+            }
+            options.probe.capture_interval_frames = *interval;
         } else if (arg == "--present-mode" && has_value) {
             const std::string_view mode = args[next++];
             if (mode == "mailbox") {
@@ -103,6 +122,10 @@ std::optional<Options> parse_options(std::span<char*> args)
             kiln::log::error("Unknown argument '{}'. {}", arg, kUsage);
             return std::nullopt;
         }
+    }
+    // The benchmark level unless another one was asked for (--level, --playground).
+    if (options.game.benchmark && options.game.shipped_level == taw::GameOptions{}.shipped_level) {
+        options.game.shipped_level = "benchmark.toml";
     }
     return options;
 }
@@ -160,7 +183,10 @@ int main(int argc, char** argv) try
         kiln::log::warn("{}; the pipeline cache won't be saved", prefs.error());
     }
     auto renderer = kiln::Renderer::create(
-        **gpu, *window, {.present_mode = options->present_mode, .pipeline_cache_path = std::move(pipeline_cache_path)});
+        **gpu, *window,
+        {.present_mode = options->present_mode,
+         .pipeline_cache_path = std::move(pipeline_cache_path),
+         .reflection_probe = options->probe});
     if (!renderer) {
         kiln::log::error("{}", renderer.error());
         return 1;
@@ -172,9 +198,11 @@ int main(int argc, char** argv) try
     // default (--max-fps 0 to measure uncapped). Ticks keep their own 240 Hz schedule either way.
     const float refresh = window->display_refresh_rate();
     const auto default_fps = static_cast<std::uint32_t>(refresh > 0.0f ? std::lround(refresh) : 60);
+    // A benchmark measures uncapped unless --max-fps says otherwise.
+    const std::uint32_t fps_cap = options->game.benchmark ? 0 : default_fps;
     const kiln::LoopConfig loop_config{
         .tick_rate = 240,
-        .max_frame_rate = options->max_fps.value_or(default_fps),
+        .max_frame_rate = options->max_fps.value_or(fps_cap),
         .run_for = options->run_for,
     };
     kiln::log::info("Loop: {} Hz simulation, frame cap {}", loop_config.tick_rate,

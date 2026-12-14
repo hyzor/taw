@@ -8,6 +8,7 @@
 #include <kiln/procgen/mesh_merge.hpp>
 
 #include <glm/common.hpp>
+#include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/trigonometric.hpp>
@@ -25,6 +26,7 @@
 #include <limits>
 #include <numbers>
 #include <span>
+#include <string>
 #include <tuple>
 #include <utility>
 
@@ -416,6 +418,37 @@ std::expected<Peg, std::string> parse_peg(const Parser& p, const toml::table& t)
     return peg;
 }
 
+std::expected<View, std::string> parse_view(const Parser& p, const toml::table& t)
+{
+    constexpr std::string_view kWhat = "a [[view]]";
+    if (auto ok = p.check_keys(t, {"name", "camera", "target", "marble"}, kWhat); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    auto name = p.require(t, "name", kWhat);
+    if (!name) {
+        return std::unexpected(std::move(name.error()));
+    }
+    const std::optional<std::string_view> text = (*name)->value<std::string_view>();
+    if (!text || text->empty()) {
+        return std::unexpected(p.error_at((*name)->source(), "'name' must be a non-empty string"));
+    }
+    View view{.name = std::string{*text}};
+    for (const auto& [key, value] : {std::pair{std::string_view{"camera"}, &view.camera},
+                                     std::pair{std::string_view{"target"}, &view.target},
+                                     std::pair{std::string_view{"marble"}, &view.marble}}) {
+        auto point = p.vec3(t, key, kWhat, -kMaxCoordinate, kMaxCoordinate);
+        if (!point) {
+            return std::unexpected(std::move(point.error()));
+        }
+        *value = *point;
+    }
+    // The camera looks from `camera` towards `target`: the same point has no direction.
+    if (glm::distance(view.camera, view.target) < 0.01f) {
+        return std::unexpected(p.error_at(t.source(), "a [[view]]'s 'target' must differ from its 'camera'"));
+    }
+    return view;
+}
+
 // [start] / [goal]: a table with only a position.
 std::expected<glm::vec3, std::string> parse_point(const Parser& p, const toml::table& root, std::string_view key)
 {
@@ -697,7 +730,7 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     const toml::table& root = parsed.table();
     if (auto ok = p.check_keys(root,
                                {"name", "kill_height", "camera_yaw", "start", "goal", "platform", "ramp", "block",
-                                "mover", "spinner", "peg"},
+                                "mover", "spinner", "peg", "view"},
                                "the level");
         !ok) {
         return std::unexpected(std::move(ok.error()));
@@ -802,6 +835,17 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     });
     if (!pegs) {
         return std::unexpected(std::move(pegs.error()));
+    }
+    auto views = p.each(root, "view", [&](const toml::table& t) -> std::expected<void, std::string> {
+        auto view = parse_view(p, t);
+        if (!view) {
+            return std::unexpected(std::move(view.error()));
+        }
+        level.views.push_back(std::move(*view));
+        return {};
+    });
+    if (!views) {
+        return std::unexpected(std::move(views.error()));
     }
     if (level.platforms.empty()) {
         return std::unexpected(p.error_at(root.source(), "the level needs at least one [[platform]]"));

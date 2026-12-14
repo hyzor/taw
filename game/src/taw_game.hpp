@@ -2,6 +2,7 @@
 
 // Taw's game state and per-tick logic. Driven by kiln::run_game_loop().
 
+#include "benchmark.hpp"
 #include "level.hpp"
 #include "probe_anchor.hpp"
 #include "run.hpp"
@@ -63,6 +64,7 @@ struct GameOptions {
     std::string shipped_level = "level1.toml"; // a file in the levels directory (level_path empty)
     bool test_scene = false;           // the lighting test scene instead of a level (tests and debugging)
     bool fullscreen = false;           // start fullscreen (--fullscreen); F11 / Alt+Enter toggles at runtime
+    bool benchmark = false;            // show the level's [[view]]s in turn, log their timings and quit (PLAN 10.2i)
 };
 
 class TawGame {
@@ -113,6 +115,11 @@ private:
     void update_rolling_sound();
     // Knocks if the step from `velocity_before` changed the marble's velocity like an impact (after a step).
     void update_impact_sound(const glm::vec3& velocity_before, float dt);
+    // Benchmark mode: cuts to `view` (fly camera placed, marble at rest on its spot, movers restarted, probe
+    // recaptured), so every run of a view starts from the same state.
+    void show_view(const View& view);
+    // Benchmark mode: one rendered frame's bookkeeping; switches views and quits after the last one.
+    void step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx, const kiln::GpuFrameTimes* gpu);
 
     kiln::Renderer& renderer_;
     kiln::Window& window_;
@@ -176,6 +183,10 @@ private:
     std::optional<kiln::SoundId> impact_steel_sound_; // falls back to the wood knock when missing
     ImpactDetector impact_detector_;
     std::vector<Peg> pegs_; // the level's (or test scene's) steel pegs: an impact against one knocks in steel
+    std::vector<View> views_;            // the level's benchmark views
+    std::optional<Benchmark> benchmark_; // benchmark mode (GameOptions::benchmark), created at load
+    std::uint32_t last_width_ = 0;       // the last frame's size, for the benchmark's report
+    std::uint32_t last_height_ = 0;
 };
 
 } // namespace taw

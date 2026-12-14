@@ -44,6 +44,45 @@ Historical rows are transcribed from the step Results in PLAN.md (each cites its
 | 2026-12-14 | Step 10.2h (F-044) | 1280×720, level 1 start view, Debug, cloud sea 4 octaves | 0.063 | 0.843 | 0.306 | 0.061 | +0.323 ms scene; not shipped |
 | 2026-12-14 | Step 10.2h (F-044) | 1280×720, level 1 start view, Debug, cloud sea 3 octaves | — | 0.737 | — | — | +0.217 ms scene; shipped |
 
+## Benchmark runs
+
+`taw --benchmark` (PLAN 10.2i): `levels/benchmark.toml`'s views, each averaged over 3 s after a 1 s settle. All rows:
+Radeon 780M (RADV, Mesa 26.3), Debug, 1280×720, uncapped, clocks not pinned (the user's work laptop in use),
+marble seed 1, unless noted. Rows are comparable only while the benchmark level and its views are unchanged.
+
+| Date | Commit / step | Config | View | fps | gpu | shadow | probe | scene | transparent | tonemap |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 1 | overview | 329.5 | 2.741 | 0.101 | 0.868 | 1.186 | 0.527 | 0.060 |
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 1 | pegs-low | 256.2 | 3.554 | 0.099 | 0.973 | 1.603 | 0.806 | 0.071 |
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 1 | marble-pegs | 184.7 | 4.597 | 0.114 | 1.058 | 2.117 | 1.228 | 0.080 |
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 1 | movers | 267.8 | 2.953 | 0.108 | 0.982 | 1.104 | 0.691 | 0.068 |
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 1 | spinner-ramp | 216.3 | 3.795 | 0.110 | 0.839 | 2.074 | 0.707 | 0.065 |
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 1 | horizon | 216.4 | 3.790 | 0.112 | 0.974 | 1.753 | 0.883 | 0.069 |
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 2 | overview | 343.4 | 2.310 | 0.099 | 0.442 | 1.187 | 0.522 | 0.059 |
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 2 | pegs-low | 252.6 | 3.123 | 0.106 | 0.555 | 1.603 | 0.789 | 0.070 |
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 2 | marble-pegs | 192.5 | 4.101 | 0.117 | 0.598 | 2.099 | 1.207 | 0.080 |
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 2 | movers | 305.9 | 2.450 | 0.105 | 0.530 | 1.077 | 0.673 | 0.065 |
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 2 | spinner-ramp | 238.5 | 3.395 | 0.110 | 0.435 | 2.090 | 0.696 | 0.065 |
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 2 | horizon | 233.5 | 3.348 | 0.113 | 0.544 | 1.744 | 0.878 | 0.069 |
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 3 | overview | 366.5 | 2.209 | 0.103 | 0.324 | 1.194 | 0.527 | 0.061 |
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 3 | pegs-low | 262.0 | 3.020 | 0.109 | 0.422 | 1.619 | 0.798 | 0.073 |
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 3 | marble-pegs | 200.5 | 4.014 | 0.118 | 0.462 | 2.125 | 1.228 | 0.081 |
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 3 | movers | 329.8 | 2.331 | 0.108 | 0.377 | 1.096 | 0.684 | 0.065 |
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 3 | spinner-ramp | 237.1 | 3.300 | 0.114 | 0.353 | 2.074 | 0.694 | 0.066 |
+| 2026-12-14 | 10.2i slice 1 | probe 256² every 3 | horizon | 244.4 | 3.229 | 0.114 | 0.394 | 1.763 | 0.888 | 0.070 |
+| 2026-12-14 | 10.2i slice 1 | probe 128² every 1 | overview | 324.3 | 2.353 | 0.103 | 0.425 | 1.240 | 0.525 | 0.060 |
+| 2026-12-14 | 10.2i slice 1 | probe 128² every 1 | pegs-low | 260.0 | 3.177 | 0.107 | 0.481 | 1.705 | 0.811 | 0.072 |
+| 2026-12-14 | 10.2i slice 1 | probe 128² every 1 | marble-pegs | 197.3 | 4.156 | 0.119 | 0.536 | 2.204 | 1.216 | 0.082 |
+| 2026-12-14 | 10.2i slice 1 | probe 128² every 1 | movers | 299.7 | 2.503 | 0.109 | 0.445 | 1.182 | 0.701 | 0.066 |
+| 2026-12-14 | 10.2i slice 1 | probe 128² every 1 | spinner-ramp | 231.0 | 3.484 | 0.110 | 0.438 | 2.169 | 0.701 | 0.066 |
+| 2026-12-14 | 10.2i slice 1 | probe 128² every 1 | horizon | 233.0 | 3.385 | 0.115 | 0.470 | 1.841 | 0.888 | 0.072 |
+| 2026-12-14 | 10.2i slice 1 | probe 128² every 2 | overview | 327.9 | 2.201 | 0.109 | 0.260 | 1.248 | 0.524 | 0.060 |
+| 2026-12-14 | 10.2i slice 1 | probe 128² every 2 | pegs-low | 259.0 | 2.961 | 0.112 | 0.283 | 1.695 | 0.799 | 0.072 |
+| 2026-12-14 | 10.2i slice 1 | probe 128² every 2 | marble-pegs | 199.6 | 3.962 | 0.121 | 0.320 | 2.240 | 1.204 | 0.077 |
+| 2026-12-14 | 10.2i slice 1 | probe 128² every 2 | movers | 315.6 | 2.334 | 0.114 | 0.257 | 1.194 | 0.702 | 0.065 |
+| 2026-12-14 | 10.2i slice 1 | probe 128² every 2 | spinner-ramp | 232.5 | 3.330 | 0.119 | 0.262 | 2.189 | 0.695 | 0.065 |
+| 2026-12-14 | 10.2i slice 1 | probe 128² every 2 | horizon | 237.7 | 3.237 | 0.119 | 0.274 | 1.871 | 0.901 | 0.072 |
+
 ## Startup / one-time costs
 
 | Date | Commit / step | Cost | Notes |
@@ -52,6 +91,14 @@ Historical rows are transcribed from the step Results in PLAN.md (each cites its
 | 2026-12-10 | Step 5.3 | IBL generation 5.5 ms GPU (Release and Debug alike) | 13 ms CPU for environment + IBL, incl. pipeline creation (Release) |
 
 ## How to add a measurement
+
+**Preferred (since PLAN 10.2i): `taw --benchmark`.** It shows `levels/benchmark.toml`'s fixed views in turn, averages
+each after a 1 s settle and logs a ready-made table: paste it under "Benchmark runs" with the date, commit, build,
+window size and options (`--probe-size`, `--probe-interval`, ...). Runs are only comparable while the benchmark
+level and its views are unchanged; a row after a change to them says so. Run before and after a change, same build
+and size; with clocks not pinned, repeat a run when a difference is under ~10%.
+
+Ad hoc (a view the benchmark doesn't have):
 
 1. Build Debug (`cmake --preset debug`; Windows: `cmake --preset windows-debug`), run uncapped
    (`--max-fps 0`) at a stated window size.

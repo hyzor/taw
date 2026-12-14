@@ -117,6 +117,15 @@ struct SpinnerPeaks {
 };
 [[nodiscard]] SpinnerPeaks spinner_peaks(const Spinner& spinner) noexcept;
 
+// A fixed view for benchmark runs (PLAN 10.2i, `taw --benchmark`): where the camera stands, the point it looks at, and
+// where the marble rests while the view is shown (on the surface, like the start). Ignored in normal play.
+struct View {
+    std::string name;
+    glm::vec3 camera{0.0f};
+    glm::vec3 target{0.0f, 0.0f, -1.0f}; // never equal to `camera` (parse_level() checks)
+    glm::vec3 marble{0.0f};
+};
+
 struct Level {
     std::string name;
     glm::vec3 start{0.0f}; // on the surface: the marble's centre goes one radius above
@@ -129,6 +138,7 @@ struct Level {
     std::vector<Mover> movers;
     std::vector<Spinner> spinners;
     std::vector<Peg> pegs;
+    std::vector<View> views; // benchmark views, in file order
 };
 
 // Parses a level from TOML text. `source` names the text in error messages ("file:line:column: ..."). Unknown keys,

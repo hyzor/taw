@@ -1,5 +1,6 @@
 #include "self_test.hpp"
 
+#include "benchmark.hpp"
 #include "level.hpp"
 #include "marble.hpp"
 #include "marble_look.hpp"
@@ -532,6 +533,18 @@ void test_level_parsing(Checker& c)
         BadLevel{.what = "camera heading out of range",
                  .text = "camera_yaw = 400\n[[platform]]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\n",
                  .expected = "bad.toml:1:14: 'camera_yaw' = 400 is out of range"},
+        BadLevel{.what = "view without a camera",
+                 .text = "[[view]]\nname = \"v\"\ntarget = [0, 0, -1]\nmarble = [0, 0, 0]\n",
+                 .expected = "a [[view]] is missing 'camera'"},
+        BadLevel{.what = "view without a name",
+                 .text = "[[view]]\ncamera = [0, 1, 0]\ntarget = [0, 0, -1]\nmarble = [0, 0, 0]\n",
+                 .expected = "a [[view]] is missing 'name'"},
+        BadLevel{.what = "view with an empty name",
+                 .text = "[[view]]\nname = \"\"\ncamera = [0, 1, 0]\ntarget = [0, 0, -1]\nmarble = [0, 0, 0]\n",
+                 .expected = "bad.toml:2:8: 'name' must be a non-empty string"},
+        BadLevel{.what = "view looking at its own camera",
+                 .text = "[[view]]\nname = \"v\"\ncamera = [0, 1, 0]\ntarget = [0, 1, 0]\nmarble = [0, 0, 0]\n",
+                 .expected = "'target' must differ from its 'camera'"},
         BadLevel{.what = "too large",
                  .text = "[[platform]]\nposition = [0, 0, 0]\nsize = [200, 0.3, 200]\n",
                  .expected = "the level is too large"},
@@ -557,6 +570,17 @@ void test_level_parsing(Checker& c)
                               "turned.toml");
     c.check(turned && std::abs(turned->camera_yaw + (std::numbers::pi_v<float> / 2.0f)) < 1e-6f,
             "camera_yaw is read in degrees");
+    c.check(turned && turned->views.empty(), "a level without [[view]]s has none");
+    auto viewed = parse_level("[[platform]]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\n"
+                              "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, 0]\n"
+                              "[[view]]\nname = \"first\"\ncamera = [0, 2, 3]\ntarget = [0, 0, -1]\nmarble = [1, 0, 0]\n"
+                              "[[view]]\nname = \"second\"\ncamera = [4, 1, 0]\ntarget = [0, 1, 0]\nmarble = [0, 0, 0]\n",
+                              "viewed.toml");
+    c.check(viewed && viewed->views.size() == 2 && viewed->views[0].name == "first" &&
+                viewed->views[0].camera == glm::vec3{0.0f, 2.0f, 3.0f} &&
+                viewed->views[0].target == glm::vec3{0.0f, 0.0f, -1.0f} &&
+                viewed->views[0].marble == glm::vec3{1.0f, 0.0f, 0.0f} && viewed->views[1].name == "second",
+            "[[view]]s are read in file order: name, camera, target, marble");
 
     // The shipped levels must load (they're copied next to the executable).
     auto directory = levels_directory();
@@ -567,6 +591,12 @@ void test_level_parsing(Checker& c)
         c.expect(shipped2, "level2.toml loads");
         auto shipped3 = load_level(*dir / "level3.toml");
         c.expect(shipped3, "level3.toml loads");
+        auto benchmark = load_level(*dir / "benchmark.toml");
+        if (const Level* b = c.expect(benchmark, "benchmark.toml loads")) {
+            c.check(!b->views.empty() && !b->pegs.empty() && !b->movers.empty() && !b->spinners.empty() &&
+                        !b->ramps.empty() && !b->blocks.empty(),
+                    "benchmark.toml has views and every piece type");
+        }
         auto playground = load_level(*dir / "playground.toml");
         if (c.expect(playground, "playground.toml loads")) {
             const LevelGeometry g = build_level(*playground);
@@ -1614,6 +1644,52 @@ void test_impact_sound(Checker& c)
                         impact_gain(kImpactMinDelta)));
 }
 
+// The benchmark runner on synthetic frames (PLAN 10.2i): view order, the settle period left out, exact averages.
+void test_benchmark(Checker& c)
+{
+    kiln::log::info("Taw self test: benchmark runner");
+    constexpr double kFrame = 1.0 / 128.0; // 128 fps: exact in binary, so the frame counts below are exact
+    const std::array<double, 5> passes{0.001, 0.002, 0.003, 0.004, 0.005};
+    const double gpu_total = 0.015;
+    Benchmark benchmark{2, BenchmarkTimes{.settle = 1.0, .hold = 4.0}};
+    c.check(benchmark.frame(kFrame, nullptr, {}) == Benchmark::Step::NextView && benchmark.view() == 0,
+            "the first frame starts view 0");
+    // View 0: frames after the first second report GPU times only every other frame (as a lagging query might).
+    int frames = 0;
+    Benchmark::Step step = Benchmark::Step::Hold;
+    while (step == Benchmark::Step::Hold && frames < 1000) {
+        ++frames;
+        const bool report = frames % 2 == 0;
+        step = benchmark.frame(kFrame, report ? &gpu_total : nullptr, report ? std::span<const double>{passes}
+                                                                              : std::span<const double>{});
+    }
+    c.check(step == Benchmark::Step::NextView && benchmark.view() == 1 && frames == 512,
+            std::format("a view is held for its time, then the next starts ({} frames at 128 fps)", frames));
+    const BenchmarkResult& r0 = benchmark.results()[0];
+    c.check(r0.frames == 384 && r0.gpu_samples == 192,
+            std::format("the settle second is left out ({} frames, {} GPU samples measured)", r0.frames,
+                        r0.gpu_samples));
+    c.check(std::abs(r0.fps() - 128.0) < 1e-9 && std::abs(r0.frame_ms() - 7.8125) < 1e-9 &&
+                std::abs(r0.gpu_ms() - 15.0) < 1e-6 && std::abs(r0.pass_ms(1) - 2.0) < 1e-6 &&
+                std::abs(r0.pass_ms(4) - 5.0) < 1e-6,
+            "averages are per measured frame and per GPU sample");
+    while (step != Benchmark::Step::Finished && frames < 2000) {
+        ++frames;
+        step = benchmark.frame(kFrame, &gpu_total, passes);
+    }
+    c.check(step == Benchmark::Step::Finished && benchmark.finished() &&
+                benchmark.frame(kFrame, nullptr, {}) == Benchmark::Step::Finished,
+            "after the last view the run is finished, and stays so");
+    const std::array<std::string, 2> names{"first", "second"};
+    const std::array<std::string_view, 2> pass_names{"shadow", "probe"};
+    const std::string table = format_benchmark_table(names, benchmark.results(), pass_names);
+    c.check(table.starts_with("| View | fps | frame ms | gpu ms | shadow | probe |\n|---|---|---|---|---|---|\n") &&
+                table.find("| first | 128.0 | ") != std::string::npos &&
+                table.find(" | 15.000 | 1.000 | 2.000 |\n") != std::string::npos &&
+                table.find("| second |") != std::string::npos,
+            "the table has a header, a rule and one row per view");
+}
+
 } // namespace
 
 bool run_game_self_test(const kiln::GpuContext& gpu)
@@ -1624,6 +1700,7 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
     test_rolling_sound(checker);
     test_impact_sound(checker);
     test_level_parsing(checker);
+    test_benchmark(checker);
     test_level_building(checker);
     test_level_physics(checker);
     test_movers(checker);
