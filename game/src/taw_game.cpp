@@ -689,15 +689,13 @@ bool TawGame::render(const kiln::FrameContext& ctx)
         frame_data.probe_position = glm::vec4{probe_anchor_.interpolated(ctx.alpha), kiln::kProbeFlagEnabled};
         frame_data.probe_marble = glm::vec4{marble, kMarbleRadius};
         frame_data.probe_box_half_extents = glm::vec4{probe_box_half_extents_, 0.0f};
-    } else if (probe.captured()) {
-        const bool stale = probe.capture_stale() ||
-                           probe_marble_stale(marble, glm::vec3{probe.capture_marble()}, probe.capture_travel());
-        frame_data.probe_position =
-            glm::vec4{probe.capture_position(), kiln::kProbeFlagEnabled + (stale ? kiln::kProbeFlagStale : 0.0f)};
-        frame_data.probe_marble = probe.capture_marble();
-        frame_data.probe_box_half_extents = glm::vec4{probe_box_half_extents_, probe.capture_travel()};
     } else {
-        frame_data.probe_box_half_extents = glm::vec4{probe_box_half_extents_, 0.0f};
+        const ProbeFrameMetadata last = probe_last_capture_metadata(
+            probe.captured(), probe.capture_position(), probe.capture_marble(), probe.capture_travel(),
+            probe.capture_stale(), marble, probe_box_half_extents_);
+        frame_data.probe_position = last.position;
+        frame_data.probe_marble = last.marble;
+        frame_data.probe_box_half_extents = last.box_half_extents;
     }
     renderer_.set_frame_data(*frame, frame_data);
 
@@ -707,12 +705,25 @@ bool TawGame::render(const kiln::FrameContext& ctx)
     kiln::append_mesh_draws(scene_, ctx.alpha, draws);
     renderer_.draw_shadows(*frame, draws);
     // After the shadow map (the capture reuses it), before the scene: pegs mirror the planks, blocks,
-    // other pegs and the marble's swirl from the anchor, one capture old for peg-in-peg. A failed capture
-    // stays due (and forced, if it was) next frame.
-    if (capture_probe &&
-        renderer_.capture_reflection_probe(*frame, draws, glm::vec3{frame_data.probe_position})) {
-        frames_since_probe_capture_ = 0;
-        probe_force_capture_ = false;
+    // other pegs and the marble's swirl from the anchor, one capture old for peg-in-peg.
+    if (capture_probe) {
+        if (renderer_.capture_reflection_probe(*frame, draws, glm::vec3{frame_data.probe_position})) {
+            frames_since_probe_capture_ = 0;
+            probe_force_capture_ = false;
+        } else {
+            // The capture did not happen (face frame-data upload failed), but the frame data already
+            // describes it: restore the last completed capture's anchor/marble/travel with staleness
+            // recomputed, or disable the probe if there is none, so the main view never samples the
+            // previous cube (or the environment stand-in) under the failed capture's metadata. The
+            // capture stays due (and forced, if it was) next frame.
+            const ProbeFrameMetadata last = probe_last_capture_metadata(
+                probe.captured(), probe.capture_position(), probe.capture_marble(), probe.capture_travel(),
+                probe.capture_stale(), marble, probe_box_half_extents_);
+            frame_data.probe_position = last.position;
+            frame_data.probe_marble = last.marble;
+            frame_data.probe_box_half_extents = last.box_half_extents;
+            renderer_.set_frame_data(*frame, frame_data);
+        }
     }
     renderer_.begin_scene(*frame, glm::vec4{0.0f, 0.0f, 0.0f, 1.0f}); // fully covered by the sky
     renderer_.draw_sky(*frame);

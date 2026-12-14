@@ -1467,6 +1467,28 @@ void test_probe_anchor(Checker& c)
                 probe_marble_stale(marble + glm::vec3{0.05f, 0.0f, 0.0f}, marble, 0.06f) &&
                 !probe_marble_stale(marble + glm::vec3{0.05f, 0.0f, 0.0f}, marble, 0.04f),
             "the marble image is trusted within 0.10 m of displacement plus travel, stale beyond it");
+
+    // Last-capture metadata (non-capture frames, and the restore after a failed capture): the fields
+    // describe the completed capture, staleness recomputed from where the marble is now; with no capture
+    // the probe is disabled rather than enabled over the environment stand-in.
+    const glm::vec3 box{10.0f, 5.0f, 20.0f};
+    const glm::vec4 recorded{marble, 0.5f};
+    const ProbeFrameMetadata fresh =
+        probe_last_capture_metadata(true, placed, recorded, 0.02f, false, marble, box);
+    const ProbeFrameMetadata moved_meta = probe_last_capture_metadata(
+        true, placed, recorded, 0.02f, false, marble + glm::vec3{0.30f, 0.0f, 0.0f}, box);
+    const ProbeFrameMetadata was_stale =
+        probe_last_capture_metadata(true, placed, recorded, 0.02f, true, marble, box);
+    const ProbeFrameMetadata none =
+        probe_last_capture_metadata(false, placed, recorded, 0.02f, false, marble, box);
+    c.check(fresh.position == glm::vec4{placed, kiln::kProbeFlagEnabled} && fresh.marble == recorded &&
+                fresh.box_half_extents == glm::vec4{box, 0.02f} &&
+                moved_meta.position.w == kiln::kProbeFlagEnabled + kiln::kProbeFlagStale &&
+                was_stale.position.w == kiln::kProbeFlagEnabled + kiln::kProbeFlagStale,
+            "last-capture metadata carries its anchor/marble/travel, staleness recomputed");
+    c.check(none.position == glm::vec4{0.0f} && none.marble == glm::vec4{0.0f} &&
+                none.box_half_extents == glm::vec4{box, 0.0f},
+            "with no completed capture the restored metadata disables the probe");
 }
 
 } // namespace

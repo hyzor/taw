@@ -18,6 +18,7 @@
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -56,6 +57,32 @@ inline constexpr float kProbeAnchorVerticalStiffness = 8.0f;    // 1/s
                                              float capture_travel) noexcept
 {
     return glm::length(marble_centre - recorded_centre) + capture_travel > kiln::kProbeStaleLimit;
+}
+
+// The frame-data probe fields describing the last completed capture -- the cube the main view actually
+// samples on a frame that does not capture, and the state to restore when a capture attempt fails (the
+// frame data was already written describing the capture that did not happen; without the restore the main
+// view would sample the previous cube, or the environment stand-in, under the failed capture's anchor and
+// marble metadata). The stale flag is recomputed from where the marble is now. With no completed capture
+// the probe is disabled (flags 0, no recorded marble) and conductors take the proxy path.
+struct ProbeFrameMetadata {
+    glm::vec4 position{0.0f};         // xyz: capture anchor; w: flags
+    glm::vec4 marble{0.0f};           // xyz: recorded marble centre; w: radius
+    glm::vec4 box_half_extents{0.0f}; // xyz: parallax-box half extents; w: capture travel
+};
+
+[[nodiscard]] inline ProbeFrameMetadata probe_last_capture_metadata(bool captured, glm::vec3 capture_position,
+                                                                    glm::vec4 capture_marble, float capture_travel,
+                                                                    bool capture_stale, glm::vec3 marble_centre,
+                                                                    glm::vec3 box_half_extents) noexcept
+{
+    if (!captured) {
+        return {.box_half_extents = glm::vec4{box_half_extents, 0.0f}};
+    }
+    const bool stale = capture_stale || probe_marble_stale(marble_centre, glm::vec3{capture_marble}, capture_travel);
+    return {.position = glm::vec4{capture_position, kiln::kProbeFlagEnabled + (stale ? kiln::kProbeFlagStale : 0.0f)},
+            .marble = capture_marble,
+            .box_half_extents = glm::vec4{box_half_extents, capture_travel}};
 }
 
 class ProbeAnchor {
