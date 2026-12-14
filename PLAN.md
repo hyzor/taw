@@ -18,8 +18,9 @@ re-looked, G-040/F-043 — planks mirror on pegs and the look is accepted for no
 stays a flat proxy and the peg views' `transparent` pass ran ≈ 0.50 ms (720p) / ≈ 0.85 ms (1920×1142) above
 the no-metal baseline at the same sizes — a pass difference, not an isolated march cost, F-043); 10.2g
 (dynamic reflection probe) slices 1-2 are merged (#75, #78); slice 3 (game integration) is implemented and
-playtested (G-043/G-044: pegs mirror the world, sky reflection good after the probe-LOD floor; pale
-peg-side band fixed by keeping SSR layered for downward rays, A-076, re-playtest pending), GPU cost measurement on the 780M still
+playtested (G-043/G-044/G-045: pegs mirror the world, sky reflection good after the probe-LOD floor;
+peg-side band/wedge fixed by keeping SSR layered for downward rays and floor exits, A-076/A-077,
+re-playtest pending), GPU cost measurement on the 780M still
 against the 0.5 ms budget -- 10.2g is not done until then. It carries the remaining metal look (the marble
 with its swirl in reflections, rays that leave the screen), before 10.2e; 10.2h (sky and clouds) is
 implemented as a cloud sea (G-042), merged (#79). Track X done (X.1–X.5).
@@ -1049,7 +1050,8 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   720p fly view, 3.97 ms at 1920×1142).
 
 **10.2g Dynamic reflection probe for metal** · 🚧 in progress (slices 1-2 done, merged #75/#78; slice 3
-implemented and playtested (G-043), re-playtest of the probe-LOD floor and GPU cost measurement pending; plan reviewed
+implemented and playtested (G-043 to G-045; LOD-floor re-playtest done in G-044), re-playtest of the
+A-076/A-077 downward-ray fixes and GPU cost measurement pending; plan reviewed
 2026-12-13; user decision after the
 10.2f re-looks, G-037 to G-039; before 10.2e, see Order below)
 - **Goal:** polished steel mirrors an actual image of its surroundings at every camera angle: planks and grain

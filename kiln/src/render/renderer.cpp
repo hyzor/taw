@@ -560,7 +560,11 @@ bool Renderer::capture_reflection_probe(const Frame& frame, std::span<const Mesh
     frame_data_.probe_box_half_extents.w = reflection_probe_.capture_travel();
     if (const VkResult r = slots_[slot_index_].frame_data.write(std::as_bytes(std::span{&frame_data_, 1}));
         r != VK_SUCCESS) {
+        // Publication failed: the renderer has stopped (fail()), and reporting success would let the caller
+        // clear its forced-recapture state for a capture the main view never sampled under this metadata.
+        // Report failure like a skipped capture; begin_scene() writes the probe timestamp.
         fail("frame data write", r);
+        return false;
     }
     write_timestamp(frame.cmd, 2);
     probe_recorded_ = true;

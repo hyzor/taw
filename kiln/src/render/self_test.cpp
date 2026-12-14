@@ -3277,7 +3277,11 @@ void test_screen_reflection(const GpuContext& gpu, Checker& c)
     // result is the grey fallback even though the ray would hit. Toggling only the flag is what makes this
     // check able to fail.
     const auto capturing = centre({0.45f, 0.0f, -1.0f}, 0.06f, true);
-    if (!hit || !miss || !rough || !capturing) {
+    // Down and towards the camera: out of the frame's bottom over sky (no geometry in the copy's bottom row at
+    // the centre column), the cloud-sea-below-the-edge case (G-045). The march must report a floor exit
+    // (magenta in screen_reflection_test.frag), not a miss and not the sky colour clamped.
+    const auto floor_exit = centre({0.0f, -0.6f, 0.8f}, 0.06f);
+    if (!hit || !miss || !rough || !capturing || !floor_exit) {
         return;
     }
     log::info("         mirror centre: hit ({:.4f}, {:.4f}, {:.4f}), miss ({:.4f}, {:.4f}, {:.4f}), rough ({:.4f}, "
@@ -3291,6 +3295,10 @@ void test_screen_reflection(const GpuContext& gpu, Checker& c)
             "a rough surface's screen-space reflection fades out (confidence 0)");
     c.check(glm::all(glm::lessThan(glm::abs(*capturing - glm::vec3{0.25f}), glm::vec3{1e-4f})),
             "while capturing into the probe, the march early-outs on a ray that would otherwise hit");
+    log::info("         mirror centre: floor exit ({:.4f}, {:.4f}, {:.4f})", floor_exit->r, floor_exit->g,
+              floor_exit->b);
+    c.check(floor_exit->r > 0.5f && floor_exit->b > 0.5f && floor_exit->g < 0.2f,
+            "a downward ray out of the bottom over sky reports a floor exit, not a miss or clamped sky");
 }
 
 // The environment fallback of the production metal path (HANDBOOK A-062, PLAN 10.2f): a polished conductor in the
@@ -4142,6 +4150,29 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
         show("bottom exit downward, probe on", *downward);
         c.check(downward->r > downward->g && downward->r > downward->b,
                 "a downward bottom-exit fallback blends over the probe image");
+        // A floor exit (params longer than 1.5, probe_bottom_exit_test.frag): no radiance, a maple ground
+        // proxy below. Downward over the probe's blue box it must read floor-like (r > g > b, nothing like
+        // the blue), not the probe's cloud sea (G-045); horizontal, the gate keeps the probe image.
+        const std::array floor_draws{box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f}, *bottom_exit,
+                                            glm::vec4{0.0f, -1.2f, 1.6f, 0.06f})};
+        const auto floor_down = centre(frame(kProbeFlagEnabled, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}),
+                                       floor_draws, probe->input());
+        const std::array floor_side_draws{box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f},
+                                                 *bottom_exit, glm::vec4{0.0f, 0.0f, 2.0f, 0.06f})};
+        const auto floor_side = centre(frame(kProbeFlagEnabled, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}),
+                                       floor_side_draws, probe->input());
+        if (!floor_down || !floor_side) {
+            return;
+        }
+        show("floor exit downward, probe on", *floor_down);
+        show("floor exit horizontal, probe on", *floor_side);
+        // Floor-like, not the probe's blue: blue is the smallest channel and red is many times the probe
+        // image's red (the direct sun and ambient keep g close to r, so no r > g ordering is pinned).
+        c.check(floor_down->b < floor_down->r && floor_down->b < floor_down->g &&
+                    floor_down->r > 5.0f * enabled->r,
+                "a downward floor exit over the probe reads the ground proxy, not the probe image");
+        c.check(floor_side->b > 1.5f * floor_side->r,
+                "a horizontal floor exit does not blend over the probe image");
     }
 
     // Marble metadata belongs to the cube: a capture recorded stale with the marble at A, then a recapture

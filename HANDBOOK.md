@@ -545,6 +545,22 @@ towards-camera fade, and the bottom-exit floor fallback blends over the probe on
 wanted: close peg side (band gone, floor reflection continuous with the sides), swimming in motion, and the
 probe pass ms against the 0.5 ms budget (still unmeasured).
 
+
+### G-045 · 2026-12-14 · Probe re-playtest 2: blue/silver wedge on the big peg is the probe where SSR finds no floor
+**Playtest (user, slice 3 / PR #81 video + screenshots after A-076):** the pale band is narrower but a
+blue wedge remains on the big peg's upper side bounded by wood below, silver/grey in other views, with
+dark cherry triangles at both sides. Diagnosis: the wedge is not clamped cloud colour -- the sky writes
+no depth, so the bottom-exit fallback's depth guard already rejects a cloud-sea bottom row. It is the
+probe itself: downward centre rays either exit the frame's bottom over the cloud sea below the platform
+edge (guard rejects, plain miss) or, camera close, reach the near plane before any floor crossing, and
+the probe's image in that direction is cloud sea / the peg's own pale cap (self-occluded from the anchor).
+The cherry triangles are the spinner behind the peg reflected in the side normals, which point sideways
+and reflect backwards -- geometrically where the spinner is; no false-hit evidence needing a thickness
+change. Fix (A-077): a downward march that finds no floor reports a floor exit and lighting substitutes
+the ground proxy at the analytic plane crossing, reach-faded. Re-playtest wanted: wedge gone at high and
+close cameras, floor continuous, spinner reflection still present at the sides, probe pass ms (still
+unmeasured).
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -1315,6 +1331,20 @@ rays, so that floor sample blends over the probe where the probe's own floor ima
 reflecting peg. Sphere arbitration is unchanged (any sphere hit still wins over the fallback), as is the
 probe-disabled path. The march's cost stands against its 0.3 ms budget (F-043); dropping SSR entirely
 would re-open the pale band, so the saving is not taken.
+
+
+### A-077 · 2026-12-14 · Downward SSR misses are floor exits: ground proxy over the probe (G-045)
+**Decision:** `ScreenReflection` gains `floor_exit`. `screen_reflection()` reports it, with no radiance,
+when a downward ray marches without a validated floor hit: out of the frame's bottom over sky (bottom row
+depth 0), at the near plane (close camera), out a side edge, or the full march distance. The bottom-exit
+clamped sample stands where the bottom row has scene. `image_based_light_conductor()` substitutes the
+material's ground proxy at the ray's analytic plane crossing, faded by the proxy's reach (3 m for metal),
+only with the probe enabled and only downward; sphere arbitration and the horizontal gate are unchanged,
+and probe-disabled the floor exit contributes nothing (the local reflection already is the ground proxy),
+so that path is byte-for-byte the old miss. A floor far past a platform edge keeps the probe's cloud sea
+through the reach fade. Also from review: the towards-camera exemption's reversed-edge `smoothstep` is
+written `1.0 - smoothstep(-0.35, -0.05, direction.y)` (reversed edges are undefined in GLSL), and a failed
+probe frame-data publication now reports capture failure instead of success.
 
 ## Findings
 

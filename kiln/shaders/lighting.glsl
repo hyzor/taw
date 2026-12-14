@@ -456,15 +456,20 @@ vec3 glass_sphere_radiance(vec3 centre, float radius, vec3 tint, float ior, vec3
 // is, so a nearer glass sphere still wins over it. Materials that don't march pass kNoScreenReflection.
 // validated_hit is false for screen_reflection.glsl's bottom-exit fallback: its radiance is the copy's bottom row
 // clamped, a stand-in for the floor just below the frame, and its distance is only where the ray left the screen,
-// not a surface distance — so it fills in where no sphere was hit but never wins over one.
+// not a surface distance — so it fills in where no sphere was hit but never wins over one. floor_exit is the
+// other bottom exit: the copy's bottom row there is sky (the cloud sea below a platform edge, G-045), so the
+// march found no floor sample at all and radiance is meaningless; the conductor path below substitutes the
+// material's ground proxy at the ray's analytic plane crossing, over the probe only (probe-disabled, the local
+// reflection already is that ground proxy, so nothing changes there).
 struct ScreenReflection {
     vec3 radiance;
     float confidence;
     float distance;
     bool validated_hit;
+    bool floor_exit;
 };
 
-const ScreenReflection kNoScreenReflection = ScreenReflection(vec3(0.0), 0.0, 1e30, false);
+const ScreenReflection kNoScreenReflection = ScreenReflection(vec3(0.0), 0.0, 1e30, false, false);
 
 // A local reflection and how far along the ray its glass sphere is (1e30: none), for comparing with a
 // screen-space hit's distance.
@@ -604,9 +609,24 @@ vec3 image_based_light_conductor(Conductor m, vec3 position, vec3 n, vec3 t, vec
     const bool sphere_wins = local.sphere_distance < 1e30 &&
                              (!screen.validated_hit || local.sphere_distance < screen.distance);
     const bool unvalidated_over_probe = probe_enabled() && !screen.validated_hit && r.y >= -0.05;
+    // A floor exit (above) carries no radiance: over the probe, on a downward ray, it is the ground proxy at
+    // the analytic plane crossing, faded by the proxy's reach as ground_or_environment() fades it, so a ray
+    // whose floor would be metres past the platform edge keeps the probe's cloud sea. Anywhere else (probe
+    // disabled, no proxy, plane out of reach) it contributes nothing, exactly the miss it replaces.
+    vec3 screen_radiance = screen.radiance;
+    float screen_confidence = screen.confidence;
+    if (screen.floor_exit) {
+        const float t = ground_distance(ground, position, r);
+        if (probe_enabled() && r.y < -0.05 && t >= 0.0) {
+            screen_radiance = ground_radiance(ground, position + t * r);
+            screen_confidence *= 1.0 - smoothstep(0.5 * ground.reach, ground.reach, t);
+        } else {
+            screen_confidence = 0.0;
+        }
+    }
     const float screen_weight =
-        sphere_wins || unvalidated_over_probe ? 0.0 : clamp(screen.confidence, 0.0, 1.0);
-    const vec3 radiance = mix(local.radiance, screen.radiance, screen_weight);
+        sphere_wins || unvalidated_over_probe ? 0.0 : clamp(screen_confidence, 0.0, 1.0);
+    const vec3 radiance = mix(local.radiance, screen_radiance, screen_weight);
     const vec3 irradiance = textureLod(irradiance_cube, n, 0.0).rgb;
     const vec3 a = f82_factor(m.f0, m.f82_tint);
     const vec3 single = m.f0 * abc.x + abc.y - a * abc.z;
