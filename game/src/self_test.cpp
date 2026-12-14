@@ -4,6 +4,7 @@
 #include "marble.hpp"
 #include "marble_look.hpp"
 #include "metal.hpp"
+#include "probe_anchor.hpp"
 #include "run.hpp"
 
 #include <kiln/core/log.hpp>
@@ -1397,12 +1398,84 @@ void test_run(Checker& c)
             "beside the pad, high above it or below it, it hasn't");
 }
 
+void test_probe_anchor(Checker& c)
+{
+    kiln::log::info("Taw self test: reflection probe anchor, cadence, staleness (CPU)");
+    const auto near = [](glm::vec3 a, glm::vec3 b, float tolerance) {
+        return glm::length(a - b) <= tolerance;
+    };
+    // The target: 1.6 m towards the camera (against the fixed heading) and 0.8 m up, ~1.8 m away. Yaw 0
+    // looks along -Z, so towards the camera is +Z; yaw +90 degrees looks along -X, towards the camera +X.
+    const glm::vec3 marble{2.0f, 1.0f, -3.0f};
+    c.check(near(probe_anchor_target(marble, 0.0f), marble + glm::vec3{0.0f, kProbeAnchorUp, kProbeAnchorBack},
+                 1e-6f) &&
+                near(probe_anchor_target(marble, std::numbers::pi_v<float> * 0.5f),
+                     marble + glm::vec3{kProbeAnchorBack, kProbeAnchorUp, 0.0f}, 1e-6f) &&
+                std::abs(glm::length(probe_anchor_target(marble, 0.7f) - marble) - 1.7889f) < 1e-3f,
+            "the anchor target sits 1.6 m towards the camera and 0.8 m up (~1.8 m from the centre)");
+
+    // Place snaps (respawn/teleport): no interpolation from the old anchor, at rest.
+    ProbeAnchor anchor;
+    anchor.place(marble, 0.0f);
+    const glm::vec3 placed = probe_anchor_target(marble, 0.0f);
+    c.check(anchor.anchor() == placed && anchor.interpolated(0.0f) == placed && anchor.interpolated(1.0f) == placed,
+            "place() snaps the anchor to the target with no interpolation span");
+
+    // The spring chases a moved marble without overshooting, settles on the target, and its result does
+    // not depend on how the time is split into ticks (exact solve, like the follow camera).
+    const glm::vec3 moved = marble + glm::vec3{3.0f, 1.0f, 0.0f};
+    const glm::vec3 moved_target = probe_anchor_target(moved, 0.0f);
+    ProbeAnchor coarse;
+    coarse.place(marble, 0.0f);
+    coarse.update(moved, 0.5f);
+    ProbeAnchor fine;
+    fine.place(marble, 0.0f);
+    for (int tick = 0; tick < 120; ++tick) { // 0.5 s at 240 Hz
+        fine.update(moved, 1.0f / 240.0f);
+    }
+    c.check(near(coarse.anchor(), fine.anchor(), 1e-4f),
+            "the anchor spring gives the same result however the time is split into ticks");
+    bool overshoot = false;
+    float closest = glm::length(placed - moved_target);
+    ProbeAnchor settling;
+    settling.place(marble, 0.0f);
+    for (int tick = 0; tick < 240 * 3; ++tick) {
+        settling.update(moved, 1.0f / 240.0f);
+        const float distance = glm::length(settling.anchor() - moved_target);
+        overshoot = overshoot || distance > closest + 1e-6f;
+        closest = std::min(closest, distance);
+    }
+    c.check(!overshoot && near(settling.anchor(), moved_target, 1e-3f),
+            "the anchor spring settles on the target without overshooting");
+    // Interpolation spans the last tick only.
+    ProbeAnchor span;
+    span.place(marble, 0.0f);
+    span.update(moved, 1.0f / 240.0f);
+    c.check(span.interpolated(0.0f) == placed && span.interpolated(1.0f) == span.anchor() &&
+                near(span.interpolated(0.5f), (placed + span.anchor()) * 0.5f, 1e-6f),
+            "the rendered anchor interpolates across the last tick");
+
+    // Cadence: interval 1 is every frame; a larger interval waits, forced always captures, 0 means 1.
+    c.check(probe_capture_due(1, 1, false) && !probe_capture_due(1, 4, false) && !probe_capture_due(3, 4, false) &&
+                probe_capture_due(4, 4, false) && probe_capture_due(1, 4, true) && probe_capture_due(1, 0, false),
+            "capture cadence: every frame at interval 1, forced ignores the interval");
+
+    // Staleness: displacement plus travel against the 0.10 m trust limit (PLAN 10.2g).
+    c.check(!probe_marble_stale(marble, marble, 0.0f) &&
+                !probe_marble_stale(marble + glm::vec3{0.05f, 0.0f, 0.0f}, marble, 0.0f) &&
+                probe_marble_stale(marble + glm::vec3{0.30f, 0.0f, 0.0f}, marble, 0.0f) &&
+                probe_marble_stale(marble + glm::vec3{0.05f, 0.0f, 0.0f}, marble, 0.06f) &&
+                !probe_marble_stale(marble + glm::vec3{0.05f, 0.0f, 0.0f}, marble, 0.04f),
+            "the marble image is trusted within 0.10 m of displacement plus travel, stale beyond it");
+}
+
 } // namespace
 
 bool run_game_self_test(const kiln::GpuContext& gpu)
 {
     Checker checker;
     test_run(checker);
+    test_probe_anchor(checker);
     test_level_parsing(checker);
     test_level_building(checker);
     test_level_physics(checker);

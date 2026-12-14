@@ -3,6 +3,7 @@
 // Taw's game state and per-tick logic. Driven by kiln::run_game_loop().
 
 #include "level.hpp"
+#include "probe_anchor.hpp"
 #include "run.hpp"
 
 #include <kiln/core/action_map.hpp>
@@ -117,6 +118,16 @@ private:
     glm::vec3 marble_contents_{0.0f}; // the look's average swirl colour, for its reflection proxy
     glm::vec3 spawn_position_{0.0f};
     kiln::ShadowBounds shadow_bounds_{};
+    // The reflection probe's fixed parallax box (PLAN 10.2g): the level geometry's bounds centre and
+    // per-axis half extents (test-scene constants there), set at load. Frame data carries them every frame.
+    glm::vec3 probe_box_centre_{0.0f};
+    glm::vec3 probe_box_half_extents_{0.0f};
+    // The probe capture anchor (probe_anchor.hpp): spring-smoothed, snapped on respawn. Captures run at
+    // the probe desc's cadence (every frame by default); probe_force_capture_ makes the next rendered
+    // frame capture regardless (level load, respawn/teleport, marble look change).
+    ProbeAnchor probe_anchor_;
+    std::uint32_t frames_since_probe_capture_ = 0;
+    bool probe_force_capture_ = true; // the first frame captures: level load
     float kill_height_ = 0.0f; // below it the marble has fallen off: respawn
     std::string level_name_;
     std::optional<glm::vec3> goal_; // the goal pad's centre; none in the test scene

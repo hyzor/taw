@@ -116,8 +116,9 @@ public:
     // binding 7 when the frame data's probe flag is enabled (draw_meshes() binds it, or the environment
     // specular cube before the first capture); after a successful capture the frame data's probe anchor and
     // enabled flag are rewritten to this capture, so the main view samples it from where it was taken. The
-    // capture is timed as the "probe" GPU pass.
-    void capture_reflection_probe(const Frame& frame, std::span<const MeshDraw> draws, glm::vec3 position) noexcept;
+    // capture is timed as the "probe" GPU pass. Returns false when nothing was recorded (the face
+    // frame-data upload failed): the caller keeps the capture due and retries next frame.
+    bool capture_reflection_probe(const Frame& frame, std::span<const MeshDraw> draws, glm::vec3 position) noexcept;
     // Draws the skybox (sky.frag: the environment cube plus the sun disk) over the whole target; call right after
     // begin_scene().
     void draw_sky(const Frame& frame) noexcept;

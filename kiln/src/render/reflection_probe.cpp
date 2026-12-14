@@ -154,6 +154,7 @@ std::expected<ReflectionProbe, std::string> ReflectionProbe::create(const GpuCon
 
     ReflectionProbe probe;
     probe.face_size_ = desc.face_size;
+    probe.capture_interval_frames_ = desc.capture_interval_frames;
     const VkExtent2D extent{.width = desc.face_size, .height = desc.face_size};
     const std::uint32_t mips = full_mip_count(extent);
     for (std::uint32_t cube = 0; cube < probe.cubes_.size(); ++cube) {

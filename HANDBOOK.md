@@ -1211,6 +1211,36 @@ in probe reflections for free.
 from a windowed start included). The Windows-machine run (`tools\verify.ps1`) is still outstanding; CI's
 Windows build and lavapipe runtime jobs pass, but per AGENTS.md that does not cover real-GPU behaviour there.
 
+### A-074 · 2026-12-14 · Reflection probe in the game (10.2g slice 3): anchor spring, every-frame cadence
+**Decision:** Slice 3 landed as planned (A-065), with the open defaults chosen as follows. The anchor
+(`game/src/probe_anchor.hpp`) targets the marble centre + 1.6 m horizontally towards the camera (against
+the level's fixed heading) + 0.8 m up, chased by a critically damped spring per simulation tick and
+interpolated for rendering, snapped on respawn/teleport like the follow camera. Its stiffness is 16/8
+(horizontal/vertical), stiffer than the follow camera's 10/4: anchor lag is 2 v / stiffness, so at the
+marble's ~6 m/s top speed 10 would leave the anchor 1.2 m behind its target and shrink or stretch the
+1.6 m anchor-to-marble offset by most of itself depending on roll direction; 16 keeps the lag to 0.75 m.
+Swimming against lag is still to be judged in motion. Cadence is every frame at 256², as a
+`ReflectionProbeDesc::capture_interval_frames` field (1 = every frame; forced recaptures on level load,
+respawn/teleport and marble look change ignore it), so the playtest can compare cadences and face sizes
+against the 0.5 ms budget without recompiling shaders. The game fills the frame data every frame: fixed
+parallax box from the level geometry bounds (test-scene constants there), LOD scale from the probe's mip
+count, and anchor/marble metadata describing the cube the main view samples -- on a capture frame the
+marble where it is now with travel 0 (all six faces record in one submission) and fresh by construction,
+on other frames the last capture's metadata with the stale flag recomputed from the marble's displacement
+plus travel past the 0.10 m limit. `Renderer::capture_reflection_probe` now returns whether it recorded,
+so a failed capture stays due (and forced) next frame instead of being silently dropped.
+**Verified:** debug build zero warnings; self test green on lavapipe including new CPU checks for the
+anchor target/spring/snap/interpolation, cadence and staleness computation; playground and test-scene
+runs under Xvfb/lavapipe capture every frame (the "probe" pass appears in the frame stats; lavapipe timing
+is meaningless) with no leaked GPU allocations. Those runs exit non-zero in this VM on a pre-existing
+present-after-write sync-validation hazard of the extracted-mesa/Xvfb environment, reproduced identically
+on main without this change; the self test's validation is clean. Not verified: the look (low/high camera pegs, marble reflection, swimming), the probe's GPU
+cost on the 780M against the 0.5 ms budget, and the Windows real-GPU run -- 10.2g is not done until the
+user has looked and the cost is recorded (PLAN 10.2g done-when).
+**Cost:** six 256² face renders plus mip blits per frame at the default cadence, timed as the "probe" GPU
+pass in the frame stats; CPU cost is the anchor spring per tick and 6× draw recording of a tens-of-draws
+list, no steady-state allocation.
+
 ## Findings
 
 ### F-001 · 2026-12-10 · Toolchain baseline

@@ -93,6 +93,10 @@ constexpr MetalFinish kPegFinish{.roughness = 0.06f, .anisotropy = 0.0f, .tone =
 constexpr float kShadowMargin = 1.0f;
 // The sun's shadow map covers the test floor and everything on it: the floor's half diagonal is 8.85 m.
 constexpr kiln::ShadowBounds kTestShadowBounds{.centre = {kFloorCentre.x, kFloorTop, kFloorCentre.z}, .radius = 9.0f};
+// The test scene's reflection-probe parallax box (PLAN 10.2g), like its shadow bounds a constant: the floor
+// (x ±6, z -9 to 4, top -0.9, bottom -1.1) and the sphere rows on it (tops at 0.3) inside it.
+constexpr glm::vec3 kTestProbeBoxCentre{0.0f, -0.4f, kFloorCentre.z};
+constexpr glm::vec3 kTestProbeBoxHalfExtents{kFloorHalfExtents.x, 0.7f, kFloorHalfExtents.z};
 // The physics step time is logged this often (5 s at 240 Hz).
 constexpr std::uint32_t kStepReportTicks = 1200;
 struct SphereRow {
@@ -204,6 +208,8 @@ std::expected<void, std::string> TawGame::load()
     marble_mass_ = physics().mass(marble_body_);
     scene_.teleport(marble_, kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
     follow_camera_.place(spawn_position_);
+    probe_anchor_.place(spawn_position_, follow_camera_.settings().yaw);
+    probe_force_capture_ = true; // level load: the first rendered frame captures
     kiln::log::info("Marble: {:.0f} kg of glass, radius {} m", marble_mass_, kMarbleRadius);
     update_title();
     return {};
@@ -295,6 +301,9 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
     const glm::vec3 size = geometry.bounds.max - geometry.bounds.min;
     shadow_bounds_ = {.centre = (geometry.bounds.min + geometry.bounds.max) * 0.5f,
                       .radius = glm::length((size * 0.5f) + glm::vec3{kShadowMargin})};
+    // The probe's parallax box is the same bounds, per axis (shadow_bounds_ keeps only centre + radius).
+    probe_box_centre_ = shadow_bounds_.centre;
+    probe_box_half_extents_ = size * 0.5f;
     kiln::log::info("Level '{}' ({}): {} platforms, {} ramps, {} blocks, {} movers, {} spinners, {} pegs; {} "
                     "vertices, {} triangles, {} collision shapes; {:.1f} x {:.1f} x {:.1f} m, kill height {:.1f} m",
                     level->name, path.string(), level->platforms.size(), level->ramps.size(), level->blocks.size(),
@@ -394,6 +403,8 @@ std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upl
     kill_height_ = kFloorTop - kKillDepth;
     follow_camera_ = follow_camera(0.0f, spawn_position_.y);
     shadow_bounds_ = kTestShadowBounds;
+    probe_box_centre_ = kTestProbeBoxCentre;
+    probe_box_half_extents_ = kTestProbeBoxHalfExtents;
     // Wood takes its color and roughness from the shader; the draws only pick the material and seed.
     std::uint32_t plank_seed = 0;
     for (int row = 0; row < kPlankRows; ++row) {
@@ -475,6 +486,8 @@ void TawGame::respawn()
     physics().reset(marble_body_, spawn_position_, upright);
     scene_.teleport(marble_, kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
     follow_camera_.place(spawn_position_); // a cut, not a sweep across the level
+    probe_anchor_.place(spawn_position_, follow_camera_.settings().yaw); // likewise: no sweep, fresh capture
+    probe_force_capture_ = true;
 }
 
 void TawGame::move_movers(double dt)
@@ -529,6 +542,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     if (actions_.pressed(ctx.keyboard, Action::NextMarble)) {
         marble_seed_ = (marble_seed_ + 1) & kMaxMarbleSeed;
         apply_marble_seed();
+        probe_force_capture_ = true; // the marble in the probe is the old look until recaptured
     }
     if (actions_.pressed(ctx.keyboard, Action::ToggleFly)) {
         flying_ = !flying_;
@@ -607,6 +621,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
         respawn();
     } else {
         follow_camera_.update(position, static_cast<float>(ctx.dt), physics().linear_velocity(marble_body_));
+        probe_anchor_.update(position, static_cast<float>(ctx.dt));
         if (goal_ && reached_goal(*goal_, position, kMarbleRadius) && run_.finish()) {
             kiln::log::info("Level complete: '{}' in {:.2f} s, {} fall(s)", level_name_, run_.seconds(), run_.falls());
         }
@@ -653,14 +668,52 @@ bool TawGame::render(const kiln::FrameContext& ctx)
                                                  .ior = kGlassIor,
                                                  .softness = kMarbleShadowSoftness,
                                                  .contents = marble_contents_}};
-    renderer_.set_frame_data(*frame, kiln::make_frame_data(camera, aspect, kSun, static_cast<float>(time_),
-                                                           shadow_bounds_, occluders));
+    // The reflection probe (PLAN 10.2g slice 3): capture at the desc's cadence (every frame by default),
+    // forced on level load, respawn/teleport and marble look change. The frame data carries the fixed
+    // parallax box and LOD scale every frame; the anchor and marble metadata describe the cube the main
+    // view samples -- on a capture frame that is the capture being recorded (the renderer rewrites the
+    // anchor/metadata to it after recording), on other frames the last capture, with the stale flag
+    // recomputed from where the marble is now. Before the first capture the probe stays disabled and
+    // conductors take the proxy path; the forced first-frame capture makes that a single frame at most.
+    const kiln::ReflectionProbe& probe = renderer_.reflection_probe();
+    ++frames_since_probe_capture_;
+    const bool capture_probe =
+        probe_capture_due(frames_since_probe_capture_, probe.capture_interval_frames(), probe_force_capture_);
+    kiln::FrameData frame_data =
+        kiln::make_frame_data(camera, aspect, kSun, static_cast<float>(time_), shadow_bounds_, occluders);
+    const float lod_scale = static_cast<float>(std::max(probe.mip_levels(), 1u) - 1u);
+    frame_data.probe_box_centre = glm::vec4{probe_box_centre_, lod_scale};
+    if (capture_probe) {
+        // Recorded with the marble where it is now; all six faces record in this submission, so the
+        // capture's travel is 0 and it is fresh by construction.
+        frame_data.probe_position = glm::vec4{probe_anchor_.interpolated(ctx.alpha), kiln::kProbeFlagEnabled};
+        frame_data.probe_marble = glm::vec4{marble, kMarbleRadius};
+        frame_data.probe_box_half_extents = glm::vec4{probe_box_half_extents_, 0.0f};
+    } else if (probe.captured()) {
+        const bool stale = probe.capture_stale() ||
+                           probe_marble_stale(marble, glm::vec3{probe.capture_marble()}, probe.capture_travel());
+        frame_data.probe_position =
+            glm::vec4{probe.capture_position(), kiln::kProbeFlagEnabled + (stale ? kiln::kProbeFlagStale : 0.0f)};
+        frame_data.probe_marble = probe.capture_marble();
+        frame_data.probe_box_half_extents = glm::vec4{probe_box_half_extents_, probe.capture_travel()};
+    } else {
+        frame_data.probe_box_half_extents = glm::vec4{probe_box_half_extents_, 0.0f};
+    }
+    renderer_.set_frame_data(*frame, frame_data);
 
     // The draw list lives in the frame arena: no heap allocation once warmed up. The glass marble is left out of the
     // shadow map (it's the sun occluder above).
     std::pmr::vector<kiln::MeshDraw> draws{ctx.arena.resource()};
     kiln::append_mesh_draws(scene_, ctx.alpha, draws);
     renderer_.draw_shadows(*frame, draws);
+    // After the shadow map (the capture reuses it), before the scene: pegs mirror the planks, blocks,
+    // other pegs and the marble's swirl from the anchor, one capture old for peg-in-peg. A failed capture
+    // stays due (and forced, if it was) next frame.
+    if (capture_probe &&
+        renderer_.capture_reflection_probe(*frame, draws, glm::vec3{frame_data.probe_position})) {
+        frames_since_probe_capture_ = 0;
+        probe_force_capture_ = false;
+    }
     renderer_.begin_scene(*frame, glm::vec4{0.0f, 0.0f, 0.0f, 1.0f}); // fully covered by the sky
     renderer_.draw_sky(*frame);
     renderer_.draw_meshes(*frame, draws); // opaque: wood, spheres

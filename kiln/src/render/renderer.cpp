@@ -531,14 +531,14 @@ void Renderer::draw_shadows(const Frame& frame, std::span<const MeshDraw> draws)
     shadows_recorded_ = true;
 }
 
-void Renderer::capture_reflection_probe(const Frame& frame, std::span<const MeshDraw> draws,
+bool Renderer::capture_reflection_probe(const Frame& frame, std::span<const MeshDraw> draws,
                                         glm::vec3 position) noexcept
 {
     KILN_ASSERT(!in_scene_ && !scene_recorded_ && !probe_recorded_,
                 "capture_reflection_probe must come once, before begin_scene");
     KILN_ASSERT(frame_data_written_ || failed_, "capture_reflection_probe before set_frame_data");
     if (!frame_data_written_ || in_scene_ || scene_recorded_ || probe_recorded_) {
-        return;
+        return false;
     }
     if (!shadows_recorded_) {
         write_timestamp(frame.cmd, 1); // no shadow pass this frame: it takes no time
@@ -546,7 +546,7 @@ void Renderer::capture_reflection_probe(const Frame& frame, std::span<const Mesh
     }
     if (!record_reflection_probe_capture(frame.cmd, reflection_probe_, lit_, meshes_, environment_, shadow_map_,
                                          sky_, frame_data_, position, draws, slot_index_)) {
-        return; // skipped: begin_scene() writes the probe timestamp, and the capture may be retried
+        return false; // skipped: begin_scene() writes the probe timestamp, and the capture may be retried
     }
     // The main view samples the capture just recorded (draw_meshes binds it), so its frame data must carry
     // this capture's anchor and marble metadata with enabled set, whatever the caller set for the previous
@@ -564,6 +564,7 @@ void Renderer::capture_reflection_probe(const Frame& frame, std::span<const Mesh
     }
     write_timestamp(frame.cmd, 2);
     probe_recorded_ = true;
+    return true;
 }
 
 void Renderer::begin_scene(const Frame& frame, const glm::vec4& clear_color) noexcept
