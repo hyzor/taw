@@ -3285,11 +3285,14 @@ void test_screen_reflection(const GpuContext& gpu, Checker& c)
     // at the full march distance. Its confidence must not carry the march-distance fade (0 there), or the
     // ground proxy lighting.glsl substitutes would blend at weight 0; the proxy's reach fade is the guard.
     const auto full_distance_exit = centre({0.0f, -0.1f, -1.0f}, 0.06f);
-    // Steeper: out of the bottom over sky only after ~9.5 m of march, where the march-distance fade is
-    // ~0.2. A floor exit's confidence must not carry that fade (the full-distance exit above has none),
-    // or confidence would jump as the exit point crosses the march's end; the ground proxy's reach fade
-    // is the guard. Magenta at confidence 0.9 reads r = 0.925; with the fade it would read ~0.39.
-    const auto late_bottom_exit = centre({0.0f, -0.85f, -1.0f}, 0.06f);
+    // Steeper: the bottom crossing is ~10.8 m out and the first sampled exit ~11.3 m (the march steps
+    // are coarse by then), where the march-distance fade is ~0.04. A floor exit's confidence must not
+    // carry that fade (the full-distance exit above has none), or confidence would jump as the exit
+    // point crosses the march's end; the ground proxy's reach fade is the guard. Magenta at confidence
+    // 0.9 reads r = 0.925; with the fade it would read ~0.28. The ray must be this steep: at -0.85 the
+    // bottom crossing is ~12.5 m out, past the 12 m march limit, so the ray took the full-distance exit
+    // and this check passed even with the fade restored.
+    const auto late_bottom_exit = centre({0.0f, -0.9f, -1.0f}, 0.06f);
     if (!hit || !miss || !rough || !capturing || !floor_exit || !full_distance_exit || !late_bottom_exit) {
         return;
     }
