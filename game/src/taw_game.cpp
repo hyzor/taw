@@ -4,10 +4,12 @@
 #include "marble.hpp"
 #include "marble_look.hpp"
 #include "metal.hpp"
+#include "sounds.hpp"
 #include "wood.hpp"
 
 #include <kiln/core/assert.hpp>
 #include <kiln/core/log.hpp>
+#include <kiln/platform/platform.hpp>
 #include <kiln/platform/window.hpp>
 #include <kiln/procgen/icosphere.hpp>
 #include <kiln/procgen/rounded_prism.hpp>
@@ -212,7 +214,78 @@ std::expected<void, std::string> TawGame::load()
     probe_force_capture_ = true; // level load: the first rendered frame captures
     kiln::log::info("Marble: {:.0f} kg of glass, radius {} m", marble_mass_, kMarbleRadius);
     update_title();
+    load_audio();
     return {};
+}
+
+void TawGame::load_audio()
+{
+    auto device = kiln::AudioDevice::open();
+    if (!device) {
+        kiln::log::warn("{}; running without sound", device.error());
+        return;
+    }
+    auto base = kiln::base_path();
+    if (!base) {
+        kiln::log::warn("{}; running without sound", base.error());
+        return;
+    }
+    auto clip = kiln::Sound::load_wav(*base / "audio" / kRollingSoundFile);
+    if (!clip) {
+        kiln::log::warn("{}; running without sound", clip.error());
+        return;
+    }
+    // The clip's loudest ticks are 10× its RMS and part of the sound: a limit above them leaves the clip untouched.
+    kiln::LoopVoice& rolling = device->add_loop(kiln::prepare_loop(*clip, {.rms = 0.08f, .peak_limit = 12.0f}));
+    // Without a knock the rolling still plays.
+    const auto load_knock = [&](std::string_view file) -> std::optional<kiln::SoundId> {
+        auto knock = kiln::Sound::load_wav(*base / "audio" / file);
+        if (!knock) {
+            kiln::log::warn("{}; no such impact sound", knock.error());
+            return std::nullopt;
+        }
+        return device->add_sound(std::move(*knock));
+    };
+    const std::optional<kiln::SoundId> impact_wood = load_knock(kImpactWoodSoundFile);
+    const std::optional<kiln::SoundId> impact_steel = load_knock(kImpactSteelSoundFile);
+    if (auto started = device->start(); !started) {
+        kiln::log::warn("{}; running without sound", started.error());
+        return;
+    }
+    kiln::log::info("Audio: '{}' backend, rolling loop {:.2f} s{}", device->driver(),
+                    static_cast<double>(clip->samples().size()) / kiln::kAudioSampleRate,
+                    impact_wood && impact_steel ? ", wood and steel knocks" : "");
+    audio_ = std::move(*device);
+    rolling_sound_ = &rolling;
+    impact_wood_sound_ = impact_wood;
+    impact_steel_sound_ = impact_steel ? impact_steel : impact_wood;
+}
+
+void TawGame::update_impact_sound(const glm::vec3& velocity_before, float dt)
+{
+    const glm::vec3 after = physics().linear_velocity(marble_body_);
+    const std::optional<float> delta =
+        impact_detector_.update(velocity_before, after, kiln::physics::WorldConfig{}.gravity, dt);
+    if (!delta) {
+        return;
+    }
+    const glm::vec3 position = physics().position(marble_body_);
+    const bool steel = impact_surface(position, kMarbleRadius, pegs_) == ImpactSurface::Steel;
+    const std::optional<kiln::SoundId> knock = steel ? impact_steel_sound_ : impact_wood_sound_;
+    if (knock && audio_) {
+        audio_->play(*knock, impact_gain(*delta)); // a full queue drops the knock: nothing to do
+    }
+}
+
+void TawGame::update_rolling_sound()
+{
+    if (rolling_sound_ == nullptr) {
+        return;
+    }
+    const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
+    const float speed = glm::length(relative_velocity(physics(), marble_body_, ground));
+    rolling_sound_->set_gain(rolling_gain(speed, ground.has_value()));
+    rolling_sound_->set_rate(rolling_rate(speed));
 }
 
 std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& upload, const Materials& materials)
@@ -319,6 +392,7 @@ std::expected<void, std::string> TawGame::load_pegs(kiln::UploadBatch& upload, c
     if (!body) {
         return std::unexpected("peg collision: " + body.error());
     }
+    pegs_ = level.pegs;
     for (std::size_t i = 0; i < level.pegs.size(); ++i) {
         auto mesh = renderer_.meshes().add(upload, geometry.pegs[i].mesh);
         if (!mesh) {
@@ -384,6 +458,7 @@ std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upl
     if (auto body = add_peg_body(physics(), metal_geometry); !body) {
         return std::unexpected("test scene pegs: " + body.error());
     }
+    pegs_ = metals.pegs;
     for (std::size_t i = 0; i < metals.pegs.size(); ++i) {
         auto mesh = renderer_.meshes().add(upload, metal_geometry.pegs[i].mesh);
         if (!mesh) {
@@ -598,6 +673,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     // Letting go brakes the marble on the flat (G-013).
     apply_rolling_resistance(physics(), marble_body_, marble_mass_, static_cast<float>(ctx.dt), !pushing);
     move_movers(ctx.dt);
+    const glm::vec3 velocity_before = physics().linear_velocity(marble_body_); // after a respawn: no false knock
     const auto step_start = std::chrono::steady_clock::now();
     physics().step(static_cast<float>(ctx.dt));
     const auto step_time = std::chrono::steady_clock::now() - step_start;
@@ -612,6 +688,8 @@ void TawGame::tick(const kiln::TickContext& ctx)
         step_count_ = 0;
     }
     sync_marble();
+    update_rolling_sound();
+    update_impact_sound(velocity_before, static_cast<float>(ctx.dt));
     run_.tick(ctx.dt);
 
     const glm::vec3 position = scene_.transform(marble_).position;

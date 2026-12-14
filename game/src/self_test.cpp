@@ -6,6 +6,7 @@
 #include "metal.hpp"
 #include "probe_anchor.hpp"
 #include "run.hpp"
+#include "sounds.hpp"
 
 #include <kiln/core/log.hpp>
 #include <kiln/physics/physics.hpp>
@@ -1545,6 +1546,74 @@ void test_probe_anchor(Checker& c)
             "with no completed capture the restored metadata disables the probe");
 }
 
+// The rolling sound's volume: silent at rest and in the air, fading in at a crawl, the clip's own level at the reference
+// speed, capped when fast.
+void test_rolling_sound(Checker& c)
+{
+    kiln::log::info("Taw self test: rolling sound volume and rate");
+    c.check(rolling_gain(0.0f, true) == 0.0f && rolling_gain(5.0f, false) == 0.0f, "silent at rest and in the air");
+    const float crawl = rolling_gain(0.5f * kRollingSilentBelow, true);
+    const float slow = rolling_gain(kRollingSilentBelow, true);
+    c.check(crawl > 0.0f && crawl < 0.5f * slow, std::format("fades in at a crawl ({:.3f} then {:.3f})", crawl, slow));
+    const float one = rolling_gain(1.0f, true);
+    const float three = rolling_gain(3.0f, true);
+    c.check(one < 0.02f && three < 0.1f && three > 3.0f * one,
+            std::format("quiet at low speed, rising steeply ({:.3f} at 1 m/s, {:.3f} at 3 m/s)", one, three));
+    c.check(std::abs(rolling_gain(kPushTopSpeed, true) - kRollingMaxGain) < 1e-6f &&
+                rolling_gain(100.0f, true) == kRollingMaxGain,
+            "the maximum at the push's top speed, capped beyond");
+    c.check(rolling_rate(0.0f) == kRollingMinRate && rolling_rate(kRollingFullSpeed) == kRollingMaxRate &&
+                rolling_rate(100.0f) == kRollingMaxRate && rolling_rate(4.0f) > rolling_rate(3.0f),
+            "the playback rate rises gently with speed, capped at top speed");
+}
+
+// The impact knock: rolling, resting, flying and pushing don't knock; a bump and a landing do, louder when harder; one
+// impact spread over two steps knocks once; a second impact after the cooldown knocks again.
+void test_impact_sound(Checker& c)
+{
+    kiln::log::info("Taw self test: impact detection");
+    constexpr float kDt = 1.0f / 240.0f;
+    const glm::vec3 gravity = kiln::physics::WorldConfig{}.gravity;
+    ImpactDetector detector;
+    const glm::vec3 rolling{3.0f, 0.0f, 0.0f};
+    const bool quiet = !detector.update(rolling, rolling, gravity, kDt) &&                       // rolling on
+                       !detector.update(glm::vec3{0.0f}, glm::vec3{0.0f}, gravity, kDt) &&       // at rest
+                       !detector.update(rolling, rolling + (gravity * kDt), gravity, kDt) &&    // flying
+                       !detector.update(rolling, rolling + glm::vec3{kPushAcceleration * kDt, 0.0f, 0.0f}, gravity,
+                                        kDt); // pushed
+    c.check(quiet, "rolling, resting, flying and pushing make no knock");
+
+    const auto bump = detector.update(glm::vec3{2.0f, 0.0f, 0.0f}, glm::vec3{-0.6f, 0.0f, 0.0f}, gravity, kDt);
+    const auto echo = detector.update(glm::vec3{-0.6f, 0.0f, 0.0f}, glm::vec3{-1.5f, 0.0f, 0.0f}, gravity, kDt);
+    c.check(bump && std::abs(*bump - 2.6f) < 0.05f && !echo,
+            std::format("a 2 m/s bump into a block knocks once ({:.2f} m/s), even spread over two steps",
+                        bump.value_or(0.0f)));
+    for (int i = 0; i < static_cast<int>(kImpactCooldown / kDt) + 1; ++i) {
+        static_cast<void>(detector.update(rolling, rolling, gravity, kDt));
+    }
+    const auto landing = detector.update(glm::vec3{1.0f, -2.4f, 0.0f}, glm::vec3{1.0f, 0.7f, 0.0f}, gravity, kDt);
+    c.check(landing.has_value(), "landing from a 0.3 m drop knocks, after the cooldown");
+    // A peg on a platform top at y = 1: the marble against its side knocks in steel; on the floor beside it, in the
+    // air above it, or a block's width away, in wood.
+    const std::array pegs{Peg{.position = {2.0f, 1.0f, -3.0f}, .radius = 0.15f, .height = 0.6f}};
+    const float touching = 0.15f + kMarbleRadius; // centre to axis when the marble touches the peg's side
+    const float resting = 1.0f + kMarbleRadius;   // centre height of a marble on the platform
+    const auto surface = [&](float x, float y, float z) {
+        return impact_surface(glm::vec3{x, y, z}, kMarbleRadius, pegs);
+    };
+    c.check(surface(2.0f + touching, resting, -3.0f) == ImpactSurface::Steel &&
+                surface(2.0f, resting, -3.0f - touching - 0.04f) == ImpactSurface::Steel,
+            "against a peg's side (or bouncing just off it), it knocks in steel");
+    c.check(surface(2.0f + touching + 0.3f, resting, -3.0f) == ImpactSurface::Wood &&
+                surface(2.0f, 1.0f + 0.6f + kMarbleRadius + 0.3f, -3.0f) == ImpactSurface::Wood &&
+                impact_surface(glm::vec3{2.0f + touching, resting, -3.0f}, kMarbleRadius, {}) == ImpactSurface::Wood,
+            "beside or above a peg, or in a level without pegs, in wood");
+    c.check(impact_gain(kImpactMinDelta) < 0.1f && impact_gain(2.6f) > impact_gain(1.0f) &&
+                impact_gain(100.0f) == kImpactMaxGain,
+            std::format("quiet at the threshold ({:.3f}), louder when harder, capped",
+                        impact_gain(kImpactMinDelta)));
+}
+
 } // namespace
 
 bool run_game_self_test(const kiln::GpuContext& gpu)
@@ -1552,6 +1621,8 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
     Checker checker;
     test_run(checker);
     test_probe_anchor(checker);
+    test_rolling_sound(checker);
+    test_impact_sound(checker);
     test_level_parsing(checker);
     test_level_building(checker);
     test_level_physics(checker);

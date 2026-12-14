@@ -49,6 +49,23 @@ endforeach()
 add_custom_target(taw_levels DEPENDS ${TAW_LEVEL_OUTPUTS})
 add_dependencies(taw taw_levels)
 
+# Sound clips (PLAN Track A), copied next to the executable (<build>/audio) the same way.
+set(TAW_AUDIO_SOURCES assets/audio/impact_steel.wav assets/audio/impact_wood.wav assets/audio/rolling.wav)
+set(TAW_AUDIO_OUTPUTS)
+foreach(clip ${TAW_AUDIO_SOURCES})
+    get_filename_component(name ${clip} NAME)
+    set(output ${PROJECT_BINARY_DIR}/audio/${name})
+    add_custom_command(
+        OUTPUT ${output}
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/${clip} ${output}
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${clip}
+        COMMENT "Copying sound ${name}"
+        VERBATIM)
+    list(APPEND TAW_AUDIO_OUTPUTS ${output})
+endforeach()
+add_custom_target(taw_audio DEPENDS ${TAW_AUDIO_OUTPUTS})
+add_dependencies(taw taw_audio)
+
 # Verification tests (PLAN Track X.1): the checks tools/verify.sh used to make by grepping run logs, now CTest
 # tests driven by cmake/run_check.cmake, so they are identical on every OS (`ctest --preset <preset>`, and
 # through the tools/verify.sh / tools/verify.ps1 wrappers). Debug runs must be validation-clean; Release game

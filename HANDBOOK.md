@@ -2383,3 +2383,86 @@ sampler keeps its anisotropy for each tap's own filtering. Also from the same CI
 full-distance downward floor exit now reports confidence without the march-distance fade (0 at the full
 distance, which zeroed the ground proxy it exists to blend; the proxy's reach fade is the guard), pinned
 by a screen-reflection self test.
+### G-047 · 2026-12-14 · Rolling sound: a recorded loop whose volume follows speed; synthesis rejected by ear
+**Decision:** the marble's rolling sound is a seamless loop of a generated clip (ElevenLabs, "Heavy solid glass
+marble rolling on wood", 6 s), with **only its volume** following the marble's speed over the ground; it is silent
+in the air and fades out below 0.3 m/s (PLAN Track A). Chosen by the user from rendered WAVs after five rounds of
+offline prototypes (scratch code, not kept):
+- **Physical modal synthesis** (Hertz contact pulses into modal banks of the peg, wooden box, planks and the glass
+  sphere; van den Doel's rolling model): "metallic", "laser / space-theme". Causes found in the spectrograms: sparse
+  high-Q modes whose high partials die first (heard as a falling pitch), mode shapes re-weighted as the contact
+  moved (a speed-dependent pulsing), and seams added after the contact-patch smoothing (knife-edge knocks). At the
+  game's scale the physics is also unhelpful: a 1 m, 1.3 t glass ball has 3–14 ms contacts, so honest sounds are
+  thuds below 200 Hz, inaudible on the user's laptop speakers.
+- **A noise-and-grain model fitted to a reference recording** (InspectorJ, freesound 429104, CC BY 4.0): matched
+  its third-octave levels within 2 dB and its crest factor, yet sounded "like a firecracker" (exponential grain
+  sizes put rare large grains in; the crest factor, one peak over the RMS, can't see that). A second fit added
+  the reference's 14 Hz rotation wobble and even grains; the user moved on to the generated clip before judging it.
+- **The generated clip with pitch, brightness and random read-head crossfades:** "much worse" than the plain clip.
+- **The plain loop, three mappings** (volume only; volume and ±4 semitones; volume and rate ∝ speed): the user
+  picked volume only.
+**Why:** the user judges audio by ear and wants it simple and natural; spectral metrics didn't predict their
+verdicts. Later sounds (impacts, goal, movers) start the same way: a clip, minimal live manipulation, 2–3 rendered
+variants compared by ear before code.
+**Licence:** the clip comes from ElevenLabs' free plan: non-commercial, attribution required. A placeholder,
+credited in README.md; it must be replaced (paid-plan regeneration or our own recording) before any release.
+
+### A-078 · 2026-12-14 · Audio module: SDL3 audio stream, atomic gains, voices fixed before start
+**Decision:** `kiln/audio` uses SDL3's audio (no new dependency; SDL was picked over GLFW partly for audio, see
+the SDL entry). `AudioDevice` owns an `SDL_OpenAudioDeviceStream` stream (mono float at 48 kHz; SDL converts to the
+device format) whose callback mixes every voice into a preallocated 1024-sample buffer. The game thread only writes
+each voice's target gain (a lock-free `std::atomic<float>`, relaxed); the callback smooths it per sample (one pole,
+15 ms) so 240 Hz updates don't zipper. Voices are added while the device is paused and fixed by `start()`, so the
+callback never sees the list change and needs no lock. The device's state is heap-pinned (the callback's userdata),
+so `AudioDevice` moves freely.
+- **Loops are prepared at load** (`prepare_loop`): normalised to an RMS of 0.08, samples beyond 5× that soft-clipped
+  with tanh (the clip has one click 23 dB above its RMS at 1.44 s that popped out of the loop), and the last 200 ms
+  crossfaded (equal power) into the start.
+- **Fails soft:** `SDL_INIT_AUDIO` is initialised by `AudioDevice::open()`, apart from the platform's video init;
+  without a device or the clip the game logs a warning and runs silent.
+- **Tests without a sound card:** the self test forces SDL's audio backend with an override hint: a nonexistent
+  name must fail cleanly, and the `dummy` backend must run the mixing callback. CI therefore exercises the whole
+  path without any env var.
+- The asset is a 48 kHz mono 16-bit WAV (576 KB, `game/assets/audio/rolling.wav`) loaded with `SDL_LoadWAV`
+  (no decoder dependency), copied next to the executable like the level files.
+
+### G-048 · 2026-12-14 · First in-game playtest of the rolling sound: new clip, quieter curve, rate follows speed (amends G-047)
+**Finding (user, in game):** the first clip "doesn't fit very well"; the sound "isn't synced to the marble's rolling
+speed", "picks up too soon and gets too loud". The mapping explains the last two: the push reaches 3 m/s in under a
+second (4 m/s² up to kPushTopSpeed 7 m/s), and the volume was already the clip's full level at 3 m/s and capped at
+1.6× from 4.8 m/s, so nearly every roll sounded full; the clip's own tempo never changed with speed.
+**Decision:**
+- **A new generated clip** (ElevenLabs free plan again, "Heavy glass marble...", 10 s, steady, a body resonance near
+  550 Hz). Its loudest ticks are 10× its RMS and belong to the sound, so the game prepares it with the soft-clip limit
+  at 12× (untouched) instead of A-078's 5×.
+- **Volume over the whole speed range:** 0.7 × (speed / 7 m/s)^1.5, so about 0.04 at 1 m/s (−28 dB), 0.2 at 3 m/s
+  (−14 dB) and its maximum only at the push's top speed; the fade below 0.3 m/s stays.
+- **Playback rate follows speed** (tempo and pitch together, as the user suggested when the prototypes were judged):
+  speed / 4 m/s, clamped to 0.5–1.6×. `LoopVoice` gains a rate (atomic target, the same 15 ms glide, linear
+  interpolation). This reverses G-047's "volume only", which was judged on an offline render, not in the game.
+
+### G-049 · 2026-12-14 · Second rolling-sound playtest: much less pitch, later and softer volume (amends G-048)
+**Finding (user, in game):** with G-048's mapping there was "too much pitch change, it sounds too synthetic", it "gets
+too loud too quick", and "the sound makes it sound much faster than it actually is".
+**Decision:** the rate spans 0.85–1.1× (≈ −3 to +1.6 semitones, instead of 0.5–1.6×), linear in speed from rest to
+the push's top speed (7 m/s), so the clip only plays at its own tempo near 4.9 m/s and never much faster; the
+volume is 0.5 × (speed / 7 m/s)² (0.01 at 1 m/s, 0.09 at 3 m/s, 0.26 at 5 m/s, 0.5 at top speed; was
+0.7 × (speed / 7)^1.5).
+
+### A-079 · 2026-12-14 · Impact sounds: detected from the marble's velocity, surface from peg geometry, one-shot voice pool
+**Decision (PLAN A.2):**
+- **Detection without a contact listener.** Each tick the game compares the marble's velocity before and after the
+  physics step, less gravity × dt. Rolling, flying, riding a mover and the push change it by under 0.05 m/s per
+  tick; an impact by (1 + restitution) × the closing speed at once (a 2 m/s bump ≈ 2.6 m/s). Above 0.8 m/s it
+  knocks, then not again for 80 ms (Jolt can spread one impact over two steps). The velocity before is read after
+  any respawn, just before the step, so a respawn never knocks.
+- **Surface from geometry:** steel if the marble is against a peg (centre within 5 cm of touching its side, between
+  its base and top), else wood. `World::collide_sphere` reports a body, but its deepest contact is often the floor
+  the marble rolls on as it hits a peg.
+- **Volume** = (impact / 6 m/s)^1.5, capped at 1: ≈ 0.05 at the threshold. Pitch as recorded (G-049).
+- **Engine:** `AudioDevice::add_sound()` before start, `play(id, gain)` from the game thread through a 16-slot
+  lock-free single-producer queue (`kiln::SpscQueue`, new in core) that the callback drains into `OneShotPlayer`:
+  4 sounds at once; a fifth fades out the oldest over 5 ms (two spare voices hold the fading ones); with no free
+  voice at all the start is dropped. No locks or allocations on either side.
+- **Clips:** the user's two ElevenLabs free-plan clips, leading silence trimmed (0.19 s, 0.07 s: with it every knock
+  would lag the hit), tails faded, the steel one raised 6 dB to the wood one's peak (0.53).

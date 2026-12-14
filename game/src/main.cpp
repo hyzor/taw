@@ -2,6 +2,7 @@
 #include "self_test.hpp"
 #include "taw_game.hpp"
 
+#include <kiln/audio/self_test.hpp>
 #include <kiln/core/build_info.hpp>
 #include <kiln/core/game_loop.hpp>
 #include <kiln/core/log.hpp>
@@ -146,8 +147,9 @@ int main(int argc, char** argv) try
         // Both run even if Kiln's fail, so one run reports everything.
         const bool kiln_passed = kiln::run_render_self_test(**gpu);
         const bool physics_passed = kiln::physics::run_physics_self_test();
+        const bool audio_passed = kiln::run_audio_self_test();
         const bool taw_passed = taw::run_game_self_test(**gpu);
-        return kiln_passed && physics_passed && taw_passed ? 0 : 1;
+        return kiln_passed && physics_passed && audio_passed && taw_passed ? 0 : 1;
     }
 
     // Without a writable preference directory the game still runs; pipelines are just compiled every time.

@@ -1,4 +1,6 @@
 add_library(kiln STATIC
+    src/audio/audio.cpp
+    src/audio/self_test.cpp
     src/core/alloc_tracker.cpp
     src/core/assert.cpp
     src/core/build_info.cpp
