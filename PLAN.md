@@ -1391,7 +1391,8 @@ after #78 merged)
 
 **10.2i Benchmark scene and `--benchmark` mode** · 🚧 in progress (user request 2026-12-14, plan approved the same
 day: "a foundation of consistent and comprehensive performance/visual tests"; programmable views make each run
-one-shot and consistent. Slice 1, the runner, implemented; slice 2, screenshots per view, next; A-080)
+one-shot and consistent. Slice 1, the runner, merged; slice 2, screenshots (per view, any pose, F12),
+implemented 2026-12-15, F12 checked by the user; A-080, A-082)
 - **Why:** the 10.2g cost measurement needs pegs in view and the probe near them, which the shipped levels only give
   after rolling the marble there by hand. First numbers (2026-12-14, 780M, Debug, 1280×720, clocks not pinned;
   probe pass, ms): 256² every frame 1.08 playground start / 0.60 level 3 start / 1.25 at the playground's peg field;
@@ -1422,16 +1423,17 @@ one-shot and consistent. Slice 1, the runner, implemented; slice 2, screenshots 
   saved by SDL as BMP/PNG under a run directory), so a visual check doesn't depend on desktop screenshot tools,
   window focus or timing (desktop captures during slice 1 caught the wrong window and drifted between views).
   Later, possibly: comparing images against references with a tolerance.
-- **Slice 2 plan** (refined 2026-12-14, revised 2026-12-15 with the user; for review):
+- **Slice 2 plan** (refined 2026-12-14, revised 2026-12-15 with the user; approved and implemented 2026-12-15, A-082):
   - **When:** one extra, unmeasured *capture frame* at the end of each view (after its 4 s hold), not at the
     midpoint: the copy, the wait for it and the PNG write would otherwise land inside the measured window. Pieces
     that move show their pose at about 4 s into the view (tick-driven, so the same pose to within a frame or two).
   - **Kiln, render:** `Renderer::request_capture()` makes the next `end_frame()` copy the tonemapped swapchain
     image into a host-visible readback buffer (after tonemapping, before presentation; layout transitions
     included). `Renderer::take_capture()` returns it once that frame's fence has signalled (as the GPU timestamps
-    are read): `CapturedImage{width, height, format, pixels}`, 8-bit sRGB BGRA or RGBA as the swapchain is. The
-    swapchain gains `TRANSFER_SRC` usage where the surface supports it; elsewhere `request_capture()` reports
-    that capture is unavailable (logged once, the benchmark still runs). The buffer is created per capture and
+    are read): `CapturedImage{width, height, bgra, tag, pixels}`, 8-bit sRGB BGRA or RGBA as the swapchain is, with
+    the frame's tag (so an image begun before a restart is told apart). The swapchain gains `TRANSFER_SRC` usage
+    where the surface supports it; elsewhere `request_capture()` reports that capture is unavailable (a warning
+    per view, the benchmark still runs). The buffer is created per capture and
     freed when taken: captures are rare and never in a measured frame, so no steady-state allocation.
   - **Kiln, platform:** `kiln::save_png(path, image)` writes it with SDL 3.4's `SDL_SavePNG` (no new
     dependency), converting byte order through an SDL surface.
@@ -1460,8 +1462,9 @@ one-shot and consistent. Slice 1, the runner, implemented; slice 2, screenshots 
     `screenshots/<level>/latest/<NN>-<view>.png` under the working directory (the repo root when run as
     documented), with `/screenshots/` in `.gitignore`. Each run first moves `latest/` to `previous/` (replacing
     the old `previous/`), so at most two sets per level exist: the current one and the one before, which is what a
-    before/after comparison needs. Only `.png` files the game wrote are ever deleted. `--shots <directory>`
-    overrides the root (the CTest test writes into the build tree). About 1-2 MB per image at 1280×720.
+    before/after comparison needs. Only `.png` files are ever deleted (by extension: a PNG of one's own put there
+    goes too); anything else in `previous/`, or a file where a directory is expected, stops the run instead. `--shots <directory>`
+    overrides the root (the CTest test writes into the build tree). 0.3-0.7 MB per image at 1280×720 (measured).
     `manual/` keeps the newest 20 images (older ones the game wrote are deleted on the next F12); `shot.png` is
     overwritten.
   - A failed capture or write is a warning; a benchmark's numbers stay valid and its exit status 0, while

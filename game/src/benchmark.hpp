@@ -8,6 +8,10 @@
 // GPU times arrive frames after the frame they measure, so each frame is begun with frame_tag() (the renderer hands
 // the tag back with its times, kiln::GpuFrameTimes::tag): a sample counts towards the view it was rendered in, and
 // only if that frame was past its view's settle period in the current run.
+//
+// With BenchmarkTimes::capture, each view ends with a screenshot (slice 2): frame() answers Step::Capture once its hold
+// is over, then holds the view, unmeasured, until the game reports the image with capture_done(). The same runner
+// drives `taw --screenshots` (short holds, no stall restarts, its timings unused).
 
 #include <array>
 #include <cstddef>
@@ -28,6 +32,7 @@ struct BenchmarkTimes {
     // After the last view, this many more frames are shown unmeasured, so the GPU times of its last measured frames
     // (still in flight, kiln::Renderer::kFramesInFlight) arrive before the results are final.
     std::uint32_t drain_frames = 4;
+    bool capture = false; // end each view with Step::Capture (a screenshot), then wait for capture_done()
 };
 
 // One view's averages, over the frames after the settle period.
@@ -61,6 +66,7 @@ public:
         NextView, // show view() from now on (also the first call's answer: view 0)
         Finished, // every view has been measured: results() are final
         Restart,  // rendering was interrupted: everything measured so far is dropped, show view() (0) again
+        Capture,  // view()'s hold is over: capture the coming frame, then call capture_done() (BenchmarkTimes::capture)
     };
 
     // One rendered frame: its interval and, when the renderer reported one, an earlier frame's GPU times. The first
@@ -69,6 +75,10 @@ public:
 
     // The tag to begin the next frame with (after frame()): the run, the view and whether the frame is measured.
     [[nodiscard]] std::uint64_t frame_tag() const noexcept;
+
+    // The capture asked for by Step::Capture is saved, or has failed: the run moves on with the next frame().
+    void capture_done() noexcept;
+    [[nodiscard]] bool capturing() const noexcept { return capturing_; }
 
     // Starts the whole run over from view 0, dropping every result so far (the render size changed, the window was
     // minimized), so every row is measured from the same setup at one size; show view() again afterwards. A no-op
@@ -81,6 +91,8 @@ public:
 
 private:
     void record_gpu(const BenchmarkGpuSample& gpu) noexcept;
+    // The view's time is over (and its capture done): the next view, the drain or the end.
+    [[nodiscard]] Step leave_view() noexcept;
 
     BenchmarkTimes times_;
     std::vector<BenchmarkResult> results_;
@@ -90,6 +102,8 @@ private:
     std::uint32_t draining_ = 0; // frames left to collect the last view's GPU times; 0 while measuring
     bool started_ = false;
     bool finished_ = false;
+    bool capturing_ = false;    // Step::Capture answered, capture_done() not yet called
+    bool captured_ = false;     // capture_done() called: the next frame() leaves the view
 };
 
 // The results as a Markdown table, one row per view: fps, frame and GPU ms, and each pass's ms (`pass_names`, at

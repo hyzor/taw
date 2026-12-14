@@ -6,8 +6,10 @@
 # allocations over some frames when REQUIRE_ZERO_HEAP). These are the same greps tools/verify.sh used to make.
 # A `cmake -P` script, so the checks are identical on every OS.
 #
+# REQUIRE_FILE, when set, is a file the run must write (deleted first, so one left by an earlier run doesn't pass).
+#
 #   cmake -DTAW_EXE=<path to taw> -DTAW_ARGS="--run-for;5" \
-#         -DREQUIRE_VALIDATION_CLEAN=ON -DREQUIRE_ZERO_HEAP=OFF -P cmake/run_check.cmake
+#         -DREQUIRE_VALIDATION_CLEAN=ON -DREQUIRE_ZERO_HEAP=OFF [-DREQUIRE_FILE=<path>] -P cmake/run_check.cmake
 
 cmake_minimum_required(VERSION 4.0)
 
@@ -16,6 +18,10 @@ if(NOT DEFINED TAW_EXE OR TAW_EXE STREQUAL "")
 endif()
 if(NOT DEFINED TAW_ARGS)
     set(TAW_ARGS "--self-test")
+endif()
+
+if(DEFINED REQUIRE_FILE AND NOT REQUIRE_FILE STREQUAL "")
+    file(REMOVE "${REQUIRE_FILE}")
 endif()
 
 execute_process(
@@ -60,6 +66,10 @@ if(REQUIRE_ZERO_HEAP)
     else()
         list(APPEND failures "heap allocation summary missing (tracking off?)")
     endif()
+endif()
+
+if(DEFINED REQUIRE_FILE AND NOT REQUIRE_FILE STREQUAL "" AND NOT EXISTS "${REQUIRE_FILE}")
+    list(APPEND failures "'${REQUIRE_FILE}' was not written")
 endif()
 
 if(failures)

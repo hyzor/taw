@@ -43,4 +43,8 @@ private:
 // e.g. ~/.local/share/<app_name>/ on Linux or %APPDATA%\<app_name>\ on Windows.
 [[nodiscard]] std::expected<std::filesystem::path, std::string> pref_path(std::string_view app_name);
 
+// `path` as UTF-8, the encoding SDL's file functions take (a narrow path string would be in the ANSI code page on
+// Windows).
+[[nodiscard]] std::string to_utf8(const std::filesystem::path& path);
+
 } // namespace kiln

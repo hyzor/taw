@@ -55,8 +55,17 @@ enum class Action {
     FlyUp,
     FlyFast,
     ToggleFullscreen, // F11; Alt+Enter is checked as a chord in tick() (the action map binds single keys)
+    Screenshot,       // F12: the current frame to screenshots/manual/ (shots.hpp)
     Quit,
     Count,
+};
+
+// `taw --screenshot`: one ad-hoc view (an agent's or a reproduced F12 pose) instead of the level's [[view]]s.
+struct ShotRequest {
+    glm::vec3 camera{0.0f};
+    glm::vec3 target{0.0f, 0.0f, -1.0f}; // check_view_direction() holds (main checks)
+    std::optional<glm::vec3> marble;     // where the marble rests; none: at the level's start
+    double at = 1.0;                     // seconds the view runs before its capture (probe settled, movers then)
 };
 
 struct GameOptions {
@@ -66,6 +75,10 @@ struct GameOptions {
     bool test_scene = false;           // the lighting test scene instead of a level (tests and debugging)
     bool fullscreen = false;           // start fullscreen (--fullscreen); F11 / Alt+Enter toggles at runtime
     bool benchmark = false;            // show the level's [[view]]s in turn, log their timings and quit (PLAN 10.2i)
+    bool screenshots = false;          // show the level's [[view]]s (or `shot`), save one PNG each and quit
+    std::string only_view;             // --view: of the level's [[view]]s, run only this one
+    std::optional<ShotRequest> shot;   // --screenshot: this one view instead of the level's (`screenshots` set too)
+    std::filesystem::path shots_root = "screenshots"; // --shots: where screenshots go (shots.hpp)
 };
 
 class TawGame {
@@ -79,8 +92,12 @@ public:
     void tick(const kiln::TickContext& ctx);
     bool render(const kiln::FrameContext& ctx); // false when no frame was drawn
 
-    // A --benchmark run that stopped (Quit, window closed, --run-for, a renderer failure) before its report.
-    [[nodiscard]] bool benchmark_incomplete() const noexcept { return benchmark_ && !benchmark_->finished(); }
+    // A --benchmark or --screenshots run that stopped (Quit, window closed, --run-for, a renderer failure) before the
+    // end, or a --screenshots run that ended with an image missing: the process should exit 1.
+    [[nodiscard]] bool view_run_failed() const noexcept
+    {
+        return (benchmark_ && !benchmark_->finished()) || (options_.screenshots && shots_missing_ > 0);
+    }
 
 private:
     // Sets the marble's glass params from marble_seed_ and logs its look.
@@ -119,11 +136,27 @@ private:
     void update_rolling_sound();
     // Knocks if the step from `velocity_before` changed the marble's velocity like an impact (after a step).
     void update_impact_sound(const glm::vec3& velocity_before, float dt);
+    // --benchmark / --screenshots: picks the views (the level's, one of them, or --screenshot's), prepares the
+    // screenshot directory and creates the runner.
+    [[nodiscard]] std::expected<void, std::string> start_view_run();
     // Benchmark mode: cuts to `view` (fly camera placed, marble at rest on its spot, movers restarted, probe
     // recaptured), so every run of a view starts from the same state.
     void show_view(const View& view);
-    // Benchmark mode: one rendered frame's bookkeeping; switches views and quits after the last one.
+    // View runs (--benchmark, --screenshots): one rendered frame's bookkeeping; switches views, asks for each view's
+    // capture and quits after the last one.
     void step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx, const kiln::GpuFrameTimes* gpu);
+    // After begin_frame(): saves a capture that has arrived (a view's or an F12 shot), or gives up on one that
+    // doesn't come; asks for an F12 shot of `camera`'s frame.
+    void handle_captures(const kiln::Camera& camera);
+    // A restarted view run no longer awaits its view's capture (one still in flight is dropped when it arrives) and
+    // counts its images from zero (each view's image is written again, over the old one).
+    void drop_view_capture() noexcept;
+    [[nodiscard]] std::string_view run_label() const noexcept
+    {
+        return options_.benchmark ? "Benchmark" : "Screenshots";
+    }
+    // Logs an F12 shot's pose in the forms that reproduce it: --screenshot flags and a [[view]] block.
+    void log_shot_pose(const kiln::Camera& camera) const;
 
     kiln::Renderer& renderer_;
     kiln::Window& window_;
@@ -196,6 +229,17 @@ private:
     double benchmark_last_restart_ = 0.0;  // benchmark mode: time_ of the last restart
     std::uint32_t last_width_ = 0;       // the last frame's size, for the benchmark's report
     std::uint32_t last_height_ = 0;
+    // Screenshots (shots.hpp): what the capture in flight is for, and how many frames it has been awaited.
+    enum class CaptureFor : std::uint8_t { None, View, Manual };
+    CaptureFor capture_for_ = CaptureFor::None;
+    std::uint32_t capture_wait_frames_ = 0;
+    std::uint64_t capture_tag_ = 0; // the frame tag a view capture was requested with (CapturedImage::tag)
+    bool manual_shot_wanted_ = false;       // F12 pressed: ask for a capture in the next frame
+    std::filesystem::path level_file_;      // the level file loaded (empty in the test scene), for the pose log
+    std::filesystem::path level_id_;        // the shots directory name: the level file's stem, or "test-scene"
+    std::filesystem::path view_shots_dir_;  // view runs: <root>/<level>/latest/, or <root>/<level>/ for `shot`
+    std::uint32_t shots_written_ = 0;
+    std::uint32_t shots_missing_ = 0;
 };
 
 } // namespace taw

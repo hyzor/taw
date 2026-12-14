@@ -7,6 +7,7 @@
 #include "metal.hpp"
 #include "probe_anchor.hpp"
 #include "run.hpp"
+#include "shots.hpp"
 #include "sounds.hpp"
 
 #include <kiln/core/log.hpp>
@@ -36,17 +37,21 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <numbers>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <limits>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -550,7 +555,7 @@ void test_level_parsing(Checker& c)
                  .expected = "bad.toml:2:8: 'name' may only use letters, digits"},
         BadLevel{.what = "view looking straight down",
                  .text = "[[view]]\nname = \"v\"\ncamera = [0, 10, 0]\ntarget = [0, 0, 0]\nmarble = [0, 0, 0]\n",
-                 .expected = "a [[view]] may look at most 85 degrees up or down"},
+                 .expected = "a [[view]]'s direction may be at most 85 degrees up or down"},
         BadLevel{.what = "two views with one name",
                  .text = "[[view]]\nname = \"v\"\ncamera = [0, 1, 3]\ntarget = [0, 0, 0]\nmarble = [0, 0, 0]\n"
                          "[[view]]\nname = \"v\"\ncamera = [0, 1, 3]\ntarget = [0, 0, 0]\nmarble = [0, 0, 0]\n",
@@ -570,6 +575,11 @@ void test_level_parsing(Checker& c)
             kiln::log::error("         got: {}", parsed ? std::string{"(parsed)"} : parsed.error());
         }
     }
+    // --screenshot passes any finite floats: a direction past float range must not slip through as horizontal.
+    c.check(!check_view_direction(glm::vec3{0.0f}, glm::vec3{0.0f, 1e30f, 0.0f}) &&
+                !check_view_direction(glm::vec3{0.0f}, glm::vec3{1e30f, 0.0f, 0.0f}) &&
+                check_view_direction(glm::vec3{0.0f, 2.0f, 6.0f}, glm::vec3{0.0f, 0.5f, 0.0f}),
+            "a view direction out of float range is rejected, an ordinary one accepted");
     auto missing = parse_level("[start]\nposition = [0, 0, 0]\n[[platform]]\nposition = [0,0,0]\nsize = [1,1,1]\n",
                                "bad.toml");
     c.check(!missing && missing.error().find("[goal]") == std::string::npos &&
@@ -1781,6 +1791,106 @@ void test_benchmark(Checker& c)
             "the table has a header, a rule and one row per view");
 }
 
+// A view run with captures: each view ends with Step::Capture and waits, unmeasured, until capture_done().
+void test_benchmark_capture(Checker& c)
+{
+    constexpr double kFrame = 1.0 / 128.0;
+    Benchmark run{2, BenchmarkTimes{.settle = 0.0, .hold = 0.25, .drain_frames = 0, .capture = true}};
+    (void)run.frame(kFrame, nullptr); // starts view 0
+    Benchmark::Step step = Benchmark::Step::Hold;
+    int frames = 0;
+    while (step == Benchmark::Step::Hold && frames < 1000) {
+        step = run.frame(kFrame, nullptr);
+        ++frames;
+    }
+    c.check(step == Benchmark::Step::Capture && run.capturing() && run.view() == 0 && frames == 32,
+            "a view's hold ends with Step::Capture (32 frames of 1/128 s for 0.25 s)");
+    const std::uint32_t measured = run.results()[0].frames;
+    bool held = true;
+    for (int i = 0; i < 10; ++i) {
+        held = held && run.frame(1.0, nullptr) == Benchmark::Step::Hold && (run.frame_tag() & 1U) == 0;
+    }
+    c.check(held && run.results()[0].frames == measured && run.view() == 0,
+            "while the capture is awaited the view is held, unmeasured, even through long frames");
+    run.capture_done();
+    c.check(run.frame(kFrame, nullptr) == Benchmark::Step::NextView && run.view() == 1 && !run.capturing(),
+            "capture_done() moves on to the next view");
+    step = Benchmark::Step::Hold;
+    while (step == Benchmark::Step::Hold && frames < 2000) {
+        step = run.frame(kFrame, nullptr);
+        ++frames;
+    }
+    run.restart();
+    c.check(step == Benchmark::Step::Capture && !run.capturing() && run.view() == 0,
+            "a restart drops an awaited capture and starts over at view 0");
+    run.capture_done(); // not capturing: no effect
+    c.check(run.frame(kFrame, nullptr) == Benchmark::Step::Hold, "capture_done() without a capture does nothing");
+    while (step != Benchmark::Step::Finished && frames < 5000) {
+        step = run.frame(kFrame, nullptr);
+        if (step == Benchmark::Step::Capture) {
+            run.capture_done();
+        }
+        ++frames;
+    }
+    c.check(step == Benchmark::Step::Finished, "the run finishes once the last view's capture is done");
+}
+
+// The screenshot directories stay bounded: latest/ and previous/ per view run, the newest N manual shots, and only
+// .png files are ever deleted.
+void test_shots(Checker& c)
+{
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() /
+                          std::format("taw-shots-test-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto touch = [](const fs::path& path) { std::ofstream{path} << "x"; };
+    auto first = start_view_run_directory(root);
+    c.check(first && *first == root / "latest" && fs::is_directory(*first) && fs::is_empty(*first),
+            "a first view run gets an empty latest/");
+    if (first) {
+        touch(*first / "01-a.png");
+    }
+    auto second = start_view_run_directory(root);
+    c.check(second && fs::is_empty(root / "latest") && fs::exists(root / "previous" / "01-a.png"),
+            "the next run moves latest/ to previous/");
+    if (second) {
+        touch(*second / "01-b.png");
+    }
+    auto third = start_view_run_directory(root);
+    c.check(third && fs::exists(root / "previous" / "01-b.png") && !fs::exists(root / "previous" / "01-a.png"),
+            "previous/ holds only the run before (older images deleted)");
+    touch(root / "previous" / "notes.txt");
+    auto refused = start_view_run_directory(root);
+    c.check(!refused && fs::exists(root / "previous" / "notes.txt"),
+            "a previous/ with other files is left alone and the run refused");
+    std::error_code removed;
+    fs::remove_all(root / "previous", removed);
+    touch(root / "previous");
+    auto not_directory = start_view_run_directory(root);
+    c.check(!not_directory && fs::is_regular_file(root / "previous"),
+            "a file named previous is left alone and the run refused");
+    fs::remove(root / "previous", removed);
+
+    const fs::path manual = root / "manual";
+    fs::create_directories(manual);
+    for (int i = 0; i < 5; ++i) {
+        touch(manual / std::format("2026121{}-000000-000.png", i));
+    }
+    touch(manual / "keep.txt");
+    prune_shots(manual, 3);
+    c.check(!fs::exists(manual / "20261210-000000-000.png") && !fs::exists(manual / "20261211-000000-000.png") &&
+                fs::exists(manual / "20261212-000000-000.png") && fs::exists(manual / "20261214-000000-000.png") &&
+                fs::exists(manual / "keep.txt"),
+            "prune_shots keeps the newest .png files and nothing else is touched");
+    c.check(view_shot_name(4, "spinner ramp") == "05-spinner_ramp.png" &&
+                view_shot_name(0, "../a/b:c.d") == "01-___a_b_c_d.png",
+            "view shots are numbered, their names kept to plain file names");
+    const auto time = std::chrono::sys_days{std::chrono::year{2026} / 12 / 15} + std::chrono::hours{10} +
+                      std::chrono::minutes{15} + std::chrono::seconds{30} + std::chrono::milliseconds{7};
+    c.check(manual_shot_name(time) == "20261215-101530-007.png", "manual shot names are UTC times to the ms");
+    std::error_code ignored;
+    fs::remove_all(root, ignored);
+}
+
 } // namespace
 
 bool run_game_self_test(const kiln::GpuContext& gpu)
@@ -1792,6 +1902,8 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
     test_impact_sound(checker);
     test_level_parsing(checker);
     test_benchmark(checker);
+    test_benchmark_capture(checker);
+    test_shots(checker);
     test_level_building(checker);
     test_level_physics(checker);
     test_movers(checker);

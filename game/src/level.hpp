@@ -126,6 +126,11 @@ struct View {
     glm::vec3 marble{0.0f};
 };
 
+// Whether a camera at `camera` can be shown looking at `target` (a [[view]], or `taw --screenshot`): the points
+// differ, and the direction is at most 85 degrees up or down (the fly camera's pitch limit). The error names the
+// problem, as "'target' must differ from its 'camera'" or "direction may be at most 85 degrees up or down".
+[[nodiscard]] std::expected<void, std::string> check_view_direction(glm::vec3 camera, glm::vec3 target);
+
 struct Level {
     std::string name;
     glm::vec3 start{0.0f}; // on the surface: the marble's centre goes one radius above

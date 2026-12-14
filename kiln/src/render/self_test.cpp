@@ -10,6 +10,7 @@
 #include "kiln/procgen/mesh_merge.hpp"
 #include "kiln/procgen/rounded_prism.hpp"
 #include "kiln/render/camera.hpp"
+#include "kiln/platform/image.hpp"
 #include "kiln/render/environment.hpp"
 #include "kiln/render/fly_camera.hpp"
 #include "kiln/render/follow_camera.hpp"
@@ -40,6 +41,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -59,6 +61,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -70,6 +73,36 @@ using testing::read_back;
 using testing::record_offscreen_reflective_scene_test;
 using testing::record_offscreen_scene_test;
 using testing::record_offscreen_test;
+
+// Screenshots are written by save_png(): a BGRA image must come back from the file as the same colors, opaque.
+void test_png(Checker& c)
+{
+    constexpr std::uint32_t kWidth = 3;
+    constexpr std::uint32_t kHeight = 2;
+    std::vector<std::byte> bgra;
+    for (std::uint32_t i = 0; i < kWidth * kHeight; ++i) {
+        const auto value = [&](std::uint32_t k) { return static_cast<std::byte>((i * 40U + k * 7U) & 0xffU); };
+        bgra.insert(bgra.end(), {value(2), value(1), value(0), std::byte{0}}); // B, G, R, alpha 0 (dropped)
+    }
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() /
+        std::format("kiln-self-test-{}.png", std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto saved = save_png(path, {.width = kWidth, .height = kHeight, .bgra = true, .pixels = bgra});
+    c.check(saved.has_value(), "save_png writes a 3x2 BGRA image");
+    const auto loaded = load_png(path);
+    bool same = loaded && loaded->width == kWidth && loaded->height == kHeight &&
+                loaded->rgba.size() == bgra.size();
+    for (std::size_t i = 0; same && i < bgra.size(); i += 4) {
+        same = loaded->rgba[i] == bgra[i + 2] && loaded->rgba[i + 1] == bgra[i + 1] &&
+               loaded->rgba[i + 2] == bgra[i] && loaded->rgba[i + 3] == std::byte{255};
+    }
+    c.check(same, "the PNG reads back with the same colors, opaque, rows top to bottom");
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+    const auto short_pixels =
+        save_png(path, {.width = kWidth, .height = kHeight, .pixels = std::span{bgra}.first(4)});
+    c.check(!short_pixels && !std::filesystem::exists(path), "save_png rejects too few pixels and writes nothing");
+}
 
 void test_gpu_memory(const GpuContext& gpu, Checker& c)
 {
@@ -4964,6 +4997,7 @@ bool run_render_self_test(const GpuContext& gpu)
     Checker checker;
     test_heap_tracking(checker);
     test_frame_arena_and_scene(checker);
+    test_png(checker);
     test_gpu_memory(gpu, checker);
     test_upload(gpu, checker);
     test_pipelines(gpu, checker);

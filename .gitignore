@@ -14,3 +14,5 @@ compile_commands.json
 # Runtime artifacts
 *.rdc
 pipeline_cache.bin
+# Screenshots (taw --screenshots / --screenshot / F12, AGENTS.md "Looking at the game"): bounded by the game itself
+/screenshots/

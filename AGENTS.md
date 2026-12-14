@@ -270,6 +270,30 @@ tools\tidy.ps1                        # clang-tidy: no findings (-Changed: only 
 - Performance-sensitive changes: compare frame stats against the previous numbers.
 - If something can't be verified (e.g. no display available), say so explicitly.
 
+## Looking at the game
+
+Rendering, level and material changes are judged by how they look, so look at them (user direction 2026-12-15:
+agents take screenshots and review visuals themselves). The game writes the images; no desktop capture tool, window
+focus or key presses (README, "Screenshots"). Run from the repository root, so images land in the gitignored
+`screenshots/`:
+
+```sh
+./build/debug/taw --screenshots                       # every [[view]] of benchmark.toml -> screenshots/benchmark/latest/
+./build/debug/taw --screenshots --level <file> --view <name>   # one view of another level
+./build/debug/taw --screenshot --camera 0,2,6 --target 0,0.5,0 [--marble x,y,z] [--level <file>] [--at <s>]
+                                                      # any pose -> screenshots/<level>/shot.png (exits after it)
+```
+
+- Read the PNGs (the image viewer or the file-reading tool). `previous/` holds the run before `latest/`: run once
+  before a change and once after to compare the same views.
+- To look somewhere else, change `--camera`/`--target` and run again (about 2 s a shot); for views worth keeping, add a
+  `[[view]]` to the level. When the user presses F12, the log line gives the pose as `--screenshot` flags and as a
+  `[[view]]` block: paste either to see exactly what they saw.
+- Say which images you looked at and what you saw in the PR. The screenshots are not committed; the game keeps them
+  bounded (two runs per level, the newest 20 F12 shots).
+- `--screenshots` exits 1 when an image is missing. The game still opens its window as in any run; CTest's
+  `screenshot` test runs the same path in CI.
+
 ## Don'ts
 
 - Don't start a large task without a reviewed plan.

@@ -1,0 +1,36 @@
+#pragma once
+
+// PNG files for screenshots (kiln::Renderer::request_capture()) and their checks: 8-bit sRGB pixels, written and
+// read through SDL (no image library of our own).
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace kiln {
+
+// 8-bit pixels, 4 bytes each (B, G, R, A when `bgra`, else R, G, B, A), rows top to bottom without padding.
+struct PixelsView {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    bool bgra = false;
+    std::span<const std::byte> pixels; // width * height * 4 bytes
+};
+
+// Writes `image` as an opaque PNG (RGB, the alpha channel dropped: swapchain alpha means nothing on screen),
+// creating missing parent directories.
+[[nodiscard]] std::expected<void, std::string> save_png(const std::filesystem::path& path, const PixelsView& image);
+
+// Reads a PNG as R, G, B, A bytes (for checks such as the self test's round trip).
+struct LoadedImage {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::vector<std::byte> rgba;
+};
+[[nodiscard]] std::expected<LoadedImage, std::string> load_png(const std::filesystem::path& path);
+
+} // namespace kiln

@@ -2,6 +2,7 @@
 
 #include "kiln/core/assert.hpp"
 #include "kiln/core/spsc_queue.hpp"
+#include "kiln/platform/platform.hpp"
 
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_error.h>
@@ -24,13 +25,6 @@ constexpr std::size_t kMixChunk = 1024;
 
 constexpr SDL_AudioSpec kMixSpec{.format = SDL_AUDIO_F32, .channels = 1, .freq = kAudioSampleRate};
 
-// SDL wants UTF-8 paths; a narrow path string would be in the ANSI code page on Windows.
-std::string utf8_path(const std::filesystem::path& path)
-{
-    const std::u8string text = path.u8string();
-    return {text.begin(), text.end()};
-}
-
 } // namespace
 
 std::expected<Sound, std::string> Sound::load_wav(const std::filesystem::path& path)
@@ -38,7 +32,7 @@ std::expected<Sound, std::string> Sound::load_wav(const std::filesystem::path& p
     SDL_AudioSpec spec{};
     Uint8* wav = nullptr;
     Uint32 wav_bytes = 0;
-    if (!SDL_LoadWAV(utf8_path(path).c_str(), &spec, &wav, &wav_bytes)) {
+    if (!SDL_LoadWAV(to_utf8(path).c_str(), &spec, &wav, &wav_bytes)) {
         return std::unexpected(std::format("Loading '{}' failed: {}", path.string(), SDL_GetError()));
     }
     const std::unique_ptr<Uint8, decltype(&SDL_free)> wav_owner{wav, &SDL_free};
