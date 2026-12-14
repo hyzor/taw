@@ -377,17 +377,37 @@ void test_glass(const kiln::GpuContext& gpu, Checker& c)
     // pixel between the copy's backdrop and the fallback -- that hard validation switch drew a straight seam
     // down the marble where a platform edge sat behind it (G-048). The backdrop alone jumps by ~0.4 in red
     // across the edge; through the glass no adjacent pair inside the ball may jump by as much.
+    // The box has half-extents 1 and X scale 6, so offset 6 puts its left edge at x = 0, through the
+    // centre; offset 3 would put it at x = -3, clear of every refracted ray sampled below.
+    constexpr float kEdgeOffsetX = 6.0f;
+    const std::vector<glm::vec4> plain_edge = render_glass(gpu, c, r, 1.0f, std::nullopt, true, kEdgeOffsetX);
     const std::vector<glm::vec4> edge =
-        render_glass(gpu, c, r, 1.0f, glass_params(1, kGlassIor, 0.0f), true, 3.0f);
-    if (edge.empty()) {
+        render_glass(gpu, c, r, 1.0f, glass_params(1, kGlassIor, 0.0f), true, kEdgeOffsetX);
+    if (plain_edge.empty() || edge.empty()) {
         return;
     }
     float worst_jump = 0.0f;
+    float plain_worst_jump = 0.0f;
+    float plain_min_red = std::numeric_limits<float>::max();
+    float plain_max_red = std::numeric_limits<float>::lowest();
+    float glass_min_red = std::numeric_limits<float>::max();
+    float glass_max_red = std::numeric_limits<float>::lowest();
     for (std::size_t x = 24; x < 41; ++x) {
         const std::size_t i = (std::size_t{32} * kExtent.width) + x;
         worst_jump = std::max(worst_jump, std::abs(edge[i + 1].r - edge[i].r));
+        plain_worst_jump = std::max(plain_worst_jump, std::abs(plain_edge[i + 1].r - plain_edge[i].r));
+        plain_min_red = std::min(plain_min_red, plain_edge[i].r);
+        plain_max_red = std::max(plain_max_red, plain_edge[i].r);
+        glass_min_red = std::min(glass_min_red, edge[i].r);
+        glass_max_red = std::max(glass_max_red, edge[i].r);
     }
-    kiln::log::info("         backdrop edge through glass: worst adjacent red jump {:.4f}", worst_jump);
+    kiln::log::info("         backdrop edge alone: red {:.4f}..{:.4f}, worst adjacent jump {:.4f}; through glass: "
+                    "red {:.4f}..{:.4f}, worst adjacent jump {:.4f}",
+                    plain_min_red, plain_max_red, plain_worst_jump, glass_min_red, glass_max_red, worst_jump);
+    c.check(plain_min_red < 0.05f && plain_max_red > 0.35f && plain_worst_jump > 0.25f,
+            "the sampled region really straddles the backdrop edge (sky and backdrop, one hard jump)");
+    c.check(glass_max_red - glass_min_red > 0.15f,
+            "the edge is visible through the glass across the sampled region");
     c.check(worst_jump < 0.25f, "a backdrop edge refracts as a cross-fade, not a one-pixel seam");
 }
 

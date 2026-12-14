@@ -3285,7 +3285,12 @@ void test_screen_reflection(const GpuContext& gpu, Checker& c)
     // at the full march distance. Its confidence must not carry the march-distance fade (0 there), or the
     // ground proxy lighting.glsl substitutes would blend at weight 0; the proxy's reach fade is the guard.
     const auto full_distance_exit = centre({0.0f, -0.1f, -1.0f}, 0.06f);
-    if (!hit || !miss || !rough || !capturing || !floor_exit || !full_distance_exit) {
+    // Steeper: out of the bottom over sky only after ~9.5 m of march, where the march-distance fade is
+    // ~0.2. A floor exit's confidence must not carry that fade (the full-distance exit above has none),
+    // or confidence would jump as the exit point crosses the march's end; the ground proxy's reach fade
+    // is the guard. Magenta at confidence 0.9 reads r = 0.925; with the fade it would read ~0.39.
+    const auto late_bottom_exit = centre({0.0f, -0.85f, -1.0f}, 0.06f);
+    if (!hit || !miss || !rough || !capturing || !floor_exit || !full_distance_exit || !late_bottom_exit) {
         return;
     }
     log::info("         mirror centre: hit ({:.4f}, {:.4f}, {:.4f}), miss ({:.4f}, {:.4f}, {:.4f}), rough ({:.4f}, "
@@ -3307,6 +3312,10 @@ void test_screen_reflection(const GpuContext& gpu, Checker& c)
               full_distance_exit->g, full_distance_exit->b);
     c.check(full_distance_exit->r > 0.5f && full_distance_exit->b > 0.5f && full_distance_exit->g < 0.2f,
             "a downward ray marching the full distance reports a floor exit at nonzero confidence");
+    log::info("         mirror centre: late bottom floor exit ({:.4f}, {:.4f}, {:.4f})", late_bottom_exit->r,
+              late_bottom_exit->g, late_bottom_exit->b);
+    c.check(late_bottom_exit->r > 0.8f && late_bottom_exit->b > 0.8f && late_bottom_exit->g < 0.2f,
+            "a late bottom floor exit keeps full confidence (no march-distance fade on floor exits)");
 }
 
 // The environment fallback of the production metal path (HANDBOOK A-062, PLAN 10.2f): a polished conductor in the

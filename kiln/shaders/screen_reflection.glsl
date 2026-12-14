@@ -90,10 +90,9 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
             // crossing or the frame's bottom, and a plain miss left the probe's pale self-occluded image as
             // a silver wedge (G-045). Report a floor exit; lighting.glsl substitutes the ground proxy.
             if (direction.y < -0.05) {
-                const float distance_fade = 1.0 - smoothstep(0.5 * kScreenReflectionMaxDistance,
-                                                             kScreenReflectionMaxDistance, travelled);
-                return ScreenReflection(vec3(0.0), 0.9 * rough_fade * towards_camera * distance_fade,
-                                        travelled, false, true);
+                // No march-distance fade on a floor exit (as at the full distance below): the ground proxy's
+                // reach fade is the guard, and fading here would jump against the full-distance exit.
+                return ScreenReflection(vec3(0.0), 0.9 * rough_fade * towards_camera, travelled, false, true);
             }
             break;
         }
@@ -115,8 +114,9 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
                 // below. distance is only the screen exit, not a surface hit (validated_hit false), so a
                 // glass sphere along the ray wins over this sample however far away it is.
                 const float edge_fade = smoothstep(0.0, 0.08, min(screen.x, 1.0 - screen.x));
-                const float confidence = 0.9 * rough_fade * towards_camera * distance_fade * edge_fade;
                 if (scene_depth_at(clamped_uv) > 0.0) {
+                    // A real scene sample: it keeps the march-distance fade, like a validated hit.
+                    const float confidence = 0.9 * rough_fade * towards_camera * distance_fade * edge_fade;
                     return ScreenReflection(textureLod(scene_color, clamped_uv, 0.0).rgb, confidence, travelled,
                                             false, false);
                 }
@@ -125,19 +125,19 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
                 // mirror cloud colour where the floor should be, and returning a miss left the probe's own
                 // cloud sea there as a blue wedge on the peg's side. Report a floor exit instead: no
                 // radiance, and lighting.glsl substitutes the material's ground proxy at the analytic
-                // plane crossing (reach-faded, so a floor far past the edge keeps the cloud sea).
-                return ScreenReflection(vec3(0.0), confidence, travelled, false, true);
+                // plane crossing (reach-faded, so a floor far past the edge keeps the cloud sea). No
+                // march-distance fade: a floor exit's confidence is the same however far the march got
+                // before leaving the frame, or it would jump against the full-distance exit below.
+                return ScreenReflection(vec3(0.0), 0.9 * rough_fade * towards_camera * edge_fade, travelled,
+                                        false, true);
             }
             // The ray left the screen other than through the bottom (above): what it would hit isn't in the
             // copy. Downward, it is still the floor the probe can't see (G-045), at the edge fade of where
             // it left, so side exits contribute ~nothing and bottom-adjacent ones continue the floor.
             if (direction.y < -0.05) {
-                const float distance_fade = 1.0 - smoothstep(0.5 * kScreenReflectionMaxDistance,
-                                                             kScreenReflectionMaxDistance, travelled);
                 const float edge_fade = smoothstep(0.0, 0.08, min(screen.x, 1.0 - screen.x));
-                return ScreenReflection(vec3(0.0),
-                                        0.9 * rough_fade * towards_camera * distance_fade * edge_fade,
-                                        travelled, false, true);
+                return ScreenReflection(vec3(0.0), 0.9 * rough_fade * towards_camera * edge_fade, travelled,
+                                        false, true);
             }
             break;
         }
