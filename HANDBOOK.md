@@ -518,6 +518,19 @@ stay in the environment cube for reflections and ambient light.
 deck — physically inconsistent. Left for a re-look (PLAN Look and lighting, Later), since brightening it changes the
 reflection looks tuned in G-037–G-040.
 
+### G-043 · 2026-12-14 · Probe playtest: pegs mirror the world; glare box and close-up streaks are probe magnification
+**Playtest (user, slice 3 / PR #81 screenshots):** "Looking pretty good now, but the glare is like a white box
+which you only really notice on the big peg, also the reflection looks kind of odd when the camera is close to a
+peg." The pegs mirror planks, sky and the marble with contrast at low and high cameras -- the 10.2g look is
+basically there. The white box is a high-cloud cell edge in the probe image: the big peg's flat cap magnifies
+the 256² cube (a texel spans tens of screen pixels there), and at steel roughness 0.06 the probe LOD was 0.48,
+nearly sharp, but the probe's mips are box averages, not a GGX prefilter like the environment cube's. The
+close-up oddness is the same magnification on the cylinder side, streaked vertically by the anisotropic
+footprint. Fix: floor the roughness the probe LOD is taken at (`kProbeMinRoughness` 0.15 in lighting.glsl,
+both the base sample and the marble lookup), so texel-scale shapes soften while the image, the direct sun glint
+and SSR hits stay sharp. Re-playtest wanted: big-peg cap glare shape, close peg side, and the probe pass ms
+against the 0.5 ms budget (still unmeasured).
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)

@@ -17,8 +17,9 @@ metal) is ✅ done as the interim step (2026-12-13: merged PR #60/#64, tuning PR
 re-looked, G-040/F-043 — planks mirror on pegs and the look is accepted for now, but the marble's reflection
 stays a flat proxy and the peg views' `transparent` pass ran ≈ 0.50 ms (720p) / ≈ 0.85 ms (1920×1142) above
 the no-metal baseline at the same sizes — a pass difference, not an isolated march cost, F-043); 10.2g
-(dynamic reflection probe) slices 1-2 are merged (#75, #78); slice 3 (game integration) is implemented,
-pending the user's playtest (low/high camera screenshots, swimming) and GPU cost measurement on the 780M
+(dynamic reflection probe) slices 1-2 are merged (#75, #78); slice 3 (game integration) is implemented and
+playtested (G-043: pegs mirror the world; probe-LOD floor added for the cap glare box / close-up streaks,
+re-playtest pending), GPU cost measurement on the 780M still
 against the 0.5 ms budget -- 10.2g is not done until then. It carries the remaining metal look (the marble
 with its swirl in reflections, rays that leave the screen), before 10.2e; 10.2h (sky and clouds) is
 implemented as a cloud sea (G-042), merged (#79). Track X done (X.1–X.5).
@@ -1048,7 +1049,7 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   720p fly view, 3.97 ms at 1920×1142).
 
 **10.2g Dynamic reflection probe for metal** · 🚧 in progress (slices 1-2 done, merged #75/#78; slice 3
-implemented, pending playtest and GPU cost measurement; plan reviewed
+implemented and playtested (G-043), re-playtest of the probe-LOD floor and GPU cost measurement pending; plan reviewed
 2026-12-13; user decision after the
 10.2f re-looks, G-037 to G-039; before 10.2e, see Order below)
 - **Goal:** polished steel mirrors an actual image of its surroundings at every camera angle: planks and grain

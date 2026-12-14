@@ -60,6 +60,19 @@ float probe_lod_scale()
                                              : float(textureQueryLevels(probe_cube) - 1);
 }
 
+// Mip level for a probe sample at perceptual `roughness`. The probe's mips are box averages of the captured
+// image, not a GGX prefilter like the environment specular cube's, and a 256² face's texel spans ~0.35°: at
+// polished steel's roughness 0.06 the plain mapping reads mip 0.48, so a big peg's cap magnifies single texels
+// over tens of pixels and a cloud cell's edge reads as a hard white box, while a close peg's side streaks
+// (G-043). Flooring the roughness the LOD is taken at keeps the image recognisable and contrasty -- the direct
+// sun glint and any SSR hit stay sharp -- without the texel-scale shapes.
+const float kProbeMinRoughness = 0.15;
+
+float probe_lod(float roughness)
+{
+    return max(roughness, kProbeMinRoughness) * probe_lod_scale();
+}
+
 vec3 probe_reflection(vec3 position, vec3 r, float roughness)
 {
     vec3 direction = r;
@@ -75,7 +88,7 @@ vec3 probe_reflection(vec3 position, vec3 r, float roughness)
             direction = (position + r * distance) - pc.frame.probe_position.xyz;
         }
     }
-    return textureLod(probe_cube, direction, roughness * probe_lod_scale()).rgb;
+    return textureLod(probe_cube, direction, probe_lod(roughness)).rgb;
 }
 
 // Normal offset in shadow map texels, scaled up as the surface turns away from the sun: moves the lookup off the
@@ -522,7 +535,7 @@ LocalReflection local_reflection_detail(vec3 origin, vec3 r, float roughness, Gr
         }
         vec3 ball;
         if (trusted) {
-            ball = textureLod(probe_cube, hit_point - anchor, roughness * probe_lod_scale()).rgb;
+            ball = textureLod(probe_cube, hit_point - anchor, probe_lod(roughness)).rgb;
         } else {
             const vec4 sphere = pc.frame.occluder_spheres[hit];
             const vec4 glass = pc.frame.occluder_glass[hit];
