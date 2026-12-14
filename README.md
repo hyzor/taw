@@ -67,7 +67,7 @@ numbers, tabulated) · [AGENTS.md](AGENTS.md) (working rules for contributors an
 | Language | C++23 |
 | Build | CMake + Ninja |
 | Graphics | Vulkan 1.3 (volk, VMA, vk-bootstrap) |
-| Window / input | SDL3 |
+| Window / input / audio | SDL3 |
 | Physics | Jolt Physics |
 | Math | GLM |
 | Shaders | GLSL compiled to SPIR-V with `glslc` |
@@ -144,11 +144,17 @@ both systems are in AGENTS.md ("Cross-platform").
 
 ```
 cmake/          Build options, dependency pins, shader compilation
-kiln/           The engine: platform, core, rendering, physics wrapper, procedural meshes
+kiln/           The engine: platform, core, rendering, audio, physics wrapper, procedural meshes
   include/kiln/   Public headers
   src/            Implementation
   shaders/        Engine shaders (post-processing, lighting)
 game/           Taw itself: marble, levels, gameplay
+  assets/audio/   Sound clips
 ```
 
 Kiln does not depend on the game; Taw depends on Kiln.
+
+## Credits
+
+- Rolling sound (`game/assets/audio/rolling.wav`): generated with [ElevenLabs](https://elevenlabs.io) sound
+  effects (free plan, attribution required, non-commercial). A placeholder, to be replaced before any release.

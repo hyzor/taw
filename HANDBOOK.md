@@ -2383,3 +2383,45 @@ sampler keeps its anisotropy for each tap's own filtering. Also from the same CI
 full-distance downward floor exit now reports confidence without the march-distance fade (0 at the full
 distance, which zeroed the ground proxy it exists to blend; the proxy's reach fade is the guard), pinned
 by a screen-reflection self test.
+### G-047 · 2026-12-14 · Rolling sound: a recorded loop whose volume follows speed; synthesis rejected by ear
+**Decision:** the marble's rolling sound is a seamless loop of a generated clip (ElevenLabs, "Heavy solid glass
+marble rolling on wood", 6 s), with **only its volume** following the marble's speed over the ground; it is silent
+in the air and fades out below 0.3 m/s (PLAN Track A). Chosen by the user from rendered WAVs after five rounds of
+offline prototypes (scratch code, not kept):
+- **Physical modal synthesis** (Hertz contact pulses into modal banks of the peg, wooden box, planks and the glass
+  sphere; van den Doel's rolling model): "metallic", "laser / space-theme". Causes found in the spectrograms: sparse
+  high-Q modes whose high partials die first (heard as a falling pitch), mode shapes re-weighted as the contact
+  moved (a speed-dependent pulsing), and seams added after the contact-patch smoothing (knife-edge knocks). At the
+  game's scale the physics is also unhelpful: a 1 m, 1.3 t glass ball has 3–14 ms contacts, so honest sounds are
+  thuds below 200 Hz, inaudible on the user's laptop speakers.
+- **A noise-and-grain model fitted to a reference recording** (InspectorJ, freesound 429104, CC BY 4.0): matched
+  its third-octave levels within 2 dB and its crest factor, yet sounded "like a firecracker" (exponential grain
+  sizes put rare large grains in; the crest factor, one peak over the RMS, can't see that). A second fit added
+  the reference's 14 Hz rotation wobble and even grains; the user moved on to the generated clip before judging it.
+- **The generated clip with pitch, brightness and random read-head crossfades:** "much worse" than the plain clip.
+- **The plain loop, three mappings** (volume only; volume and ±4 semitones; volume and rate ∝ speed): the user
+  picked volume only.
+**Why:** the user judges audio by ear and wants it simple and natural; spectral metrics didn't predict their
+verdicts. Later sounds (impacts, goal, movers) start the same way: a clip, minimal live manipulation, 2–3 rendered
+variants compared by ear before code.
+**Licence:** the clip comes from ElevenLabs' free plan: non-commercial, attribution required. A placeholder,
+credited in README.md; it must be replaced (paid-plan regeneration or our own recording) before any release.
+
+### A-078 · 2026-12-14 · Audio module: SDL3 audio stream, atomic gains, voices fixed before start
+**Decision:** `kiln/audio` uses SDL3's audio (no new dependency; SDL was picked over GLFW partly for audio, see
+the SDL entry). `AudioDevice` owns an `SDL_OpenAudioDeviceStream` stream (mono float at 48 kHz; SDL converts to the
+device format) whose callback mixes every voice into a preallocated 1024-sample buffer. The game thread only writes
+each voice's target gain (a lock-free `std::atomic<float>`, relaxed); the callback smooths it per sample (one pole,
+15 ms) so 240 Hz updates don't zipper. Voices are added while the device is paused and fixed by `start()`, so the
+callback never sees the list change and needs no lock. The device's state is heap-pinned (the callback's userdata),
+so `AudioDevice` moves freely.
+- **Loops are prepared at load** (`prepare_loop`): normalised to an RMS of 0.08, samples beyond 5× that soft-clipped
+  with tanh (the clip has one click 23 dB above its RMS at 1.44 s that popped out of the loop), and the last 200 ms
+  crossfaded (equal power) into the start.
+- **Fails soft:** `SDL_INIT_AUDIO` is initialised by `AudioDevice::open()`, apart from the platform's video init;
+  without a device or the clip the game logs a warning and runs silent.
+- **Tests without a sound card:** the self test forces SDL's audio backend with an override hint: a nonexistent
+  name must fail cleanly, and the `dummy` backend must run the mixing callback. CI therefore exercises the whole
+  path without any env var.
+- The asset is a 48 kHz mono 16-bit WAV (576 KB, `game/assets/audio/rolling.wav`) loaded with `SDL_LoadWAV`
+  (no decoder dependency), copied next to the executable like the level files.

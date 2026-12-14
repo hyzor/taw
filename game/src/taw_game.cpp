@@ -4,10 +4,12 @@
 #include "marble.hpp"
 #include "marble_look.hpp"
 #include "metal.hpp"
+#include "sounds.hpp"
 #include "wood.hpp"
 
 #include <kiln/core/assert.hpp>
 #include <kiln/core/log.hpp>
+#include <kiln/platform/platform.hpp>
 #include <kiln/platform/window.hpp>
 #include <kiln/procgen/icosphere.hpp>
 #include <kiln/procgen/rounded_prism.hpp>
@@ -212,7 +214,46 @@ std::expected<void, std::string> TawGame::load()
     probe_force_capture_ = true; // level load: the first rendered frame captures
     kiln::log::info("Marble: {:.0f} kg of glass, radius {} m", marble_mass_, kMarbleRadius);
     update_title();
+    load_audio();
     return {};
+}
+
+void TawGame::load_audio()
+{
+    auto device = kiln::AudioDevice::open();
+    if (!device) {
+        kiln::log::warn("{}; running without sound", device.error());
+        return;
+    }
+    auto base = kiln::base_path();
+    if (!base) {
+        kiln::log::warn("{}; running without sound", base.error());
+        return;
+    }
+    auto clip = kiln::Sound::load_wav(*base / "audio" / kRollingSoundFile);
+    if (!clip) {
+        kiln::log::warn("{}; running without sound", clip.error());
+        return;
+    }
+    kiln::LoopVoice& rolling = device->add_loop(kiln::prepare_loop(*clip, {}));
+    if (auto started = device->start(); !started) {
+        kiln::log::warn("{}; running without sound", started.error());
+        return;
+    }
+    kiln::log::info("Audio: '{}' backend, rolling loop {:.2f} s", device->driver(),
+                    static_cast<double>(clip->samples().size()) / kiln::kAudioSampleRate);
+    audio_ = std::move(*device);
+    rolling_sound_ = &rolling;
+}
+
+void TawGame::update_rolling_sound()
+{
+    if (rolling_sound_ == nullptr) {
+        return;
+    }
+    const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
+    const float speed = glm::length(relative_velocity(physics(), marble_body_, ground));
+    rolling_sound_->set_gain(rolling_gain(speed, ground.has_value()));
 }
 
 std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& upload, const Materials& materials)
@@ -612,6 +653,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
         step_count_ = 0;
     }
     sync_marble();
+    update_rolling_sound();
     run_.tick(ctx.dt);
 
     const glm::vec3 position = scene_.transform(marble_).position;

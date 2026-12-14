@@ -6,6 +6,7 @@
 #include "probe_anchor.hpp"
 #include "run.hpp"
 
+#include <kiln/audio/audio.hpp>
 #include <kiln/core/action_map.hpp>
 #include <kiln/core/game_loop.hpp>
 #include <kiln/physics/physics.hpp>
@@ -105,6 +106,10 @@ private:
     void reset_movers();
     // Shows the run in the title bar if its text changed.
     void update_title();
+    // Opens the audio device and the rolling loop. Without them (no device, a missing clip) the game runs silent.
+    void load_audio();
+    // Sets the rolling loop's volume from the marble's speed over the ground (after a step).
+    void update_rolling_sound();
 
     kiln::Renderer& renderer_;
     kiln::Window& window_;
@@ -161,6 +166,9 @@ private:
     kiln::FollowCamera follow_camera_; // set up at load, from the level's camera heading
     kiln::FlyCamera fly_camera_;
     bool flying_ = false; // the fly camera is active: arrows turn it, the marble stays put
+    // Sound (PLAN Track A): none if the device or the clip is missing. The voice lives as long as the device.
+    std::optional<kiln::AudioDevice> audio_;
+    kiln::LoopVoice* rolling_sound_ = nullptr;
 };
 
 } // namespace taw

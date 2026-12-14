@@ -311,7 +311,8 @@ with wood texture applied.
   menu as crafted as the courses: wood, slate, dawn sky, the logo.
 - Finish moment: a clear, brief celebration — goal pad response, time/falls summary, next-course
   prompt — without taking control away for long. Retry is one key, immediately.
-- **Audio** (later, but designed now): glass rolling on wood tied to speed and surface, a soft knock for
+- **Audio** (PLAN Track A; the rolling loop first, HANDBOOK G-047): glass rolling on wood tied to speed — a
+  recorded loop whose volume follows speed, chosen by ear over synthesis — then a soft knock for
   blocks/pegs, a whoosh/fall cue, a chime at the goal, mover creaks that telegraph timing. Audio is
   gameplay information for timing pieces, not just atmosphere. No music that fights concentration;
   if music comes, it is quiet and optional.
@@ -390,6 +391,7 @@ Decisions for the user, to be recorded in HANDBOOK when made:
 4. **Theme breadth:** one workshop/dawn identity for all courses, or themed sets (kiln yard, night,
    winter) with palette and lighting changes?
 5. **Rewards:** marble palettes/seeds as unlocks, medals, both, or neither — just times?
-6. **Audio priority:** rolling/bump/goal sounds before or after the aesthetics pass? Timing pieces
-   benefit from audible telegraphs.
+6. **Audio priority:** ✅ decided 2026-12-14: the rolling sound now (PLAN A.1), impacts next (A.2); goal and
+   mover sounds after, since timing pieces benefit from audible telegraphs. Each sound starts from a clip,
+   compared by ear as rendered variants (G-047).
 7. **Seeded generation:** a daily/endless mode from the piece catalogue, or hand-made courses only?

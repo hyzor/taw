@@ -6,6 +6,7 @@
 #include "metal.hpp"
 #include "probe_anchor.hpp"
 #include "run.hpp"
+#include "sounds.hpp"
 
 #include <kiln/core/log.hpp>
 #include <kiln/physics/physics.hpp>
@@ -1545,6 +1546,21 @@ void test_probe_anchor(Checker& c)
             "with no completed capture the restored metadata disables the probe");
 }
 
+// The rolling sound's volume: silent at rest and in the air, fading in at a crawl, the clip's own level at the reference
+// speed, capped when fast.
+void test_rolling_sound(Checker& c)
+{
+    kiln::log::info("Taw self test: rolling sound volume");
+    c.check(rolling_gain(0.0f, true) == 0.0f && rolling_gain(5.0f, false) == 0.0f, "silent at rest and in the air");
+    const float crawl = rolling_gain(0.5f * kRollingSilentBelow, true);
+    const float slow = rolling_gain(kRollingSilentBelow, true);
+    c.check(crawl > 0.0f && crawl < 0.5f * slow, std::format("fades in at a crawl ({:.3f} then {:.3f})", crawl, slow));
+    c.check(std::abs(rolling_gain(kRollingReferenceSpeed, true) - 1.0f) < 1e-6f,
+            "the clip's own level at the reference speed");
+    c.check(rolling_gain(100.0f, true) == kRollingMaxGain && rolling_gain(4.0f, true) > rolling_gain(3.5f, true),
+            "louder with speed, capped when fast");
+}
+
 } // namespace
 
 bool run_game_self_test(const kiln::GpuContext& gpu)
@@ -1552,6 +1568,7 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
     Checker checker;
     test_run(checker);
     test_probe_anchor(checker);
+    test_rolling_sound(checker);
     test_level_parsing(checker);
     test_level_building(checker);
     test_level_physics(checker);
