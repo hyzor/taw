@@ -39,6 +39,20 @@ piece catalogue, open questions) before proposing or tuning anything.
      relaxed from assertive/thorough by user decision to cut plan-doc nitpick rounds and review latency). Address each of its
      comments with a fix, or reply explaining why not; don't ignore them. Change `.coderabbit.yaml` only through the
      `coderabbit config` CLI, which validates it against the schema.
+   - **Review locally before every push** (HANDBOOK A-081): each GitHub review round waits on the whole CI pipeline,
+     so find the problems before pushing, not after. Before the first push and before every fix push:
+     1. Review every code path the change touches yourself, not only the line a finding names: error paths,
+        interruptions, limits, tests that could pass vacuously, and docs that must match the final behaviour.
+     2. Run the OS's verify wrapper. On Linux, for C++ changes, also build with GCC as CI does: its
+        `-Wsign-conversion` flags code clang accepts (`cmake --preset release -B build/gcc-release
+        -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++`, then `cmake --build build/gcc-release`).
+     3. Run `coderabbit review --base main --deep --agent -c AGENTS.md` (the full PR review policy, on the whole
+        branch, committed and uncommitted; a few minutes, run it in the background) and fix or answer its findings.
+        It skips untracked files, so `git add` new files first. Where the CLI isn't installed (e.g. a Windows
+        machine without it), say so in the PR.
+     4. If fixing its findings changed code, run step 2 again.
+     Then push one commit for the round. CodeRabbit on GitHub still reviews every push; this only means it should
+     find little. `coderabbit usage` shows the review allowance (included reviews per hour).
    - **Waiting for reviews and CI without polling:** after opening or pushing to a PR, run in the background
      `gh event listen --resource <pr-url> --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1,com.github.pull_request.check_suite.status.changed.v1 --timeout 45m`
      It exits on the first event: a review, a merge/close, or a completed check suite (each CI workflow, CodeQL and
