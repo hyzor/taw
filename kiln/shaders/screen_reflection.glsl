@@ -13,7 +13,11 @@
 // Confidence says how much to trust the sample over the proxies and the environment: it fades out near the screen
 // edges (the reflected scene ends there), for rays heading back towards the camera (what they would hit is mostly
 // off screen or behind the reflecting surface), with distance, and with roughness (fully off above 0.35: the copy
-// has no blur chain, so a rough reflection sampled sharp would sparkle). A miss has confidence 0.
+// has no blur chain, so a rough reflection sampled sharp would sparkle). A miss has confidence 0. Downward rays
+// are exempt from the towards-camera fade: a peg's camera-facing side mirrors the floor in front of it, which is
+// in the copy (or just below its bottom edge), and fading there left the probe alone in a pale band down the
+// peg's centre -- from the anchor behind the peg that direction is occluded by the peg's own cap and side in
+// the capture, while the sides of the peg got validated floor hits (G-044).
 
 const int kScreenReflectionSteps = 32;
 
@@ -54,7 +58,8 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
     }
     const float rough_fade = 1.0 - smoothstep(0.15, 0.35, roughness);
     const vec3 to_camera = normalize(pc.frame.camera_position.xyz - origin);
-    const float towards_camera = 1.0 - smoothstep(-0.2, 0.35, dot(direction, to_camera));
+    const float towards_camera = max(1.0 - smoothstep(-0.2, 0.35, dot(direction, to_camera)),
+                                     smoothstep(-0.05, -0.35, direction.y));
     if (rough_fade <= 0.0 || towards_camera <= 0.0) {
         return ScreenReflection(vec3(0.0), 0.0, 1e30, false);
     }

@@ -531,6 +531,20 @@ both the base sample and the marble lookup), so texel-scale shapes soften while 
 and SSR hits stay sharp. Re-playtest wanted: big-peg cap glare shape, close peg side, and the probe pass ms
 against the 0.5 ms budget (still unmeasured).
 
+### G-044 · 2026-12-14 · Probe re-playtest: sky reflection good; pale band down the peg side is SSR fade + probe self-occlusion
+**Playtest (user, slice 3 / PR #81 screenshots after the G-043 LOD floor):** "The sky reflection is much
+better, but there is still this strange reflection going on on the peg's side, it's affected by the camera
+movement, where it is." Close-up: a pale washed grey-blue vertical band down the centre of the big peg's
+camera-facing side, wood rings below and at the sides, cloud reflection at the right edge; the same blue
+streak, narrower, down every small peg. Diagnosis: the band is where SSR's towards-camera fade has switched
+the march off (centre rays head down towards the camera, dot with the view direction past the fade), leaving
+the probe alone, while the peg's sides get validated SSR floor hits. And the probe's own image of the floor
+in front of the peg is occluded by the peg itself from the anchor behind it, so the centre samples the peg's
+pale cap/side from the previous capture instead of planks. Fix (A-076): downward rays are exempt from the
+towards-camera fade, and the bottom-exit floor fallback blends over the probe on downward rays. Re-playtest
+wanted: close peg side (band gone, floor reflection continuous with the sides), swimming in motion, and the
+probe pass ms against the 0.5 ms budget (still unmeasured).
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -1290,6 +1304,17 @@ user has looked and the cost is recorded (PLAN 10.2g done-when).
 **Cost:** six 256² face renders plus mip blits per frame at the default cadence, timed as the "probe" GPU
 pass in the frame stats; CPU cost is the anchor spring per tick and 6× draw recording of a tens-of-draws
 list, no steady-state allocation.
+
+### A-076 · 2026-12-14 · SSR stays layered for downward rays: bottom-exit floor over the probe (G-044)
+**Decision:** PLAN 10.2g's open question -- keep SSR layered on the probe or drop the march -- is answered
+for downward rays by the G-044 playtest: keep it. `screen_reflection()`'s towards-camera confidence fade no
+longer applies to downward rays (exempted by `smoothstep(-0.05, -0.35, direction.y)`), so a peg's
+camera-facing side can march to the floor in front of it or exit the frame's bottom; and lighting.glsl's
+gate on the unvalidated bottom-exit fallback over the probe (slice 2) now applies only to non-downward
+rays, so that floor sample blends over the probe where the probe's own floor image is self-occluded by the
+reflecting peg. Sphere arbitration is unchanged (any sphere hit still wins over the fallback), as is the
+probe-disabled path. The march's cost stands against its 0.3 ms budget (F-043); dropping SSR entirely
+would re-open the pale band, so the saving is not taken.
 
 ## Findings
 
@@ -2261,3 +2286,4 @@ depth test would skip covered pixels, if the cost ever matters.
 1-level steps across the clear sky; at normal contrast they are barely visible. `tonemap.frag` writes AgX output
 to the 8-bit swapchain without dithering. Not caused by 10.2h (the old cube sky had the same gradient); a dither
 before quantization fixes it (PLAN Look and lighting, Later).
+

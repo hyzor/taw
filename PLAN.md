@@ -18,8 +18,8 @@ re-looked, G-040/F-043 — planks mirror on pegs and the look is accepted for no
 stays a flat proxy and the peg views' `transparent` pass ran ≈ 0.50 ms (720p) / ≈ 0.85 ms (1920×1142) above
 the no-metal baseline at the same sizes — a pass difference, not an isolated march cost, F-043); 10.2g
 (dynamic reflection probe) slices 1-2 are merged (#75, #78); slice 3 (game integration) is implemented and
-playtested (G-043: pegs mirror the world; probe-LOD floor added for the cap glare box / close-up streaks,
-re-playtest pending), GPU cost measurement on the 780M still
+playtested (G-043/G-044: pegs mirror the world, sky reflection good after the probe-LOD floor; pale
+peg-side band fixed by keeping SSR layered for downward rays, A-076, re-playtest pending), GPU cost measurement on the 780M still
 against the 0.5 ms budget -- 10.2g is not done until then. It carries the remaining metal look (the marble
 with its swirl in reflections, rays that leave the screen), before 10.2e; 10.2h (sky and clouds) is
 implemented as a cloud sea (G-042), merged (#79). Track X done (X.1–X.5).
@@ -1297,8 +1297,9 @@ implemented and playtested (G-043), re-playtest of the probe-LOD floor and GPU c
   spinner and marble would be absent or frozen in reflections, and the marble beside a peg is the reflection
   that matters most); per-peg probes (rejected: capture cost × pegs, no benefit at peg spacing ≥ 1.4 m).
 - **Open questions for the user:** face size/cadence default (256² every frame vs amortised) once measured;
-  anchor spring stiffness; keep SSR layered on top (plan says yes) or drop the march if the probe alone reads
-  well (saves the 0.3 ms SSR budget and the second scene copy); merge order for PR #66 (plan: this plan
+  anchor spring stiffness; keep SSR layered on top (decided yes for downward rays, A-076/G-044: the probe's floor image is
+  self-occluded by the reflecting peg, so dropping the march re-opens the pale band; the 0.3 ms SSR
+  budget and second scene copy stand); merge order for PR #66 (plan: this plan
   merges first, #66 follows as the interim look with its entries renumbered to A-066/A-067/F-042 -- decided
   in the plan text above) and the stale-marble 0.10 m trust limit (plan: as specified above, tuned from the
   slice 3 measurement); dielectric clear coat onto the probe in the same step or later (plan says later).

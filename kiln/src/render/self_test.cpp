@@ -4105,8 +4105,9 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
     }
 
     // Bottom-exit arbitration: the material hands shade_conductor() an unvalidated red fallback at 0.9
-    // confidence (probe_bottom_exit_test.frag). Enabled, it must not blend over the probe's blue box;
-    // disabled, it fills in over the environment as before the probe.
+    // confidence (probe_bottom_exit_test.frag). Enabled on a horizontal ray, it must not blend over the
+    // probe's blue box; disabled, it fills in over the environment as before the probe; downward, it is the
+    // floor below the frame and blends over the probe too (G-044).
     {
         const std::array capture_draws{box_at({0.0f, 0.0f, 3.0f}, glm::vec3{1.0f}, {0.1f, 0.1f, 0.8f})};
         if (!capture(capture_draws, glm::vec3{0.0f},
@@ -4128,6 +4129,19 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
                 "an unvalidated bottom-exit fallback does not blend over the probe image");
         c.check(disabled->r > disabled->g && disabled->r > disabled->b,
                 "with the probe disabled the bottom-exit fallback still fills in");
+        // Downward, the same fallback is the floor below the frame and does blend over the probe: from the
+        // anchor behind a peg that floor is occluded by the peg itself in the capture, which read as a pale
+        // band down its camera-facing side (G-044).
+        const std::array downward_draws{box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f},
+                                               *bottom_exit, glm::vec4{0.0f, -0.6f, 0.8f, 0.06f})};
+        const auto downward = centre(frame(kProbeFlagEnabled, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}),
+                                     downward_draws, probe->input());
+        if (!downward) {
+            return;
+        }
+        show("bottom exit downward, probe on", *downward);
+        c.check(downward->r > downward->g && downward->r > downward->b,
+                "a downward bottom-exit fallback blends over the probe image");
     }
 
     // Marble metadata belongs to the cube: a capture recorded stale with the marble at A, then a recapture

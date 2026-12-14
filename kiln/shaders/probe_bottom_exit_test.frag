@@ -4,7 +4,8 @@
 // Self-test material for probe/SSR arbitration (PLAN 10.2g slice 2): a polished white conductor reflecting
 // params.xyz, handed a synthetic bottom-exit ScreenReflection (screen_reflection.glsl's unvalidated fallback:
 // red at 0.9 confidence, no surface distance) instead of marching. With the probe enabled the red must not
-// blend over the probe image; disabled, it fills in over the environment as it did before the probe.
+// blend over the probe image on a horizontal ray, and must on a downward one (the floor below the frame,
+// G-044); disabled, it fills in over the environment as it did before the probe.
 
 #include "lighting.glsl"
 
