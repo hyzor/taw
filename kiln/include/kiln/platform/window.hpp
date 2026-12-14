@@ -40,6 +40,10 @@ public:
     // Drawable size in pixels (what the swapchain must match).
     [[nodiscard]] Extent2D pixel_size() const noexcept { return pixel_size_; }
     [[nodiscard]] bool minimized() const noexcept { return minimized_; }
+    // Hidden from view (covered, or minimized where the platform doesn't say so: a Wayland compositor reports a
+    // minimized window only as suspended, HANDBOOK F-048). Rendering goes on, but its timings aren't a visible
+    // window's.
+    [[nodiscard]] bool occluded() const noexcept { return occluded_; }
     [[nodiscard]] bool close_requested() const noexcept { return close_requested_; }
 
     // Refresh rate of the display the window is on, in Hz; 0 if unknown.
@@ -85,6 +89,7 @@ private:
     std::uint32_t id_ = 0;
     Extent2D pixel_size_{};
     bool minimized_ = false;
+    bool occluded_ = false;
     bool close_requested_ = false;
     bool resized_ = false;
     bool fullscreen_pending_ = false; // a set_fullscreen() request SDL has not confirmed yet

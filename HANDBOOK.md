@@ -2488,7 +2488,7 @@ camera by hand, so no two measurements saw the same scene.
   (run, view, measured or settling) that Kiln hands back with its times (`Renderer::begin_frame(tag)`,
   `GpuFrameTimes::tag`, generic): a sample counts towards the view it was rendered in, only if that frame was past
   the settle period, and never across a restart; after the last view, 4 unmeasured frames collect its last
-  samples. A minimized window (whatever the gap), a frame the renderer refused (so only rendered frames are counted),
+  samples. A hidden or minimized window (whatever the gap; on Wayland only "occluded" is reported, F-048), a frame the renderer refused (so only rendered frames are counted),
   a frame longer than 0.5 s (a stall) or a render-size change restarts the whole run from view 0 (each view from its run-time-zero
   setup again, every row at the size the report names; second review), so the benchmark needs more than 2 fps;
   the marble is put back on its spot every tick (a view on a slope would roll away); fullscreen toggles are ignored
@@ -2517,3 +2517,14 @@ across the six views:
   12 ms at the ~250 fps measured, 50 ms at 60 fps). The default stays until the user has looked at 256²/3 against
   256²/1 in the views; then 10.2g records the choice.
 - Movers don't change it: the `movers` view costs the same as the static ones.
+
+### F-048 · 2026-12-14 · Wayland: a minimized window is reported only as occluded, and keeps rendering
+Found while exercising the benchmark's minimize restart (PR #83) on KDE Plasma (Wayland): minimizing the game from
+the task bar twice was never seen. SDL3's Wayland backend sends `SDL_EVENT_WINDOW_MINIMIZED` only when the app
+minimizes itself (`Wayland_MinimizeWindow`); xdg-shell has no minimized state, so a compositor-minimized window
+arrives as `suspended`, which SDL reports as `SDL_EVENT_WINDOW_OCCLUDED` (and `SDL_EVENT_WINDOW_EXPOSED` when it is
+shown again). `kiln::Window::minimized()` therefore stays false, the loop keeps rendering (mailbox presentation
+doesn't block on the compositor's frame callbacks), and no long frame shows the gap.
+- `kiln::Window::occluded()` now tracks OCCLUDED/EXPOSED. The benchmark treats occluded like minimized (restarts
+  while hidden). The game loop still renders while occluded; skipping those frames to save power is a separate
+  decision, not made here.

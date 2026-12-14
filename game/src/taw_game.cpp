@@ -649,7 +649,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     // A benchmark run takes no input but Quit: its views and the marble's rest must not be disturbed.
     const bool input = !benchmark_.has_value();
     if (benchmark_ && window_.minimized()) {
-        benchmark_interrupted_ = true; // nothing renders meanwhile; the next frame starts the run over
+        benchmark_interrupted_ = true; // nothing renders while minimized: the first frame after restarts the run
     }
     if (input && actions_.pressed(ctx.keyboard, Action::NextMarble)) {
         marble_seed_ = (marble_seed_ + 1) & kMaxMarbleSeed;
@@ -886,6 +886,18 @@ void TawGame::step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx
     if (benchmark.finished()) {
         return;
     }
+    // Restarts come in bursts (a resize drag changes the size every few frames, a hidden window restarts every frame):
+    // one warning when a burst starts, one line when the run has gone on undisturbed for a moment.
+    constexpr double kQuietSeconds = 0.5;
+    const auto start_over = [&](std::string_view why) {
+        benchmark.restart();
+        if (!benchmark_restarting_) {
+            kiln::log::warn("Benchmark: {}; starting over", why);
+        }
+        benchmark_restarting_ = true;
+        benchmark_last_restart_ = time_;
+        show_view(views_[benchmark.view()]);
+    };
     // A resize (the window manager, a display change) would mix render sizes within and across rows: the whole run
     // starts over, from each view's run-time-zero setup, so every row is measured at the size the report names.
     const glm::uvec2 size{last_width_, last_height_};
@@ -893,20 +905,21 @@ void TawGame::step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx
         const bool resized = benchmark_size_ != glm::uvec2{0};
         benchmark_size_ = size;
         if (resized && size != glm::uvec2{0}) {
-            benchmark.restart();
-            kiln::log::warn("Benchmark: render size changed to {}x{}; starting over", size.x, size.y);
-            show_view(views_[benchmark.view()]);
+            start_over("the render size changed");
             return;
         }
     }
-    // Minimized, or a frame the renderer refused (swapchain out of date, a failed rebuild), since the last frame:
-    // however short the gap, the run starts over from its setup, so only rendered frames are ever counted.
-    if (benchmark_interrupted_) {
+    // Hidden or minimized now (on Wayland a minimized window is only "occluded", F-048), minimized since the last
+    // frame, or a frame the renderer refused (swapchain out of date, a failed rebuild): what renders meanwhile isn't a
+    // visible window's timing, so the run starts over from its setup, and keeps doing so until it is visible again.
+    if (benchmark_interrupted_ || window_.minimized() || window_.occluded()) {
         benchmark_interrupted_ = false;
-        benchmark.restart();
-        kiln::log::warn("Benchmark: rendering was interrupted (minimized, or a frame was refused); starting over");
-        show_view(views_[benchmark.view()]);
+        start_over("rendering was interrupted (hidden, minimized or a frame refused)");
         return;
+    }
+    if (benchmark_restarting_ && time_ - benchmark_last_restart_ > kQuietSeconds) {
+        benchmark_restarting_ = false;
+        kiln::log::info("Benchmark: running again at {}x{}", last_width_, last_height_);
     }
     std::optional<BenchmarkGpuSample> sample;
     if (gpu != nullptr) {
@@ -914,8 +927,10 @@ void TawGame::step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx
     }
     switch (benchmark.frame(ctx.frame_dt, sample ? &*sample : nullptr)) {
     case Benchmark::Step::Hold: break;
-    case Benchmark::Step::Restart:
-        kiln::log::warn("Benchmark: rendering was interrupted (a {:.2f} s frame); starting over", ctx.frame_dt);
+    case Benchmark::Step::Restart: // a stall: Benchmark::frame() restarted the run itself
+        kiln::log::warn("Benchmark: rendering stalled (a {:.2f} s frame); starting over", ctx.frame_dt);
+        benchmark_restarting_ = true;
+        benchmark_last_restart_ = time_;
         show_view(views_[benchmark.view()]);
         break;
     case Benchmark::Step::NextView: {

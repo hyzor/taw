@@ -42,6 +42,7 @@ Window::Window(Window&& other) noexcept
       id_{std::exchange(other.id_, 0)},
       pixel_size_{other.pixel_size_},
       minimized_{other.minimized_},
+      occluded_{other.occluded_},
       close_requested_{other.close_requested_},
       resized_{other.resized_},
       fullscreen_pending_{other.fullscreen_pending_},
@@ -57,6 +58,7 @@ Window& Window::operator=(Window&& other) noexcept
         id_ = std::exchange(other.id_, 0);
         pixel_size_ = other.pixel_size_;
         minimized_ = other.minimized_;
+        occluded_ = other.occluded_;
         close_requested_ = other.close_requested_;
         resized_ = other.resized_;
         fullscreen_pending_ = other.fullscreen_pending_;

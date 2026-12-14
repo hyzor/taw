@@ -65,6 +65,18 @@ void pump_events(Window& window, Keyboard& keyboard) noexcept
             }
             break;
 
+        // Wayland has no minimized state: a minimized window arrives as occluded (the compositor suspends it).
+        case SDL_EVENT_WINDOW_OCCLUDED:
+        case SDL_EVENT_WINDOW_EXPOSED:
+            if (event.window.windowID == window.id_) {
+                const bool occluded = event.type == SDL_EVENT_WINDOW_OCCLUDED;
+                if (window.occluded_ != occluded) {
+                    window.occluded_ = occluded;
+                    log::debug("Window: {}", occluded ? "occluded" : "exposed");
+                }
+            }
+            break;
+
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             // Key-up events for held keys may never arrive while unfocused.
             keyboard.release_all();
