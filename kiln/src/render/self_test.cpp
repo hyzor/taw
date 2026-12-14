@@ -1111,7 +1111,120 @@ glm::vec3 view_direction_reference(const FrameData& frame, glm::vec2 ndc)
     return glm::normalize(glm::vec3{near_point} / near_point.w - glm::vec3{frame.camera_position});
 }
 
-// CPU copy of sky.frag for one pixel (the analytic environment instead of its cube map).
+// CPU copy of lattice_noise.glsl: PCG3D lattice hash, value noise and fbm.
+glm::uvec3 lattice_hash_reference(glm::uvec3 v)
+{
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    return v;
+}
+
+float lattice_value_reference(glm::ivec3 cell)
+{
+    return static_cast<float>(lattice_hash_reference(glm::uvec3{cell}).x >> 8u) * (1.0f / 16777216.0f);
+}
+
+float lattice_noise_reference(glm::vec3 p)
+{
+    const glm::vec3 cell = glm::floor(p);
+    const glm::ivec3 i{cell};
+    const glm::vec3 f = p - cell;
+    const glm::vec3 u = f * f * (3.0f - 2.0f * f);
+    const auto at = [&](int x, int y, int z) { return lattice_value_reference(i + glm::ivec3{x, y, z}); };
+    const float x00 = glm::mix(at(0, 0, 0), at(1, 0, 0), u.x);
+    const float x10 = glm::mix(at(0, 1, 0), at(1, 1, 0), u.x);
+    const float x01 = glm::mix(at(0, 0, 1), at(1, 0, 1), u.x);
+    const float x11 = glm::mix(at(0, 1, 1), at(1, 1, 1), u.x);
+    return glm::mix(glm::mix(x00, x10, u.y), glm::mix(x01, x11, u.y), u.z);
+}
+
+float lattice_fbm_reference(glm::vec3 p, int octaves)
+{
+    float sum = 0.0f;
+    float weight = 0.5f;
+    float total = 0.0f;
+    for (int o = 0; o < octaves; ++o) {
+        sum += weight * lattice_noise_reference(p);
+        total += weight;
+        p = (p * 2.0f) + glm::vec3{17.3f, 31.7f, 11.1f};
+        weight *= 0.5f;
+    }
+    return sum / total;
+}
+
+// CPU copy of sky_background_radiance() in sky.glsl: the visible gradient, horizon colour below the horizon.
+glm::vec3 sky_background_reference(glm::vec3 dir)
+{
+    constexpr glm::vec3 kZenith{0.10f, 0.25f, 0.80f};
+    constexpr glm::vec3 kHorizon{0.70f, 0.80f, 1.00f};
+    return glm::mix(kHorizon, kZenith, std::sqrt(std::max(dir.y, 0.0f)));
+}
+
+// CPU copy of sky_clouds.glsl's constants and visible_sky(): the cloud deck below, high clouds above, horizon haze.
+constexpr glm::vec3 kCloudHazeReference{0.78f, 0.92f, 1.25f};
+
+float cloud_layer_noise_reference(glm::vec2 xz, float scale, float time)
+{
+    constexpr glm::vec2 kCloudWind{0.012f, 0.005f};
+    constexpr float kCloudEvolve = 0.01f;
+    constexpr int kCloudOctaves = 3;
+    const glm::vec2 drifted = (xz + (kCloudWind * time)) * scale;
+    return lattice_fbm_reference(glm::vec3{drifted.x, kCloudEvolve * time, drifted.y}, kCloudOctaves);
+}
+
+glm::vec3 visible_sky_reference(glm::vec3 dir, glm::vec3 open_sky, float time)
+{
+    constexpr float kCloudMinDetail = 0.004f;
+    constexpr float kDeckScale = 2.5f;
+    constexpr float kDeckFade = 6.0f;
+    constexpr float kDeckCoverageLow = 0.42f;
+    constexpr float kDeckCoverageHigh = 0.58f;
+    constexpr float kDeckTopWidth = 0.15f;
+    constexpr glm::vec3 kDeckGap{0.18f, 0.32f, 0.72f};
+    constexpr glm::vec3 kDeckShadow{0.45f, 0.58f, 0.95f};
+    constexpr glm::vec3 kDeckLit{1.25f, 1.32f, 1.50f};
+    constexpr float kHighScale = 1.2f;
+    constexpr float kHighFade = 4.0f;
+    constexpr float kHighCoverageLow = 0.55f;
+    constexpr float kHighCoverageHigh = 0.68f;
+    constexpr float kHighCoreWidth = 0.12f;
+    constexpr glm::vec3 kHighShadow{0.45f, 0.56f, 0.92f};
+    constexpr glm::vec3 kHighLit{1.12f, 1.18f, 1.35f};
+    constexpr float kHazeHeight = 0.03f;
+    const glm::vec2 xz{dir.x, dir.z};
+    glm::vec3 radiance{};
+    if (dir.y > 0.0f) {
+        const float distance = 1.0f / dir.y;
+        const float detail = std::exp(-distance / kHighFade);
+        radiance = open_sky;
+        if (detail > kCloudMinDetail) {
+            const float n = cloud_layer_noise_reference(xz * distance, kHighScale, time);
+            const float coverage = glm::smoothstep(kHighCoverageLow, kHighCoverageHigh, n) * detail;
+            const float core = glm::smoothstep(kHighCoverageHigh, kHighCoverageHigh + kHighCoreWidth, n);
+            radiance = glm::mix(open_sky, glm::mix(kHighLit, kHighShadow, core), coverage);
+        }
+    } else {
+        const float distance = 1.0f / std::max(-dir.y, 1e-6f);
+        const float detail = std::exp(-distance / kDeckFade);
+        radiance = kCloudHazeReference;
+        if (detail > kCloudMinDetail) {
+            const float n = cloud_layer_noise_reference(xz * distance, kDeckScale, time);
+            const float coverage = glm::smoothstep(kDeckCoverageLow, kDeckCoverageHigh, n);
+            const float top = glm::smoothstep(kDeckCoverageLow, kDeckCoverageHigh + kDeckTopWidth, n);
+            const glm::vec3 deck = glm::mix(kDeckGap, glm::mix(kDeckShadow, kDeckLit, top), coverage);
+            radiance = glm::mix(kCloudHazeReference, deck, detail);
+        }
+    }
+    return glm::mix(radiance, kCloudHazeReference, std::exp(-std::abs(dir.y) / kHazeHeight));
+}
+
+// CPU copy of sky.frag for one pixel: gradient plus sun disk as the open sky, under the clouds at the frame's time.
 glm::vec3 sky_reference(const FrameData& frame, glm::vec2 ndc)
 {
     constexpr float kSunCosRadius = 0.9995f;
@@ -1119,17 +1232,49 @@ glm::vec3 sky_reference(const FrameData& frame, glm::vec2 ndc)
     const glm::vec3 dir = view_direction_reference(frame, ndc);
     const float sun =
         glm::smoothstep(kSunCosRadius - 0.0002f, kSunCosRadius, glm::dot(dir, glm::vec3{frame.sun_direction}));
-    return environment_reference(dir) + sun * kSunDiskScale * glm::vec3{frame.sun_color};
+    const glm::vec3 open_sky = sky_background_reference(dir) + (sun * kSunDiskScale * glm::vec3{frame.sun_color});
+    return visible_sky_reference(dir, open_sky, frame.time.x);
 }
 
-// Renders the skybox through the renderer's recording path (sky_draw.hpp, with the renderer's environment cube) for
-// several cameras and compares every pixel with the analytic CPU reference. Checks that the per-frame data reaches
-// the shader through its buffer device address, that the sky follows the view direction, and that the cube's
-// faces are oriented as the hardware samples them (a view straight at the window panel must see it).
+// Per-pixel relative error of a fullscreen test render against `reference(ndc)`, split into pixels near the horizon
+// (|dir.y| < kSkyHorizonBand) and the rest. NaN counts as an infinite error.
+struct SkyErrors {
+    float worst = 0.0f;
+    float worst_horizon = 0.0f;
+};
+
+template <std::size_t N, typename Reference>
+SkyErrors sky_errors(const FrameData& frame, VkExtent2D extent, const std::array<glm::vec4, N>& pixels,
+                     Reference reference)
+{
+    SkyErrors errors;
+    for (std::uint32_t y = 0; y < extent.height; ++y) {
+        for (std::uint32_t x = 0; x < extent.width; ++x) {
+            // Pixel centres, as the rasterizer interpolates the fullscreen triangle's uv. Relative tolerance: the sun
+            // is far brighter than the sky.
+            const glm::vec2 ndc{(static_cast<float>(x) + 0.5f) / static_cast<float>(extent.width) * 2.0f - 1.0f,
+                                (static_cast<float>(y) + 0.5f) / static_cast<float>(extent.height) * 2.0f - 1.0f};
+            const glm::vec3 expected = reference(ndc);
+            const glm::vec3 actual{pixels[(y * extent.width) + x]};
+            const glm::vec3 error = glm::abs(actual - expected) / glm::max(glm::abs(expected), glm::vec3{0.05f});
+            const bool finite = std::isfinite(error.r) && std::isfinite(error.g) && std::isfinite(error.b);
+            float& bucket = std::abs(view_direction_reference(frame, ndc).y) < kSkyHorizonBand ? errors.worst_horizon
+                                                                                                : errors.worst;
+            bucket = finite ? std::max({bucket, error.r, error.g, error.b}) : std::numeric_limits<float>::infinity();
+        }
+    }
+    return errors;
+}
+
+// Renders the visible sky through the renderer's recording path (sky_draw.hpp) for several cameras and times and
+// compares every pixel with the CPU mirror (gradient, sun disk, clouds). Checks that the per-frame data reaches the
+// shader through its buffer device address, that the sky follows the view direction, that the horizon is the haze
+// band, that looking down shows a cloud deck with gaps and looking up scattered clouds, and that both drift with
+// FrameData.time.
 void test_sky(const GpuContext& gpu, Checker& c)
 {
-    log::info("Self test: per-frame data, environment cube and skybox");
-    constexpr VkExtent2D kExtent{.width = 9, .height = 9}; // odd: the centre pixel looks exactly along the view axis
+    log::info("Self test: per-frame data and skybox (gradient, sun, clouds)");
+    constexpr VkExtent2D kExtent{.width = 17, .height = 17}; // odd: the centre pixel looks exactly along the view axis
     constexpr VkFormat kFormat = VK_FORMAT_R32G32B32A32_SFLOAT;
     constexpr std::size_t kPixels = std::size_t{kExtent.width} * kExtent.height;
 
@@ -1147,9 +1292,184 @@ void test_sky(const GpuContext& gpu, Checker& c)
         return;
     }
     c.check(frame_data->device_address() != 0, "frame data buffer has a device address");
-    auto environment = Environment::create(gpu, *cache, {}); // the renderer's default size
     auto sky = create_sky_pipeline(gpu, *cache, kFormat, VK_FORMAT_UNDEFINED, "self-test sky");
-    if (!c.expect(environment, "environment generated") || !c.expect(sky, "sky pipeline created")) {
+    if (!c.expect(sky, "sky pipeline created")) {
+        return;
+    }
+
+    struct View {
+        std::string_view name;
+        float yaw;
+        float pitch;
+        float time;
+    };
+    // The sun sits 20° up along +X (yaw -90°): only "at the sun" looks straight at it. "looking up" and "looking down"
+    // are drawn again 60 s later for the drift checks.
+    constexpr float kDriftSeconds = 60.0f;
+    const SunLight sun{.direction = {std::cos(0.349f), std::sin(0.349f), 0.0f}, .color = glm::vec3{50.0f}};
+    constexpr std::array kViews{View{.name = "level", .yaw = 0.0f, .pitch = 0.0f, .time = 0.0f},
+                                View{.name = "looking up", .yaw = 0.0f, .pitch = 1.0f, .time = 0.0f},
+                                View{.name = "at the sun", .yaw = -1.5707964f, .pitch = 0.349f, .time = 0.0f},
+                                View{.name = "behind", .yaw = std::numbers::pi_v<float>, .pitch = 0.3f, .time = 0.0f},
+                                View{.name = "looking down", .yaw = 0.0f, .pitch = -1.45f, .time = 0.0f},
+                                View{.name = "up, later", .yaw = 0.0f, .pitch = 1.0f, .time = kDriftSeconds},
+                                View{.name = "down, later", .yaw = 0.0f, .pitch = -1.45f, .time = kDriftSeconds}};
+    constexpr std::size_t kUp = 1;
+    constexpr std::size_t kSun = 2;
+    constexpr std::size_t kDown = 4;
+    constexpr std::size_t kUpLater = 5;
+    constexpr std::size_t kDownLater = 6;
+    std::vector<std::array<glm::vec4, kPixels>> images(kViews.size());
+    std::array<FrameData, kViews.size()> frames{};
+    for (std::size_t v = 0; v < kViews.size(); ++v) {
+        const Camera camera{.position = {0.0f, 1.0f, 0.0f},
+                            .orientation = yaw_pitch_orientation(kViews[v].yaw, kViews[v].pitch)};
+        frames[v] = make_frame_data(camera, 1.0f, sun, kViews[v].time);
+        if (frame_data->write(std::as_bytes(std::span{&frames[v], 1})) != VK_SUCCESS) {
+            c.check(false, "frame data written");
+            return;
+        }
+        const auto draw = [&](VkCommandBuffer cmd) { record_sky(cmd, *sky, frame_data->device_address()); };
+        const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
+            record_offscreen_test(cmd, dst, *output, nullptr, draw);
+        };
+        const std::vector<std::byte> result = read_back(gpu, c, kPixels * sizeof(glm::vec4), record);
+        if (result.size() != kPixels * sizeof(glm::vec4)) {
+            return;
+        }
+        std::memcpy(images[v].data(), result.data(), result.size());
+
+        const SkyErrors errors = sky_errors(frames[v], kExtent, images[v],
+                                            [&](glm::vec2 ndc) { return sky_reference(frames[v], ndc); });
+        const glm::vec3 centre{images[v][kPixels / 2]};
+        log::info("         {:13}: centre ({:.3f}, {:.3f}, {:.3f}), worst relative error {:.2e} (at the horizon {:.2e})",
+                  kViews[v].name, centre.r, centre.g, centre.b, errors.worst, errors.worst_horizon);
+        c.check(errors.worst < kSkyTolerance && errors.worst_horizon < kSkyHorizonTolerance,
+                std::format("sky matches the CPU reference ({})", kViews[v].name));
+    }
+
+    // Level: the centre looks exactly along the horizon, which is the haze band from both sides.
+    const glm::vec3 level_centre{images[0][kPixels / 2]};
+    c.check(glm::all(glm::lessThan(glm::abs(level_centre - kCloudHazeReference), glm::vec3{1e-3f})),
+            "looking level shows the horizon haze band at the centre");
+
+    // Looking down, an independent (GPU-side) count: sunlit deck tops (brighter than any open sky) and gaps (darker
+    // than any cloud), by the green channel, which tracks brightness and moves least when the clouds' blue tint is
+    // tuned. Guards a deck that is solid, empty or missing even if the shader and its CPU mirror
+    // were wrong the same way.
+    const auto deck_fractions = [&](std::size_t v) {
+        std::size_t tops = 0;
+        std::size_t gaps = 0;
+        for (const glm::vec4& p : images[v]) {
+            tops += p.g > 1.0f ? 1 : 0;
+            gaps += p.g < 0.5f ? 1 : 0;
+        }
+        return std::pair{static_cast<float>(tops) / static_cast<float>(kPixels),
+                         static_cast<float>(gaps) / static_cast<float>(kPixels)};
+    };
+    for (const std::size_t v : {kDown, kDownLater}) {
+        const auto [tops, gaps] = deck_fractions(v);
+        log::info("         {:13}: sunlit deck tops {:.0f}%, gaps {:.0f}%", kViews[v].name, tops * 100.0f,
+                  gaps * 100.0f);
+        c.check(tops > 0.1f && gaps > 0.05f && tops + gaps < 0.95f,
+                std::format("looking down shows a cloud deck with sunlit tops and gaps ({})", kViews[v].name));
+    }
+    float deck_drift = 0.0f;
+    for (std::size_t i = 0; i < kPixels; ++i) {
+        deck_drift = std::max(deck_drift, glm::length(glm::vec3{images[kDown][i]} - glm::vec3{images[kDownLater][i]}));
+    }
+    c.check(deck_drift > 0.1f,
+            std::format("the deck drifts over {:.0f} s (largest change {:.3f})", kDriftSeconds, deck_drift));
+
+    // Overhead, an independent (GPU-side) count of cloudy pixels: those that differ visibly from the clear gradient.
+    // Guards an always- or never-cloudy sky even if the shader and its CPU mirror were wrong the same way.
+    const auto cloudy_fraction = [&](std::size_t v) {
+        std::size_t cloudy = 0;
+        for (std::uint32_t y = 0; y < kExtent.height; ++y) {
+            for (std::uint32_t x = 0; x < kExtent.width; ++x) {
+                const glm::vec2 ndc{(static_cast<float>(x) + 0.5f) / static_cast<float>(kExtent.width) * 2.0f - 1.0f,
+                                    (static_cast<float>(y) + 0.5f) / static_cast<float>(kExtent.height) * 2.0f - 1.0f};
+                const glm::vec3 clear = sky_background_reference(view_direction_reference(frames[v], ndc));
+                cloudy += glm::length(glm::vec3{images[v][(y * kExtent.width) + x]} - clear) > 0.1f ? 1 : 0;
+            }
+        }
+        return static_cast<float>(cloudy) / static_cast<float>(kPixels);
+    };
+    const float up_cloudy = cloudy_fraction(kUp);
+    const float up_later_cloudy = cloudy_fraction(kUpLater);
+    log::info("         cloudy pixels looking up: {:.0f}% now, {:.0f}% {:.0f} s later", up_cloudy * 100.0f,
+              up_later_cloudy * 100.0f, kDriftSeconds);
+    c.check(up_cloudy > 0.1f && up_cloudy < 0.9f && up_later_cloudy > 0.1f && up_later_cloudy < 0.9f,
+            "looking up shows some clouds and some clear sky");
+    float drift = 0.0f;
+    for (std::size_t i = 0; i < kPixels; ++i) {
+        drift = std::max(drift, glm::length(glm::vec3{images[kUp][i]} - glm::vec3{images[kUpLater][i]}));
+    }
+    c.check(drift > 0.1f, std::format("clouds drift over {:.0f} s (largest change {:.3f})", kDriftSeconds, drift));
+
+    // The sun disk shows through whatever cloud covers it. visible_sky() is affine in the open sky, so the share of
+    // the open sky (and the sun disk) left at a direction is the difference of two evaluations.
+    const glm::vec3 sun_dir = glm::normalize(sun.direction);
+    const float sun_left =
+        visible_sky_reference(sun_dir, glm::vec3{1.0f}, 0.0f).r - visible_sky_reference(sun_dir, glm::vec3{0.0f}, 0.0f).r;
+    const float sun_centre = images[kSun][kPixels / 2].r;
+    log::info("         open sky left toward the sun: {:.3f}", sun_left);
+    c.check(sun_left > 0.1f && sun_centre > 50.0f * 15.0f * 0.9f * sun_left,
+            "looking at the sun shows the sun disk at the centre, dimmed only by the clouds over it");
+    c.check(glm::vec3{images[kUp][kPixels / 2]}.b > glm::vec3{images[0][kPixels / 2]}.r * 0.5f,
+            "looking up is lit sky (not black)");
+}
+
+// The environment cube sampled by direction (environment_sample_test.frag) vs the analytic environment. The cube
+// (256²) is bilinearly filtered, which rounds off the lighting sky's two slope discontinuities (F-021): see
+// kSkyTolerance. Checks that the cube's faces are oriented as the hardware samples them: a view straight at the window
+// panel must see it, and straight down the ground. (The skybox sampled this cube until 10.2h, G-041.)
+void test_environment_sampling(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: environment cube sampled by direction");
+    constexpr VkExtent2D kExtent{.width = 9, .height = 9}; // odd: the centre pixel looks exactly along the view axis
+    constexpr VkFormat kFormat = VK_FORMAT_R32G32B32A32_SFLOAT;
+    constexpr std::size_t kPixels = std::size_t{kExtent.width} * kExtent.height;
+
+    auto frame_data = Buffer::create(gpu, {.size = sizeof(FrameData),
+                                           .usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                           .memory = MemoryUsage::Dynamic,
+                                           .debug_name = "self-test frame data"});
+    auto output = Image::create(gpu, {.format = kFormat,
+                                      .extent = kExtent,
+                                      .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                                      .debug_name = "self-test environment sample output"});
+    auto cache = PipelineCache::create(gpu, {});
+    auto vertex = ShaderModule::load(gpu, "fullscreen.vert");
+    auto fragment = ShaderModule::load(gpu, "environment_sample_test.frag");
+    if (!c.expect(frame_data, "frame data buffer created") || !c.expect(output, "sample output image created") ||
+        !c.expect(cache, "pipeline cache created") || !c.expect(vertex, "fullscreen vertex shader loaded") ||
+        !c.expect(fragment, "environment sample shader loaded")) {
+        return;
+    }
+    auto environment = Environment::create(gpu, *cache, {}); // the renderer's default size
+    const VkDescriptorSetLayoutBinding cube_binding{
+        .binding = 0,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+    };
+    auto inputs = DescriptorSetLayout::create_push(gpu, std::span{&cube_binding, 1}, "self-test environment sample");
+    if (!c.expect(environment, "environment generated") || !c.expect(inputs, "sample descriptor layout created")) {
+        return;
+    }
+    const VkDescriptorSetLayout set_layout = inputs->handle();
+    auto pipeline = GraphicsPipeline::create(gpu, *cache,
+                                             {.vertex = vertex->handle(),
+                                              .fragment = fragment->handle(),
+                                              .cull_mode = VK_CULL_MODE_NONE,
+                                              .depth_test = false,
+                                              .depth_write = false,
+                                              .color_formats = std::span{&kFormat, 1},
+                                              .push_constant_size = sizeof(VkDeviceAddress),
+                                              .set_layouts = std::span{&set_layout, 1},
+                                              .debug_name = "self-test environment sample"});
+    if (!c.expect(pipeline, "environment sample pipeline created")) {
         return;
     }
 
@@ -1158,27 +1478,42 @@ void test_sky(const GpuContext& gpu, Checker& c)
         float yaw;
         float pitch;
     };
-    // The sun sits 20° up along +X (yaw -90°): only "at the sun" looks straight at it. The window panel's centre
-    // (-1, 0.3, -0.25) is 76° to the left of -Z (yaw +1.326) and 16.2° up. The views' centres sample all six cube
-    // faces: -Z (level), +Y (looking up), +X (sun), -X (window), +Z (behind), -Y (down).
-    const SunLight sun{.direction = {std::cos(0.349f), std::sin(0.349f), 0.0f}, .color = glm::vec3{50.0f}};
+    // The window panel's centre (-1, 0.3, -0.25) is 76° to the left of -Z (yaw +1.326) and 16.2° up. The views'
+    // centres sample all six cube faces: -Z (level), +Y (looking up), +X (right), -X (window), +Z (behind), -Y (down).
     constexpr std::array kViews{View{.name = "level", .yaw = 0.0f, .pitch = 0.0f},
                                 View{.name = "looking up", .yaw = 0.0f, .pitch = 1.0f},
-                                View{.name = "at the sun", .yaw = -1.5707964f, .pitch = 0.349f},
+                                View{.name = "right", .yaw = -1.5707964f, .pitch = 0.349f},
                                 View{.name = "at the window", .yaw = 1.3258f, .pitch = 0.2829f},
                                 View{.name = "behind", .yaw = std::numbers::pi_v<float>, .pitch = 0.3f},
                                 View{.name = "looking down", .yaw = 0.0f, .pitch = -1.45f}};
+    constexpr std::size_t kWindow = 3;
+    constexpr std::size_t kDown = 5;
     std::array<glm::vec3, kViews.size()> centres{};
     for (std::size_t v = 0; v < kViews.size(); ++v) {
         const Camera camera{.position = {0.0f, 1.0f, 0.0f},
                             .orientation = yaw_pitch_orientation(kViews[v].yaw, kViews[v].pitch)};
-        const FrameData data = make_frame_data(camera, 1.0f, sun, 0.0f);
+        const FrameData data = make_frame_data(camera, 1.0f, SunLight{}, 0.0f);
         if (frame_data->write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
             c.check(false, "frame data written");
             return;
         }
+        const VkDeviceAddress address = frame_data->device_address();
         const auto draw = [&](VkCommandBuffer cmd) {
-            record_sky(cmd, *sky, *environment, frame_data->device_address());
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->handle());
+            const VkDescriptorImageInfo cube_info{.sampler = environment->sampler(),
+                                                  .imageView = environment->cube().view(),
+                                                  .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            const VkWriteDescriptorSet write{
+                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstBinding = 0,
+                .descriptorCount = 1,
+                .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                .pImageInfo = &cube_info,
+            };
+            vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->layout(), 0, 1, &write);
+            vkCmdPushConstants(cmd, pipeline->layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                               sizeof(address), &address);
+            vkCmdDraw(cmd, 3, 1, 0, 0);
         };
         const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
             record_offscreen_test(cmd, dst, *output, nullptr, draw);
@@ -1189,39 +1524,19 @@ void test_sky(const GpuContext& gpu, Checker& c)
         }
         std::array<glm::vec4, kPixels> pixels{};
         std::memcpy(pixels.data(), result.data(), result.size());
-
-        // Pixel centres, as the rasterizer interpolates the fullscreen triangle's uv. Relative tolerance: the sun
-        // is far brighter than the sky.
-        float worst = 0.0f;         // away from the horizon
-        float worst_horizon = 0.0f; // within kSkyHorizonBand of it
-        for (std::uint32_t y = 0; y < kExtent.height; ++y) {
-            for (std::uint32_t x = 0; x < kExtent.width; ++x) {
-                const glm::vec2 ndc{(static_cast<float>(x) + 0.5f) / static_cast<float>(kExtent.width) * 2.0f - 1.0f,
-                                    (static_cast<float>(y) + 0.5f) / static_cast<float>(kExtent.height) * 2.0f - 1.0f};
-                const glm::vec3 expected = sky_reference(data, ndc);
-                const glm::vec3 actual{pixels[(y * kExtent.width) + x]};
-                const glm::vec3 error = glm::abs(actual - expected) / glm::max(glm::abs(expected), glm::vec3{0.05f});
-                // NaN would compare false in std::max and hide a broken pixel: treat it as an infinite error.
-                const bool finite = std::isfinite(error.r) && std::isfinite(error.g) && std::isfinite(error.b);
-                float& bucket =
-                    std::abs(view_direction_reference(data, ndc).y) < kSkyHorizonBand ? worst_horizon : worst;
-                bucket = finite ? std::max({bucket, error.r, error.g, error.b}) : std::numeric_limits<float>::infinity();
-            }
-        }
+        const SkyErrors errors = sky_errors(data, kExtent, pixels, [&](glm::vec2 ndc) {
+            return environment_reference(view_direction_reference(data, ndc));
+        });
         centres[v] = glm::vec3{pixels[kPixels / 2]};
         log::info("         {:13}: centre ({:.3f}, {:.3f}, {:.3f}), worst relative error {:.2e} (at the horizon {:.2e})",
-                  kViews[v].name, centres[v].r, centres[v].g, centres[v].b, worst, worst_horizon);
-        c.check(worst < kSkyTolerance && worst_horizon < kSkyHorizonTolerance,
-                std::format("sky matches the CPU reference ({})", kViews[v].name));
+                  kViews[v].name, centres[v].r, centres[v].g, centres[v].b, errors.worst, errors.worst_horizon);
+        c.check(errors.worst < kSkyTolerance && errors.worst_horizon < kSkyHorizonTolerance,
+                std::format("environment cube matches the CPU reference ({})", kViews[v].name));
     }
-    // Horizon (0.70, 0.80, 1.00) is near white, zenith (0.10, 0.25, 0.80) deep blue: red drops, blue dominates.
-    c.check(centres[1].r < centres[0].r * 0.5f && centres[1].b > centres[1].r * 4.0f,
-            "looking up turns the centre from horizon white to zenith blue");
-    c.check(centres[2].r > 50.0f * 15.0f * 0.9f, "looking at the sun shows the sun disk at the centre");
-    c.check(glm::all(glm::lessThan(glm::abs(centres[3] - glm::vec3{2.0f, 2.3f, 2.8f}), glm::vec3{0.01f})),
+    c.check(glm::all(glm::lessThan(glm::abs(centres[kWindow] - glm::vec3{2.0f, 2.3f, 2.8f}), glm::vec3{0.01f})),
             "looking at the window shows the window panel at the centre (cube faces oriented as sampled)");
     // Ground (0.12, 0.10, 0.09) straight down: catches a -Y face swapped with +Y (zenith blue) or a side face.
-    c.check(glm::all(glm::lessThan(glm::abs(centres[5] - glm::vec3{0.12f, 0.10f, 0.09f}), glm::vec3{0.005f})),
+    c.check(glm::all(glm::lessThan(glm::abs(centres[kDown] - glm::vec3{0.12f, 0.10f, 0.09f}), glm::vec3{0.005f})),
             "looking down shows the ground at the centre");
 }
 
@@ -4551,6 +4866,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_fly_camera(checker);
     test_follow_camera(checker);
     test_sky(gpu, checker);
+    test_environment_sampling(gpu, checker);
     test_environment(gpu, checker);
     test_ibl(gpu, checker);
     // All test resources are destroyed by now; the allocation count should be back to where it started.

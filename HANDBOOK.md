@@ -505,6 +505,19 @@ draws the visible sky, so clouds appear in peg reflections frozen at capture tim
 stays cloudless. Cloud coverage/speed/colour start from spec constants and are tuned by eye with the user;
 cost is measured against the F-043 views and recorded in PERF.md.
 
+### G-042 · 2026-12-14 · Visible sky: up among the clouds — a cloud sea below, haze at the horizon (supersedes part of G-041)
+**Decision (user, while tuning 10.2h):** "the clouds also span below me and in the horizon, I am basically up in
+the sky amongst the clouds." The visible sky is no longer pale below the horizon (G-041): a cloud deck fills the
+view below (sunlit tops, gaps into deep blue haze), scattered clouds drift overhead, and both merge into a bright
+haze band at the horizon. The user then asked for "a bit more of a blue tint": the cloud colours shifted to blue
+(haze (0.78, 0.92, 1.25), deck gaps (0.18, 0.32, 0.72), lit tops (1.25, 1.32, 1.50), linear HDR) — a small shift
+vanished under AgX, which desaturates bright colours strongly. 3 noise octaves instead of 4 after measuring the
+cost (F-044); the user chose the cheaper version. G-041's other parts stand: the workshop panels and dark ground
+stay in the environment cube for reflections and ambient light.
+**Open:** glass and steel still reflect that dark ground below, while the visible world below is now a white cloud
+deck — physically inconsistent. Left for a re-look (PLAN Look and lighting, Later), since brightening it changes the
+reflection looks tuned in G-037–G-040.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -1210,6 +1223,31 @@ in probe reflections for free.
 **Finding:** after A-069 merged (#71), the user confirmed fullscreen working in-game on the laptop (toggle
 from a windowed start included). The Windows-machine run (`tools\verify.ps1`) is still outstanding; CI's
 Windows build and lavapipe runtime jobs pass, but per AGENTS.md that does not cover real-GPU behaviour there.
+
+### A-074 · 2026-12-14 · Cloud-sea sky implementation: planar layers, separate cloud include, lattice_ noise (amends A-072)
+**Decision:** as A-072, `sky.frag` is fully analytic and the sky pipeline has no descriptor set
+(`record_sky(cmd, sky, frame_data)`); `ReflectionProbe::capture` keeps its signature, so 10.2g's callers don't
+change. Amended in the implementation:
+- **Planar layers, not dir-space noise.** For the cloud sea (G-042) each layer is a plane one unit from the
+  viewer along y (deck below, high layer above), at infinity; the direction projects onto it (`dir.xz / |dir.y|`),
+  so cells shrink toward the horizon (the perspective cue of being above a layer), and the clouds never move with
+  the camera's position. Detail fades into the haze as `exp(-distance / fade)`; below 0.004 the fbm is skipped,
+  so the horizon band costs no noise. The high layer covers the sun disk through the same composite, with no
+  separate sample toward the sun.
+- **`sky_clouds.glsl`, included only by `sky.frag`.** Taw's lit game shaders include `sky.glsl` through
+  `lighting.glsl`, so clouds in `sky.glsl` would compile noise into every lit shader.
+- **`lattice_noise.glsl` with `lattice_` names** (PCG3D hash, value noise, fbm) instead of `noise.glsl`: the first
+  build failed with "'value_noise': function already has a body" in `metal.frag`, because Taw has its own
+  `game/shaders/noise.glsl` (`value_noise` in −1..1 on its seed hash, mirrored by `game/src/hash.hpp`). The two
+  stay separate; unifying them would change the wood and steel patterns.
+- **`environment_sample_test.frag` (test only).** `test_sky`'s "at the window" and "ground straight down" checks
+  were the only proof that the environment cube's faces are oriented as the hardware samples them (the
+  environment and IBL tests read texels). They move to `test_environment_sampling`, a fullscreen pass sampling
+  the cube by direction.
+**Testing:** the CPU mirror matches to ~2e-4 relative (integer hash: identical lattice values on both sides). Its
+independent checks read only the GPU image: the level centre is the haze colour; looking down shows sunlit
+tops (green channel > 1) and gaps (< 0.5); looking up shows both cloud and clear sky; both layers drift over
+60 s; the sun disk survives the clouds over it.
 
 ## Findings
 
@@ -2165,3 +2203,18 @@ start vs playground pegs; glass-marble pixels in the baseline, peg coverage in t
 so the differences are the right order, not a laboratory isolation. Acceptable today — pegs are a small part
 of a normal frame and the total stays low — but recorded as a pass difference (an upper bound on march +
 second capture), not an isolated cost; the 10.2g probe has its own separate 0.5 ms amortised budget.
+
+### F-044 · 2026-12-14 · Cloud-sea sky cost on the 780M: +0.32 ms (4 octaves) / +0.215 ms (3 octaves) at 720p
+**Finding:** scene pass, level 1 start view (mostly sky and deck), 1280×720, Debug build (pass times log at
+debug level, as F-043), uncapped, Radeon 780M, laptop, clocks not pinned, same session: 0.520 ms with main's
+cube-sampling sky, 0.842 ms with the cloud sea at 4 octaves, 0.735–0.743 ms at 3 octaves. Scaling the 3-octave
+delta by pixel count gives ≈ 0.51 ms at 1920×1142, about at the 10.2h target of 0.5 ms (4 octaves ≈ 0.76 ms
+would miss it); not measured at that size, since agents can't resize or maximize the window. The sky
+draws under every pixel, including those the course covers later; drawing it after the opaque pass with a
+depth test would skip covered pixels, if the cost ever matters.
+
+### F-045 · 2026-12-14 · The smooth sky gradient shows 1-level 8-bit banding (no dither before output)
+**Finding:** with the sky now a large smooth gradient, a contrast-stretched screenshot shows diagonal
+1-level steps across the clear sky; at normal contrast they are barely visible. `tonemap.frag` writes AgX output
+to the 8-bit swapchain without dithering. Not caused by 10.2h (the old cube sky had the same gradient); a dither
+before quantization fixes it (PLAN Look and lighting, Later).

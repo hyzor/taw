@@ -292,9 +292,10 @@ with wood texture applied.
 - **Lighting:** HDR, AgX tonemapping, PBR sun + soft shadows, procedural IBL environment. Time of day
   is a level mood lever later (dawn, noon, dusk) only if readability survives it: shadows must still
   show height and landing spots, which is gameplay information.
-- **Environment:** courses float in sky/workshop space. The visible background is a simple blue sky with slow
-  drifting clouds (PLAN 10.2h, spec'd 2026-12-13); the workshop panels and dark ground exist only in the
-  reflection/IBL environment, never as visible floating rectangles. Supports, struts or brackets under platforms
+- **Environment:** courses float high in the sky, up among the clouds (PLAN 10.2h, G-042): a blue-tinted cloud
+  deck below, a bright haze band at the horizon, scattered clouds drifting overhead. The workshop panels and dark
+  ground exist only in the reflection/IBL environment, never as visible floating rectangles (open question: the
+  dark ground in reflections against a white deck below, PLAN Look and lighting). Supports, struts or brackets under platforms
   (visual only, no collision) would sell the crafted-object look and give height cues; background
   shapes must never be mistaken for track. Depth cues matter: a player judging a drop needs the shadow
   and the landing to read clearly.

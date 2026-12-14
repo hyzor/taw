@@ -643,7 +643,7 @@ void Renderer::draw_sky(const Frame& frame) noexcept
     if (!frame_data_written_) {
         return; // the write failed: the renderer has stopped, and the shader would read stale data
     }
-    record_sky(frame.cmd, sky_, environment_, frame.frame_data);
+    record_sky(frame.cmd, sky_, frame.frame_data);
 }
 
 void Renderer::draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) noexcept

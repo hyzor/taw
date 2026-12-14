@@ -17,10 +17,10 @@ metal) is ✅ done as the interim step (2026-12-13: merged PR #60/#64, tuning PR
 re-looked, G-040/F-043 — planks mirror on pegs and the look is accepted for now, but the marble's reflection
 stays a flat proxy and the peg views' `transparent` pass ran ≈ 0.50 ms (720p) / ≈ 0.85 ms (1920×1142) above
 the no-metal baseline at the same sizes — a pass difference, not an isolated march cost, F-043); 10.2g
-(dynamic reflection probe) slice 1 (capture only) is merged (#75), slice 2 (conductor sampling) implemented,
-pending review; slice 3 follows, before 10.2e, and carries the remaining metal look (the marble with its swirl in reflections, rays that leave the
-screen); 10.2h (blue sky + clouds) is spec'd below, to be implemented after 10.2g slice 2. Track X done
-(X.1–X.5).
+(dynamic reflection probe) slice 1 (capture only) is merged (#75), slice 2 (conductor sampling) is merged
+(#78); slice 3 follows, before 10.2e, and carries the remaining metal look (the marble with its swirl in
+reflections, rays that leave the screen); 10.2h (sky and clouds) is implemented as a cloud sea (G-042), PR #79
+pending review. Track X done (X.1–X.5).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -73,6 +73,8 @@ A glass marble is mostly reflection and refraction, so lighting is a core engine
 - **Directional sun + shadow map** (single cascade to start; the level is small), with PCF soft filtering.
   The glass marble casts a lighter, tinted shadow.
 - Later: SSAO or baked AO for the wooden joints; bloom on bright highlights.
+- Later: dither before 8-bit output in `tonemap.frag` (the smooth sky gradient shows 1-level banding, F-045);
+  re-look at the environment cube's dark ground now that the visible world below is a cloud deck (G-042).
 
 ## Performance and responsiveness strategy
 
@@ -1300,8 +1302,27 @@ pending review; plan reviewed
   bands; GPU cost recorded against the 0.5 ms budget with the face size/cadence that met it; `tools/verify.sh`
   passes; the user has looked at it.
 
-**10.2h Blue sky and clouds (visible sky)** · ⏳ planned (spec for review, 2026-12-13; user request; implement
-after 10.2g slice 2 (PR #76) merges — slice 1 is on main)
+**10.2h Blue sky and clouds (visible sky)** · 🚧 in progress (implemented 2026-12-14, PR #79 pending review;
+revised to a cloud sea by user decision, G-042; developed in parallel with 10.2g slice 2 and rebased onto it
+after #78 merged)
+- **Revision 2026-12-14 (user decision, G-042; supersedes the gradient-below and clouds-above bullets of the
+  approach below, A-074):** the player is up among the clouds. A cloud deck fills the view below the horizon
+  (sunlit tops, gaps into deep blue haze), a thin layer of scattered clouds drifts overhead, and both merge
+  into a bright haze band at the horizon, all with a blue tint. Each layer is a plane one unit from the viewer
+  along y, at infinity: the view direction is projected onto it (`dir.xz / |dir.y|`), so cells shrink toward the
+  horizon; detail fades into the haze with distance and the noise is skipped once invisible (the horizon band
+  costs no fbm). Clouds live in `kiln/shaders/sky_clouds.glsl` (only `sky.frag` includes it), on
+  `kiln/shaders/lattice_noise.glsl` (`lattice_` names: Taw's game shaders include `sky.glsl` through
+  `lighting.glsl` and have their own `value_noise`). **3 octaves** (user decision after measuring 4, F-044).
+  The test-only `environment_sample_test.frag` keeps the check that the environment cube's faces are oriented
+  as the hardware samples them, which `test_sky` made while the sky sampled the cube. Final constants are in
+  `sky_clouds.glsl`.
+- **Result (2026-12-14):** self tests pass (`test_sky`: CPU mirror within ~2e-4 relative, horizon haze at the
+  level centre, deck with sunlit tops and gaps looking down, 16–40% cloudy pixels looking up, drift over 60 s
+  in both layers, sun disk through the clouds; `test_environment_sampling`; 10.2g probe capture and sampling
+  tests green on the combined code after rebasing onto #78). Scene pass at 1280×720, level 1 start view, Debug: 0.520 → 0.735 ms (+0.215; 4 octaves were
+  +0.32); 1920×1142 not measured, ≈ 0.51 ms by pixel scaling — about at the 0.5 ms target (F-044, PERF.md). The
+  user accepted the look from low, side and up views; drift speed still to be checked in motion.
 - **Goal:** the visible background is a simple blue sky with slow drifting clouds. Today `sky.frag` samples the
   environment cubemap, so the sky shows the three bright workshop panels and the dark ground hemisphere that
   exist for reflections — floating rectangles in the sky and a dark void when looking down past the course.

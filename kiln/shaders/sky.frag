@@ -1,14 +1,14 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 
-// Skybox: the environment cube (environment.glsl, generated at startup) along the view direction, plus the sun
-// disk, in linear HDR. Drawn first in the scene pass with a fullscreen triangle. The view direction comes from the
-// per-frame camera, so the sky moves with the camera.
+// Skybox: the visible sky (sky.glsl's gradient, the sun disk and sky_clouds.glsl's cloud sea) in linear HDR,
+// computed analytically per pixel. Drawn first in the scene pass with a fullscreen triangle. The view direction comes
+// from the per-frame camera, so the sky moves with the camera; FrameData.time drives the cloud drift. The environment cube (the lighting sky
+// with the workshop panels) is deliberately not drawn here: it exists for reflections and ambient light (G-041).
 
 #include "frame_data.glsl"
 #include "sky.glsl"
-
-layout(set = 0, binding = 0) uniform samplerCube environment_cube;
+#include "sky_clouds.glsl"
 
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
@@ -32,11 +32,10 @@ vec3 view_direction()
 void main()
 {
     const vec3 dir = view_direction();
-    // Level 0: the cube (256² per face) is coarser than the screen, so the view always magnifies it. An explicit
-    // level also avoids derivative-based selection, which picks blurry mips in tiny test targets.
-    vec3 sky = textureLod(environment_cube, dir, 0.0).rgb;
-
+    vec3 open_sky = sky_background_radiance(dir);
     const float sun = smoothstep(kSunCosRadius - 0.0002, kSunCosRadius, dot(dir, pc.frame.sun_direction.xyz));
-    sky += sun * kSunDiskScale * pc.frame.sun_color.rgb;
-    out_color = vec4(sky, 1.0);
+    open_sky += sun * kSunDiskScale * pc.frame.sun_color.rgb;
+    // The high clouds cover the gradient and the sun disk alike: inside the disk, this pixel's coverage is the
+    // coverage toward the sun, so no separate sample is needed.
+    out_color = vec4(visible_sky(dir, open_sky, pc.frame.time.x), 1.0);
 }
