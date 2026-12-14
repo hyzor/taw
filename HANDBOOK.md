@@ -2536,3 +2536,15 @@ doesn't block on the compositor's frame callbacks), and no long frame shows the 
   until it is read, so a hide shorter than a frame (OCCLUDED then EXPOSED in one event pump) is not lost. The benchmark treats occluded like minimized (restarts
   while hidden). The game loop still renders while occluded; skipping those frames to save power is a separate
   decision, not made here.
+
+### A-081 · 2026-12-14 · Review locally (self + CodeRabbit CLI) before every PR push
+**Decision (user):** as few review round trips to GitHub as possible, keeping CodeRabbit and every other gate.
+PR #83 (benchmark, 10.2i) took eight CodeRabbit rounds; each push waited on the full CI pipeline before the next
+review arrived, and several findings were of the same kind (interruption paths, a self test that passed vacuously)
+that a full pass over the code would have caught at once. So before every push: a self-review of every touched path,
+verify and the GCC build, and `coderabbit review --base main --deep --agent` locally (the full PR policy on the
+whole branch; on #83's last round it reported nothing, and GitHub then had only three trivial design notes). Rules in AGENTS.md, Workflow step 6.
+- GitHub CodeRabbit stays on for every push. Turning off its automatic incremental reviews was considered and
+  dropped: the `coderabbit config` CLI only generates review profiles, so the key can't be set through it
+  (AGENTS.md: config changes go through the CLI), and with a clean local review the hosted review costs no extra
+  round, only the same wait a requested final review would.
