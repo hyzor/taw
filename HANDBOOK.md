@@ -2488,7 +2488,8 @@ camera by hand, so no two measurements saw the same scene.
   (run, view, measured or settling) that Kiln hands back with its times (`Renderer::begin_frame(tag)`,
   `GpuFrameTimes::tag`, generic): a sample counts towards the view it was rendered in, only if that frame was past
   the settle period, and never across a restart; after the last view, 4 unmeasured frames collect its last
-  samples. A hidden or minimized window (whatever the gap; on Wayland only "occluded" is reported, F-048), a frame the renderer refused (so only rendered frames are counted),
+  samples (a stall there still restarts). A level holds at most 64 views (the frame tag's view field). A hidden or
+  minimized window (whatever the gap; on Wayland only "occluded" is reported, F-048), a frame the renderer refused (so only rendered frames are counted),
   a frame longer than 0.5 s (a stall) or a render-size change restarts the whole run from view 0 (each view from its run-time-zero
   setup again, every row at the size the report names; second review), so the benchmark needs more than 2 fps;
   the marble is put back on its spot every tick (a view on a slope would roll away); fullscreen toggles are ignored

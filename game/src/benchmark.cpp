@@ -58,16 +58,16 @@ Benchmark::Step Benchmark::frame(double frame_seconds, const BenchmarkGpuSample*
         started_ = true;
         return Step::NextView;
     }
+    if (frame_seconds > times_.max_frame) {
+        restart();
+        return Step::Restart;
+    }
     if (draining_ > 0) {
         if (--draining_ == 0) {
             finished_ = true;
             return Step::Finished;
         }
         return Step::Hold;
-    }
-    if (frame_seconds > times_.max_frame) {
-        restart();
-        return Step::Restart;
     }
     elapsed_ += frame_seconds;
     if (elapsed_ > times_.settle) {

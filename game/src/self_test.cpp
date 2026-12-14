@@ -587,6 +587,15 @@ void test_level_parsing(Checker& c)
                 viewed->views[0].target == glm::vec3{0.0f, 0.0f, -1.0f} &&
                 viewed->views[0].marble == glm::vec3{1.0f, 0.0f, 0.0f} && viewed->views[1].name == "second",
             "[[view]]s are read in file order: name, camera, target, marble");
+    std::string crowded{"[[platform]]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\n"
+                        "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, 0]\n"};
+    for (int i = 0; i < 65; ++i) {
+        crowded += std::format("[[view]]\nname = \"v{}\"\n", i);
+        crowded += "camera = [0, 1, 3]\ntarget = [0, 0, 0]\nmarble = [0, 0, 0]\n";
+    }
+    auto too_many = parse_level(crowded, "crowded.toml");
+    c.check(!too_many && too_many.error().find("at most 64 [[view]]s") != std::string::npos,
+            "a level with more than 64 [[view]]s is rejected (the frame tag holds the view index)");
 
     // The shipped levels must load (they're copied next to the executable).
     auto directory = levels_directory();
@@ -1744,6 +1753,17 @@ void test_benchmark(Checker& c)
     c.check(drain_step == Benchmark::Step::Finished && draining.results()[0].frames == frames_at_end &&
                 draining.results()[0].gpu_samples >= 1,
             "the last view's late GPU times are collected after it, without counting more frames");
+    // A stall while draining is still a stall: the run starts over rather than finishing.
+    Benchmark stalled{1, BenchmarkTimes{.settle = 0.0, .hold = 0.25, .drain_frames = 4}};
+    (void)stalled.frame(kFrame, nullptr);
+    int stall_calls = 0;
+    while ((stalled.frame_tag() & 1U) != 0 && stall_calls < 100) {
+        ++stall_calls;
+        (void)stalled.frame(kFrame, nullptr);
+    }
+    c.check(!stalled.finished() && stalled.frame(1.0, nullptr) == Benchmark::Step::Restart &&
+                stalled.results()[0].frames == 0,
+            "a stall while collecting the last GPU times restarts the run");
 
     const std::array<std::string, 2> names{"first", "second"};
     const std::array<std::string_view, 2> pass_names{"shadow", "probe"};

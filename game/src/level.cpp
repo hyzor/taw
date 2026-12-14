@@ -39,6 +39,8 @@ constexpr std::size_t kMaxLevelFileSize = std::size_t{1} << 20;
 constexpr double kMaxCoordinate = 1000.0;
 // The steepest a benchmark view may look up or down (under the fly camera's 1.5 rad limit).
 constexpr float kMaxViewPitchDegrees = 85.0f;
+// A benchmark run tags each frame with its view index in 16 bits (Benchmark::frame_tag); far more than any level needs.
+constexpr std::size_t kMaxViews = 64;
 constexpr double kMaxSize = 200.0;
 // Most planks and blocks in a level: ~600 indices and ~110 vertices each, so 1000 fit the renderer's mesh pool
 // (1 Mi indices, 256 Ki vertices) next to the marble. Level 1 has 45.
@@ -864,6 +866,10 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     });
     if (!views) {
         return std::unexpected(std::move(views.error()));
+    }
+    if (level.views.size() > kMaxViews) {
+        return std::unexpected(
+            p.error_at(root.source(), std::format("a level may have at most {} [[view]]s", kMaxViews)));
     }
     if (level.platforms.empty()) {
         return std::unexpected(p.error_at(root.source(), "the level needs at least one [[platform]]"));
