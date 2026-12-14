@@ -1650,68 +1650,78 @@ void test_impact_sound(Checker& c)
                         impact_gain(kImpactMinDelta)));
 }
 
-// The benchmark runner on synthetic frames (PLAN 10.2i): view order, the settle period left out, exact averages.
+// The benchmark runner on synthetic frames (PLAN 10.2i): view order, the settle period left out, GPU samples
+// attributed by their frame's tag, exact averages, restarts.
 void test_benchmark(Checker& c)
 {
     kiln::log::info("Taw self test: benchmark runner");
     constexpr double kFrame = 1.0 / 128.0; // 128 fps: exact in binary, so the frame counts below are exact
     const std::array<double, 5> passes{0.001, 0.002, 0.003, 0.004, 0.005};
-    const double gpu_total = 0.015;
+    const auto sample = [&](std::uint64_t tag) { return BenchmarkGpuSample{.total = 0.015, .passes = passes, .tag = tag}; };
+
+    // Each frame's GPU times arrive with the next call, tagged as the frame was begun (like the renderer, one later).
     Benchmark benchmark{2, BenchmarkTimes{.settle = 1.0, .hold = 4.0}};
-    c.check(benchmark.frame(kFrame, nullptr, {}) == Benchmark::Step::NextView && benchmark.view() == 0,
+    c.check(benchmark.frame(kFrame, nullptr) == Benchmark::Step::NextView && benchmark.view() == 0,
             "the first frame starts view 0");
-    // View 0: frames after the first second report GPU times only every other frame (as a lagging query might).
+    std::uint64_t previous_tag = benchmark.frame_tag();
     int frames = 0;
     Benchmark::Step step = Benchmark::Step::Hold;
     while (step == Benchmark::Step::Hold && frames < 1000) {
         ++frames;
-        const bool report = frames % 2 == 0;
-        step = benchmark.frame(kFrame, report ? &gpu_total : nullptr, report ? std::span<const double>{passes}
-                                                                              : std::span<const double>{});
+        const BenchmarkGpuSample gpu = sample(previous_tag);
+        step = benchmark.frame(kFrame, &gpu);
+        previous_tag = benchmark.frame_tag();
     }
     c.check(step == Benchmark::Step::NextView && benchmark.view() == 1 && frames == 512,
             std::format("a view is held for its time, then the next starts ({} frames at 128 fps)", frames));
     const BenchmarkResult& r0 = benchmark.results()[0];
-    c.check(r0.frames == 384 && r0.gpu_samples == 192,
+    // Frames 129-512 end after the settle second; the GPU times of frames 129-511 arrived in view 0 (512's is view 1's
+    // first frame, untagged as measured).
+    c.check(r0.frames == 384 && r0.gpu_samples == 383,
             std::format("the settle second is left out ({} frames, {} GPU samples measured)", r0.frames,
                         r0.gpu_samples));
     c.check(std::abs(r0.fps() - 128.0) < 1e-9 && std::abs(r0.frame_ms() - 7.8125) < 1e-9 &&
-                std::abs(r0.gpu_ms() - 15.0) < 1e-6 && std::abs(r0.pass_ms(1) - 2.0) < 1e-6 &&
-                std::abs(r0.pass_ms(4) - 5.0) < 1e-6,
+                std::abs(r0.gpu_ms() - 15.0) < 1e-9 && std::abs(r0.pass_ms(1) - 2.0) < 1e-9 &&
+                std::abs(r0.pass_ms(4) - 5.0) < 1e-9,
             "averages are per measured frame and per GPU sample");
+
+    // A late sample counts towards the view it was rendered in; a settle-period one towards none.
+    Benchmark tagged{2, BenchmarkTimes{.settle = 0.5, .hold = 1.0}};
+    (void)tagged.frame(kFrame, nullptr);
+    std::uint64_t measured_view0 = 0;
+    while (tagged.view() == 0) {
+        (void)tagged.frame(kFrame, nullptr);
+        if ((tagged.frame_tag() & 1U) != 0 && tagged.view() == 0) {
+            measured_view0 = tagged.frame_tag();
+        }
+    }
+    const std::uint64_t settling_view1 = tagged.frame_tag();
+    const std::uint32_t before = tagged.results()[0].gpu_samples;
+    const BenchmarkGpuSample from_view0 = sample(measured_view0);
+    const BenchmarkGpuSample from_settle = sample(settling_view1);
+    (void)tagged.frame(kFrame, &from_view0);
+    (void)tagged.frame(kFrame, &from_settle);
+    c.check(measured_view0 != 0 && tagged.results()[0].gpu_samples == before + 1 && tagged.results()[1].gpu_samples == 0,
+            "a GPU sample counts towards the view its frame was rendered in, a settle-period one towards none");
+
+    // An interrupted render (a minimized window, a stall) arrives as one long frame: the whole run starts over from
+    // view 0, and samples from frames before the restart are dropped.
+    const BenchmarkGpuSample stale = sample(measured_view0);
+    const Benchmark::Step after_gap = tagged.frame(5.0, nullptr);
+    (void)tagged.frame(kFrame, &stale);
+    c.check(after_gap == Benchmark::Step::Restart && tagged.view() == 0 && tagged.results()[0].frames == 0 &&
+                tagged.results()[0].gpu_samples == 0 && tagged.results()[1].frames == 0 && !tagged.finished(),
+            "a long gap restarts the whole run from view 0, and samples from before it are dropped");
+    tagged.restart();
+    c.check(tagged.view() == 0 && tagged.results()[0].frames == 0, "restart() drops every result so far");
+
     while (step != Benchmark::Step::Finished && frames < 2000) {
         ++frames;
-        step = benchmark.frame(kFrame, &gpu_total, passes);
+        step = benchmark.frame(kFrame, nullptr);
     }
     c.check(step == Benchmark::Step::Finished && benchmark.finished() &&
-                benchmark.frame(kFrame, nullptr, {}) == Benchmark::Step::Finished,
+                benchmark.frame(kFrame, nullptr) == Benchmark::Step::Finished && (benchmark.frame_tag() & 1U) == 0,
             "after the last view the run is finished, and stays so");
-
-    // GPU samples arrive frames late: the first gpu_lag_frames of a view never count, even past the settle time.
-    Benchmark lagged{1, BenchmarkTimes{.settle = 0.0, .hold = 1.0, .gpu_lag_frames = 4}};
-    (void)lagged.frame(kFrame, nullptr, {});
-    for (int i = 0; i < 8; ++i) {
-        (void)lagged.frame(kFrame, &gpu_total, passes);
-    }
-    c.check(lagged.results()[0].frames == 8 && lagged.results()[0].gpu_samples == 4,
-            "a view's first frames' GPU samples (still the previous view's) are not counted");
-    // An interrupted render (a minimized window) arrives as one long frame: the whole run starts over from view 0
-    // (earlier rows too, so they are re-measured from the same setup) instead of counting it.
-    Benchmark interrupted{2, BenchmarkTimes{.settle = 0.0, .hold = 0.5}};
-    (void)interrupted.frame(kFrame, nullptr, {});
-    while (interrupted.view() == 0) {
-        (void)interrupted.frame(kFrame, &gpu_total, passes);
-    }
-    (void)interrupted.frame(kFrame, &gpu_total, passes);
-    const Benchmark::Step after_gap = interrupted.frame(5.0, &gpu_total, passes);
-    c.check(after_gap == Benchmark::Step::Restart && interrupted.view() == 0 &&
-                interrupted.results()[0].frames == 0 && interrupted.results()[1].frames == 0 &&
-                !interrupted.finished(),
-            "a long gap restarts the whole run from view 0 instead of counting it");
-    (void)interrupted.frame(kFrame, &gpu_total, passes);
-    interrupted.restart();
-    c.check(interrupted.view() == 0 && interrupted.results()[0].frames == 0, "restart() drops every result so far");
-
     const std::array<std::string, 2> names{"first", "second"};
     const std::array<std::string_view, 2> pass_names{"shadow", "probe"};
     const std::string table = format_benchmark_table(names, benchmark.results(), pass_names);

@@ -36,11 +36,23 @@ Benchmark::Benchmark(std::size_t views, BenchmarkTimes times) : times_{times}, r
     KILN_ASSERT(times.settle >= 0.0 && times.hold > times.settle, "each view must be measured for some time");
 }
 
-Benchmark::Step Benchmark::frame(double frame_seconds, const double* gpu_seconds,
-                                 std::span<const double> passes) noexcept
+namespace {
+
+// frame_tag() layout: bit 0 = measured (past the settle period), bits 1-16 = view, bits 32-63 = run.
+constexpr std::uint64_t kMeasuredBit = 1;
+constexpr int kViewShift = 1;
+constexpr std::uint64_t kViewMask = 0xffff;
+constexpr int kRunShift = 32;
+
+} // namespace
+
+Benchmark::Step Benchmark::frame(double frame_seconds, const BenchmarkGpuSample* gpu) noexcept
 {
     if (finished_) {
         return Step::Finished;
+    }
+    if (gpu != nullptr) {
+        record_gpu(*gpu); // by its tag: the view and run it was rendered in, whenever it arrives
     }
     if (!started_) {
         started_ = true;
@@ -51,19 +63,10 @@ Benchmark::Step Benchmark::frame(double frame_seconds, const double* gpu_seconds
         return Step::Restart;
     }
     elapsed_ += frame_seconds;
-    ++view_frames_;
     if (elapsed_ > times_.settle) {
         BenchmarkResult& r = results_[view_];
         ++r.frames;
         r.frame_seconds += frame_seconds;
-        if (gpu_seconds != nullptr && view_frames_ > times_.gpu_lag_frames) {
-            ++r.gpu_samples;
-            r.gpu_seconds += *gpu_seconds;
-            const std::size_t count = std::min(passes.size(), r.pass_seconds.size());
-            for (std::size_t i = 0; i < count; ++i) {
-                r.pass_seconds[i] += passes[i];
-            }
-        }
     }
     if (elapsed_ < times_.hold) {
         return Step::Hold;
@@ -74,8 +77,30 @@ Benchmark::Step Benchmark::frame(double frame_seconds, const double* gpu_seconds
     }
     ++view_;
     elapsed_ = 0.0;
-    view_frames_ = 0;
     return Step::NextView;
+}
+
+std::uint64_t Benchmark::frame_tag() const noexcept
+{
+    const bool measured = started_ && !finished_ && elapsed_ > times_.settle;
+    return (static_cast<std::uint64_t>(run_) << kRunShift) | ((static_cast<std::uint64_t>(view_) & kViewMask) << kViewShift) |
+           (measured ? kMeasuredBit : 0);
+}
+
+void Benchmark::record_gpu(const BenchmarkGpuSample& gpu) noexcept
+{
+    const auto run = static_cast<std::uint32_t>(gpu.tag >> kRunShift);
+    const auto view = static_cast<std::size_t>((gpu.tag >> kViewShift) & kViewMask);
+    if ((gpu.tag & kMeasuredBit) == 0 || run != run_ || view >= results_.size()) {
+        return; // a settle-period frame, a frame from before a restart, or an untagged one
+    }
+    BenchmarkResult& r = results_[view];
+    ++r.gpu_samples;
+    r.gpu_seconds += gpu.total;
+    const std::size_t count = std::min(gpu.passes.size(), r.pass_seconds.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        r.pass_seconds[i] += gpu.passes[i];
+    }
 }
 
 void Benchmark::restart() noexcept
@@ -86,7 +111,7 @@ void Benchmark::restart() noexcept
     std::ranges::fill(results_, BenchmarkResult{});
     view_ = 0;
     elapsed_ = 0.0;
-    view_frames_ = 0;
+    ++run_;
 }
 
 std::string format_benchmark_table(std::span<const std::string> view_names, std::span<const BenchmarkResult> results,

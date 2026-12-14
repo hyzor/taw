@@ -648,6 +648,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
     }
     // A benchmark run takes no input but Quit: its views and the marble's rest must not be disturbed.
     const bool input = !benchmark_.has_value();
+    if (benchmark_ && window_.minimized()) {
+        benchmark_minimized_ = true; // nothing renders meanwhile; the next frame starts the run over
+    }
     if (input && actions_.pressed(ctx.keyboard, Action::NextMarble)) {
         marble_seed_ = (marble_seed_ + 1) & kMaxMarbleSeed;
         apply_marble_seed();
@@ -774,7 +777,8 @@ bool TawGame::render(const kiln::FrameContext& ctx)
     }
 
     time_ += ctx.frame_dt; // before begin_frame(): a skipped frame's time still counts
-    auto frame = renderer_.begin_frame();
+    // Tagged so the benchmark knows which of its frames each GPU measurement describes when it arrives.
+    auto frame = renderer_.begin_frame(benchmark_ ? benchmark_->frame_tag() : 0);
     if (!frame) {
         return false;
     }
@@ -894,9 +898,19 @@ void TawGame::step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx
             return;
         }
     }
-    const double* gpu_total = gpu != nullptr ? &gpu->total : nullptr;
-    const std::span<const double> passes = gpu != nullptr ? std::span<const double>{gpu->passes} : std::span<const double>{};
-    switch (benchmark.frame(ctx.frame_dt, gpu_total, passes)) {
+    // Minimized since the last frame: however short the gap, the run starts over from its setup (and not counted).
+    if (benchmark_minimized_) {
+        benchmark_minimized_ = false;
+        benchmark.restart();
+        kiln::log::warn("Benchmark: the window was minimized; starting over");
+        show_view(views_[benchmark.view()]);
+        return;
+    }
+    std::optional<BenchmarkGpuSample> sample;
+    if (gpu != nullptr) {
+        sample = BenchmarkGpuSample{.total = gpu->total, .passes = gpu->passes, .tag = gpu->tag};
+    }
+    switch (benchmark.frame(ctx.frame_dt, sample ? &*sample : nullptr)) {
     case Benchmark::Step::Hold: break;
     case Benchmark::Step::Restart:
         kiln::log::warn("Benchmark: rendering was interrupted (a {:.2f} s frame); starting over", ctx.frame_dt);

@@ -81,6 +81,9 @@ struct Frame {
 struct GpuFrameTimes {
     double total = 0.0;
     std::array<double, 5> passes{};
+    // The tag the measured frame was begun with (begin_frame()): the times arrive frames later, so a caller that
+    // needs to know which of its frames they describe tags them.
+    std::uint64_t tag = 0;
 };
 
 class Renderer {
@@ -99,7 +102,8 @@ public:
     Renderer& operator=(const Renderer&) = delete;
     ~Renderer();
 
-    [[nodiscard]] std::optional<Frame> begin_frame();
+    // `tag` is returned with this frame's GPU times (GpuFrameTimes::tag) when they are read back, frames later.
+    [[nodiscard]] std::optional<Frame> begin_frame(std::uint64_t tag = 0);
     // Starts rendering into the HDR and depth targets, cleared to `clear_color` (linear, may exceed 1) and depth 0,
     // with viewport and scissor set to the full target. Call exactly once per frame, then end_scene().
     void begin_scene(const Frame& frame, const glm::vec4& clear_color) noexcept;
@@ -174,6 +178,7 @@ private:
         VkSemaphore image_acquired = VK_NULL_HANDLE;  // signalled when the acquired image is ready
         VkQueryPool timestamps = VK_NULL_HANDLE;      // kTimestampCount queries: frame start, after each pass
         bool timestamps_written = false;
+        std::uint64_t tag = 0;                        // begin_frame()'s tag for the timestamps written
         Buffer frame_data;                            // FrameData, mapped; written only after in_flight signals
     };
 
