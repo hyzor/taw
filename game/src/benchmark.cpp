@@ -94,8 +94,8 @@ Benchmark::Step Benchmark::frame(double frame_seconds, const BenchmarkGpuSample*
 std::uint64_t Benchmark::frame_tag() const noexcept
 {
     const bool measured = started_ && !finished_ && draining_ == 0 && elapsed_ > times_.settle;
-    return (static_cast<std::uint64_t>(run_) << kRunShift) | ((static_cast<std::uint64_t>(view_) & kViewMask) << kViewShift) |
-           (measured ? kMeasuredBit : 0);
+    const std::uint64_t view = static_cast<std::uint64_t>(view_) & kViewMask;
+    return (static_cast<std::uint64_t>(run_) << kRunShift) | (view << kViewShift) | (measured ? kMeasuredBit : 0);
 }
 
 void Benchmark::record_gpu(const BenchmarkGpuSample& gpu) noexcept

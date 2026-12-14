@@ -771,7 +771,11 @@ bool TawGame::render(const kiln::FrameContext& ctx)
         ctx.stats.record_gpu_pass_times(gpu->passes);
     }
     if (benchmark_) {
-        step_benchmark(*benchmark_, ctx, gpu ? &*gpu : nullptr);
+        Benchmark& benchmark = *benchmark_;
+        step_benchmark(benchmark, ctx, gpu ? &*gpu : nullptr);
+        if (benchmark.finished()) {
+            return false; // the report is out and quit requested: no further frame can change it, or fail it
+        }
     }
 
     time_ += ctx.frame_dt; // before begin_frame(): a skipped frame's time still counts

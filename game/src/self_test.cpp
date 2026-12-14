@@ -551,6 +551,10 @@ void test_level_parsing(Checker& c)
         BadLevel{.what = "view looking straight down",
                  .text = "[[view]]\nname = \"v\"\ncamera = [0, 10, 0]\ntarget = [0, 0, 0]\nmarble = [0, 0, 0]\n",
                  .expected = "a [[view]] may look at most 85 degrees up or down"},
+        BadLevel{.what = "two views with one name",
+                 .text = "[[view]]\nname = \"v\"\ncamera = [0, 1, 3]\ntarget = [0, 0, 0]\nmarble = [0, 0, 0]\n"
+                         "[[view]]\nname = \"v\"\ncamera = [0, 1, 3]\ntarget = [0, 0, 0]\nmarble = [0, 0, 0]\n",
+                 .expected = "bad.toml:6:1: a second [[view]] named 'v'"},
         BadLevel{.what = "too large",
                  .text = "[[platform]]\nposition = [0, 0, 0]\nsize = [200, 0.3, 200]\n",
                  .expected = "the level is too large"},
@@ -1754,15 +1758,17 @@ void test_benchmark(Checker& c)
                 draining.results()[0].gpu_samples >= 1,
             "the last view's late GPU times are collected after it, without counting more frames");
     // A stall while draining is still a stall: the run starts over rather than finishing.
+    // Hold 0.25 s = 32 frames of 1/128 s after the first call; the 32nd ends the view and starts the drain.
     Benchmark stalled{1, BenchmarkTimes{.settle = 0.0, .hold = 0.25, .drain_frames = 4}};
     (void)stalled.frame(kFrame, nullptr);
-    int stall_calls = 0;
-    while ((stalled.frame_tag() & 1U) != 0 && stall_calls < 100) {
-        ++stall_calls;
+    for (int i = 0; i < 32; ++i) {
         (void)stalled.frame(kFrame, nullptr);
     }
-    c.check(!stalled.finished() && stalled.frame(1.0, nullptr) == Benchmark::Step::Restart &&
-                stalled.results()[0].frames == 0,
+    const bool draining_now =
+        stalled.results()[0].frames > 0 && (stalled.frame_tag() & 1U) == 0 && !stalled.finished();
+    c.check(draining_now, "the benchmark drains after its last view (measured frames, no longer measuring)");
+    c.check(draining_now && stalled.frame(1.0, nullptr) == Benchmark::Step::Restart &&
+                stalled.results()[0].frames == 0 && !stalled.finished(),
             "a stall while collecting the last GPU times restarts the run");
 
     const std::array<std::string, 2> names{"first", "second"};

@@ -79,6 +79,9 @@ public:
     void tick(const kiln::TickContext& ctx);
     bool render(const kiln::FrameContext& ctx); // false when no frame was drawn
 
+    // A --benchmark run that stopped (Quit, window closed, --run-for, a renderer failure) before its report.
+    [[nodiscard]] bool benchmark_incomplete() const noexcept { return benchmark_ && !benchmark_->finished(); }
+
 private:
     // Sets the marble's glass params from marble_seed_ and logs its look.
     void apply_marble_seed();

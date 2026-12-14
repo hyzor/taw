@@ -102,8 +102,9 @@ face size and capture cadence; defaults 256 and every frame).
 **Benchmark:** `taw --benchmark` loads `levels/benchmark.toml` (every piece type in a compact space), shows each of
 its `[[view]]`s in turn for 4 s with the marble at rest and the movers restarted, and logs one table of fps and
 per-pass GPU times (measured after a 1 s settle per view), then exits. It runs uncapped unless `--max-fps` is given,
-and takes `--level` for another level with views. Use it for before/after numbers on rendering changes (PERF.md) and
-to look at the same views every time.
+and takes `--level` for another level with views. Resizing, minimizing or hiding the window starts the run over;
+a run stopped before its table exits with status 1. Use it for before/after numbers on rendering changes (PERF.md)
+and to look at the same views every time.
 
 Levels are data: `game/levels/*.toml` lists a level's platforms, ramps and blocks, its start and goal (the format is
 described in `game/levels/level1.toml` and HANDBOOK G-008). The build copies them next to the executable; to try an

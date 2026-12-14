@@ -861,6 +861,10 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
         if (!view) {
             return std::unexpected(std::move(view.error()));
         }
+        // Names identify rows of the benchmark table: two equal names would make two rows indistinguishable.
+        if (std::ranges::any_of(level.views, [&](const View& other) { return other.name == view->name; })) {
+            return std::unexpected(p.error_at(t.source(), std::format("a second [[view]] named '{}'", view->name)));
+        }
         level.views.push_back(std::move(*view));
         return {};
     });

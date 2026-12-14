@@ -2484,17 +2484,23 @@ camera by hand, so no two measurements saw the same scene.
   in any run.
 - `--probe-size` / `--probe-interval` set `ReflectionProbeDesc` from the command line, so cadence comparisons need no
   rebuild.
-- **Robustness (CodeRabbit on PR #83):** GPU times arrive frames after submission, so each frame is begun with a tag
-  (run, view, measured or settling) that Kiln hands back with its times (`Renderer::begin_frame(tag)`,
-  `GpuFrameTimes::tag`, generic): a sample counts towards the view it was rendered in, only if that frame was past
-  the settle period, and never across a restart; after the last view, 4 unmeasured frames collect its last
-  samples (a stall there still restarts). A level holds at most 64 views (the frame tag's view field). A hidden or
-  minimized window (whatever the gap; on Wayland only "occluded" is reported, F-048), a frame the renderer refused (so only rendered frames are counted),
-  a frame longer than 0.5 s (a stall) or a render-size change restarts the whole run from view 0 (each view from its run-time-zero
-  setup again, every row at the size the report names; second review), so the benchmark needs more than 2 fps;
-  the marble is put back on its spot every tick (a view on a slope would roll away); fullscreen toggles are ignored
-  like other input. Views steeper than 85° are rejected (the fly camera stops at 1.5 rad and would silently show
-  another direction), and view names are limited to letters, digits, `-`, `_` and spaces (they head table rows).
+- **Robustness (CodeRabbit on PR #83, several rounds):**
+  - GPU times arrive frames after submission, so each frame is begun with a tag (run, view, measured or settling)
+    that Kiln hands back with its times (`Renderer::begin_frame(tag)`, `GpuFrameTimes::tag`, generic). A sample
+    counts towards the view it was rendered in, only if that frame was past the settle period, and never across a
+    restart. After the last view, 4 unmeasured frames collect its last samples; then no further frame is begun.
+  - The whole run starts over from view 0 (each view from its run-time-zero setup again, every row at the size the
+    report names) when the window is hidden or minimized however briefly (`Window::consume_hidden()`; on Wayland
+    only "occluded" is reported, F-048), when the renderer refuses a frame (only rendered frames are counted), on a
+    frame longer than 0.5 s (a stall, also while draining) and when the render size changes. So the benchmark
+    needs more than 2 fps. Restarts are logged once per burst (a resize drag), with "running again" after 0.5 s.
+  - A run stopped before its report (Quit, window closed, `--run-for`, a renderer failure) exits 1 with an error,
+    so a script never takes it for a finished run.
+  - The marble is put back on its spot every tick (a view on a slope would roll away) and never respawns, even
+    below the kill height. Input other than Quit is ignored, fullscreen toggles included.
+  - Views are checked at load: at most 64 per level (the tag's view field), names unique and limited to letters,
+    digits, `-`, `_` and spaces (they head table rows), at most 85° up or down (the fly camera stops at 1.5 rad
+    and would silently show another direction).
 - Next (slice 2): the game saves a screenshot per view itself. Desktop screenshots taken during slice 1 drifted
   between views and caught another window once focus moved.
 

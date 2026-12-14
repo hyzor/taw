@@ -217,6 +217,11 @@ int main(int argc, char** argv) try
     kiln::run_game_loop(*window, keyboard, game, loop_config);
 
     kiln::log::info("Shutting down");
+    if (game.benchmark_incomplete()) {
+        // No table was logged: a script reading the results must not take this run for a finished one.
+        kiln::log::error("Benchmark: stopped before every view was measured; no results");
+        return 1;
+    }
     return (*renderer)->failed() ? 1 : 0;
 } catch (...) {
     kiln::log::error("Unhandled exception; exiting");
