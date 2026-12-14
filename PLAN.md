@@ -23,7 +23,7 @@ peg-side band/wedge fixed by keeping SSR layered for downward rays and floor exi
 re-playtest pending), GPU cost measurement on the 780M still
 against the 0.5 ms budget -- 10.2g is not done until then. It carries the remaining metal look (the marble
 with its swirl in reflections, rays that leave the screen), before 10.2e; 10.2h (sky and clouds) is
-implemented as a cloud sea (G-042), merged (#79). Track X done (X.1–X.5).
+implemented as a cloud sea (G-042), merged (#79). Track X done (X.1–X.5). Track A (audio): A.1, the rolling sound, in progress.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -1600,6 +1600,50 @@ AGENTS.md gets a "Cross-platform" section:
   and the loader ignoring `VK_DRIVER_FILES` under the runner's elevated steps (fixed by registering
   the ICD in `HKLM\SOFTWARE\Khronos\Vulkan\Drivers`).
 
+### Track A: Audio · 🚧 in progress
+
+Sound effects, starting with the marble rolling on wood (GAME_DESIGN §audio, open question 6). Prototyped offline
+on 2026-12-14 and judged by ear by the user (HANDBOOK G-047): physical modal synthesis sounded
+metallic ("laser"), a noise-and-grain model fitted to a reference recording sounded like a firecracker even with
+its spectrum within 2 dB, and a loop with pitch, brightness and random read-head jumps sounded worse than the plain
+clip. The chosen design is the simplest one: **a recorded/generated clip as a seamless loop, with only its volume
+following the marble's speed.** Later sounds (peg and block impacts, goal chime, mover creaks) follow the same
+pattern: a clip with minimal live manipulation, compared as 2–3 rendered variants by ear before coding.
+
+#### A.1 Audio module and the rolling sound · 🚧 in progress (plan approved 2026-12-14; A-078)
+- **Goal:** the marble makes the chosen rolling sound in the game, on Linux and Windows, with no allocation or
+  lock on the audio thread and no effect on the frame loop.
+- **Engine, `kiln/audio` (new module; SDL3 only, no new dependency):**
+  - `kiln::AudioDevice`: RAII owner of an SDL3 audio stream (`SDL_OpenAudioDeviceStream`, 48 kHz float, with a
+    callback). `SDL_INIT_AUDIO` is initialised separately from video, so a missing device doesn't stop the game.
+  - `kiln::Sound`: a mono float clip, loaded with `SDL_LoadWAV` and converted with `SDL_ConvertAudioSamples`;
+    loading returns `std::expected`.
+  - `kiln::LoopVoice`: plays a `Sound` as a seamless loop. At load the clip's last 200 ms is blended (equal power)
+    into its start; clicks more than 5× the clip's RMS are soft-clipped (the current clip has one at 1.44 s). Its gain
+    target is a `std::atomic<float>` the game writes once per tick; the callback smooths it per sample (≈ 15 ms),
+    so 240 Hz updates don't zipper.
+- **Fails soft:** with no audio device (CI, headless) the game logs one line and runs silent. The self test forces
+  SDL's `dummy` backend with an override hint, so the device and the mixing callback run under sanitizers and on
+  Windows CI without any CI change (amended in implementation: no `SDL_AUDIO_DRIVER` env var needed).
+- **Game:** gain = min(1.6, speed / 3 m/s), times a fade to silence below 0.3 m/s; 0 while airborne
+  (`ground_contact()`), speed relative to the surface under the marble (a mover it rides doesn't count). The game has
+  no pause yet; muting on pause comes with it. The clip is `game/assets/audio/rolling.wav` (48 kHz mono 16-bit,
+  ≈ 0.6 MB), copied next to the executable by CMake the way level files are.
+- **Licence:** the clip is generated with ElevenLabs on the free plan: non-commercial, attribution required. A
+  placeholder: credit it in README.md, record it in HANDBOOK.md, and replace it (paid-plan regeneration or our own
+  recording) before any release.
+- **Tests:** self tests for the loop seam (no discontinuity across the wrap), the gain mapping (still, rolling,
+  airborne) and the no-device path, none needing a device.
+- **Files:** `kiln/include/kiln/audio/{audio,self_test}.hpp`, `kiln/src/audio/{audio,self_test}.cpp`, Kiln's CMake,
+  `game/src/{sounds.hpp,taw_game.*,main.cpp,self_test.cpp}`, `game/CMakeLists.txt`, `game/assets/audio/rolling.wav`,
+  `.gitattributes`, README.md, HANDBOOK.md, GAME_DESIGN.md (open question 6).
+- **Done when:** `tools/verify.sh` and CI are green; the user hears the rolling sound in the game on Linux; it runs on
+  the Windows machine with real audio output; no sanitizer, leak or validation reports.
+
+#### A.2 Impact sounds · ⏳ planned (after A.1)
+- Marble against steel pegs and wooden blocks, triggered by contacts (needs a contact event source from Kiln's
+  physics: impact speed and material). Clips chosen by ear first, as for A.1.
+
 ### Later (not in the first pass)
 - Bloom, SSAO or baked AO, fake caustics under the marble, MSAA or TAA.
 - Metal reflecting metal (HANDBOOK A-062): pegs draw after the scene capture they sample, so a peg never mirrors
@@ -1614,7 +1658,7 @@ AGENTS.md gets a "Cross-platform" section:
   noise. Measure with a pinned GPU clock first.
 - Seeded level generation (a generator producing level pieces) and level hot reload. (Multiple levels,
   checkpoints and rails moved to Step 10.)
-- Audio (glass rolling on wood, tied to speed), gamepad, mouse camera; a follow camera that turns with the course
+- Gamepad, mouse camera (audio moved to Track A); a follow camera that turns with the course
   (auto-yaw, Step 9 keeps the yaw fixed per level).
 - macOS via MoltenVK (Windows is Track X).
 - Fullscreen window (`F11` / `Alt+Enter` toggle, `--fullscreen` start; borderless via SDL, A-069): ✅ done
