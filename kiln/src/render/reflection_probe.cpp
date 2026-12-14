@@ -154,6 +154,7 @@ std::expected<ReflectionProbe, std::string> ReflectionProbe::create(const GpuCon
 
     ReflectionProbe probe;
     probe.face_size_ = desc.face_size;
+    probe.capture_interval_frames_ = desc.capture_interval_frames;
     const VkExtent2D extent{.width = desc.face_size, .height = desc.face_size};
     const std::uint32_t mips = full_mip_count(extent);
     for (std::uint32_t cube = 0; cube < probe.cubes_.size(); ++cube) {
@@ -202,7 +203,10 @@ std::expected<ReflectionProbe, std::string> ReflectionProbe::create(const GpuCon
                                            .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
                                            .debug_name = "reflection probe dummy scene depth"});
     auto dummy_samplers = SceneSamplers::create(gpu);
-    auto sampler = Sampler::create(gpu, {.debug_name = "reflection probe sampler"});
+    // Anisotropic: probe_reflection() averages along the pixel footprint's long axis with explicit taps
+    // (textureGrad averaging is not observed on CI's lavapipe, F-046); the sampler's anisotropy still
+    // filters each tap's own footprint where the driver applies it.
+    auto sampler = Sampler::create(gpu, {.max_anisotropy = 8.0f, .debug_name = "reflection probe sampler"});
     if (!dummy_color) {
         return std::unexpected(std::move(dummy_color.error()));
     }

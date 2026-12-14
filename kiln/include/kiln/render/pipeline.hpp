@@ -100,6 +100,8 @@ struct SamplerDesc {
     // Depth comparison (sampler2DShadow): texture() returns the fraction of texels for which `reference op texel`.
     bool compare = false;
     VkCompareOp compare_op = VK_COMPARE_OP_GREATER_OR_EQUAL;
+    // Anisotropic filtering ratio (1: off); clamped to the device limit at creation.
+    float max_anisotropy = 1.0f;
     std::string_view debug_name;
 };
 

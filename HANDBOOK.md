@@ -518,6 +518,101 @@ stay in the environment cube for reflections and ambient light.
 deck — physically inconsistent. Left for a re-look (PLAN Look and lighting, Later), since brightening it changes the
 reflection looks tuned in G-037–G-040.
 
+### G-043 · 2026-12-14 · Probe playtest: pegs mirror the world; glare box and close-up streaks are probe magnification
+**Playtest (user, slice 3 / PR #81 screenshots):** "Looking pretty good now, but the glare is like a white box
+which you only really notice on the big peg, also the reflection looks kind of odd when the camera is close to a
+peg." The pegs mirror planks, sky and the marble with contrast at low and high cameras -- the 10.2g look is
+basically there. The white box is a high-cloud cell edge in the probe image: the big peg's flat cap magnifies
+the 256² cube (a texel spans tens of screen pixels there), and at steel roughness 0.06 the probe LOD was 0.48,
+nearly sharp, but the probe's mips are box averages, not a GGX prefilter like the environment cube's. The
+close-up oddness is the same magnification on the cylinder side, streaked vertically by the anisotropic
+footprint. Fix: floor the roughness the probe LOD is taken at (`kProbeMinRoughness` 0.15 in lighting.glsl,
+both the base sample and the marble lookup), so texel-scale shapes soften while the image, the direct sun glint
+and SSR hits stay sharp. Re-playtest wanted: big-peg cap glare shape, close peg side, and the probe pass ms
+against the 0.5 ms budget (still unmeasured).
+
+### G-044 · 2026-12-14 · Probe re-playtest: sky reflection good; pale band down the peg side is SSR fade + probe self-occlusion
+**Playtest (user, slice 3 / PR #81 screenshots after the G-043 LOD floor):** "The sky reflection is much
+better, but there is still this strange reflection going on on the peg's side, it's affected by the camera
+movement, where it is." Close-up: a pale washed grey-blue vertical band down the centre of the big peg's
+camera-facing side, wood rings below and at the sides, cloud reflection at the right edge; the same blue
+streak, narrower, down every small peg. Diagnosis: the band is where SSR's towards-camera fade has switched
+the march off (centre rays head down towards the camera, dot with the view direction past the fade), leaving
+the probe alone, while the peg's sides get validated SSR floor hits. And the probe's own image of the floor
+in front of the peg is occluded by the peg itself from the anchor behind it, so the centre samples the peg's
+pale cap/side from the previous capture instead of planks. Fix (A-076): downward rays are exempt from the
+towards-camera fade, and the bottom-exit floor fallback blends over the probe on downward rays. Re-playtest
+wanted: close peg side (band gone, floor reflection continuous with the sides), swimming in motion, and the
+probe pass ms against the 0.5 ms budget (still unmeasured).
+
+
+### G-045 · 2026-12-14 · Probe re-playtest 2: blue/silver wedge on the big peg is the probe where SSR finds no floor
+**Playtest (user, slice 3 / PR #81 video + screenshots after A-076):** the pale band is narrower but a
+blue wedge remains on the big peg's upper side bounded by wood below, silver/grey in other views, with
+dark cherry triangles at both sides. Diagnosis: the wedge is not clamped cloud colour -- the sky writes
+no depth, so the bottom-exit fallback's depth guard already rejects a cloud-sea bottom row. It is the
+probe itself: downward centre rays either exit the frame's bottom over the cloud sea below the platform
+edge (guard rejects, plain miss) or, camera close, reach the near plane before any floor crossing, and
+the probe's image in that direction is cloud sea / the peg's own pale cap (self-occluded from the anchor).
+The cherry triangles are the spinner behind the peg reflected in the side normals, which point sideways
+and reflect backwards -- geometrically where the spinner is; no false-hit evidence needing a thickness
+change. Fix (A-077): a downward march that finds no floor reports a floor exit and lighting substitutes
+the ground proxy at the analytic plane crossing, reach-faded. Re-playtest wanted: wedge gone at high and
+close cameras, floor continuous, spinner reflection still present at the sides, probe pass ms (still
+unmeasured).
+
+### G-046 · 2026-12-14 · Marble reads opaque against the sky: glass substituted the lighting environment for the visible sky
+**Playtest (user, PR #81 screenshot beside the big peg):** the marble is translucent over wood and objects
+but its upper half is dark grey and opaque against the bright sky/cloud sea. Diagnosis: the scene copy does
+hold the visible sky (drawn before the capture, writing no depth), but glass.frag's trace_scene() rejected
+sky-depth pixels and substituted the lighting environment cube, whose below-horizon hemisphere is near-black
+ground (sky.glsl's kGround, for IBL) with workshop panels above. The upper half's rays refract downwards --
+the sphere inverts -- past the platform edge into the cloud deck, so they sampled that dark ground instead of
+the bright clouds behind the ball. Fix: a sky-depth pixel returns the copy's colour there (the visible sky
+along the ray, cloud deck included); where the copy can't tell (off screen, hidden behind nearer geometry)
+the fallback is now the reflection probe's captured scene when one is bound, else the environment as before.
+Pinned by a glass self test with no backdrop (sky depth, black clear): the centre keeps only the F0
+environment reflection, where the old path refracted the white environment through. Re-playtest wanted:
+marble against sky/cloud sea at low camera, translucency over wood unchanged, probe ms still unmeasured.
+The ball-lens inversion itself (top of the marble showing the floor, bottom showing the sky) is physical
+and intended -- user decision 2026-12-14, keep it.
+
+### G-047 · 2026-12-14 · Probe re-playtest 3: close camera still streaks the peg side; footprint is anisotropic
+**Playtest (user, PR #81 screenshots after A-077 and the G-046 glass fix):** "Better. Still kind of messed
+up when I get real close with the camera." The wedge is improved and the marble reads translucent against
+the sky, but close up the big peg's upper side is a pale silver streaked band over the wood rings, with a
+hard-ish transition. Diagnosis: that band is the probe image itself (sky/cloud sea above the horizon, SSR
+floor hits below), and a cylinder side's pixel footprint in the probe image is a long thin ellipse -- the
+reflection direction rotates fast around the circumference (minified, several 256² texels per pixel) and
+slowly along the height (magnified). The isotropic roughness-floor LOD (G-043) blurs both axes by one mip,
+so texel-scale cloud shapes streak vertically and the horizon line stays hard. Fix: footprint sampling in
+`probe_reflection()` -- `textureGrad` with the direction's screen-space derivatives and an anisotropic
+probe sampler (8x, `samplerAnisotropy` now a required device feature), gradients scaled so the long axis
+covers at least the roughness blur; where the footprint magnifies on both axes (flat cap close up) the
+plain roughness LOD stands, and glass (roughness 0) is unchanged. Pinned by a footprint self test: a ray
+sweeping 0.6 rad/px horizontally averages the sky beside a captured red box into the centre pixel, a
+0.001 rad/px sweep reads the box at the roughness LOD. What this cannot fix is the 256² face itself: close
+enough, one texel still spans tens of pixels vertically, so the band can soften but not gain detail; the
+lever for that is face size (512²), whose capture cost is unmeasured -- the probe pass ms against the
+0.5 ms budget is still outstanding, and decides whether that lever is affordable. Re-playtest wanted: close
+peg side streaks and transition, caps and marble reflection unchanged at normal distance, probe ms.
+
+### G-048 · 2026-12-14 · Marble seam at a platform edge: glass validation switch flips copy/fallback per pixel
+**Playtest (user, PR #81 screenshots):** partial sky/platform behind the marble shows sharp boundary
+artefacts -- a sky patch in the lower half, and a vertical seam down the centre with the two halves
+refracting differently where a platform edge sits behind the ball. Diagnosis: `trace_scene()` in glass.frag
+seeks the fixed point where the refracted ray lies at the scene copy's depth; at a depth discontinuity
+(platform edge against sky) that fixed point may not exist and the iteration straddles the edge, alternating
+platform depth and sky. The old hard validation (copy within 10% depth mismatch, else probe/environment
+fallback) then flipped neighbouring pixels between the copy's wood and the fallback's pale sky, drawing the
+edge as a straight seam through the ball instead of a refracted, inverted one. Fix: every geometry sample
+along the iteration is a candidate weighted by depth mismatch (full within 3%, none past 25%), and the
+result blends the best candidate with the sky colour or the fallback, so edge pixels cross-fade. The G-046
+sky path is preserved (sky-depth still refracts the visible sky; no candidate, no blend). Pinned by a glass
+self test with the backdrop edge through the centre: worst adjacent red jump inside the ball 0.014, against
+the backdrop's own ~0.4 jump. Re-playtest wanted: marble at a platform edge, seam gone or softened to a
+refracted edge; translucency against sky unchanged.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
@@ -1248,6 +1343,60 @@ change. Amended in the implementation:
 independent checks read only the GPU image: the level centre is the haze colour; looking down shows sunlit
 tops (green channel > 1) and gaps (< 0.5); looking up shows both cloud and clear sky; both layers drift over
 60 s; the sun disk survives the clouds over it.
+### A-075 · 2026-12-14 · Reflection probe in the game (10.2g slice 3): anchor spring, every-frame cadence
+**Decision:** Slice 3 landed as planned (A-065), with the open defaults chosen as follows. The anchor
+(`game/src/probe_anchor.hpp`) targets the marble centre + 1.6 m horizontally towards the camera (against
+the level's fixed heading) + 0.8 m up, chased by a critically damped spring per simulation tick and
+interpolated for rendering, snapped on respawn/teleport like the follow camera. Its stiffness is 16/8
+(horizontal/vertical), stiffer than the follow camera's 10/4: anchor lag is 2 v / stiffness, so at the
+marble's ~6 m/s top speed 10 would leave the anchor 1.2 m behind its target and shrink or stretch the
+1.6 m anchor-to-marble offset by most of itself depending on roll direction; 16 keeps the lag to 0.75 m.
+Swimming against lag is still to be judged in motion. Cadence is every frame at 256², as a
+`ReflectionProbeDesc::capture_interval_frames` field (1 = every frame; forced recaptures on level load,
+respawn/teleport and marble look change ignore it), so the playtest can compare cadences and face sizes
+against the 0.5 ms budget without recompiling shaders. The game fills the frame data every frame: fixed
+parallax box from the level geometry bounds (test-scene constants there), LOD scale from the probe's mip
+count, and anchor/marble metadata describing the cube the main view samples -- on a capture frame the
+marble where it is now with travel 0 (all six faces record in one submission) and fresh by construction,
+on other frames the last capture's metadata with the stale flag recomputed from the marble's displacement
+plus travel past the 0.10 m limit. `Renderer::capture_reflection_probe` now returns whether it recorded,
+so a failed capture stays due (and forced) next frame instead of being silently dropped.
+**Verified:** debug build zero warnings; self test green on lavapipe including new CPU checks for the
+anchor target/spring/snap/interpolation, cadence and staleness computation; playground and test-scene
+runs under Xvfb/lavapipe capture every frame (the "probe" pass appears in the frame stats; lavapipe timing
+is meaningless) with no leaked GPU allocations. Those runs exit non-zero in this VM on a pre-existing
+present-after-write sync-validation hazard of the extracted-mesa/Xvfb environment, reproduced identically
+on main without this change; the self test's validation is clean. Not verified: the look (low/high camera pegs, marble reflection, swimming), the probe's GPU
+cost on the 780M against the 0.5 ms budget, and the Windows real-GPU run -- 10.2g is not done until the
+user has looked and the cost is recorded (PLAN 10.2g done-when).
+**Cost:** six 256² face renders plus mip blits per frame at the default cadence, timed as the "probe" GPU
+pass in the frame stats; CPU cost is the anchor spring per tick and 6× draw recording of a tens-of-draws
+list, no steady-state allocation.
+
+### A-076 · 2026-12-14 · SSR stays layered for downward rays: bottom-exit floor over the probe (G-044)
+**Decision:** PLAN 10.2g's open question -- keep SSR layered on the probe or drop the march -- is answered
+for downward rays by the G-044 playtest: keep it. `screen_reflection()`'s towards-camera confidence fade no
+longer applies to downward rays (exempted by `smoothstep(-0.05, -0.35, direction.y)`), so a peg's
+camera-facing side can march to the floor in front of it or exit the frame's bottom; and lighting.glsl's
+gate on the unvalidated bottom-exit fallback over the probe (slice 2) now applies only to non-downward
+rays, so that floor sample blends over the probe where the probe's own floor image is self-occluded by the
+reflecting peg. Sphere arbitration is unchanged (any sphere hit still wins over the fallback), as is the
+probe-disabled path. The march's cost stands against its 0.3 ms budget (F-043); dropping SSR entirely
+would re-open the pale band, so the saving is not taken.
+
+
+### A-077 · 2026-12-14 · Downward SSR misses are floor exits: ground proxy over the probe (G-045)
+**Decision:** `ScreenReflection` gains `floor_exit`. `screen_reflection()` reports it, with no radiance,
+when a downward ray marches without a validated floor hit: out of the frame's bottom over sky (bottom row
+depth 0), at the near plane (close camera), out a side edge, or the full march distance. The bottom-exit
+clamped sample stands where the bottom row has scene. `image_based_light_conductor()` substitutes the
+material's ground proxy at the ray's analytic plane crossing, faded by the proxy's reach (3 m for metal),
+only with the probe enabled and only downward; sphere arbitration and the horizontal gate are unchanged,
+and probe-disabled the floor exit contributes nothing (the local reflection already is the ground proxy),
+so that path is byte-for-byte the old miss. A floor far past a platform edge keeps the probe's cloud sea
+through the reach fade. Also from review: the towards-camera exemption's reversed-edge `smoothstep` is
+written `1.0 - smoothstep(-0.35, -0.05, direction.y)` (reversed edges are undefined in GLSL), and a failed
+probe frame-data publication now reports capture failure instead of success.
 
 ## Findings
 
@@ -2219,3 +2368,18 @@ depth test would skip covered pixels, if the cost ever matters.
 1-level steps across the clear sky; at normal contrast they are barely visible. `tonemap.frag` writes AgX output
 to the 8-bit swapchain without dithering. Not caused by 10.2h (the old cube sky had the same gradient); a dither
 before quantization fixes it (PLAN Look and lighting, Later).
+
+
+### F-046 · 2026-12-14 · CI lavapipe does not average textureGrad cube footprints; probe footprint uses explicit taps
+**Finding:** PR #81's footprint self test (G-047) passed locally on lavapipe (fast sweep desaturated
+(0.244, 0.145, 0.177) against the slow sweep's saturated red) and failed on CI's lavapipe, where the fast
+sweep read (0.2019, 0.0680, 0.0510), identical to the slow sweep: `textureGrad` on the probe cube averaged
+nothing there, despite `samplerAnisotropy` being a required device feature and the sampler requesting 8x --
+so checking anisotropy availability would not have caught it, and an isotropic-LOD fallback keyed on the
+reported limit would not have triggered. **Fix:** `probe_reflection()` averages four explicit `textureLod`
+taps along the footprint's major gradient at the roughness mip, scaled to cover at least the roughness
+blur as before. Same averaging on every driver, including where anisotropy is unavailable or low; the
+sampler keeps its anisotropy for each tap's own filtering. Also from the same CI/CodeRabbit round: a
+full-distance downward floor exit now reports confidence without the march-distance fade (0 at the full
+distance, which zeroed the ground proxy it exists to blend; the proxy's reach fade is the guard), pinned
+by a screen-reflection self test.

@@ -3277,7 +3277,23 @@ void test_screen_reflection(const GpuContext& gpu, Checker& c)
     // result is the grey fallback even though the ray would hit. Toggling only the flag is what makes this
     // check able to fail.
     const auto capturing = centre({0.45f, 0.0f, -1.0f}, 0.06f, true);
-    if (!hit || !miss || !rough || !capturing) {
+    // Down and towards the camera: out of the frame's bottom over sky (no geometry in the copy's bottom row at
+    // the centre column), the cloud-sea-below-the-edge case (G-045). The march must report a floor exit
+    // (magenta in screen_reflection_test.frag), not a miss and not the sky colour clamped.
+    const auto floor_exit = centre({0.0f, -0.6f, 0.8f}, 0.06f);
+    // Down and away, shallow enough to stay in frame for the whole march and crossing nothing: a floor exit
+    // at the full march distance. Its confidence must not carry the march-distance fade (0 there), or the
+    // ground proxy lighting.glsl substitutes would blend at weight 0; the proxy's reach fade is the guard.
+    const auto full_distance_exit = centre({0.0f, -0.1f, -1.0f}, 0.06f);
+    // Steeper: the bottom crossing is ~10.8 m out and the first sampled exit ~11.3 m (the march steps
+    // are coarse by then), where the march-distance fade is ~0.04. A floor exit's confidence must not
+    // carry that fade (the full-distance exit above has none), or confidence would jump as the exit
+    // point crosses the march's end; the ground proxy's reach fade is the guard. Magenta at confidence
+    // 0.9 reads r = 0.925; with the fade it would read ~0.28. The ray must be this steep: at -0.85 the
+    // bottom crossing is ~12.5 m out, past the 12 m march limit, so the ray took the full-distance exit
+    // and this check passed even with the fade restored.
+    const auto late_bottom_exit = centre({0.0f, -0.9f, -1.0f}, 0.06f);
+    if (!hit || !miss || !rough || !capturing || !floor_exit || !full_distance_exit || !late_bottom_exit) {
         return;
     }
     log::info("         mirror centre: hit ({:.4f}, {:.4f}, {:.4f}), miss ({:.4f}, {:.4f}, {:.4f}), rough ({:.4f}, "
@@ -3291,6 +3307,18 @@ void test_screen_reflection(const GpuContext& gpu, Checker& c)
             "a rough surface's screen-space reflection fades out (confidence 0)");
     c.check(glm::all(glm::lessThan(glm::abs(*capturing - glm::vec3{0.25f}), glm::vec3{1e-4f})),
             "while capturing into the probe, the march early-outs on a ray that would otherwise hit");
+    log::info("         mirror centre: floor exit ({:.4f}, {:.4f}, {:.4f})", floor_exit->r, floor_exit->g,
+              floor_exit->b);
+    c.check(floor_exit->r > 0.5f && floor_exit->b > 0.5f && floor_exit->g < 0.2f,
+            "a downward ray out of the bottom over sky reports a floor exit, not a miss or clamped sky");
+    log::info("         mirror centre: full-distance floor exit ({:.4f}, {:.4f}, {:.4f})", full_distance_exit->r,
+              full_distance_exit->g, full_distance_exit->b);
+    c.check(full_distance_exit->r > 0.5f && full_distance_exit->b > 0.5f && full_distance_exit->g < 0.2f,
+            "a downward ray marching the full distance reports a floor exit at nonzero confidence");
+    log::info("         mirror centre: late bottom floor exit ({:.4f}, {:.4f}, {:.4f})", late_bottom_exit->r,
+              late_bottom_exit->g, late_bottom_exit->b);
+    c.check(late_bottom_exit->r > 0.8f && late_bottom_exit->b > 0.8f && late_bottom_exit->g < 0.2f,
+            "a late bottom floor exit keeps full confidence (no march-distance fade on floor exits)");
 }
 
 // The environment fallback of the production metal path (HANDBOOK A-062, PLAN 10.2f): a polished conductor in the
@@ -3740,6 +3768,10 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
                                         {.fragment_shader = "probe_bottom_exit_test.frag",
                                          .debug_name = "self-test probe bottom exit",
                                          .pass = MaterialPass::Reflective});
+    auto footprint = add_lit_material(gpu, r.cache, r.pipelines,
+                                      {.fragment_shader = "probe_footprint_test.frag",
+                                       .debug_name = "self-test probe footprint",
+                                       .pass = MaterialPass::Reflective});
     // The controlled-ray material again, in the probe's format: a reflective draw inside a capture.
     auto probe_sampling = add_lit_material(gpu, r.cache, *pipelines,
                                            {.fragment_shader = "probe_sampling_test.frag",
@@ -3750,6 +3782,7 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
         !c.expect(opaque_conductor, "opaque conductor material added") ||
         !c.expect(probe_conductor, "probe reflective conductor material added") ||
         !c.expect(bottom_exit, "probe bottom-exit material added") ||
+        !c.expect(footprint, "probe footprint material added") ||
         !c.expect(probe_sampling, "probe sampling-in-capture material added")) {
         return;
     }
@@ -4104,9 +4137,43 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
                 "the same hit inside the unshrunk disc reads the probe marble");
     }
 
+    // Footprint sampling (G-047): a red box on +Z in the capture. The footprint material's ray rotates
+    // about Y per screen pixel: at 0.001 rad/px the centre pixel magnifies the probe image (well under a
+    // texel per pixel on the 64² face) and reads the box at the plain roughness LOD; at 0.6 rad/px its
+    // footprint sweeps ~24 texels horizontally and none vertically -- a peg side's long thin ellipse -- so
+    // the footprint average must pull the sky beside the box into the centre pixel: the red
+    // desaturates towards the sky (blue up several-fold, red/blue ratio collapsing). Isotropic LOD at the
+    // roughness floor would read the box nearly as saturated as the slow sweep (the box fills the roughness
+    // blur), so this pins the footprint path, not just a blur.
+    {
+        const std::array capture_draws{box_at({0.0f, 0.0f, 3.0f}, glm::vec3{1.0f}, {0.8f, 0.1f, 0.1f})};
+        if (!capture(capture_draws, glm::vec3{0.0f},
+                     frame(0.0f, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec4{0.0f}, 0.0f, {}, 3.0f))) {
+            return;
+        }
+        const auto sweep = [&](float radians_per_pixel) {
+            const std::array draws{box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f}, *footprint,
+                                          glm::vec4{radians_per_pixel, 0.06f, 0.0f, 0.0f})};
+            return centre(frame(kProbeFlagEnabled, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}), draws,
+                          probe->input());
+        };
+        const auto slow = sweep(0.001f);
+        const auto fast = sweep(0.6f);
+        if (!slow || !fast) {
+            return;
+        }
+        show("probe footprint, slow sweep", *slow);
+        show("probe footprint, fast sweep", *fast);
+        c.check(slow->r > 1.5f * slow->g && slow->r > 1.5f * slow->b,
+                "a magnifying footprint reads the captured box at the roughness LOD");
+        c.check(fast->b > 2.0f * slow->b && fast->r < 2.0f * fast->b,
+                "a wide anisotropic footprint averages the scene beside the box into the centre pixel");
+    }
+
     // Bottom-exit arbitration: the material hands shade_conductor() an unvalidated red fallback at 0.9
-    // confidence (probe_bottom_exit_test.frag). Enabled, it must not blend over the probe's blue box;
-    // disabled, it fills in over the environment as before the probe.
+    // confidence (probe_bottom_exit_test.frag). Enabled on a horizontal ray, it must not blend over the
+    // probe's blue box; disabled, it fills in over the environment as before the probe; downward, it is the
+    // floor below the frame and blends over the probe too (G-044).
     {
         const std::array capture_draws{box_at({0.0f, 0.0f, 3.0f}, glm::vec3{1.0f}, {0.1f, 0.1f, 0.8f})};
         if (!capture(capture_draws, glm::vec3{0.0f},
@@ -4128,6 +4195,42 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
                 "an unvalidated bottom-exit fallback does not blend over the probe image");
         c.check(disabled->r > disabled->g && disabled->r > disabled->b,
                 "with the probe disabled the bottom-exit fallback still fills in");
+        // Downward, the same fallback is the floor below the frame and does blend over the probe: from the
+        // anchor behind a peg that floor is occluded by the peg itself in the capture, which read as a pale
+        // band down its camera-facing side (G-044).
+        const std::array downward_draws{box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f},
+                                               *bottom_exit, glm::vec4{0.0f, -0.6f, 0.8f, 0.06f})};
+        const auto downward = centre(frame(kProbeFlagEnabled, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}),
+                                     downward_draws, probe->input());
+        if (!downward) {
+            return;
+        }
+        show("bottom exit downward, probe on", *downward);
+        c.check(downward->r > downward->g && downward->r > downward->b,
+                "a downward bottom-exit fallback blends over the probe image");
+        // A floor exit (params longer than 1.5, probe_bottom_exit_test.frag): no radiance, a maple ground
+        // proxy below. Downward over the probe's blue box it must read floor-like (r > g > b, nothing like
+        // the blue), not the probe's cloud sea (G-045); horizontal, the gate keeps the probe image.
+        const std::array floor_draws{box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f}, *bottom_exit,
+                                            glm::vec4{0.0f, -1.2f, 1.6f, 0.06f})};
+        const auto floor_down = centre(frame(kProbeFlagEnabled, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}),
+                                       floor_draws, probe->input());
+        const std::array floor_side_draws{box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f},
+                                                 *bottom_exit, glm::vec4{0.0f, 0.0f, 2.0f, 0.06f})};
+        const auto floor_side = centre(frame(kProbeFlagEnabled, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}),
+                                       floor_side_draws, probe->input());
+        if (!floor_down || !floor_side) {
+            return;
+        }
+        show("floor exit downward, probe on", *floor_down);
+        show("floor exit horizontal, probe on", *floor_side);
+        // Floor-like, not the probe's blue: blue is the smallest channel and red is many times the probe
+        // image's red (the direct sun and ambient keep g close to r, so no r > g ordering is pinned).
+        c.check(floor_down->b < floor_down->r && floor_down->b < floor_down->g &&
+                    floor_down->r > 5.0f * enabled->r,
+                "a downward floor exit over the probe reads the ground proxy, not the probe image");
+        c.check(floor_side->b > 1.5f * floor_side->r,
+                "a horizontal floor exit does not blend over the probe image");
     }
 
     // Marble metadata belongs to the cube: a capture recorded stale with the marble at A, then a recapture

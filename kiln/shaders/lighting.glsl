@@ -60,6 +60,19 @@ float probe_lod_scale()
                                              : float(textureQueryLevels(probe_cube) - 1);
 }
 
+// Mip level for a probe sample at perceptual `roughness`. The probe's mips are box averages of the captured
+// image, not a GGX prefilter like the environment specular cube's, and a 256² face's texel spans ~0.35°: at
+// polished steel's roughness 0.06 the plain mapping reads mip 0.48, so a big peg's cap magnifies single texels
+// over tens of pixels and a cloud cell's edge reads as a hard white box, while a close peg's side streaks
+// (G-043). Flooring the roughness the LOD is taken at keeps the image recognisable and contrasty -- the direct
+// sun glint and any SSR hit stay sharp -- without the texel-scale shapes.
+const float kProbeMinRoughness = 0.15;
+
+float probe_lod(float roughness)
+{
+    return max(roughness, kProbeMinRoughness) * probe_lod_scale();
+}
+
 vec3 probe_reflection(vec3 position, vec3 r, float roughness)
 {
     vec3 direction = r;
@@ -75,7 +88,43 @@ vec3 probe_reflection(vec3 position, vec3 r, float roughness)
             direction = (position + r * distance) - pc.frame.probe_position.xyz;
         }
     }
-    return textureLod(probe_cube, direction, roughness * probe_lod_scale()).rgb;
+    const vec3 dir = normalize(direction);
+    const float lod = probe_lod(roughness);
+    if (roughness <= 0.0) {
+        return textureLod(probe_cube, dir, lod).rgb; // glass: sharp, as before (its footprint is the swirl's)
+    }
+    // Footprint sampling (G-047): a pixel's reflection direction sweeps an ellipse of the probe image, and on
+    // a peg's side it is long and thin -- the direction rotates fast around the circumference (minified:
+    // several probe texels per pixel) and slowly along the height (magnified). The isotropic roughness LOD
+    // above blurs both axes by the same mip, so texel-scale shapes streak vertically down the side and the
+    // horizon transition stays hard at close camera. Averaging along the footprint's long axis at the
+    // roughness mip softens the streaks while the image keeps its contrast. The average is four explicit
+    // taps along the major gradient, not textureGrad with the anisotropic sampler: CI's lavapipe returned
+    // the footprint self test's fast sweep identical to its slow one -- no gradient averaging at all, despite
+    // samplerAnisotropy being a required feature -- so the hardware path cannot be relied on to average, and
+    // an availability check would not have caught it (F-046). Explicit taps average the same on every driver
+    // (and where anisotropy is unavailable or low, this is the fallback). The footprint is scaled up so the
+    // long axis covers at least the roughness blur (2^lod texels): footprint alone would sharpen polished
+    // steel back to the texel-scale shapes the roughness floor exists to hide (G-043). Where the footprint
+    // magnifies on both axes (a flat cap close up, a constant test ray) there is no ellipse to average along
+    // and the plain roughness LOD stands.
+    const vec3 grad_x = dFdx(dir);
+    const vec3 grad_y = dFdy(dir);
+    const float texel_angle = (0.5 * kPi) / max(float(textureSize(probe_cube, 0).x), 1.0);
+    const float major = max(length(grad_x), length(grad_y)) / texel_angle; // probe texels per pixel, long axis
+    if (major <= 1.0) {
+        return textureLod(probe_cube, dir, lod).rgb;
+    }
+    const vec3 major_grad = length(grad_x) >= length(grad_y) ? grad_x : grad_y;
+    const vec3 step = major_grad * max(1.0, exp2(lod) / major);
+    // Taps at +-3/8 and +-9/8 of the footprint step: a kernel a little over two pixels wide along the major
+    // axis, matching the span the anisotropic hardware average covered where it worked (the footprint self
+    // test's box subtends more than the +-3/8 taps alone reach, and they read it saturated).
+    vec3 sum = textureLod(probe_cube, dir - 1.125 * step, lod).rgb;
+    sum += textureLod(probe_cube, dir - 0.375 * step, lod).rgb;
+    sum += textureLod(probe_cube, dir + 0.375 * step, lod).rgb;
+    sum += textureLod(probe_cube, dir + 1.125 * step, lod).rgb;
+    return sum * 0.25;
 }
 
 // Normal offset in shadow map texels, scaled up as the surface turns away from the sun: moves the lookup off the
@@ -443,15 +492,20 @@ vec3 glass_sphere_radiance(vec3 centre, float radius, vec3 tint, float ior, vec3
 // is, so a nearer glass sphere still wins over it. Materials that don't march pass kNoScreenReflection.
 // validated_hit is false for screen_reflection.glsl's bottom-exit fallback: its radiance is the copy's bottom row
 // clamped, a stand-in for the floor just below the frame, and its distance is only where the ray left the screen,
-// not a surface distance — so it fills in where no sphere was hit but never wins over one.
+// not a surface distance — so it fills in where no sphere was hit but never wins over one. floor_exit is the
+// other bottom exit: the copy's bottom row there is sky (the cloud sea below a platform edge, G-045), so the
+// march found no floor sample at all and radiance is meaningless; the conductor path below substitutes the
+// material's ground proxy at the ray's analytic plane crossing, over the probe only (probe-disabled, the local
+// reflection already is that ground proxy, so nothing changes there).
 struct ScreenReflection {
     vec3 radiance;
     float confidence;
     float distance;
     bool validated_hit;
+    bool floor_exit;
 };
 
-const ScreenReflection kNoScreenReflection = ScreenReflection(vec3(0.0), 0.0, 1e30, false);
+const ScreenReflection kNoScreenReflection = ScreenReflection(vec3(0.0), 0.0, 1e30, false, false);
 
 // A local reflection and how far along the ray its glass sphere is (1e30: none), for comparing with a
 // screen-space hit's distance.
@@ -522,7 +576,7 @@ LocalReflection local_reflection_detail(vec3 origin, vec3 r, float roughness, Gr
         }
         vec3 ball;
         if (trusted) {
-            ball = textureLod(probe_cube, hit_point - anchor, roughness * probe_lod_scale()).rgb;
+            ball = textureLod(probe_cube, hit_point - anchor, probe_lod(roughness)).rgb;
         } else {
             const vec4 sphere = pc.frame.occluder_spheres[hit];
             const vec4 glass = pc.frame.occluder_glass[hit];
@@ -582,16 +636,33 @@ vec3 image_based_light_conductor(Conductor m, vec3 position, vec3 n, vec3 t, vec
     // The screen-space hit fills in where it is confident, over the probe image (or, probe disabled, the
     // proxies and environment), unless a glass sphere is nearer along the ray: the marble isn't in the scene
     // copy, so the march would otherwise reflect the floor through it. A bottom-exit fallback (not
-    // validated_hit) has no surface distance to compare, so any sphere hit wins over it; and with the probe
-    // enabled it never blends at all -- it is a clamped bottom-row stand-in for the floor below the frame,
-    // which the probe image already holds properly, so only a validated hit may replace the probe fill.
-    // Probe disabled, the fallback keeps its pre-probe role over the proxies and environment.
+    // validated_hit) has no surface distance to compare, so any sphere hit wins over it. With the probe
+    // enabled it blends only on downward rays, where it is the floor below the frame: the probe's own image
+    // of that floor is occluded by the reflecting peg itself when the anchor sits behind it, which read as a
+    // pale band down the peg's camera-facing side (G-044), while the copy's bottom row is that floor for
+    // real. Any other unvalidated sample stays gated off over the probe. Probe disabled, the fallback keeps
+    // its pre-probe role over the proxies and environment.
     const bool sphere_wins = local.sphere_distance < 1e30 &&
                              (!screen.validated_hit || local.sphere_distance < screen.distance);
-    const bool unvalidated_over_probe = probe_enabled() && !screen.validated_hit;
+    const bool unvalidated_over_probe = probe_enabled() && !screen.validated_hit && r.y >= -0.05;
+    // A floor exit (above) carries no radiance: over the probe, on a downward ray, it is the ground proxy at
+    // the analytic plane crossing, faded by the proxy's reach as ground_or_environment() fades it, so a ray
+    // whose floor would be metres past the platform edge keeps the probe's cloud sea. Anywhere else (probe
+    // disabled, no proxy, plane out of reach) it contributes nothing, exactly the miss it replaces.
+    vec3 screen_radiance = screen.radiance;
+    float screen_confidence = screen.confidence;
+    if (screen.floor_exit) {
+        const float t = ground_distance(ground, position, r);
+        if (probe_enabled() && r.y < -0.05 && t >= 0.0) {
+            screen_radiance = ground_radiance(ground, position + t * r);
+            screen_confidence *= 1.0 - smoothstep(0.5 * ground.reach, ground.reach, t);
+        } else {
+            screen_confidence = 0.0;
+        }
+    }
     const float screen_weight =
-        sphere_wins || unvalidated_over_probe ? 0.0 : clamp(screen.confidence, 0.0, 1.0);
-    const vec3 radiance = mix(local.radiance, screen.radiance, screen_weight);
+        sphere_wins || unvalidated_over_probe ? 0.0 : clamp(screen_confidence, 0.0, 1.0);
+    const vec3 radiance = mix(local.radiance, screen_radiance, screen_weight);
     const vec3 irradiance = textureLod(irradiance_cube, n, 0.0).rgb;
     const vec3 a = f82_factor(m.f0, m.f82_tint);
     const vec3 single = m.f0 * abc.x + abc.y - a * abc.z;

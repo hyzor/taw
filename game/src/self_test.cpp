@@ -4,6 +4,7 @@
 #include "marble.hpp"
 #include "marble_look.hpp"
 #include "metal.hpp"
+#include "probe_anchor.hpp"
 #include "run.hpp"
 
 #include <kiln/core/log.hpp>
@@ -224,17 +225,19 @@ std::optional<GlassTestResources> create_glass_test_resources(const kiln::GpuCon
 // Renders the backdrop (brightness `backdrop`) and, if `glass_params` is set, the glass sphere through the
 // transparent pass. Returns every pixel, row after row; empty on failure.
 std::vector<glm::vec4> render_glass(const kiln::GpuContext& gpu, Checker& c, GlassTestResources& r, float backdrop,
-                                    std::optional<glm::vec4> glass_params)
+                                    std::optional<glm::vec4> glass_params, bool backdrop_present = true,
+                                    float backdrop_offset_x = 0.0f)
 {
     const glm::mat4 backdrop_model =
-        glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.0f, kBackdropZ - 0.5f}),
+        glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{backdrop_offset_x, 0.0f, kBackdropZ - 0.5f}),
                    glm::vec3{6.0f, 6.0f, 0.5f});
     const std::array draws{
         kiln::MeshDraw{.model = glm::mat4{1.0f},
                        .mesh = r.sphere,
                        .material = r.glass,
                        .params = glass_params.value_or(glm::vec4{0.0f})},
-        kiln::MeshDraw{.model = backdrop_model,
+        // Scaled to nothing when absent: the scene copy then holds only the clear colour at sky depth.
+        kiln::MeshDraw{.model = backdrop_present ? backdrop_model : glm::scale(glm::mat4{1.0f}, glm::vec3{0.0f}),
                        .mesh = r.box,
                        .material = r.backdrop,
                        .params = {backdrop, 0.0f, 0.0f, 0.0f}},
@@ -354,6 +357,58 @@ void test_glass(const kiln::GpuContext& gpu, Checker& c)
                     left.r, right.r, plain_left.r, plain_right.r);
     c.check(plain_right.r > plain_left.r && right.r < left.r,
             "the image through the ball is flipped (right of the centre shows what lies to the left)");
+
+    // No backdrop: behind the ball is sky depth with the clear colour (black here; the visible sky and cloud
+    // deck in the game). The refracted ray must take that sky colour from the copy, not the white environment:
+    // substituting the environment -- whose below-horizon hemisphere is near-black ground -- is what made the
+    // marble's upper half read dark grey against the bright cloud sea (G-046). Only the F0 reflection of the
+    // environment remains at the centre.
+    const std::vector<glm::vec4> sky = render_glass(gpu, c, r, 1.0f, glass_params(1, kGlassIor, 0.0f), false);
+    if (sky.empty()) {
+        return;
+    }
+    const glm::vec3 sky_centre{sky[kCentre]};
+    kiln::log::info("         sky behind, centre: {}", format_vec(a, sky_centre));
+    c.check(close(sky_centre, glm::vec3{kF0}, 1e-3f),
+            "sky-depth pixels refract the copy's sky colour, not the environment");
+
+    // A platform edge behind the ball: the backdrop shifted so its edge runs through the centre, sky (black
+    // clear) on the other side. The refracted edge must cross-fade over neighbouring pixels, not flip in one
+    // pixel between the copy's backdrop and the fallback -- that hard validation switch drew a straight seam
+    // down the marble where a platform edge sat behind it (G-048). The backdrop alone jumps by ~0.4 in red
+    // across the edge; through the glass no adjacent pair inside the ball may jump by as much.
+    // The box has half-extents 1 and X scale 6, so offset 6 puts its left edge at x = 0, through the
+    // centre; offset 3 would put it at x = -3, clear of every refracted ray sampled below.
+    constexpr float kEdgeOffsetX = 6.0f;
+    const std::vector<glm::vec4> plain_edge = render_glass(gpu, c, r, 1.0f, std::nullopt, true, kEdgeOffsetX);
+    const std::vector<glm::vec4> edge =
+        render_glass(gpu, c, r, 1.0f, glass_params(1, kGlassIor, 0.0f), true, kEdgeOffsetX);
+    if (plain_edge.empty() || edge.empty()) {
+        return;
+    }
+    float worst_jump = 0.0f;
+    float plain_worst_jump = 0.0f;
+    float plain_min_red = std::numeric_limits<float>::max();
+    float plain_max_red = std::numeric_limits<float>::lowest();
+    float glass_min_red = std::numeric_limits<float>::max();
+    float glass_max_red = std::numeric_limits<float>::lowest();
+    for (std::size_t x = 24; x < 41; ++x) {
+        const std::size_t i = (std::size_t{32} * kExtent.width) + x;
+        worst_jump = std::max(worst_jump, std::abs(edge[i + 1].r - edge[i].r));
+        plain_worst_jump = std::max(plain_worst_jump, std::abs(plain_edge[i + 1].r - plain_edge[i].r));
+        plain_min_red = std::min(plain_min_red, plain_edge[i].r);
+        plain_max_red = std::max(plain_max_red, plain_edge[i].r);
+        glass_min_red = std::min(glass_min_red, edge[i].r);
+        glass_max_red = std::max(glass_max_red, edge[i].r);
+    }
+    kiln::log::info("         backdrop edge alone: red {:.4f}..{:.4f}, worst adjacent jump {:.4f}; through glass: "
+                    "red {:.4f}..{:.4f}, worst adjacent jump {:.4f}",
+                    plain_min_red, plain_max_red, plain_worst_jump, glass_min_red, glass_max_red, worst_jump);
+    c.check(plain_min_red < 0.05f && plain_max_red > 0.35f && plain_worst_jump > 0.25f,
+            "the sampled region really straddles the backdrop edge (sky and backdrop, one hard jump)");
+    c.check(glass_max_red - glass_min_red > 0.15f,
+            "the edge is visible through the glass across the sampled region");
+    c.check(worst_jump < 0.25f, "a backdrop edge refracts as a cross-fade, not a one-pixel seam");
 }
 
 // A small level using every piece type and every ramp direction.
@@ -1397,12 +1452,106 @@ void test_run(Checker& c)
             "beside the pad, high above it or below it, it hasn't");
 }
 
+void test_probe_anchor(Checker& c)
+{
+    kiln::log::info("Taw self test: reflection probe anchor, cadence, staleness (CPU)");
+    const auto near = [](glm::vec3 a, glm::vec3 b, float tolerance) {
+        return glm::length(a - b) <= tolerance;
+    };
+    // The target: 1.6 m towards the camera (against the fixed heading) and 0.8 m up, ~1.8 m away. Yaw 0
+    // looks along -Z, so towards the camera is +Z; yaw +90 degrees looks along -X, towards the camera +X.
+    const glm::vec3 marble{2.0f, 1.0f, -3.0f};
+    c.check(near(probe_anchor_target(marble, 0.0f), marble + glm::vec3{0.0f, kProbeAnchorUp, kProbeAnchorBack},
+                 1e-6f) &&
+                near(probe_anchor_target(marble, std::numbers::pi_v<float> * 0.5f),
+                     marble + glm::vec3{kProbeAnchorBack, kProbeAnchorUp, 0.0f}, 1e-6f) &&
+                std::abs(glm::length(probe_anchor_target(marble, 0.7f) - marble) - 1.7889f) < 1e-3f,
+            "the anchor target sits 1.6 m towards the camera and 0.8 m up (~1.8 m from the centre)");
+
+    // Place snaps (respawn/teleport): no interpolation from the old anchor, at rest.
+    ProbeAnchor anchor;
+    anchor.place(marble, 0.0f);
+    const glm::vec3 placed = probe_anchor_target(marble, 0.0f);
+    c.check(anchor.anchor() == placed && anchor.interpolated(0.0f) == placed && anchor.interpolated(1.0f) == placed,
+            "place() snaps the anchor to the target with no interpolation span");
+
+    // The spring chases a moved marble without overshooting, settles on the target, and its result does
+    // not depend on how the time is split into ticks (exact solve, like the follow camera).
+    const glm::vec3 moved = marble + glm::vec3{3.0f, 1.0f, 0.0f};
+    const glm::vec3 moved_target = probe_anchor_target(moved, 0.0f);
+    ProbeAnchor coarse;
+    coarse.place(marble, 0.0f);
+    coarse.update(moved, 0.5f);
+    ProbeAnchor fine;
+    fine.place(marble, 0.0f);
+    for (int tick = 0; tick < 120; ++tick) { // 0.5 s at 240 Hz
+        fine.update(moved, 1.0f / 240.0f);
+    }
+    c.check(near(coarse.anchor(), fine.anchor(), 1e-4f),
+            "the anchor spring gives the same result however the time is split into ticks");
+    bool overshoot = false;
+    float closest = glm::length(placed - moved_target);
+    ProbeAnchor settling;
+    settling.place(marble, 0.0f);
+    for (int tick = 0; tick < 240 * 3; ++tick) {
+        settling.update(moved, 1.0f / 240.0f);
+        const float distance = glm::length(settling.anchor() - moved_target);
+        overshoot = overshoot || distance > closest + 1e-6f;
+        closest = std::min(closest, distance);
+    }
+    c.check(!overshoot && near(settling.anchor(), moved_target, 1e-3f),
+            "the anchor spring settles on the target without overshooting");
+    // Interpolation spans the last tick only.
+    ProbeAnchor span;
+    span.place(marble, 0.0f);
+    span.update(moved, 1.0f / 240.0f);
+    c.check(span.interpolated(0.0f) == placed && span.interpolated(1.0f) == span.anchor() &&
+                near(span.interpolated(0.5f), (placed + span.anchor()) * 0.5f, 1e-6f),
+            "the rendered anchor interpolates across the last tick");
+
+    // Cadence: interval 1 is every frame; a larger interval waits, forced always captures, 0 means 1.
+    c.check(probe_capture_due(1, 1, false) && !probe_capture_due(1, 4, false) && !probe_capture_due(3, 4, false) &&
+                probe_capture_due(4, 4, false) && probe_capture_due(1, 4, true) && probe_capture_due(1, 0, false),
+            "capture cadence: every frame at interval 1, forced ignores the interval");
+
+    // Staleness: displacement plus travel against the 0.10 m trust limit (PLAN 10.2g).
+    c.check(!probe_marble_stale(marble, marble, 0.0f) &&
+                !probe_marble_stale(marble + glm::vec3{0.05f, 0.0f, 0.0f}, marble, 0.0f) &&
+                probe_marble_stale(marble + glm::vec3{0.30f, 0.0f, 0.0f}, marble, 0.0f) &&
+                probe_marble_stale(marble + glm::vec3{0.05f, 0.0f, 0.0f}, marble, 0.06f) &&
+                !probe_marble_stale(marble + glm::vec3{0.05f, 0.0f, 0.0f}, marble, 0.04f),
+            "the marble image is trusted within 0.10 m of displacement plus travel, stale beyond it");
+
+    // Last-capture metadata (non-capture frames, and the restore after a failed capture): the fields
+    // describe the completed capture, staleness recomputed from where the marble is now; with no capture
+    // the probe is disabled rather than enabled over the environment stand-in.
+    const glm::vec3 box{10.0f, 5.0f, 20.0f};
+    const glm::vec4 recorded{marble, 0.5f};
+    const ProbeFrameMetadata fresh =
+        probe_last_capture_metadata(true, placed, recorded, 0.02f, false, marble, box);
+    const ProbeFrameMetadata moved_meta = probe_last_capture_metadata(
+        true, placed, recorded, 0.02f, false, marble + glm::vec3{0.30f, 0.0f, 0.0f}, box);
+    const ProbeFrameMetadata was_stale =
+        probe_last_capture_metadata(true, placed, recorded, 0.02f, true, marble, box);
+    const ProbeFrameMetadata none =
+        probe_last_capture_metadata(false, placed, recorded, 0.02f, false, marble, box);
+    c.check(fresh.position == glm::vec4{placed, kiln::kProbeFlagEnabled} && fresh.marble == recorded &&
+                fresh.box_half_extents == glm::vec4{box, 0.02f} &&
+                moved_meta.position.w == kiln::kProbeFlagEnabled + kiln::kProbeFlagStale &&
+                was_stale.position.w == kiln::kProbeFlagEnabled + kiln::kProbeFlagStale,
+            "last-capture metadata carries its anchor/marble/travel, staleness recomputed");
+    c.check(none.position == glm::vec4{0.0f} && none.marble == glm::vec4{0.0f} &&
+                none.box_half_extents == glm::vec4{box, 0.0f},
+            "with no completed capture the restored metadata disables the probe");
+}
+
 } // namespace
 
 bool run_game_self_test(const kiln::GpuContext& gpu)
 {
     Checker checker;
     test_run(checker);
+    test_probe_anchor(checker);
     test_level_parsing(checker);
     test_level_building(checker);
     test_level_physics(checker);

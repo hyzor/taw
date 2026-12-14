@@ -13,7 +13,11 @@
 // Confidence says how much to trust the sample over the proxies and the environment: it fades out near the screen
 // edges (the reflected scene ends there), for rays heading back towards the camera (what they would hit is mostly
 // off screen or behind the reflecting surface), with distance, and with roughness (fully off above 0.35: the copy
-// has no blur chain, so a rough reflection sampled sharp would sparkle). A miss has confidence 0.
+// has no blur chain, so a rough reflection sampled sharp would sparkle). A miss has confidence 0. Downward rays
+// are exempt from the towards-camera fade: a peg's camera-facing side mirrors the floor in front of it, which is
+// in the copy (or just below its bottom edge), and fading there left the probe alone in a pale band down the
+// peg's centre -- from the anchor behind the peg that direction is occluded by the peg's own cap and side in
+// the capture, while the sides of the peg got validated floor hits (G-044).
 
 const int kScreenReflectionSteps = 32;
 
@@ -50,13 +54,14 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
     if (probe_capturing()) {
         // Inside a probe capture the copies are dummies (scene_inputs.glsl): no march. The caller shades from
         // the previous probe capture on binding 7 (lighting.glsl), the environment before the first capture.
-        return ScreenReflection(vec3(0.0), 0.0, 1e30, false);
+        return ScreenReflection(vec3(0.0), 0.0, 1e30, false, false);
     }
     const float rough_fade = 1.0 - smoothstep(0.15, 0.35, roughness);
     const vec3 to_camera = normalize(pc.frame.camera_position.xyz - origin);
-    const float towards_camera = 1.0 - smoothstep(-0.2, 0.35, dot(direction, to_camera));
+    const float towards_camera = max(1.0 - smoothstep(-0.2, 0.35, dot(direction, to_camera)),
+                                     1.0 - smoothstep(-0.35, -0.05, direction.y));
     if (rough_fade <= 0.0 || towards_camera <= 0.0) {
-        return ScreenReflection(vec3(0.0), 0.0, 1e30, false);
+        return ScreenReflection(vec3(0.0), 0.0, 1e30, false, false);
     }
 
     // Bias off the surface along the normal and the ray, so the first samples don't land on the surface's own
@@ -80,7 +85,16 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
         travelled = min(travelled + step, kScreenReflectionMaxDistance);
         const vec3 point = view_origin + view_direction * travelled;
         if (point.z >= -pc.frame.projection[3][2]) {
-            break; // at or behind the near plane: nothing more can be sampled
+            // At or behind the near plane: nothing more can be sampled. A downward ray here is the close-peg
+            // case (camera near the peg, reflection heading down towards it): it never reaches a floor
+            // crossing or the frame's bottom, and a plain miss left the probe's pale self-occluded image as
+            // a silver wedge (G-045). Report a floor exit; lighting.glsl substitutes the ground proxy.
+            if (direction.y < -0.05) {
+                // No march-distance fade on a floor exit (as at the full distance below): the ground proxy's
+                // reach fade is the guard, and fading here would jump against the full-distance exit.
+                return ScreenReflection(vec3(0.0), 0.9 * rough_fade * towards_camera, travelled, false, true);
+            }
+            break;
         }
         const vec3 screen = screen_view_project(point);
         if (any(lessThan(screen.xy, vec2(0.0))) || any(greaterThan(screen.xy, vec2(1.0)))) {
@@ -90,23 +104,42 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
             // mirrors real plank colour instead of falling back to a flat proxy or pale sky. Only where the
             // bottom row actually has scene (depth > 0, not sky), and only near the bottom edge, so a ray
             // leaving sideways doesn't smear the frame's edge across the metal.
-            if (direction.y < -0.05 && screen.y > 1.0 && screen.y < 1.1 && screen.x > -0.05 && screen.x < 1.05) {
+            if (direction.y < -0.05 && screen.y > 1.0 && screen.x > -0.05 && screen.x < 1.05) {
                 const vec2 clamped_uv = clamp(screen.xy, vec2(0.001), vec2(0.999));
+                const float distance_fade = 1.0 - smoothstep(0.5 * kScreenReflectionMaxDistance,
+                                                             kScreenReflectionMaxDistance, travelled);
+                // The left/right fade is the ordinary hit's (below), so the bottom corners don't jump from
+                // ~0 confidence on one side of the corner branch to full on the other as the camera moves;
+                // screen.x outside the frame makes it exactly 0. The bottom edge itself stays unfaded, as
+                // below. distance is only the screen exit, not a surface hit (validated_hit false), so a
+                // glass sphere along the ray wins over this sample however far away it is.
+                const float edge_fade = smoothstep(0.0, 0.08, min(screen.x, 1.0 - screen.x));
                 if (scene_depth_at(clamped_uv) > 0.0) {
-                    const float distance_fade = 1.0 - smoothstep(0.5 * kScreenReflectionMaxDistance,
-                                                                 kScreenReflectionMaxDistance, travelled);
-                    // The left/right fade is the ordinary hit's (below), so the bottom corners don't jump from
-                    // ~0 confidence on one side of the corner branch to full on the other as the camera moves;
-                    // screen.x outside the frame makes it exactly 0. The bottom edge itself stays unfaded, as
-                    // below. distance is only the screen exit, not a surface hit (validated_hit false), so a
-                    // glass sphere along the ray wins over this sample however far away it is.
-                    const float edge_fade = smoothstep(0.0, 0.08, min(screen.x, 1.0 - screen.x));
+                    // A real scene sample: it keeps the march-distance fade, like a validated hit.
                     const float confidence = 0.9 * rough_fade * towards_camera * distance_fade * edge_fade;
                     return ScreenReflection(textureLod(scene_color, clamped_uv, 0.0).rgb, confidence, travelled,
-                                            false);
+                                            false, false);
                 }
+                // The bottom row there is sky -- the cloud sea below a platform edge fills the frame's
+                // bottom when the camera looks down at a peg near the edge (G-045) -- so clamping would
+                // mirror cloud colour where the floor should be, and returning a miss left the probe's own
+                // cloud sea there as a blue wedge on the peg's side. Report a floor exit instead: no
+                // radiance, and lighting.glsl substitutes the material's ground proxy at the analytic
+                // plane crossing (reach-faded, so a floor far past the edge keeps the cloud sea). No
+                // march-distance fade: a floor exit's confidence is the same however far the march got
+                // before leaving the frame, or it would jump against the full-distance exit below.
+                return ScreenReflection(vec3(0.0), 0.9 * rough_fade * towards_camera * edge_fade, travelled,
+                                        false, true);
             }
-            break; // the ray left the screen; what it would hit isn't in the copy
+            // The ray left the screen other than through the bottom (above): what it would hit isn't in the
+            // copy. Downward, it is still the floor the probe can't see (G-045), at the edge fade of where
+            // it left, so side exits contribute ~nothing and bottom-adjacent ones continue the floor.
+            if (direction.y < -0.05) {
+                const float edge_fade = smoothstep(0.0, 0.08, min(screen.x, 1.0 - screen.x));
+                return ScreenReflection(vec3(0.0), 0.9 * rough_fade * towards_camera * edge_fade, travelled,
+                                        false, true);
+            }
+            break;
         }
         const vec2 gap = screen_depth_gap(point, screen.xy);
         if (gap.x > 0.0 && previous_gap <= 0.0) {
@@ -136,7 +169,7 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
             const float thickness = max(0.05, 0.03 * hit_surface);
             const float thickness_fade = 1.0 - smoothstep(thickness, 3.0 * thickness, hit_gap);
             if (thickness_fade <= 0.0) {
-                return ScreenReflection(vec3(0.0), 0.0, 1e30, false);
+                return ScreenReflection(vec3(0.0), 0.0, 1e30, false, false);
             }
             // The bottom edge doesn't fade a downward ray's hit: past it the clamped sample above continues
             // the same floor, so fading here would dip to the fallback between the two (G-037).
@@ -146,12 +179,20 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
             const float distance_fade = 1.0 - smoothstep(0.5 * kScreenReflectionMaxDistance,
                                                          kScreenReflectionMaxDistance, far_t);
             const float confidence = rough_fade * towards_camera * edge_fade * distance_fade * thickness_fade;
-            return ScreenReflection(textureLod(scene_color, hit_uv, 0.0).rgb, confidence, far_t, true);
+            return ScreenReflection(textureLod(scene_color, hit_uv, 0.0).rgb, confidence, far_t, true, false);
         }
         previous_gap = gap.x;
         if (travelled >= kScreenReflectionMaxDistance) {
             break; // sampled the fade endpoint without a crossing; nothing beyond it can contribute
         }
     }
-    return ScreenReflection(vec3(0.0), 0.0, 1e30, false);
+    // Marched the full distance without a crossing: downward, a floor exit whose confidence does not carry
+    // the march-distance fade -- at the full distance that fade is 0, which would zero the ground proxy
+    // lighting.glsl substitutes, and the proxy's own reach fade there is the real guard (a floor crossing
+    // metres past the edge keeps the probe's cloud sea). Otherwise a plain miss.
+    if (direction.y < -0.05) {
+        return ScreenReflection(vec3(0.0), 0.9 * rough_fade * towards_camera, kScreenReflectionMaxDistance,
+                                false, true);
+    }
+    return ScreenReflection(vec3(0.0), 0.0, 1e30, false, false);
 }
