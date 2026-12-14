@@ -40,6 +40,10 @@ public:
     // Drawable size in pixels (what the swapchain must match).
     [[nodiscard]] Extent2D pixel_size() const noexcept { return pixel_size_; }
     [[nodiscard]] bool minimized() const noexcept { return minimized_; }
+    // Hidden from view (covered, or minimized where the platform doesn't say so: a Wayland compositor reports a
+    // minimized window only as suspended, HANDBOOK F-048). Rendering goes on, but its timings aren't a visible
+    // window's.
+    [[nodiscard]] bool occluded() const noexcept { return occluded_; }
     [[nodiscard]] bool close_requested() const noexcept { return close_requested_; }
 
     // Refresh rate of the display the window is on, in Hz; 0 if unknown.
@@ -62,6 +66,9 @@ public:
 
     // Returns true once after the pixel size changed, then resets.
     [[nodiscard]] bool consume_resized() noexcept;
+    // True if the window was minimized or occluded at any point since the last call, even if it is shown again by
+    // now: a brief hide between two checks still counts.
+    [[nodiscard]] bool consume_hidden() noexcept;
 
     // Sets the title bar text (cut to kMaxTitleLength bytes, never inside a UTF-8 character). No heap allocation of
     // ours, so a game can show live values in it; SDL keeps its own copy (one malloc per call, HANDBOOK F-032).
@@ -85,8 +92,10 @@ private:
     std::uint32_t id_ = 0;
     Extent2D pixel_size_{};
     bool minimized_ = false;
+    bool occluded_ = false;
     bool close_requested_ = false;
     bool resized_ = false;
+    bool hidden_ = false; // minimized or occluded since the last consume_hidden()
     bool fullscreen_pending_ = false; // a set_fullscreen() request SDL has not confirmed yet
     bool fullscreen_target_ = false;  // the state that request asked for
 };

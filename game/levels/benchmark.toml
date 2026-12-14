@@ -1,0 +1,153 @@
+# Taw benchmark level (PLAN 10.2i): every piece type in a compact space, with fixed views for `taw --benchmark`.
+#
+# `taw --benchmark` shows each [[view]] in turn, the marble at rest on the view's spot and movers restarted, holds it
+# for a few seconds and logs one table of frame and per-pass GPU times (PERF.md's format), so a rendering change gets
+# the same before/after every time. It is also a visual check: run it, or hold a view, and look. The views are what
+# makes runs comparable: change one and the numbers before and after it no longer line up (say so in PERF.md).
+# It loads as a normal level too (`taw --level <path to this file>`), to look around with the fly camera (F).
+#
+# Layout, seen from the start (camera looks along -Z):
+#   centre:  a 16 x 16 m plank floor, x -8..8, z -8..8
+#   left:    a steel peg field (a slalom line, a staggered field, a big peg at the back)
+#   right:   two walnut blocks, a two-armed spinner at the front, a ramp off the right edge to a raised pad
+#   back:    a shuttle across a gap to the goal pad
+#   far left: a lift beside the floor
+# Metres, Y up, -Z forward. Platform and ramp positions are on their top surface; block positions are the centre of
+# their bottom face. Sizes are full extents [x, y, z].
+
+name = "Benchmark"
+camera_yaw = 0.0
+
+[start]
+position = [0.0, 0.0, 5.0]
+
+[goal]
+position = [0.0, 0.0, -16.0]
+
+[[platform]]                   # the floor
+position = [0.0, 0.0, 0.0]
+size = [16.0, 0.3, 16.0]
+
+# ---- Steel pegs (left): slalom at x = -6, staggered field between x -4.3 and -1.9, big peg at the back ----------
+
+[[peg]]
+position = [-6.0, 0.0, -1.0]
+[[peg]]
+position = [-6.0, 0.0, -3.0]
+[[peg]]
+position = [-6.0, 0.0, -5.0]
+[[peg]]
+position = [-6.0, 0.0, -7.0]
+
+[[peg]]
+position = [-4.0, 0.0, -0.5]
+radius = 0.2
+[[peg]]
+position = [-2.2, 0.0, -0.5]
+radius = 0.2
+[[peg]]
+position = [-3.1, 0.0, -3.6]
+radius = 0.2
+[[peg]]
+position = [-4.0, 0.0, -5.4]
+radius = 0.2
+[[peg]]
+position = [-2.2, 0.0, -5.4]
+radius = 0.2
+
+[[peg]]                        # the big one
+position = [-3.1, 0.0, -7.2]
+radius = 0.5
+height = 0.8
+
+# ---- Wood (right): blocks, a spinner, a ramp up to a raised pad ---------------------------------------------------
+
+[[block]]
+position = [1.5, 0.0, -2.0]
+size = [1.2, 0.8, 1.2]
+
+[[block]]
+position = [4.5, 0.0, -4.5]
+size = [2.4, 0.6, 0.8]
+
+[[spinner]]                    # sweeps x 1.8..6.2, z 1.8..6.2
+position = [4.0, 0.0, 4.0]
+length = 2.2
+width = 0.3
+height = 0.6
+speed = 45.0
+arms = 2
+
+[[ramp]]                       # 14 degrees, x 8..12
+position = [8.0, 0.0, -1.0]
+width = 2.0
+length = 4.0
+rise = 1.0
+thickness = 0.3
+direction = "right"
+
+[[platform]]                   # the raised pad, x 12..16
+position = [14.0, 1.0, -1.0]
+size = [4.0, 0.3, 3.0]
+
+# ---- Movers: a lift beside the floor (left), a shuttle to the goal pad (back) ------------------------------------
+
+[[mover]]                      # the lift, x -11.25..-8.75, rising 2 m
+position = [-10.0, 0.0, 2.0]
+size = [2.5, 0.3, 2.5]
+travel = [0.0, 2.0, 0.0]
+period = 8.0
+dwell = 1.5
+
+[[platform]]                   # the lift's top pad
+position = [-13.0, 2.0, 2.0]
+size = [3.0, 0.3, 3.0]
+
+[[mover]]                      # the shuttle, z -10.75..-8.25 at the start, 4 m back
+position = [0.0, 0.0, -9.5]
+size = [2.5, 0.3, 2.5]
+travel = [0.0, 0.0, -4.0]
+period = 6.0
+dwell = 1.0
+
+[[platform]]                   # the goal pad, z -17.5..-14.5
+position = [0.0, 0.0, -16.0]
+size = [4.0, 0.3, 3.0]
+
+# ---- Benchmark views, in order. `marble` is where the marble rests (on the surface, like [start]). -------------
+
+[[view]]                       # the whole floor from above and behind: every material, most of the pieces
+name = "overview"
+camera = [0.0, 9.0, 14.0]
+target = [0.0, 0.0, -4.0]
+marble = [0.0, 0.0, 5.0]
+
+[[view]]                       # low, into the peg field: peg sides mirroring the floor (A-076/A-077's band/wedge)
+name = "pegs-low"
+camera = [-3.1, 0.5, 3.0]
+target = [-3.1, 0.4, -6.0]
+marble = [-3.1, 0.0, -1.6]
+
+[[view]]                       # close beside the marble among pegs: the marble and its swirl in steel
+name = "marble-pegs"
+camera = [-1.4, 1.1, 0.4]
+target = [-3.1, 0.4, -1.8]
+marble = [-3.1, 0.0, -1.6]
+
+[[view]]                       # the shuttle crossing to the goal pad, blocks in front
+name = "movers"
+camera = [3.0, 3.5, -4.0]
+target = [0.0, 0.3, -12.0]
+marble = [1.5, 0.0, -6.5]
+
+[[view]]                       # the spinner, the ramp and the raised pad, from the front right
+name = "spinner-ramp"
+camera = [10.0, 2.5, 9.0]
+target = [5.0, 0.5, 1.5]
+marble = [6.8, 0.0, 6.8]
+
+[[view]]                       # from the start, looking just over the horizon: mostly sky and cloud sea
+name = "horizon"
+camera = [0.0, 1.2, 7.5]
+target = [0.0, 1.6, -20.0]
+marble = [0.0, 0.0, 5.0]

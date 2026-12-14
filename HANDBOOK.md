@@ -2466,3 +2466,73 @@ volume is 0.5 × (speed / 7 m/s)² (0.01 at 1 m/s, 0.09 at 3 m/s, 0.26 at 5 m/s,
   voice at all the start is dropped. No locks or allocations on either side.
 - **Clips:** the user's two ElevenLabs free-plan clips, leading silence trimmed (0.19 s, 0.07 s: with it every knock
   would lag the hit), tails faded, the steel one raised 6 dB to the wood one's peak (0.53).
+
+### A-080 · 2026-12-14 · Benchmark mode: a level with fixed views, run one-shot by `taw --benchmark`
+**Decision (PLAN 10.2i, user request):** performance and visual checks get one repeatable path instead of ad hoc
+runs. The 10.2g probe measurement showed why: the probe pass cost 0.60 ms at level 3's start and 1.25 ms at the
+playground's peg field with the same settings, and reaching the pegs meant rolling the marble there or flying the
+camera by hand, so no two measurements saw the same scene.
+- **Scene as a level file** (`game/levels/benchmark.toml`), built only from real pieces, rather than more pieces
+  wired into the hard-coded `--test-scene`: it renders and costs what courses do, and new pieces join it with no
+  code. The lighting test scene stays for material swatches (sphere rows, brass), with a steel peg field added.
+- **Views are data:** `[[view]]` tables (`name`, `camera`, `target`, `marble`) in any level, ignored in normal play.
+  A look-at target instead of yaw/pitch angles: easier to write and to check against the layout.
+- **The run:** each view is cut to (fly camera placed, marble at rest on its spot, movers and spinners restarted from
+  run time 0, probe recaptured), held 4 s, and averaged after a 1 s settle (clock ramp, probe recapture, GPU timings
+  still arriving from the previous view). Input is ignored except Quit. One Markdown table at the end in the
+  PERF.md format, then exit; uncapped unless `--max-fps` is given. Validation, sanitizers and leak checks apply as
+  in any run.
+- `--probe-size` / `--probe-interval` set `ReflectionProbeDesc` from the command line, so cadence comparisons need no
+  rebuild.
+- **Robustness (CodeRabbit on PR #83, several rounds):**
+  - GPU times arrive frames after submission, so each frame is begun with a tag (run, view, measured or settling)
+    that Kiln hands back with its times (`Renderer::begin_frame(tag)`, `GpuFrameTimes::tag`, generic). A sample
+    counts towards the view it was rendered in, only if that frame was past the settle period, and never across a
+    restart. After the last view, 4 unmeasured frames collect its last samples; then no further frame is begun.
+  - The whole run starts over from view 0 (each view from its run-time-zero setup again, every row at the size the
+    report names) when the window is hidden or minimized however briefly (`Window::consume_hidden()`; on Wayland
+    only "occluded" is reported, F-048), when the renderer refuses a frame (only rendered frames are counted), on a
+    frame longer than 0.5 s (a stall, also while draining) and when the render size changes. So the benchmark
+    needs more than 2 fps. Restarts are logged once per burst (a resize drag), with "running again" after 0.5 s.
+  - A run stopped before its report (Quit, window closed, `--run-for`, a renderer failure) exits 1 with an error,
+    so a script never takes it for a finished run.
+  - The marble is put back on its spot every tick (a view on a slope would roll away) and never respawns, even
+    below the kill height. Input other than Quit is ignored, fullscreen toggles included.
+  - Views are checked at load: at most 64 per level (the tag's view field), names unique and limited to letters,
+    digits, `-`, `_` and spaces (they head table rows), at most 85° up or down (the fly camera stops at 1.5 rad
+    and would silently show another direction).
+- Next (slice 2): the game saves a screenshot per view itself. Desktop screenshots taken during slice 1 drifted
+  between views and caught another window once focus moved.
+
+### F-047 · 2026-12-14 · Reflection probe cost by face size and cadence, from the benchmark
+780M, Debug, 1280×720, clocks not pinned (rows in PERF.md "Benchmark runs"). Probe pass in ms, lowest to highest
+across the six views:
+
+| Probe | probe pass | GPU frame |
+|---|---|---|
+| 256², every frame (current default) | 0.84–1.06 | 2.74–4.60 |
+| 256², every 2nd | 0.44–0.60 | 2.31–4.10 |
+| 256², every 3rd | 0.32–0.46 | 2.21–4.01 |
+| 128², every frame | 0.43–0.54 | 2.35–4.16 |
+| 128², every 2nd | 0.26–0.32 | 2.20–3.96 |
+
+- The probe's cost barely depends on the view (its six faces see much the same level wherever the marble is); the
+  0.6 ms at level 3's start (10.2g notes) was a smaller level, not a cheaper view.
+- Against the 0.5 ms budget (PLAN 10.2g): the current default misses it in every view by about 2×. 256² every 3rd
+  frame meets it everywhere (worst 0.46 ms, `marble-pegs`) and keeps the plank grain sharp; 128² every frame misses it
+  in `marble-pegs` (0.54 ms). Amortising costs latency instead: at 3 frames, reflections lag up to 3 frames (about
+  12 ms at the ~250 fps measured, 50 ms at 60 fps). The default stays until the user has looked at 256²/3 against
+  256²/1 in the views; then 10.2g records the choice.
+- Movers don't change it: the `movers` view costs the same as the static ones.
+
+### F-048 · 2026-12-14 · Wayland: a minimized window is reported only as occluded, and keeps rendering
+Found while exercising the benchmark's minimize restart (PR #83) on KDE Plasma (Wayland): minimizing the game from
+the task bar twice was never seen. SDL3's Wayland backend sends `SDL_EVENT_WINDOW_MINIMIZED` only when the app
+minimizes itself (`Wayland_MinimizeWindow`); xdg-shell has no minimized state, so a compositor-minimized window
+arrives as `suspended`, which SDL reports as `SDL_EVENT_WINDOW_OCCLUDED` (and `SDL_EVENT_WINDOW_EXPOSED` when it is
+shown again). `kiln::Window::minimized()` therefore stays false, the loop keeps rendering (mailbox presentation
+doesn't block on the compositor's frame callbacks), and no long frame shows the gap.
+- `kiln::Window::occluded()` now tracks OCCLUDED/EXPOSED, and `consume_hidden()` latches any minimize or occlusion
+  until it is read, so a hide shorter than a frame (OCCLUDED then EXPOSED in one event pump) is not lost. The benchmark treats occluded like minimized (restarts
+  while hidden). The game loop still renders while occluded; skipping those frames to save power is a separate
+  decision, not made here.

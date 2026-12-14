@@ -2,6 +2,7 @@
 
 // Taw's game state and per-tick logic. Driven by kiln::run_game_loop().
 
+#include "benchmark.hpp"
 #include "level.hpp"
 #include "probe_anchor.hpp"
 #include "run.hpp"
@@ -17,6 +18,7 @@
 #include <kiln/render/renderer.hpp>
 #include <kiln/scene/scene.hpp>
 
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include <array>
@@ -63,6 +65,7 @@ struct GameOptions {
     std::string shipped_level = "level1.toml"; // a file in the levels directory (level_path empty)
     bool test_scene = false;           // the lighting test scene instead of a level (tests and debugging)
     bool fullscreen = false;           // start fullscreen (--fullscreen); F11 / Alt+Enter toggles at runtime
+    bool benchmark = false;            // show the level's [[view]]s in turn, log their timings and quit (PLAN 10.2i)
 };
 
 class TawGame {
@@ -75,6 +78,9 @@ public:
 
     void tick(const kiln::TickContext& ctx);
     bool render(const kiln::FrameContext& ctx); // false when no frame was drawn
+
+    // A --benchmark run that stopped (Quit, window closed, --run-for, a renderer failure) before its report.
+    [[nodiscard]] bool benchmark_incomplete() const noexcept { return benchmark_ && !benchmark_->finished(); }
 
 private:
     // Sets the marble's glass params from marble_seed_ and logs its look.
@@ -113,6 +119,11 @@ private:
     void update_rolling_sound();
     // Knocks if the step from `velocity_before` changed the marble's velocity like an impact (after a step).
     void update_impact_sound(const glm::vec3& velocity_before, float dt);
+    // Benchmark mode: cuts to `view` (fly camera placed, marble at rest on its spot, movers restarted, probe
+    // recaptured), so every run of a view starts from the same state.
+    void show_view(const View& view);
+    // Benchmark mode: one rendered frame's bookkeeping; switches views and quits after the last one.
+    void step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx, const kiln::GpuFrameTimes* gpu);
 
     kiln::Renderer& renderer_;
     kiln::Window& window_;
@@ -176,6 +187,15 @@ private:
     std::optional<kiln::SoundId> impact_steel_sound_; // falls back to the wood knock when missing
     ImpactDetector impact_detector_;
     std::vector<Peg> pegs_; // the level's (or test scene's) steel pegs: an impact against one knocks in steel
+    std::vector<View> views_;            // the level's benchmark views
+    std::optional<Benchmark> benchmark_; // benchmark mode (GameOptions::benchmark), created at load
+    std::optional<glm::vec3> held_marble_; // benchmark mode: the marble's centre, put back there every tick
+    glm::uvec2 benchmark_size_{0};         // benchmark mode: the render size the current view is measured at
+    bool benchmark_interrupted_ = false;   // benchmark mode: a frame refused since the last frame
+    bool benchmark_restarting_ = false;    // benchmark mode: in a burst of restarts (logged once)
+    double benchmark_last_restart_ = 0.0;  // benchmark mode: time_ of the last restart
+    std::uint32_t last_width_ = 0;       // the last frame's size, for the benchmark's report
+    std::uint32_t last_height_ = 0;
 };
 
 } // namespace taw

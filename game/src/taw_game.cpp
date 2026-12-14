@@ -16,12 +16,17 @@
 #include <kiln/render/scene_draws.hpp>
 #include <kiln/render/upload.hpp>
 
+#include <glm/geometric.hpp>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory_resource>
+#include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -86,9 +91,25 @@ constexpr glm::vec3 kBlockCentre{-2.8f, kFloorTop + kBlockHalfExtents.y, -1.8f};
 constexpr kiln::procgen::RampDesc kRamp{.width = 1.2f, .length = 2.4f, .rise = 0.6f, .low_height = 0.1f,
                                         .radius = kBevelRadius};
 constexpr glm::vec3 kRampCentre{2.8f, kFloorTop + ((kRamp.low_height + kRamp.rise) * 0.5f), -1.8f};
-// The test scene's metal pegs, left and right of the marble's start (bottom centres, on the planks).
-constexpr glm::vec3 kSteelPegBase{-1.2f, kFloorTop, -0.6f};
-constexpr glm::vec3 kBrassPegBase{1.2f, kFloorTop, -0.6f};
+// The test scene's metal pegs (bottom centres, on the planks), so the reflection probe and the pegs' own shading can be
+// looked at and measured (PLAN 10.2g) without rolling the marble to a level's peg field: a steel and a brass peg
+// beside the marble's start, a staggered field of thin steel pegs between the block/ramp and the spheres (pegs in
+// each other's reflections), and a big steel and brass peg at the floor's sides. The big ones' tops (0.3) meet the
+// probe box's top.
+struct TestPeg {
+    Peg peg;
+    MetalKind kind = MetalKind::Steel;
+};
+constexpr std::array kTestPegs{
+    TestPeg{.peg = {.position = {-1.2f, kFloorTop, -0.6f}, .radius = 0.2f, .height = 0.9f}, .kind = MetalKind::Steel},
+    TestPeg{.peg = {.position = {1.2f, kFloorTop, -0.6f}, .radius = 0.2f, .height = 0.9f}, .kind = MetalKind::Brass},
+    TestPeg{.peg = {.position = {-1.8f, kFloorTop, -3.0f}, .radius = 0.15f, .height = 0.7f}, .kind = MetalKind::Steel},
+    TestPeg{.peg = {.position = {-0.6f, kFloorTop, -3.5f}, .radius = 0.15f, .height = 0.7f}, .kind = MetalKind::Steel},
+    TestPeg{.peg = {.position = {0.6f, kFloorTop, -3.0f}, .radius = 0.15f, .height = 0.7f}, .kind = MetalKind::Steel},
+    TestPeg{.peg = {.position = {1.8f, kFloorTop, -3.5f}, .radius = 0.15f, .height = 0.7f}, .kind = MetalKind::Steel},
+    TestPeg{.peg = {.position = {-4.6f, kFloorTop, -1.2f}, .radius = 0.45f, .height = 1.2f}, .kind = MetalKind::Steel},
+    TestPeg{.peg = {.position = {4.6f, kFloorTop, -1.2f}, .radius = 0.45f, .height = 1.2f}, .kind = MetalKind::Brass},
+};
 // Turned steel pegs: a fine lathe finish, the marks stretching the highlight up and down the side.
 constexpr MetalFinish kPegFinish{.roughness = 0.06f, .anisotropy = 0.0f, .tone = 1.0f};
 // The shadow map also covers this much around the level's bounds, so a marble on an edge still casts its shadow.
@@ -213,6 +234,15 @@ std::expected<void, std::string> TawGame::load()
     probe_anchor_.place(spawn_position_, follow_camera_.settings().yaw);
     probe_force_capture_ = true; // level load: the first rendered frame captures
     kiln::log::info("Marble: {:.0f} kg of glass, radius {} m", marble_mass_, kMarbleRadius);
+    if (options_.benchmark) {
+        if (views_.empty()) {
+            return std::unexpected(std::string{"--benchmark needs a level with [[view]]s (e.g. benchmark.toml)"});
+        }
+        const BenchmarkTimes times;
+        benchmark_.emplace(views_.size(), times);
+        kiln::log::info("Benchmark: {} views, {:.0f} s each ({:.0f} s settling)", views_.size(), times.hold,
+                        times.settle);
+    }
     update_title();
     load_audio();
     return {};
@@ -366,6 +396,7 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
         return pegs;
     }
     spawn_position_ = level->start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
+    views_ = level->views;
     level_name_ = level->name.empty() ? path.stem().string() : level->name;
     goal_ = level->goal;
     kill_height_ = geometry.kill_height;
@@ -447,10 +478,11 @@ std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upl
     if (auto body = add_test_scene_body(); !body) {
         return body;
     }
-    // Metal: a steel peg (turned, as in the levels) and a brass one beside the marble, on the planks.
+    // Metal: the kTestPegs, turned as in the levels, on the planks.
     Level metals;
-    metals.pegs = {Peg{.position = kSteelPegBase, .radius = 0.2f, .height = 0.9f},
-                   Peg{.position = kBrassPegBase, .radius = 0.2f, .height = 0.9f}};
+    for (const TestPeg& test_peg : kTestPegs) {
+        metals.pegs.push_back(test_peg.peg);
+    }
     LevelGeometry metal_geometry;
     for (const Peg& peg : metals.pegs) {
         metal_geometry.pegs.push_back(build_peg(peg));
@@ -464,7 +496,7 @@ std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upl
         if (!mesh) {
             return std::unexpected("test scene peg mesh: " + mesh.error());
         }
-        const MetalKind kind = i == 0 ? MetalKind::Steel : MetalKind::Brass;
+        const MetalKind kind = kTestPegs[i].kind;
         const kiln::Entity entity = scene_.create(kiln::Transform{.position = metals.pegs[i].position});
         scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = *mesh,
                                                             .color = glm::vec4{glm::vec3{kind == MetalKind::Steel ? kPegFinish.tone : 1.0f}, 1.0f},
@@ -614,12 +646,14 @@ void TawGame::tick(const kiln::TickContext& ctx)
         ctx.control.request_quit();
         return;
     }
-    if (actions_.pressed(ctx.keyboard, Action::NextMarble)) {
+    // A benchmark run takes no input but Quit: its views and the marble's rest must not be disturbed.
+    const bool input = !benchmark_.has_value();
+    if (input && actions_.pressed(ctx.keyboard, Action::NextMarble)) {
         marble_seed_ = (marble_seed_ + 1) & kMaxMarbleSeed;
         apply_marble_seed();
         probe_force_capture_ = true; // the marble in the probe is the old look until recaptured
     }
-    if (actions_.pressed(ctx.keyboard, Action::ToggleFly)) {
+    if (input && actions_.pressed(ctx.keyboard, Action::ToggleFly)) {
         flying_ = !flying_;
         if (flying_) {
             // Start where the follow camera is, so toggling doesn't jump.
@@ -631,12 +665,12 @@ void TawGame::tick(const kiln::TickContext& ctx)
     // Alt+Enter arrives latched from the event pump (Alt may be up again by tick time); F11 takes the same path.
     // Toggle from fullscreen_wanted(): the pending target during an async configure, else the reported state
     // (so a window-manager exit fullscreen is picked up on the next press instead of toggling the wrong way).
-    if ((actions_.pressed(ctx.keyboard, Action::ToggleFullscreen) || ctx.keyboard.alt_enter_pressed()) &&
+    if (input && (actions_.pressed(ctx.keyboard, Action::ToggleFullscreen) || ctx.keyboard.alt_enter_pressed()) &&
         !window_.set_fullscreen(!window_.fullscreen_wanted())) {
         kiln::log::warn("Fullscreen toggle failed");
     }
-    if (flying_) {
-        const kiln::FlyInput input{
+    if (flying_ && input) {
+        const kiln::FlyInput fly{
             .move = {actions_.axis(ctx.keyboard, Action::FlyLeft, Action::FlyRight),
                      actions_.axis(ctx.keyboard, Action::FlyDown, Action::FlyUp),
                      actions_.axis(ctx.keyboard, Action::FlyBack, Action::FlyForward)},
@@ -644,9 +678,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
             .look = actions_.axis(ctx.keyboard, Action::RollBack, Action::RollForward),
             .fast = actions_.held(ctx.keyboard, Action::FlyFast),
         };
-        fly_camera_.update(input, static_cast<float>(ctx.dt));
+        fly_camera_.update(fly, static_cast<float>(ctx.dt));
     }
-    if (actions_.pressed(ctx.keyboard, Action::Reset)) {
+    if (input && actions_.pressed(ctx.keyboard, Action::Reset)) {
         respawn();
         reset_movers();
         run_.restart();
@@ -655,13 +689,13 @@ void TawGame::tick(const kiln::TickContext& ctx)
 
     // The arrow keys roll the marble in screen directions (G-014). Not while flying: then the arrows turn the camera.
     bool pushing = false;
-    if (!flying_) {
-        const glm::vec2 input{actions_.axis(ctx.keyboard, Action::RollLeft, Action::RollRight),
-                              actions_.axis(ctx.keyboard, Action::RollBack, Action::RollForward)};
-        if (input != glm::vec2{0.0f}) {
+    if (!flying_ && input) {
+        const glm::vec2 roll{actions_.axis(ctx.keyboard, Action::RollLeft, Action::RollRight),
+                             actions_.axis(ctx.keyboard, Action::RollBack, Action::RollForward)};
+        if (roll != glm::vec2{0.0f}) {
             pushing = true;
             run_.pushed();
-            const glm::vec2 direction = camera_relative(input, follow_camera_.settings().yaw);
+            const glm::vec2 direction = camera_relative(roll, follow_camera_.settings().yaw);
             const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
             const Push p = push(direction, marble_mass_, relative_velocity(physics(), marble_body_, ground),
                                 ground.has_value());
@@ -676,6 +710,10 @@ void TawGame::tick(const kiln::TickContext& ctx)
     const glm::vec3 velocity_before = physics().linear_velocity(marble_body_); // after a respawn: no false knock
     const auto step_start = std::chrono::steady_clock::now();
     physics().step(static_cast<float>(ctx.dt));
+    if (const std::optional<glm::vec3> held = held_marble_; held.has_value()) {
+        // Benchmark views keep the marble on its spot (a view on a slope would roll away); movers still move.
+        physics().reset(marble_body_, *held, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+    }
     const auto step_time = std::chrono::steady_clock::now() - step_start;
     step_time_total_ += step_time;
     step_time_max_ = std::max(step_time_max_, step_time);
@@ -693,7 +731,8 @@ void TawGame::tick(const kiln::TickContext& ctx)
     run_.tick(ctx.dt);
 
     const glm::vec3 position = scene_.transform(marble_).position;
-    if (position.y < kill_height_) {
+    // A benchmark view holds the marble where the view puts it, even below the kill height: no respawn.
+    if (!held_marble_.has_value() && position.y < kill_height_) {
         kiln::log::info("Marble fell off at ({:.2f}, {:.2f}, {:.2f}): respawn", position.x, position.y, position.z);
         run_.fell();
         respawn();
@@ -725,21 +764,33 @@ bool TawGame::render(const kiln::FrameContext& ctx)
         ctx.control.request_quit();
         return false;
     }
-    if (const auto gpu = renderer_.take_gpu_times()) {
+    const std::optional<kiln::GpuFrameTimes> gpu = renderer_.take_gpu_times();
+    if (gpu) {
         ctx.stats.set_gpu_pass_names(kiln::Renderer::kGpuPassNames); // two string_views: cheap per frame
         ctx.stats.record_gpu_time(std::chrono::duration<double>{gpu->total});
         ctx.stats.record_gpu_pass_times(gpu->passes);
     }
+    if (benchmark_) {
+        Benchmark& benchmark = *benchmark_;
+        step_benchmark(benchmark, ctx, gpu ? &*gpu : nullptr);
+        if (benchmark.finished()) {
+            return false; // the report is out and quit requested: no further frame can change it, or fail it
+        }
+    }
 
     time_ += ctx.frame_dt; // before begin_frame(): a skipped frame's time still counts
-    auto frame = renderer_.begin_frame();
+    // Tagged so the benchmark knows which of its frames each GPU measurement describes when it arrives.
+    auto frame = renderer_.begin_frame(benchmark_ ? benchmark_->frame_tag() : 0);
     if (!frame) {
+        benchmark_interrupted_ = benchmark_.has_value(); // the frame just counted was never rendered
         return false;
     }
 
     const glm::vec3 marble = scene_.interpolated(marble_, ctx.alpha).position;
     const kiln::Camera camera = flying_ ? fly_camera_.interpolated(ctx.alpha) : follow_camera_.interpolated(ctx.alpha);
     const float aspect = static_cast<float>(frame->extent.width) / static_cast<float>(frame->extent.height);
+    last_width_ = frame->extent.width;
+    last_height_ = frame->extent.height;
     const std::array occluders{kiln::SunOccluder{.centre = marble,
                                                  .radius = kMarbleRadius,
                                                  .transmittance = marble_tint_,
@@ -813,6 +864,106 @@ bool TawGame::render(const kiln::FrameContext& ctx)
     renderer_.end_scene(*frame);
     renderer_.end_frame(*frame);
     return !renderer_.failed(); // a failed submit drew nothing
+}
+
+void TawGame::show_view(const View& view)
+{
+    // Like respawn(), at the view's spot: the marble at rest, every camera and the probe cut there, not swept.
+    const glm::vec3 marble = view.marble + glm::vec3{0.0f, kMarbleRadius, 0.0f};
+    physics().reset(marble_body_, marble, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+    held_marble_ = marble;
+    scene_.teleport(marble_, kiln::Transform{.position = marble, .scale = glm::vec3{kMarbleRadius}});
+    follow_camera_.place(marble);
+    probe_anchor_.place(marble, follow_camera_.settings().yaw);
+    probe_force_capture_ = true;
+    reset_movers(); // movers and spinners start each view from their run-time-0 pose
+    // FlyCamera angles: yaw 0 looks along -Z and positive turns left (towards -X); positive pitch looks up.
+    const glm::vec3 direction = glm::normalize(view.target - view.camera);
+    flying_ = true;
+    fly_camera_.place(view.camera, std::atan2(-direction.x, -direction.z), std::asin(direction.y));
+}
+
+void TawGame::step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx, const kiln::GpuFrameTimes* gpu)
+{
+    if (benchmark.finished()) {
+        return;
+    }
+    // Restarts come in bursts (a resize drag changes the size every few frames, a hidden window restarts every frame):
+    // one warning when a burst starts, one line when the run has gone on undisturbed for a moment.
+    constexpr double kQuietSeconds = 0.5;
+    const auto start_over = [&](std::string_view why) {
+        benchmark.restart();
+        if (!benchmark_restarting_) {
+            kiln::log::warn("Benchmark: {}; starting over", why);
+        }
+        benchmark_restarting_ = true;
+        benchmark_last_restart_ = time_;
+        show_view(views_[benchmark.view()]);
+    };
+    // A resize (the window manager, a display change) would mix render sizes within and across rows: the whole run
+    // starts over, from each view's run-time-zero setup, so every row is measured at the size the report names.
+    const glm::uvec2 size{last_width_, last_height_};
+    if (benchmark_size_ != size) {
+        const bool resized = benchmark_size_ != glm::uvec2{0};
+        benchmark_size_ = size;
+        if (resized && size != glm::uvec2{0}) {
+            start_over("the render size changed");
+            return;
+        }
+    }
+    // Hidden or minimized now or at any point since the last frame, however briefly (on Wayland a minimized window is
+    // only "occluded", F-048), or a frame the renderer refused (swapchain out of date, a failed rebuild): what renders
+    // meanwhile isn't a visible window's timing, so the run starts over from its setup, and keeps doing so until the
+    // window is visible again.
+    const bool hidden = window_.consume_hidden();
+    if (hidden || benchmark_interrupted_ || window_.minimized() || window_.occluded()) {
+        benchmark_interrupted_ = false;
+        start_over("rendering was interrupted (hidden, minimized or a frame refused)");
+        return;
+    }
+    if (benchmark_restarting_ && time_ - benchmark_last_restart_ > kQuietSeconds) {
+        benchmark_restarting_ = false;
+        kiln::log::info("Benchmark: running again at {}x{}", last_width_, last_height_);
+    }
+    std::optional<BenchmarkGpuSample> sample;
+    if (gpu != nullptr) {
+        sample = BenchmarkGpuSample{.total = gpu->total, .passes = gpu->passes, .tag = gpu->tag};
+    }
+    switch (benchmark.frame(ctx.frame_dt, sample ? &*sample : nullptr)) {
+    case Benchmark::Step::Hold: break;
+    case Benchmark::Step::Restart: // a stall: Benchmark::frame() restarted the run itself
+        kiln::log::warn("Benchmark: rendering stalled (a {:.2f} s frame); starting over", ctx.frame_dt);
+        benchmark_restarting_ = true;
+        benchmark_last_restart_ = time_;
+        show_view(views_[benchmark.view()]);
+        break;
+    case Benchmark::Step::NextView: {
+        const View& view = views_[benchmark.view()];
+        kiln::log::info("Benchmark view {}/{}: {}", benchmark.view() + 1, views_.size(), view.name);
+        show_view(view);
+        break;
+    }
+    case Benchmark::Step::Finished: {
+        // Once, at the end: the allocations here don't matter.
+        std::vector<std::string> names;
+        names.reserve(views_.size());
+        for (const View& view : views_) {
+            names.push_back(view.name);
+        }
+        const kiln::ReflectionProbe& probe = renderer_.reflection_probe();
+#ifdef NDEBUG
+        constexpr std::string_view kBuild = "Release";
+#else
+        constexpr std::string_view kBuild = "Debug";
+#endif
+        kiln::log::info("Benchmark results: '{}', {}x{}, {} build, probe {}² every {} frame(s), marble seed {}\n{}",
+                        level_name_, last_width_, last_height_, kBuild, probe.face_size(),
+                        probe.capture_interval_frames(), marble_seed_,
+                        format_benchmark_table(names, benchmark.results(), kiln::Renderer::kGpuPassNames));
+        ctx.control.request_quit();
+        break;
+    }
+    }
 }
 
 void TawGame::apply_marble_seed()

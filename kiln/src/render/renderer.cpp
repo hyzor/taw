@@ -411,7 +411,8 @@ void Renderer::read_timestamps(FrameSlot& slot) noexcept
         };
         last_gpu_times_ = GpuFrameTimes{.total = seconds(0, 5),
                                         .passes = {seconds(0, 1), seconds(1, 2), seconds(2, 3), seconds(3, 4),
-                                                   seconds(4, 5)}};
+                                                   seconds(4, 5)},
+                                        .tag = slot.tag};
     }
     slot.timestamps_written = false;
 }
@@ -424,7 +425,7 @@ void Renderer::write_timestamp(VkCommandBuffer cmd, std::uint32_t query) noexcep
     }
 }
 
-std::optional<Frame> Renderer::begin_frame()
+std::optional<Frame> Renderer::begin_frame(std::uint64_t tag)
 {
     KILN_PROFILE_ZONE();
     const Extent2D window_size = window_.pixel_size();
@@ -480,6 +481,7 @@ std::optional<Frame> Renderer::begin_frame()
         vkCmdResetQueryPool(slot.cmd, slot.timestamps, 0, kTimestampCount);
         write_timestamp(slot.cmd, 0);
         slot.timestamps_written = true;
+        slot.tag = tag;
     }
 
     // The HDR and depth targets are shared by all frames in flight. These barriers wait for the previous frame's

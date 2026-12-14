@@ -1051,8 +1051,9 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
 
 **10.2g Dynamic reflection probe for metal** · 🚧 in progress (slices 1-2 done, merged #75/#78; slice 3
 implemented and playtested (G-043 to G-048; LOD-floor re-playtest done in G-044), re-playtest of the
-A-076/A-077 downward-ray fixes, the G-046 glass-sky fix and the G-047 footprint sampling and the G-048 glass edge cross-fade, and GPU cost
-measurement, pending; plan reviewed
+A-076/A-077 downward-ray fixes, the G-046 glass-sky fix and the G-047 footprint sampling and the G-048 glass edge cross-fade, pending; GPU cost
+measured with `--benchmark` (F-047: 256² every frame misses the 0.5 ms budget, 256² every 3rd frame meets it), the
+face size/cadence choice pending the user's look; plan reviewed
 2026-12-13; user decision after the
 10.2f re-looks, G-037 to G-039; before 10.2e, see Order below)
 - **Goal:** polished steel mirrors an actual image of its surroundings at every camera angle: planks and grain
@@ -1387,6 +1388,50 @@ after #78 merged)
 - **Done when:** self tests above pass; `tools/verify.sh` passes; scene-pass cost before/after recorded in
   PERF.md against the target; the user has looked at low/high views and the sun through clouds and accepts
   coverage and drift speed; 10.2g probe self tests stay green on the combined code.
+
+**10.2i Benchmark scene and `--benchmark` mode** · 🚧 in progress (user request 2026-12-14, plan approved the same
+day: "a foundation of consistent and comprehensive performance/visual tests"; programmable views make each run
+one-shot and consistent. Slice 1, the runner, implemented; slice 2, screenshots per view, next; A-080)
+- **Why:** the 10.2g cost measurement needs pegs in view and the probe near them, which the shipped levels only give
+  after rolling the marble there by hand. First numbers (2026-12-14, 780M, Debug, 1280×720, clocks not pinned;
+  probe pass, ms): 256² every frame 1.08 playground start / 0.60 level 3 start / 1.25 at the playground's peg field;
+  256² every 3rd frame 0.47 / 0.21 / 0.48; 128² every frame 0.64 / 0.26 / 0.70; 128² every 2nd frame 0.36 / 0.13 /
+  0.38. These differ by view, so a fixed, repeatable scene and views are needed before 10.2g picks a default, and
+  every later rendering change (10.2e's brass strip, Later's AO/bloom) gets the same before/after.
+- **Scene: `game/levels/benchmark.toml`**, a shipped level built only from real pieces (so it renders and costs what
+  the courses do, and new pieces join it as they are added): a compact 16 × 16 m plank floor; a steel peg field
+  (slalom, staggered, a big peg); blocks, a ramp to a raised pad; a shuttle and a lift (moving on tick time and
+  restarted per view, so deterministic); a spinner; the goal pad. Dense enough that most views show
+  several metal surfaces, the marble and open sky.
+- **Views:** `[[view]]` tables in the level (`name`, `camera`, `target` = the point looked at, `marble` = where the
+  marble rests for that view; amended in implementation from yaw/pitch angles, which are harder to write and
+  check), parsed like the other pieces and ignored outside benchmark mode. Six: `overview` (wide, high), `pegs-low`
+  (low camera at the peg field: peg-side reflections, the A-076/A-077 band/wedge), `marble-pegs` (close-up of the
+  marble beside steel: marble in reflections), `movers` (the shuttle crossing to the goal pad), `spinner-ramp`,
+  `horizon` (grazing, mostly sky and cloud sea). Level pegs are steel only; brass stays in `--test-scene`.
+- **Mode: `taw --benchmark [--level <file>]`** (default level `benchmark.toml`): no input; for each view, place the
+  marble (at rest) and the fly camera, hold it for 4 s, discard the first 1 s (clocks ramp, probe settles), then
+  average the frame stats; uncapped unless `--max-fps` is given. At the end it prints one table (view × fps, GPU
+  total, per pass) in the PERF.md row format and exits 0. Validation, sanitizers and the leak checks run as in any
+  run, so `--benchmark` on Debug is also a visual-path smoke test.
+- **Probe flags:** `--probe-size <64..512>` and `--probe-interval <n>` set `ReflectionProbeDesc`, so cadence
+  comparisons need no rebuild (replaces the local env-var patch used for the numbers above).
+- **Slices:** 1. the level's views, `--benchmark`, the probe flags, the table, self tests for view parsing and the
+  runner (synthetic frames). 2. **Screenshots per view** (user direction 2026-12-14, "visual tests"): the game
+  writes one image per view (the tonemapped swapchain image copied to a readback buffer at the view's midpoint,
+  saved by SDL as BMP/PNG under a run directory), so a visual check doesn't depend on desktop screenshot tools,
+  window focus or timing (desktop captures during slice 1 caught the wrong window and drifted between views).
+  Later, possibly: comparing images against references with a tolerance.
+- **Not in this step:** a CI job (lavapipe timings mean nothing; the self tests already cover the paths).
+- **The hard-coded lighting test scene** (`--test-scene`: material sphere rows, roughness sweep) stays for lighting
+  work; it gains a small steel peg field (already written on this branch) so peg shading can be looked at there too.
+- **Files:** `game/levels/benchmark.toml` (new), `game/src/level.{hpp,cpp}` (`[[view]]`), `game/src/main.cpp`
+  (flags), `game/src/taw_game.{hpp,cpp}` (benchmark runner), `kiln/core/frame_stats.*` if a summary accessor is
+  needed, a self test for `[[view]]` parsing, README.md, PERF.md (how to measure: `--benchmark`), HANDBOOK.
+- **Done when:** `taw --benchmark` runs the five views and prints the table on Linux (Windows when available);
+  repeated runs agree within the noise noted in PERF.md (~10%); the 10.2g probe cost is recorded from it in PERF.md
+  and HANDBOOK with the face size and cadence chosen; `tools/verify.sh` and CI are green; the user has looked at
+  each view.
 
 **10.2e Rail and banked platform** · ⏳ planned (split from 10.2d)
 - **Rail** `[[rail]]` (`position`, `length`, `height` (default 0.15 m), `direction`): a low walnut lip,
