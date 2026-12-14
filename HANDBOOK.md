@@ -2486,7 +2486,8 @@ camera by hand, so no two measurements saw the same scene.
   rebuild.
 - **Robustness (CodeRabbit on PR #83):** GPU times arrive frames after submission, so a view counts GPU samples only
   after its first 8 frames (none from the previous view, at any frame rate); a frame longer than 0.5 s (minimized
-  window, stall) or a render-size change restarts the view's measurement, so the benchmark needs more than 2 fps;
+  window, stall) or a render-size change restarts the whole run from view 0 (each view from its run-time-zero
+  setup again, every row at the size the report names; second review), so the benchmark needs more than 2 fps;
   the marble is put back on its spot every tick (a view on a slope would roll away); fullscreen toggles are ignored
   like other input. Views steeper than 85° are rejected (the fly camera stops at 1.5 rad and would silently show
   another direction), and view names are limited to letters, digits, `-`, `_` and spaces (they head table rows).

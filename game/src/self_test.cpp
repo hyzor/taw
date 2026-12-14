@@ -1695,17 +1695,22 @@ void test_benchmark(Checker& c)
     }
     c.check(lagged.results()[0].frames == 8 && lagged.results()[0].gpu_samples == 4,
             "a view's first frames' GPU samples (still the previous view's) are not counted");
-    // An interrupted render (a minimized window) arrives as one long frame: the view starts over instead of counting it.
-    Benchmark interrupted{1, BenchmarkTimes{.settle = 0.0, .hold = 1.0}};
+    // An interrupted render (a minimized window) arrives as one long frame: the whole run starts over from view 0
+    // (earlier rows too, so they are re-measured from the same setup) instead of counting it.
+    Benchmark interrupted{2, BenchmarkTimes{.settle = 0.0, .hold = 0.5}};
     (void)interrupted.frame(kFrame, nullptr, {});
-    for (int i = 0; i < 64; ++i) {
+    while (interrupted.view() == 0) {
         (void)interrupted.frame(kFrame, &gpu_total, passes);
     }
+    (void)interrupted.frame(kFrame, &gpu_total, passes);
     const Benchmark::Step after_gap = interrupted.frame(5.0, &gpu_total, passes);
-    c.check(after_gap == Benchmark::Step::Hold && interrupted.results()[0].frames == 0 && !interrupted.finished(),
-            "a long gap restarts the view instead of finishing it");
-    interrupted.restart_view();
-    c.check(interrupted.results()[0].frames == 0, "restart_view() clears the current view's measurement");
+    c.check(after_gap == Benchmark::Step::Restart && interrupted.view() == 0 &&
+                interrupted.results()[0].frames == 0 && interrupted.results()[1].frames == 0 &&
+                !interrupted.finished(),
+            "a long gap restarts the whole run from view 0 instead of counting it");
+    (void)interrupted.frame(kFrame, &gpu_total, passes);
+    interrupted.restart();
+    c.check(interrupted.view() == 0 && interrupted.results()[0].frames == 0, "restart() drops every result so far");
 
     const std::array<std::string, 2> names{"first", "second"};
     const std::array<std::string_view, 2> pass_names{"shadow", "probe"};

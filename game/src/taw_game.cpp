@@ -881,15 +881,27 @@ void TawGame::step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx
     if (benchmark.finished()) {
         return;
     }
-    // A resize mid-view (the window manager, a display change) would mix two render sizes in one row: start over.
-    if (benchmark_size_ != glm::uvec2{last_width_, last_height_}) {
-        benchmark_size_ = {last_width_, last_height_};
-        benchmark.restart_view();
+    // A resize (the window manager, a display change) would mix render sizes within and across rows: the whole run
+    // starts over, from each view's run-time-zero setup, so every row is measured at the size the report names.
+    const glm::uvec2 size{last_width_, last_height_};
+    if (benchmark_size_ != size) {
+        const bool resized = benchmark_size_ != glm::uvec2{0};
+        benchmark_size_ = size;
+        if (resized && size != glm::uvec2{0}) {
+            benchmark.restart();
+            kiln::log::warn("Benchmark: render size changed to {}x{}; starting over", size.x, size.y);
+            show_view(views_[benchmark.view()]);
+            return;
+        }
     }
     const double* gpu_total = gpu != nullptr ? &gpu->total : nullptr;
     const std::span<const double> passes = gpu != nullptr ? std::span<const double>{gpu->passes} : std::span<const double>{};
     switch (benchmark.frame(ctx.frame_dt, gpu_total, passes)) {
     case Benchmark::Step::Hold: break;
+    case Benchmark::Step::Restart:
+        kiln::log::warn("Benchmark: rendering was interrupted (a {:.2f} s frame); starting over", ctx.frame_dt);
+        show_view(views_[benchmark.view()]);
+        break;
     case Benchmark::Step::NextView: {
         const View& view = views_[benchmark.view()];
         kiln::log::info("Benchmark view {}/{}: {}", benchmark.view() + 1, views_.size(), view.name);

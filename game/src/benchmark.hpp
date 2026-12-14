@@ -23,8 +23,8 @@ struct BenchmarkTimes {
     // after this many frames of the current view, so one from the previous view never lands in it, whatever the
     // frame rate.
     std::uint32_t gpu_lag_frames = 8;
-    // A longer frame means rendering was interrupted (minimized window, a stall): the view starts over rather than
-    // count the gap. The benchmark therefore needs more than 2 fps (it runs uncapped by default).
+    // A longer frame means rendering was interrupted (minimized window, a stall): the whole run starts over from
+    // view 0 rather than count the gap. The benchmark therefore needs more than 2 fps (it runs uncapped by default).
     double max_frame = 0.5;
 };
 
@@ -51,14 +51,16 @@ public:
         Hold,     // keep showing the current view
         NextView, // show view() from now on (also the first call's answer: view 0)
         Finished, // every view has been measured: results() are final
+        Restart,  // rendering was interrupted: everything measured so far is dropped, show view() (0) again
     };
 
     // One rendered frame: its interval and, when the renderer reported them, the GPU frame time and per-pass times
     // (seconds). The first call starts view 0 and measures nothing.
     [[nodiscard]] Step frame(double frame_seconds, const double* gpu_seconds, std::span<const double> passes) noexcept;
 
-    // Starts the current view's measurement over (e.g. the render size changed); a no-op before start and after the end.
-    void restart_view() noexcept;
+    // Starts the whole run over from view 0, dropping every result so far (e.g. the render size changed, so all rows
+    // share one size); show view() again afterwards. A no-op before the start and after the end.
+    void restart() noexcept;
 
     [[nodiscard]] std::size_t view() const noexcept { return view_; }
     [[nodiscard]] bool finished() const noexcept { return finished_; }

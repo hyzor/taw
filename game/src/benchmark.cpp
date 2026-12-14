@@ -47,8 +47,8 @@ Benchmark::Step Benchmark::frame(double frame_seconds, const double* gpu_seconds
         return Step::NextView;
     }
     if (frame_seconds > times_.max_frame) {
-        restart_view();
-        return Step::Hold;
+        restart();
+        return Step::Restart;
     }
     elapsed_ += frame_seconds;
     ++view_frames_;
@@ -78,12 +78,13 @@ Benchmark::Step Benchmark::frame(double frame_seconds, const double* gpu_seconds
     return Step::NextView;
 }
 
-void Benchmark::restart_view() noexcept
+void Benchmark::restart() noexcept
 {
     if (!started_ || finished_) {
         return;
     }
-    results_[view_] = BenchmarkResult{};
+    std::ranges::fill(results_, BenchmarkResult{});
+    view_ = 0;
     elapsed_ = 0.0;
     view_frames_ = 0;
 }
