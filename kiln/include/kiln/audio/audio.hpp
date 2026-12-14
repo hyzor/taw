@@ -46,7 +46,8 @@ struct LoopPreparation {
 // A clip shorter than twice the seam is only normalised and clipped.
 [[nodiscard]] Sound prepare_loop(const Sound& clip, const LoopPreparation& prep);
 
-// A sound played as an endless loop at a gain set from any thread. The mix smooths the gain per sample (one pole,
+// A sound played as an endless loop at a gain and playback rate set from any thread (rate 2 plays it twice as fast,
+// an octave up; linear interpolation between samples). The mix smooths both per sample (one pole,
 // kGainSmoothingSeconds), so the game's 240 Hz updates don't zipper and a jump to 0 fades out.
 class LoopVoice {
 public:
@@ -55,16 +56,19 @@ public:
     explicit LoopVoice(Sound loop) noexcept;
 
     void set_gain(float gain) noexcept { target_gain_.store(gain, std::memory_order_relaxed); }
+    void set_rate(float rate) noexcept { target_rate_.store(rate, std::memory_order_relaxed); }
 
     // Adds the voice's next `out.size()` samples to `out`. Audio thread only (or a test with no device).
     void mix(std::span<float> out) noexcept;
 
 private:
     Sound loop_;
-    std::size_t position_ = 0;
+    double position_ = 0.0; // in samples, fractional
     float gain_ = 0.0f;
-    float smoothing_ = 0.0f; // per-sample step towards the target
+    float rate_ = 1.0f;
+    float smoothing_ = 0.0f; // per-sample step towards the targets
     std::atomic<float> target_gain_{0.0f};
+    std::atomic<float> target_rate_{1.0f};
     static_assert(std::atomic<float>::is_always_lock_free);
 };
 

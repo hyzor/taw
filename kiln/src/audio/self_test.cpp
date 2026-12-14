@@ -89,6 +89,29 @@ void test_voice_gain(Checker& c)
     c.check(out.back() < residual, std::format("it fades out within 0.1 s (last {:.5f})", out.back()));
 }
 
+// The playback rate: on a ramp (each sample one step above the last), rate 2 reads two steps per output sample and
+// 0.5 half a step (interpolated), once the rate has glided there.
+void test_voice_rate(Checker& c)
+{
+    log::info("Self test: audio, a looping voice's playback rate");
+    std::vector<float> ramp(static_cast<std::size_t>(kAudioSampleRate) * 2);
+    for (std::size_t i = 0; i < ramp.size(); ++i) {
+        ramp[i] = static_cast<float>(i) * 1e-5f;
+    }
+    for (const float rate : {2.0f, 0.5f}) {
+        LoopVoice voice{Sound::from_samples(ramp)};
+        voice.set_gain(1.0f);
+        voice.set_rate(rate);
+        std::vector<float> out(kAudioSampleRate / 5); // 0.2 s to settle: the glides are 15 ms
+        voice.mix(out);
+        std::ranges::fill(out, 0.0f);
+        voice.mix(std::span{out}.first(100));
+        const float step = (out[99] - out[0]) / 99.0f;
+        c.check(std::abs(step - rate * 1e-5f) < 0.01f * rate * 1e-5f,
+                std::format("rate {} reads {:.3f} samples per output sample", rate, step / 1e-5f));
+    }
+}
+
 // With an audio backend that doesn't exist, opening fails with a message (the game then runs silent); with SDL's
 // dummy backend (no sound card needed), the callback mixes.
 void test_device(Checker& c)
@@ -125,6 +148,7 @@ bool run_audio_self_test()
     Checker checker;
     test_prepare_loop(checker);
     test_voice_gain(checker);
+    test_voice_rate(checker);
     test_device(checker);
     if (checker.failures() == 0) {
         log::info("Audio self test: all checks passed");

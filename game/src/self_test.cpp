@@ -1550,15 +1550,21 @@ void test_probe_anchor(Checker& c)
 // speed, capped when fast.
 void test_rolling_sound(Checker& c)
 {
-    kiln::log::info("Taw self test: rolling sound volume");
+    kiln::log::info("Taw self test: rolling sound volume and rate");
     c.check(rolling_gain(0.0f, true) == 0.0f && rolling_gain(5.0f, false) == 0.0f, "silent at rest and in the air");
     const float crawl = rolling_gain(0.5f * kRollingSilentBelow, true);
     const float slow = rolling_gain(kRollingSilentBelow, true);
     c.check(crawl > 0.0f && crawl < 0.5f * slow, std::format("fades in at a crawl ({:.3f} then {:.3f})", crawl, slow));
-    c.check(std::abs(rolling_gain(kRollingReferenceSpeed, true) - 1.0f) < 1e-6f,
-            "the clip's own level at the reference speed");
-    c.check(rolling_gain(100.0f, true) == kRollingMaxGain && rolling_gain(4.0f, true) > rolling_gain(3.5f, true),
-            "louder with speed, capped when fast");
+    const float one = rolling_gain(1.0f, true);
+    const float three = rolling_gain(3.0f, true);
+    c.check(one < 0.02f && three < 0.1f && three > 3.0f * one,
+            std::format("quiet at low speed, rising steeply ({:.3f} at 1 m/s, {:.3f} at 3 m/s)", one, three));
+    c.check(std::abs(rolling_gain(kPushTopSpeed, true) - kRollingMaxGain) < 1e-6f &&
+                rolling_gain(100.0f, true) == kRollingMaxGain,
+            "the maximum at the push's top speed, capped beyond");
+    c.check(rolling_rate(0.0f) == kRollingMinRate && rolling_rate(kRollingFullSpeed) == kRollingMaxRate &&
+                rolling_rate(100.0f) == kRollingMaxRate && rolling_rate(4.0f) > rolling_rate(3.0f),
+            "the playback rate rises gently with speed, capped at top speed");
 }
 
 } // namespace

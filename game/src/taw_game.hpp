@@ -108,7 +108,7 @@ private:
     void update_title();
     // Opens the audio device and the rolling loop. Without them (no device, a missing clip) the game runs silent.
     void load_audio();
-    // Sets the rolling loop's volume from the marble's speed over the ground (after a step).
+    // Sets the rolling loop's volume and playback rate from the marble's speed over the ground (after a step).
     void update_rolling_sound();
 
     kiln::Renderer& renderer_;

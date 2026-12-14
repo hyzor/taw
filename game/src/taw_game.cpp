@@ -235,7 +235,8 @@ void TawGame::load_audio()
         kiln::log::warn("{}; running without sound", clip.error());
         return;
     }
-    kiln::LoopVoice& rolling = device->add_loop(kiln::prepare_loop(*clip, {}));
+    // The clip's loudest ticks are 10× its RMS and part of the sound: a limit above them leaves the clip untouched.
+    kiln::LoopVoice& rolling = device->add_loop(kiln::prepare_loop(*clip, {.rms = 0.08f, .peak_limit = 12.0f}));
     if (auto started = device->start(); !started) {
         kiln::log::warn("{}; running without sound", started.error());
         return;
@@ -254,6 +255,7 @@ void TawGame::update_rolling_sound()
     const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
     const float speed = glm::length(relative_velocity(physics(), marble_body_, ground));
     rolling_sound_->set_gain(rolling_gain(speed, ground.has_value()));
+    rolling_sound_->set_rate(rolling_rate(speed));
 }
 
 std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& upload, const Materials& materials)

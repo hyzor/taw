@@ -111,12 +111,19 @@ void LoopVoice::mix(std::span<float> out) noexcept
     if (loop.empty()) {
         return;
     }
-    const float target = target_gain_.load(std::memory_order_relaxed);
+    const float target_gain = target_gain_.load(std::memory_order_relaxed);
+    const float target_rate = std::max(target_rate_.load(std::memory_order_relaxed), 0.0f);
+    const auto length = static_cast<double>(loop.size());
     for (float& sample : out) {
-        gain_ += (target - gain_) * smoothing_;
-        sample += loop[position_] * gain_;
-        if (++position_ == loop.size()) {
-            position_ = 0;
+        gain_ += (target_gain - gain_) * smoothing_;
+        rate_ += (target_rate - rate_) * smoothing_;
+        const auto index = static_cast<std::size_t>(position_);
+        const auto next = index + 1 == loop.size() ? 0 : index + 1;
+        const auto t = static_cast<float>(position_ - static_cast<double>(index));
+        sample += (loop[index] + (loop[next] - loop[index]) * t) * gain_;
+        position_ += static_cast<double>(rate_);
+        while (position_ >= length) {
+            position_ -= length;
         }
     }
 }

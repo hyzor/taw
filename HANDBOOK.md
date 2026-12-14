@@ -2425,3 +2425,26 @@ so `AudioDevice` moves freely.
   path without any env var.
 - The asset is a 48 kHz mono 16-bit WAV (576 KB, `game/assets/audio/rolling.wav`) loaded with `SDL_LoadWAV`
   (no decoder dependency), copied next to the executable like the level files.
+
+### G-048 · 2026-12-14 · First in-game playtest of the rolling sound: new clip, quieter curve, rate follows speed (amends G-047)
+**Finding (user, in game):** the first clip "doesn't fit very well"; the sound "isn't synced to the marble's rolling
+speed", "picks up too soon and gets too loud". The mapping explains the last two: the push reaches 3 m/s in under a
+second (4 m/s² up to kPushTopSpeed 7 m/s), and the volume was already the clip's full level at 3 m/s and capped at
+1.6× from 4.8 m/s, so nearly every roll sounded full; the clip's own tempo never changed with speed.
+**Decision:**
+- **A new generated clip** (ElevenLabs free plan again, "Heavy glass marble...", 10 s, steady, a body resonance near
+  550 Hz). Its loudest ticks are 10× its RMS and belong to the sound, so the game prepares it with the soft-clip limit
+  at 12× (untouched) instead of A-078's 5×.
+- **Volume over the whole speed range:** 0.7 × (speed / 7 m/s)^1.5, so about 0.04 at 1 m/s (−28 dB), 0.2 at 3 m/s
+  (−14 dB) and its maximum only at the push's top speed; the fade below 0.3 m/s stays.
+- **Playback rate follows speed** (tempo and pitch together, as the user suggested when the prototypes were judged):
+  speed / 4 m/s, clamped to 0.5–1.6×. `LoopVoice` gains a rate (atomic target, the same 15 ms glide, linear
+  interpolation). This reverses G-047's "volume only", which was judged on an offline render, not in the game.
+
+### G-049 · 2026-12-14 · Second rolling-sound playtest: much less pitch, later and softer volume (amends G-048)
+**Finding (user, in game):** with G-048's mapping there was "too much pitch change, it sounds too synthetic", it "gets
+too loud too quick", and "the sound makes it sound much faster than it actually is".
+**Decision:** the rate spans 0.85–1.1× (≈ −3 to +1.6 semitones, instead of 0.5–1.6×), linear in speed from rest to
+the push's top speed (7 m/s), so the clip only plays at its own tempo near 4.9 m/s and never much faster; the
+volume is 0.5 × (speed / 7 m/s)² (0.01 at 1 m/s, 0.09 at 3 m/s, 0.26 at 5 m/s, 0.5 at top speed; was
+0.7 × (speed / 7)^1.5).
