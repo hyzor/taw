@@ -2,6 +2,7 @@
 
 #include "kiln/audio/audio.hpp"
 #include "kiln/core/alloc_tracker.hpp"
+#include "kiln/core/spsc_queue.hpp"
 #include "kiln/core/log.hpp"
 #include "kiln/render/test_support.hpp"
 
@@ -112,6 +113,65 @@ void test_voice_rate(Checker& c)
     }
 }
 
+// The trigger queue: values come out in order, a full queue refuses more (and takes them again once drained).
+void test_spsc_queue(Checker& c)
+{
+    log::info("Self test: audio, the trigger queue");
+    SpscQueue<int, 4> queue;
+    bool pushed = true;
+    for (int i = 0; i < 4; ++i) {
+        pushed = pushed && queue.push(i);
+    }
+    c.check(pushed && !queue.push(4), "four fit in a queue of four, a fifth is refused");
+    bool ordered = true;
+    for (int i = 0; i < 4; ++i) {
+        ordered = ordered && queue.pop() == i;
+    }
+    c.check(ordered && !queue.pop(), "they come out in order, then it is empty");
+    for (int round = 0; round < 10; ++round) { // the counters run past the capacity many times
+        pushed = pushed && queue.push(round);
+        ordered = ordered && queue.pop() == round;
+    }
+    c.check(pushed && ordered, "it keeps working as its counters wrap round the slots");
+}
+
+// One-shots: a sound plays once at its gain and goes silent; a fifth start fades out the oldest (no click: its
+// level falls over a few milliseconds), and the new one plays.
+void test_one_shots(Checker& c)
+{
+    log::info("Self test: audio, one-shot sounds");
+    const Sound knock = Sound::from_samples(std::vector<float>(480, 1.0f)); // 10 ms at 1.0
+    OneShotPlayer player;
+    player.start(knock, 0.5f);
+    std::vector<float> out(960);
+    const std::uint64_t allocations = heap_allocation_count();
+    player.mix(out);
+    c.check(heap_allocation_count() == allocations, "mixing one-shots makes no heap allocations");
+    c.check(out[0] == 0.5f && out[479] == 0.5f && out[480] == 0.0f && player.playing() == 0,
+            "a sound plays once at its gain, then the voice is free");
+
+    const Sound hum = Sound::from_samples(std::vector<float>(kAudioSampleRate, 0.25f)); // 1 s
+    for (std::size_t i = 0; i < OneShotPlayer::kMaxPlaying; ++i) {
+        player.start(hum, 1.0f);
+        std::vector<float> step(10);
+        player.mix(step); // each starts a little after the last
+    }
+    player.start(hum, 4.0f); // all four busy: the oldest fades out
+    std::vector<float> mixed(480);
+    player.mix(mixed);
+    const float expected_start = 4.0f * 0.25f + 1.0f; // four hums (one fading from 1) plus the new, at 4 × 0.25
+    const float settled = 3.0f * 0.25f + 1.0f;        // the oldest hum gone after 5 ms
+    c.check(std::abs(mixed[0] - expected_start) < 0.01f && std::abs(mixed[479] - settled) < 1e-6f &&
+                player.playing() == OneShotPlayer::kMaxPlaying,
+            std::format("a fifth sound fades out the oldest over 5 ms ({:.3f} → {:.3f}) and plays", mixed[0],
+                        mixed[479]));
+    bool smooth = true;
+    for (std::size_t i = 1; i < mixed.size(); ++i) {
+        smooth = smooth && std::abs(mixed[i] - mixed[i - 1]) < 0.01f;
+    }
+    c.check(smooth, "the stolen sound fades without a step");
+}
+
 // With an audio backend that doesn't exist, opening fails with a message (the game then runs silent); with SDL's
 // dummy backend (no sound card needed), the callback mixes.
 void test_device(Checker& c)
@@ -128,8 +188,10 @@ void test_device(Checker& c)
         auto device = AudioDevice::open();
         if (c.expect(device, "the dummy audio device opens")) {
             LoopVoice& voice = device->add_loop(Sound::from_samples(std::vector<float>(480, 0.25f)));
+            const SoundId knock = device->add_sound(Sound::from_samples(std::vector<float>(480, 0.5f)));
             voice.set_gain(1.0f);
             c.expect(device->start(), "playback starts");
+            c.check(device->play(knock, 1.0f), "a sound is queued to play");
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
             while (device->samples_mixed() < kAudioSampleRate / 20 && std::chrono::steady_clock::now() < deadline) {
                 std::this_thread::sleep_for(std::chrono::milliseconds{5});
@@ -149,6 +211,8 @@ bool run_audio_self_test()
     test_prepare_loop(checker);
     test_voice_gain(checker);
     test_voice_rate(checker);
+    test_spsc_queue(checker);
+    test_one_shots(checker);
     test_device(checker);
     if (checker.failures() == 0) {
         log::info("Audio self test: all checks passed");

@@ -1,6 +1,7 @@
 #include "kiln/audio/audio.hpp"
 
 #include "kiln/core/assert.hpp"
+#include "kiln/core/spsc_queue.hpp"
 
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_error.h>
@@ -12,6 +13,7 @@
 #include <cstring>
 #include <format>
 #include <numbers>
+#include <optional>
 #include <utility>
 
 namespace kiln {
@@ -101,7 +103,8 @@ Sound prepare_loop(const Sound& clip, const LoopPreparation& prep)
 
 LoopVoice::LoopVoice(Sound loop) noexcept
     : loop_{std::move(loop)},
-      smoothing_{static_cast<float>(1.0 - std::exp(-1.0 / (static_cast<double>(kGainSmoothingSeconds) * kAudioSampleRate)))}
+      smoothing_{static_cast<float>(
+          1.0 - std::exp(-1.0 / (static_cast<double>(kGainSmoothingSeconds) * kAudioSampleRate)))}
 {
 }
 
@@ -128,9 +131,70 @@ void LoopVoice::mix(std::span<float> out) noexcept
     }
 }
 
+void OneShotPlayer::start(const Sound& sound, float gain) noexcept
+{
+    if (sound.samples().empty()) {
+        return;
+    }
+    if (playing() >= kMaxPlaying) {
+        Voice* oldest = nullptr;
+        for (Voice& v : voices_) {
+            if (v.sound != nullptr && v.fade_step == 0.0f && (oldest == nullptr || v.order < oldest->order)) {
+                oldest = &v;
+            }
+        }
+        if (oldest != nullptr) {
+            oldest->fade_step = 1.0f / (kStealFadeSeconds * kAudioSampleRate);
+        }
+    }
+    for (Voice& v : voices_) {
+        if (v.sound == nullptr) {
+            v = Voice{.sound = &sound, .position = 0, .gain = gain, .fade = 1.0f, .fade_step = 0.0f, .order = starts_++};
+            return;
+        }
+    }
+    // Every voice busy, the spares still fading: drop it (needs many starts within a few milliseconds).
+}
+
+void OneShotPlayer::mix(std::span<float> out) noexcept
+{
+    for (Voice& v : voices_) {
+        if (v.sound == nullptr) {
+            continue;
+        }
+        const std::span<const float> samples = v.sound->samples();
+        for (float& sample : out) {
+            sample += samples[v.position] * v.gain * v.fade;
+            v.fade -= v.fade_step;
+            if (++v.position == samples.size() || v.fade <= 0.0f) {
+                v.sound = nullptr;
+                break;
+            }
+        }
+    }
+}
+
+std::size_t OneShotPlayer::playing() const noexcept
+{
+    return static_cast<std::size_t>(std::ranges::count_if(
+        voices_, [](const Voice& v) { return v.sound != nullptr && v.fade_step == 0.0f; }));
+}
+
+namespace {
+
+struct PlayTrigger {
+    std::uint32_t sound = 0;
+    float gain = 0.0f;
+};
+
+} // namespace
+
 struct AudioDevice::State {
     SDL_AudioStream* stream = nullptr;
     std::vector<std::unique_ptr<LoopVoice>> voices;
+    std::vector<Sound> sounds; // fixed after start(): one-shots point into it
+    OneShotPlayer one_shots;
+    SpscQueue<PlayTrigger, AudioDevice::kMaxPendingPlays> triggers;
     std::vector<float> buffer = std::vector<float>(kMixChunk);
     std::atomic<std::uint64_t> samples_mixed{0};
     bool started = false;
@@ -142,6 +206,9 @@ namespace {
 void SDLCALL feed_stream(void* userdata, SDL_AudioStream* stream, int additional_amount, int /*total_amount*/)
 {
     auto& state = *static_cast<AudioDevice::State*>(userdata);
+    while (const std::optional<PlayTrigger> trigger = state.triggers.pop()) {
+        state.one_shots.start(state.sounds[trigger->sound], trigger->gain);
+    }
     auto remaining = static_cast<std::size_t>(std::max(additional_amount, 0)) / sizeof(float);
     while (remaining > 0) {
         const std::span<float> chunk{state.buffer.data(), std::min(remaining, state.buffer.size())};
@@ -149,6 +216,7 @@ void SDLCALL feed_stream(void* userdata, SDL_AudioStream* stream, int additional
         for (const auto& voice : state.voices) {
             voice->mix(chunk);
         }
+        state.one_shots.mix(chunk);
         for (float& s : chunk) {
             s = std::clamp(s, -1.0f, 1.0f);
         }
@@ -210,6 +278,19 @@ LoopVoice& AudioDevice::add_loop(Sound loop)
 {
     KILN_ASSERT(state_ && !state_->started, "voices are added before start()");
     return *state_->voices.emplace_back(std::make_unique<LoopVoice>(std::move(loop)));
+}
+
+SoundId AudioDevice::add_sound(Sound sound)
+{
+    KILN_ASSERT(state_ && !state_->started, "sounds are added before start()");
+    state_->sounds.push_back(std::move(sound));
+    return SoundId{static_cast<std::uint32_t>(state_->sounds.size() - 1)};
+}
+
+bool AudioDevice::play(SoundId sound, float gain) noexcept
+{
+    KILN_ASSERT(state_ && sound.index < state_->sounds.size(), "play() of a sound this device doesn't have");
+    return state_->triggers.push(PlayTrigger{.sound = sound.index, .gain = gain});
 }
 
 std::expected<void, std::string> AudioDevice::start()

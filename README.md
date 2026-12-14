@@ -156,5 +156,6 @@ Kiln does not depend on the game; Taw depends on Kiln.
 
 ## Credits
 
-- Rolling sound (`game/assets/audio/rolling.wav`): generated with [ElevenLabs](https://elevenlabs.io) sound
-  effects (free plan, attribution required, non-commercial). A placeholder, to be replaced before any release.
+- Rolling and impact sounds (`game/assets/audio/`: `rolling.wav`, `impact_wood.wav`, `impact_steel.wav`):
+  generated with [ElevenLabs](https://elevenlabs.io) sound effects (free plan, attribution required,
+  non-commercial). Placeholders, to be replaced before any release.

@@ -6,6 +6,7 @@
 // preallocated buffer. Nothing on the audio thread locks or allocates. Voices are added before start() and live as
 // long as the device, so the callback never sees the voice list change.
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -72,6 +73,40 @@ private:
     static_assert(std::atomic<float>::is_always_lock_free);
 };
 
+// Sounds played once each (impacts): up to kMaxPlaying at a time. Starting one more when all play fades out the oldest
+// in kStealFadeSeconds (a cut would click); a start with no free voice at all is dropped. Audio thread only (or a
+// test with no device): the device starts them from its trigger queue.
+class OneShotPlayer {
+public:
+    static constexpr std::size_t kMaxPlaying = 4;
+    static constexpr float kStealFadeSeconds = 0.005f;
+
+    // `sound` must outlive its playing (the device keeps its sounds for its whole life).
+    void start(const Sound& sound, float gain) noexcept;
+    // Adds the playing sounds' next `out.size()` samples to `out`.
+    void mix(std::span<float> out) noexcept;
+    // Sounds playing and not fading out.
+    [[nodiscard]] std::size_t playing() const noexcept;
+
+private:
+    struct Voice {
+        const Sound* sound = nullptr; // none: the voice is free
+        std::size_t position = 0;
+        float gain = 0.0f;
+        float fade = 1.0f;      // stealing fades this to 0
+        float fade_step = 0.0f; // per sample; 0 while not fading
+        std::uint64_t order = 0; // when it started: the smallest is the oldest
+    };
+    // Two spare voices hold sounds still fading out after being stolen.
+    std::array<Voice, kMaxPlaying + 2> voices_{};
+    std::uint64_t starts_ = 0;
+};
+
+// A sound registered with an AudioDevice for play().
+struct SoundId {
+    std::uint32_t index = 0;
+};
+
 // The audio output: an SDL3 audio stream on the default playback device, mixing its voices in SDL's callback.
 // Opens paused; add voices, then start(). Owns SDL's audio subsystem (initialised here, apart from video, so a machine
 // without audio still runs the game: open() fails and the caller carries on silent).
@@ -87,6 +122,12 @@ public:
 
     // A new looping voice, silent until its gain is set. Only before start().
     LoopVoice& add_loop(Sound loop);
+    // A sound to play() once at a time (any number of times). Only before start().
+    [[nodiscard]] SoundId add_sound(Sound sound);
+    // Plays `sound` once at `gain`, from the next mixed chunk on (≤ 21 ms). From one thread only (the game's): the
+    // trigger goes through a lock-free single-producer queue. False when kMaxPendingPlays are already waiting.
+    bool play(SoundId sound, float gain) noexcept;
+    static constexpr std::size_t kMaxPendingPlays = 16;
     // Starts playback; the voices are fixed from here on.
     [[nodiscard]] std::expected<void, std::string> start();
 

@@ -2448,3 +2448,21 @@ too loud too quick", and "the sound makes it sound much faster than it actually 
 the push's top speed (7 m/s), so the clip only plays at its own tempo near 4.9 m/s and never much faster; the
 volume is 0.5 × (speed / 7 m/s)² (0.01 at 1 m/s, 0.09 at 3 m/s, 0.26 at 5 m/s, 0.5 at top speed; was
 0.7 × (speed / 7)^1.5).
+
+### A-079 · 2026-12-14 · Impact sounds: detected from the marble's velocity, surface from peg geometry, one-shot voice pool
+**Decision (PLAN A.2):**
+- **Detection without a contact listener.** Each tick the game compares the marble's velocity before and after the
+  physics step, less gravity × dt. Rolling, flying, riding a mover and the push change it by under 0.05 m/s per
+  tick; an impact by (1 + restitution) × the closing speed at once (a 2 m/s bump ≈ 2.6 m/s). Above 0.8 m/s it
+  knocks, then not again for 80 ms (Jolt can spread one impact over two steps). The velocity before is read after
+  any respawn, just before the step, so a respawn never knocks.
+- **Surface from geometry:** steel if the marble is against a peg (centre within 5 cm of touching its side, between
+  its base and top), else wood. `World::collide_sphere` reports a body, but its deepest contact is often the floor
+  the marble rolls on as it hits a peg.
+- **Volume** = (impact / 6 m/s)^1.5, capped at 1: ≈ 0.05 at the threshold. Pitch as recorded (G-049).
+- **Engine:** `AudioDevice::add_sound()` before start, `play(id, gain)` from the game thread through a 16-slot
+  lock-free single-producer queue (`kiln::SpscQueue`, new in core) that the callback drains into `OneShotPlayer`:
+  4 sounds at once; a fifth fades out the oldest over 5 ms (two spare voices hold the fading ones); with no free
+  voice at all the start is dropped. No locks or allocations on either side.
+- **Clips:** the user's two ElevenLabs free-plan clips, leading silence trimmed (0.19 s, 0.07 s: with it every knock
+  would lag the hit), tails faded, the steel one raised 6 dB to the wood one's peak (0.53).

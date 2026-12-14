@@ -5,6 +5,7 @@
 #include "level.hpp"
 #include "probe_anchor.hpp"
 #include "run.hpp"
+#include "sounds.hpp"
 
 #include <kiln/audio/audio.hpp>
 #include <kiln/core/action_map.hpp>
@@ -110,6 +111,8 @@ private:
     void load_audio();
     // Sets the rolling loop's volume and playback rate from the marble's speed over the ground (after a step).
     void update_rolling_sound();
+    // Knocks if the step from `velocity_before` changed the marble's velocity like an impact (after a step).
+    void update_impact_sound(const glm::vec3& velocity_before, float dt);
 
     kiln::Renderer& renderer_;
     kiln::Window& window_;
@@ -166,9 +169,13 @@ private:
     kiln::FollowCamera follow_camera_; // set up at load, from the level's camera heading
     kiln::FlyCamera fly_camera_;
     bool flying_ = false; // the fly camera is active: arrows turn it, the marble stays put
-    // Sound (PLAN Track A): none if the device or the clip is missing. The voice lives as long as the device.
+    // Sound (PLAN Track A): none if the device or a clip is missing. The voice lives as long as the device.
     std::optional<kiln::AudioDevice> audio_;
     kiln::LoopVoice* rolling_sound_ = nullptr;
+    std::optional<kiln::SoundId> impact_wood_sound_;
+    std::optional<kiln::SoundId> impact_steel_sound_; // falls back to the wood knock when missing
+    ImpactDetector impact_detector_;
+    std::vector<Peg> pegs_; // the level's (or test scene's) steel pegs: an impact against one knocks in steel
 };
 
 } // namespace taw

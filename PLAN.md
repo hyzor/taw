@@ -1606,8 +1606,8 @@ Sound effects, starting with the marble rolling on wood (GAME_DESIGN §audio, op
 on 2026-12-14 and judged by ear by the user (HANDBOOK G-047): physical modal synthesis sounded
 metallic ("laser"), a noise-and-grain model fitted to a reference recording sounded like a firecracker even with
 its spectrum within 2 dB, and a loop with pitch, brightness and random read-head jumps sounded worse than the plain
-clip. The chosen design is the simplest one: **a recorded/generated clip as a seamless loop, with only its volume
-following the marble's speed.** Later sounds (peg and block impacts, goal chime, mover creaks) follow the same
+clip. The chosen design is the simplest one: **a recorded/generated clip as a seamless loop, its volume and
+playback rate following the marble's speed** (rate added after the first in-game playtest, G-048). Later sounds (peg and block impacts, goal chime, mover creaks) follow the same
 pattern: a clip with minimal live manipulation, compared as 2–3 rendered variants by ear before coding.
 
 #### A.1 Audio module and the rolling sound · 🚧 in progress (plan approved 2026-12-14; A-078)
@@ -1619,16 +1619,19 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   - `kiln::Sound`: a mono float clip, loaded with `SDL_LoadWAV` and converted with `SDL_ConvertAudioSamples`;
     loading returns `std::expected`.
   - `kiln::LoopVoice`: plays a `Sound` as a seamless loop. At load the clip's last 200 ms is blended (equal power)
-    into its start; clicks more than 5× the clip's RMS are soft-clipped (the current clip has one at 1.44 s). Its gain
-    target is a `std::atomic<float>` the game writes once per tick; the callback smooths it per sample (≈ 15 ms),
-    so 240 Hz updates don't zipper.
+    into its start; samples beyond a limit (5× the clip's RMS by default; the game's clip uses 12×, G-048) are
+    soft-clipped. Its gain and playback rate targets are `std::atomic<float>`s the game writes once per tick; the
+    callback smooths them per sample (≈ 15 ms), so 240 Hz updates don't zipper.
 - **Fails soft:** with no audio device (CI, headless) the game logs one line and runs silent. The self test forces
   SDL's `dummy` backend with an override hint, so the device and the mixing callback run under sanitizers and on
   Windows CI without any CI change (amended in implementation: no `SDL_AUDIO_DRIVER` env var needed).
-- **Game:** gain = min(1.6, speed / 3 m/s), times a fade to silence below 0.3 m/s; 0 while airborne
+- **Game:** gain = 0.5 × (speed / 7 m/s)² and rate from 0.85× at rest to 1.1× at 7 m/s (G-049, after two in-game
+  playtests: first min(1.6, speed / 3 m/s) with no rate, then a steeper gain and 0.5–1.6× rate, G-048: "too soon,
+  too loud, too much pitch, sounds faster than the marble"), the gain times a fade to silence below
+  0.3 m/s; 0 while airborne
   (`ground_contact()`), speed relative to the surface under the marble (a mover it rides doesn't count). The game has
   no pause yet; muting on pause comes with it. The clip is `game/assets/audio/rolling.wav` (48 kHz mono 16-bit,
-  ≈ 0.6 MB), copied next to the executable by CMake the way level files are.
+  ≈ 0.9 MB), copied next to the executable by CMake the way level files are.
 - **Licence:** the clip is generated with ElevenLabs on the free plan: non-commercial, attribution required. A
   placeholder: credit it in README.md, record it in HANDBOOK.md, and replace it (paid-plan regeneration or our own
   recording) before any release.
@@ -1640,9 +1643,30 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
 - **Done when:** `tools/verify.sh` and CI are green; the user hears the rolling sound in the game on Linux; it runs on
   the Windows machine with real audio output; no sanitizer, leak or validation reports.
 
-#### A.2 Impact sounds · ⏳ planned (after A.1)
-- Marble against steel pegs and wooden blocks, triggered by contacts (needs a contact event source from Kiln's
-  physics: impact speed and material). Clips chosen by ear first, as for A.1.
+#### A.2 Impact sounds · 🚧 in progress (plan approved 2026-12-14; A-079)
+- **Goal:** a knock when the marble hits something hard enough: a block, a peg, a spinner, or the floor after a
+  jump. Above a minimum impact speed it plays, louder for harder impacts. Two clips from the user (ElevenLabs free
+  plan): "Deep heavy wood" for wood (1.0 s) and "Short dry heavy..." for the steel pegs (0.4 s; added during the
+  step), their leading silence (0.19 s and 0.07 s) trimmed in the assets so the knock starts at once, and leveled to
+  the same peak so the impact speed alone sets the volume.
+- **Detecting impacts in the game, from the marble's velocity** (no Kiln physics change): each tick, the change of
+  the marble's velocity over the step, less what gravity and the player's push account for. Rolling, flying and
+  riding a mover change it by a few cm/s per tick; an impact changes it at once by (1 + restitution) × the closing
+  speed (a 2 m/s bump into a block ≈ 2.6 m/s, landing from a 0.3 m drop ≈ 3 m/s). Above kImpactMinDelta (≈ 0.8 m/s,
+  tuned by ear) it triggers, at most once per ≈ 80 ms (Jolt may spread one impact over two steps). It covers every
+  surface and moving pieces alike. **Which surface:** at the impact the game checks whether the marble is against
+  a peg (its centre within 5 cm of touching a peg's side, between its base and top): steel if so, else wood. The
+  physics' deepest contact would often be the floor the marble rolls on as it hits a peg, so geometry decides; a
+  contact listener in Kiln (material per contact) waits until more materials need it. Rolling fast over a ramp's edge also changes the velocity at once; if that
+  knocks too often, the threshold or a check against the ground normal handles it.
+- **Volume** rises with the impact speed from the threshold to a maximum at a hard hit (≈ 6 m/s); the pitch stays
+  as recorded (pitch changes sounded synthetic, G-049).
+- **Engine:** `AudioDevice::add_sound()` registers a clip before start(); `play(id, gain)` from the game thread
+  pushes a trigger into a fixed-size lock-free single-producer queue the callback drains into a small pool of
+  one-shot voices (4; the oldest is cut short, with a 5 ms fade, when all are busy). No locks or allocations on
+  either side.
+- **Tests:** the queue (order, full queue drops), a one-shot plays once and goes silent, the pool's voice stealing,
+  and the game's impact detection on synthetic velocities (rolling, flying, a bump, a landing, a double step).
 
 ### Later (not in the first pass)
 - Bloom, SSAO or baked AO, fake caustics under the marble, MSAA or TAA.
