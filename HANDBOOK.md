@@ -561,6 +561,20 @@ the ground proxy at the analytic plane crossing, reach-faded. Re-playtest wanted
 close cameras, floor continuous, spinner reflection still present at the sides, probe pass ms (still
 unmeasured).
 
+### G-046 · 2026-12-14 · Marble reads opaque against the sky: glass substituted the lighting environment for the visible sky
+**Playtest (user, PR #81 screenshot beside the big peg):** the marble is translucent over wood and objects
+but its upper half is dark grey and opaque against the bright sky/cloud sea. Diagnosis: the scene copy does
+hold the visible sky (drawn before the capture, writing no depth), but glass.frag's trace_scene() rejected
+sky-depth pixels and substituted the lighting environment cube, whose below-horizon hemisphere is near-black
+ground (sky.glsl's kGround, for IBL) with workshop panels above. The upper half's rays refract downwards --
+the sphere inverts -- past the platform edge into the cloud deck, so they sampled that dark ground instead of
+the bright clouds behind the ball. Fix: a sky-depth pixel returns the copy's colour there (the visible sky
+along the ray, cloud deck included); where the copy can't tell (off screen, hidden behind nearer geometry)
+the fallback is now the reflection probe's captured scene when one is bound, else the environment as before.
+Pinned by a glass self test with no backdrop (sky depth, black clear): the centre keeps only the F0
+environment reflection, where the old path refracted the white environment through. Re-playtest wanted:
+marble against sky/cloud sea at low camera, translucency over wood unchanged, probe ms still unmeasured.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)

@@ -1050,8 +1050,8 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   720p fly view, 3.97 ms at 1920×1142).
 
 **10.2g Dynamic reflection probe for metal** · 🚧 in progress (slices 1-2 done, merged #75/#78; slice 3
-implemented and playtested (G-043 to G-045; LOD-floor re-playtest done in G-044), re-playtest of the
-A-076/A-077 downward-ray fixes and GPU cost measurement pending; plan reviewed
+implemented and playtested (G-043 to G-046; LOD-floor re-playtest done in G-044), re-playtest of the
+A-076/A-077 downward-ray fixes and the G-046 glass-sky fix, and GPU cost measurement, pending; plan reviewed
 2026-12-13; user decision after the
 10.2f re-looks, G-037 to G-039; before 10.2e, see Order below)
 - **Goal:** polished steel mirrors an actual image of its surroundings at every camera angle: planks and grain

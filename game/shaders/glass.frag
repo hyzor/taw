@@ -31,6 +31,15 @@ vec3 environment(vec3 direction)
     return textureLod(specular_cube, direction, 0.0).rgb;
 }
 
+// What a ray sees where the scene copy can't tell (off screen, or hidden behind nearer geometry): the
+// reflection probe's captured scene where one is bound -- it holds the visible sky and cloud deck the
+// lighting environment deliberately doesn't (its below-horizon hemisphere is near-black ground, G-046) --
+// else that environment.
+vec3 fallback(vec3 origin, vec3 direction)
+{
+    return probe_enabled() ? probe_reflection(origin, direction, 0.0) : environment(direction);
+}
+
 // Distance of `p` in front of the camera along its view axis (what scene depth encodes).
 float view_axis_distance(vec3 p)
 {
@@ -46,8 +55,11 @@ bool on_screen(vec4 screen)
 // What the ray from `origin` along `direction` sees, read from the scene copy where it can tell. The ray point starts
 // `start` along the ray; its projection's scene depth corrects the ray length, three times. The copy is used only if
 // the ray then really lies at the scene's depth there (within 10%); otherwise, off screen, at the sky, or where the
-// answer is hidden behind nearer geometry, the environment stands in. Reflections use it too, so the rim mirrors the
-// floor rather than the environment's ground.
+// answer is hidden behind nearer geometry, fallback() stands in. A sky-depth pixel is the visible sky itself
+// (drawn before the capture, writing no depth): the copy's colour there is what the ray sees, cloud deck below
+// the horizon included -- substituting the lighting environment there made the marble's upper half, whose rays
+// refract down past the platform edge into the cloud sea, read dark grey against the bright sky (G-046).
+// Reflections use it too, so the rim mirrors the floor rather than the environment's ground.
 vec3 trace_scene(vec3 origin, vec3 direction, float start)
 {
     if (probe_capturing()) {
@@ -73,12 +85,15 @@ vec3 trace_scene(vec3 origin, vec3 direction, float start)
         screen = project_to_screen(origin + direction * ray_length);
     }
     if (!on_screen(screen)) {
-        return environment(direction);
+        return fallback(origin, direction);
     }
     const float scene_distance = view_depth(scene_depth_at(screen.xy));
+    if (scene_distance >= 1e29) {
+        return textureLod(scene_color, screen.xy, 0.0).rgb; // the visible sky along this ray
+    }
     const float ray_distance = origin_distance + along * ray_length;
-    if (scene_distance >= 1e29 || abs(scene_distance - ray_distance) > 0.1 * ray_distance) {
-        return environment(direction);
+    if (abs(scene_distance - ray_distance) > 0.1 * ray_distance) {
+        return fallback(origin, direction);
     }
     return textureLod(scene_color, screen.xy, 0.0).rgb;
 }
@@ -168,7 +183,7 @@ void main()
     const vec3 exit_normal = normalize(centre - exit_point);
     const vec3 out_dir = refract(inside_dir, exit_normal, ior);
     const vec3 behind = dot(out_dir, out_dir) > 0.0 ? trace_scene(exit_point, out_dir, 0.0)
-                                                     : environment(reflect(inside_dir, exit_normal));
+                                                     : fallback(exit_point, reflect(inside_dir, exit_normal));
     // The far side's Fresnel equals the near side's on a sphere, so the background is weighted by (1 - F)².
     const vec3 refracted = (1.0 - fresnel) * (gathered + transmittance * (1.0 - fresnel) * behind);
     out_color = vec4(reflected + refracted, 1.0);

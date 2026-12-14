@@ -225,7 +225,7 @@ std::optional<GlassTestResources> create_glass_test_resources(const kiln::GpuCon
 // Renders the backdrop (brightness `backdrop`) and, if `glass_params` is set, the glass sphere through the
 // transparent pass. Returns every pixel, row after row; empty on failure.
 std::vector<glm::vec4> render_glass(const kiln::GpuContext& gpu, Checker& c, GlassTestResources& r, float backdrop,
-                                    std::optional<glm::vec4> glass_params)
+                                    std::optional<glm::vec4> glass_params, bool backdrop_present = true)
 {
     const glm::mat4 backdrop_model =
         glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.0f, kBackdropZ - 0.5f}),
@@ -235,7 +235,8 @@ std::vector<glm::vec4> render_glass(const kiln::GpuContext& gpu, Checker& c, Gla
                        .mesh = r.sphere,
                        .material = r.glass,
                        .params = glass_params.value_or(glm::vec4{0.0f})},
-        kiln::MeshDraw{.model = backdrop_model,
+        // Scaled to nothing when absent: the scene copy then holds only the clear colour at sky depth.
+        kiln::MeshDraw{.model = backdrop_present ? backdrop_model : glm::scale(glm::mat4{1.0f}, glm::vec3{0.0f}),
                        .mesh = r.box,
                        .material = r.backdrop,
                        .params = {backdrop, 0.0f, 0.0f, 0.0f}},
@@ -355,6 +356,20 @@ void test_glass(const kiln::GpuContext& gpu, Checker& c)
                     left.r, right.r, plain_left.r, plain_right.r);
     c.check(plain_right.r > plain_left.r && right.r < left.r,
             "the image through the ball is flipped (right of the centre shows what lies to the left)");
+
+    // No backdrop: behind the ball is sky depth with the clear colour (black here; the visible sky and cloud
+    // deck in the game). The refracted ray must take that sky colour from the copy, not the white environment:
+    // substituting the environment -- whose below-horizon hemisphere is near-black ground -- is what made the
+    // marble's upper half read dark grey against the bright cloud sea (G-046). Only the F0 reflection of the
+    // environment remains at the centre.
+    const std::vector<glm::vec4> sky = render_glass(gpu, c, r, 1.0f, glass_params(1, kGlassIor, 0.0f), false);
+    if (sky.empty()) {
+        return;
+    }
+    const glm::vec3 sky_centre{sky[kCentre]};
+    kiln::log::info("         sky behind, centre: {}", format_vec(a, sky_centre));
+    c.check(close(sky_centre, glm::vec3{kF0}, 1e-3f),
+            "sky-depth pixels refract the copy's sky colour, not the environment");
 }
 
 // A small level using every piece type and every ramp direction.
