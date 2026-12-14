@@ -8,7 +8,7 @@
 //       renderer.draw_shadows(*frame, draws);          // sun shadow map (when the frame data has shadow bounds)
 //       renderer.capture_reflection_probe(*frame, draws, anchor); // optional: reflection cubemap (10.2g)
 //       renderer.begin_scene(*frame, hdr_clear_color); // renders into the HDR color + depth targets
-//       renderer.draw_sky(*frame);                     // optional skybox: environment cube + sun disk
+//       renderer.draw_sky(*frame);                     // optional skybox: gradient, sun disk, clouds
 //       renderer.draw_meshes(*frame, draws);           // opaque lit pool meshes (depth-tested, back faces culled)
 //       renderer.capture_scene_color(*frame);          // optional: copies the scene for reflective materials
 //       renderer.draw_meshes(*frame, draws);           // after a capture: the reflective materials' draws
@@ -118,7 +118,7 @@ public:
     // enabled flag are rewritten to this capture, so the main view samples it from where it was taken. The
     // capture is timed as the "probe" GPU pass.
     void capture_reflection_probe(const Frame& frame, std::span<const MeshDraw> draws, glm::vec3 position) noexcept;
-    // Draws the skybox (sky.frag: the environment cube plus the sun disk) over the whole target; call right after
+    // Draws the skybox (sky.frag: gradient, sun disk and drifting clouds) over the whole target; call right after
     // begin_scene().
     void draw_sky(const Frame& frame) noexcept;
     // Draws pool meshes with forward lighting (mesh.vert and each draw's material, lit.frag by default): the sun from

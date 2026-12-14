@@ -40,6 +40,9 @@ Historical rows are transcribed from the step Results in PLAN.md (each cites its
 | 2026-12-13 | Step 10.2f closeout (F-043) | 1280×720, playground fly cam at big peg (+ pegs behind) | 0.111 | ~1.59 | 0.793–0.800 | 0.090 | Pass difference to baseline ≈ 0.50 ms (incl. peg shading/glass coverage, F-043); whole-frame GPU avg 2.59 ms |
 | 2026-12-13 | Step 10.2f closeout (F-043) | 1920×1142, level 1 start view, no metal | 0.065 | ~1.20 | 0.620–0.630 | 0.134 | Window maximised, not fullscreen; baseline pair for the row below |
 | 2026-12-13 | Step 10.2f closeout (F-043) | 1920×1142, playground, regular cam, marble at back peg, all pegs in view | ~0.115 | ~2.23 | 1.461–1.517 | ~0.151 | Pass difference to baseline ≈ 0.85 ms (incl. peg shading/glass coverage, F-043); whole-frame GPU avg ~3.97 ms |
+| 2026-12-14 | Step 10.2h (F-044) | 1280×720, level 1 start view, Debug, before (cube-sampling sky) | 0.062 | 0.520 | 0.296 | 0.057 | Baseline for the cloud sky, same session |
+| 2026-12-14 | Step 10.2h (F-044) | 1280×720, level 1 start view, Debug, cloud sea 4 octaves | 0.063 | 0.843 | 0.306 | 0.061 | +0.323 ms scene; not shipped |
+| 2026-12-14 | Step 10.2h (F-044) | 1280×720, level 1 start view, Debug, cloud sea 3 octaves | — | 0.737 | — | — | +0.217 ms scene; shipped |
 
 ## Startup / one-time costs
 

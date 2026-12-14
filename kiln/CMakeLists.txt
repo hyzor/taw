@@ -79,6 +79,7 @@ set(KILN_SHADER_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shaders CACHE INTERNAL "
 kiln_add_shaders(kiln SOURCES
     shaders/brdf_lut.comp
     shaders/env.comp
+    shaders/environment_sample_test.frag
     shaders/irradiance.comp
     shaders/fullscreen.vert
     shaders/lit.frag

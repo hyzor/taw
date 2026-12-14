@@ -435,7 +435,7 @@ bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
         vkCmdSetScissor(cmd, 0, 1, &scissor);
         const VkDeviceAddress frame_data =
             buffer.device_address() + static_cast<VkDeviceAddress>(face * sizeof(FrameData));
-        record_sky(cmd, sky, environment, frame_data);
+        record_sky(cmd, sky, frame_data);
         // The main view's pass order, minus the scene captures: reflective and transparent draws read the
         // dummy inputs and take their no-scene path (capturing flag). Mirrored view: cube face winding.
         record_mesh_draws(cmd, pipelines, pool, environment, shadow_map, frame_data, draws, MaterialPass::Opaque,
