@@ -96,6 +96,15 @@ struct MaterialPipelines {
     GraphicsPipeline sun_transmittance; // null handle without a sun transmittance shader
 };
 
+// The reflection probe cube conductors sample (binding 7, lighting.glsl; PLAN 10.2g): the most recent capture,
+// or the previous one for draws inside a capture. Null handles mean no probe image yet: record_mesh_draws()
+// binds the environment specular cube instead, so shaders never see a null descriptor (and the probe-disabled
+// frame-data flag keeps them from sampling it as a probe).
+struct ProbeInput {
+    VkImageView cube = VK_NULL_HANDLE;
+    VkSampler sampler = VK_NULL_HANDLE;
+};
+
 // What reflective and transparent materials read of the scene drawn before them: the color copy and the depth copy
 // (both SHADER_READ_ONLY_OPTIMAL; color sampled with `color_sampler`, depth read with texelFetch, so `depth_sampler`
 // must not filter). The depth is a copy, not the attachment: reflective draws write the attachment's depth while
@@ -108,8 +117,8 @@ struct SceneInputs {
 };
 
 struct LitPipelines {
-    // Set 0, pushed: irradiance, specular cube, BRDF LUT, shadow map, sun transmittance map; for the reflective and
-    // transparent passes also scene color and scene depth.
+    // Set 0, pushed: irradiance, specular cube, BRDF LUT, shadow map, sun transmittance map, probe cube; for the
+    // reflective and transparent passes also scene color and scene depth.
     DescriptorSetLayout inputs;
     std::vector<MaterialPipelines> materials; // indexed by MeshDraw::material; [kDefaultMaterial] is lit.frag
     VkFormat color_format = VK_FORMAT_UNDEFINED;
@@ -132,12 +141,15 @@ add_lit_material(const GpuContext& gpu, PipelineCache& cache, LitPipelines& pipe
 // model's handedness, the push constants (model, material values, `frame_data`) and an indexed draw. Draws with a
 // material index that `pipelines` doesn't have are skipped (and assert in debug builds). Only draws whose material
 // belongs to `pass` are recorded; the reflective and transparent passes also push `scene` (required for them,
-// ignored otherwise). `mirrored_view` flips the pipeline choice: the reflection probe's face views are mirrored
-// (Vulkan cube convention, reflection_probe.hpp), which reverses screen-space winding like a mirrored model does.
+// ignored otherwise). `probe` is pushed for every pass (an opaque conductor reaches the probe too); null handles
+// bind the environment specular cube in its place. `mirrored_view` flips the pipeline choice: the reflection
+// probe's face views are mirrored (Vulkan cube convention, reflection_probe.hpp), which reverses screen-space
+// winding like a mirrored model does.
 void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const MeshPool& pool,
                        const Environment& environment, const ShadowMap& shadow_map, VkDeviceAddress frame_data,
                        std::span<const MeshDraw> draws, MaterialPass pass = MaterialPass::Opaque,
-                       const SceneInputs& scene = {}, bool mirrored_view = false) noexcept;
+                       const SceneInputs& scene = {}, bool mirrored_view = false,
+                       const ProbeInput& probe = {}) noexcept;
 
 // Depth-only pipeline for the sun shadow map (shadow.vert, no fragment shader): reverse-Z depth test and write,
 // slope-scaled depth bias, no culling (meshes are closed, and either handedness then works with one pipeline).

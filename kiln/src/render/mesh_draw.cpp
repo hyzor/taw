@@ -29,11 +29,11 @@ static_assert(sizeof(MeshPushConstants) == 112, "MeshPushConstants must match me
 static_assert(sizeof(MeshPushConstants) <= 128, "push constants beyond the guaranteed 128 bytes");
 static_assert(offsetof(MeshPushConstants, frame_data) == 104, "std430 offset of mesh_push.glsl's frame reference");
 
-// Bindings of the lit set: the opaque pass pushes the first kOpaqueBindings, the reflective and transparent passes
-// all of them.
-// Bindings a pass doesn't push stay unwritten, which is valid as long as its shaders don't use them.
-constexpr std::uint32_t kOpaqueBindings = 5;
-constexpr std::uint32_t kLitBindings = 7;
+// Bindings of the lit set: 0-4 lighting, 5-6 scene inputs (reflective and transparent passes only), 7 the
+// reflection probe cube (every pass: an opaque conductor reaches it too, PLAN 10.2g). Bindings a pass doesn't
+// push stay unwritten, which is valid as long as its shaders don't use them.
+constexpr std::uint32_t kLitBindings = 8;
+constexpr std::uint32_t kProbeBinding = 7;
 
 // Below this |determinant| the model collapses (at least) one axis: nothing visible, and no normal matrix.
 constexpr float kMinDeterminant = 1e-12f;
@@ -145,8 +145,8 @@ std::expected<LitPipelines, std::string> create_lit_pipelines(const GpuContext& 
     VkDescriptorSetLayoutBinding binding{.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                          .descriptorCount = 1,
                                          .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT};
-    // Irradiance, specular, BRDF LUT, shadow map, sun transmittance, scene color, scene depth (lighting.glsl,
-    // scene_inputs.glsl).
+    // Irradiance, specular, BRDF LUT, shadow map, sun transmittance, scene color, scene depth, probe cube
+    // (lighting.glsl, scene_inputs.glsl).
     std::array<VkDescriptorSetLayoutBinding, kLitBindings> bindings{};
     for (std::uint32_t i = 0; i < bindings.size(); ++i) {
         binding.binding = i;
@@ -182,7 +182,7 @@ std::expected<std::uint32_t, std::string> add_lit_material(const GpuContext& gpu
 void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const MeshPool& pool,
                        const Environment& environment, const ShadowMap& shadow_map, VkDeviceAddress frame_data,
                        std::span<const MeshDraw> draws, MaterialPass pass, const SceneInputs& scene,
-                       bool mirrored_view) noexcept
+                       bool mirrored_view, const ProbeInput& probe) noexcept
 {
     if (draws.empty() || pipelines.materials.empty()) {
         return;
@@ -213,15 +213,26 @@ void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const
         VkDescriptorImageInfo{.sampler = scene.depth_sampler,
                               .imageView = scene.depth,
                               .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+        // No probe image yet (disabled or never captured): the environment specular cube stands in, so the
+        // descriptor is always valid; the frame-data flag decides whether shaders sample it as a probe.
+        probe.cube != VK_NULL_HANDLE && probe.sampler != VK_NULL_HANDLE
+            ? VkDescriptorImageInfo{.sampler = probe.sampler,
+                                    .imageView = probe.cube,
+                                    .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
+            : map(environment.specular(), environment.sampler()),
     };
-    const std::uint32_t binding_count = reads_scene ? kLitBindings : kOpaqueBindings;
+    // The opaque pass pushes the lighting bindings and the probe, skipping the scene inputs it must not read.
     std::array<VkWriteDescriptorSet, kLitBindings> writes{};
-    for (std::uint32_t i = 0; i < binding_count; ++i) {
-        writes[i] = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                     .dstBinding = i,
-                     .descriptorCount = 1,
-                     .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                     .pImageInfo = &maps[i]};
+    std::uint32_t binding_count = 0;
+    for (std::uint32_t i = 0; i < kLitBindings; ++i) {
+        if (!reads_scene && i != kProbeBinding && i >= 5) {
+            continue;
+        }
+        writes[binding_count++] = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                   .dstBinding = i,
+                                   .descriptorCount = 1,
+                                   .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                   .pImageInfo = &maps[i]};
     }
     bool pushed = false; // only once a draw of this pass is found: a pass with no draws records nothing
     const GraphicsPipeline* bound = nullptr;

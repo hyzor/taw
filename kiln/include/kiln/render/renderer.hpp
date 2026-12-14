@@ -112,8 +112,11 @@ public:
     void draw_shadows(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
     // Captures the reflection probe (PLAN 10.2g) from `position`: the six cube faces of `draws`, reusing this
     // frame's shadow map and frame data. Call after set_frame_data() (and draw_shadows(), when the frame data
-    // has shadow bounds) and before begin_scene(), at most once per frame. Nothing samples the probe in the
-    // game yet (slice 2); the capture is timed as the "probe" GPU pass.
+    // has shadow bounds) and before begin_scene(), at most once per frame. Conductors sample the capture on
+    // binding 7 when the frame data's probe flag is enabled (draw_meshes() binds it, or the environment
+    // specular cube before the first capture); after a successful capture the frame data's probe anchor and
+    // enabled flag are rewritten to this capture, so the main view samples it from where it was taken. The
+    // capture is timed as the "probe" GPU pass.
     void capture_reflection_probe(const Frame& frame, std::span<const MeshDraw> draws, glm::vec3 position) noexcept;
     // Draws the skybox (sky.frag: the environment cube plus the sun disk) over the whole target; call right after
     // begin_scene().

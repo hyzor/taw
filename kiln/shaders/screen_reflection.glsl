@@ -49,7 +49,7 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
 {
     if (probe_capturing()) {
         // Inside a probe capture the copies are dummies (scene_inputs.glsl): no march. The caller shades from
-        // its fallback (the previous probe capture from slice 2 on, the environment/ground proxy until then).
+        // the previous probe capture on binding 7 (lighting.glsl), the environment before the first capture.
         return ScreenReflection(vec3(0.0), 0.0, 1e30, false);
     }
     const float rough_fade = 1.0 - smoothstep(0.15, 0.35, roughness);

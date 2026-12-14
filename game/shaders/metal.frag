@@ -10,11 +10,13 @@
 //     roughness, the anisotropy and, slightly, the reflectance, fading out where it gets finer than a pixel (then the
 //     anisotropy alone carries their effect).
 // Reflections mirror the scene around the piece (screen-space reflections, HANDBOOK A-062: this is a reflective
-// material, drawn after the scene copy) and the glass marble beside it (Kiln's analytic sphere proxy, A-054, nearer
-// hits winning); where the march finds nothing trustworthy, downward rays fall back to the maple floor plane
-// through the piece's origin (the ground proxy, reach pc.params.w) and the rest to the environment. The floor
-// proxy is only that fallback, under any march hit: as the primary reflection it read as a flat tan tint
-// (G-034), but pale sky or near-black under a miss read worse (G-037).
+// material, drawn after the scene copy) and the glass marble beside it. With the reflection probe enabled
+// (PLAN 10.2g, lighting.glsl) the probe image fills where the march finds nothing trustworthy, marble and
+// swirl included, and the analytic sphere proxy (A-054) only arbitrates distance against the march (and shades
+// stale sphere hits). Probe disabled, the sphere proxy shades the marble, downward rays fall back to the maple
+// floor plane through the piece's origin (the ground proxy, reach pc.params.w) and the rest to the
+// environment. The floor proxy is only that fallback, under any march hit: as the primary reflection it read
+// as a flat tan tint (G-034), but pale sky or near-black under a miss read worse (G-037).
 // Per draw: pc.params.x = metal kind (taw::MetalKind), y = anisotropy (-1..1), z = seed (tool marks), w = the
 // floor proxy's reach in metres, or a debug output when negative (self tests: -1 = the kind's F0, -2 = its F82
 // tint); pc.roughness = perceptual

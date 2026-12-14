@@ -17,8 +17,8 @@ metal) is ✅ done as the interim step (2026-12-13: merged PR #60/#64, tuning PR
 re-looked, G-040/F-043 — planks mirror on pegs and the look is accepted for now, but the marble's reflection
 stays a flat proxy and the peg views' `transparent` pass ran ≈ 0.50 ms (720p) / ≈ 0.85 ms (1920×1142) above
 the no-metal baseline at the same sizes — a pass difference, not an isolated march cost, F-043); 10.2g
-(dynamic reflection probe) slice 1 (capture only) is implemented, pending review; slices 2–3 follow, before
-10.2e, and carry the remaining metal look (the marble with its swirl in reflections, rays that leave the
+(dynamic reflection probe) slice 1 (capture only) is merged (#75), slice 2 (conductor sampling) implemented,
+pending review; slice 3 follows, before 10.2e, and carries the remaining metal look (the marble with its swirl in reflections, rays that leave the
 screen); 10.2h (blue sky + clouds) is spec'd below, to be implemented after 10.2g slice 2. Track X done
 (X.1–X.5).
 
@@ -1044,7 +1044,8 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   measured with the march and second capture off. Whole-frame GPU stayed small (2.59 ms avg in the
   720p fly view, 3.97 ms at 1920×1142).
 
-**10.2g Dynamic reflection probe for metal** · 🚧 in progress (slice 1 implemented, pending review; plan reviewed
+**10.2g Dynamic reflection probe for metal** · 🚧 in progress (slice 1 done, merged #75; slice 2 implemented,
+pending review; plan reviewed
 2026-12-13; user decision after the
 10.2f re-looks, G-037 to G-039; before 10.2e, see Order below)
 - **Goal:** polished steel mirrors an actual image of its surroundings at every camera angle: planks and grain
@@ -1257,14 +1258,14 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   `game/src/taw_game.cpp` (anchor smoothing, cadence, forced recapture), `kiln/src/render/self_test.cpp`,
   `kiln/CMakeLists.txt` (new sources/shaders if any), README, GAME_DESIGN, HANDBOOK A-065.
 - **Slices** (small, verifiable PRs; each CI-green and playtestable):
-  1. Probe capture only: 🚧 implemented, pending review (A-070). `reflection_probe.{hpp,cpp}`, renderer entry point, timestamps, no-scene-input path
+  1. Probe capture only: ✅ done (2026-12-13, merged #75, A-070). `reflection_probe.{hpp,cpp}`, renderer entry point, timestamps, no-scene-input path
      (dummy copies + capture-mode flag), self test capturing a coloured-box scene with reflective and
      transparent draws present and reading pixels back; nothing samples it in the game yet. Done when the test
      reads the box colour from the right face, the reflective/transparent draws appear in the faces, and
      validation is clean.
-  2. Conductor sampling: binding 7, frame data, `probe_reflection()`, metal.frag fallback order, probe-disabled
-     path identical to today; self tests above. Done when the mirror test passes through the probe and #64's
-     environment-fallback test still passes with the probe off.
+  2. Conductor sampling: 🚧 implemented, pending review (A-071). Binding 7, frame data, `probe_reflection()`,
+     metal.frag fallback order, probe-disabled path identical to today; self tests above. Done when the mirror
+     test passes through the probe and #64's environment-fallback test still passes with the probe off.
   3. Game integration and tuning: marble anchor + spring, cadence, forced recaptures, playground/test-scene
      screenshots from low and high cameras, GPU cost measurement, docs (PLAN 10.2f/10.2g status, GAME_DESIGN,
      HANDBOOK). Done when the user has looked at it and the cost is recorded.

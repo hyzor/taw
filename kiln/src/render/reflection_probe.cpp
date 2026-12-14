@@ -230,8 +230,8 @@ std::expected<ReflectionProbe, std::string> ReflectionProbe::create(const GpuCon
         buffer = std::move(*created);
     }
 
-    // Clear both cubes and the dummies and leave them sampleable: the previous cube is read by capture draws
-    // from slice 2 on, and current() must be defined before the first capture.
+    // Clear both cubes and the dummies and leave them sampleable: capture draws read the previous cube on
+    // binding 7, and current() must be defined before the first capture.
     auto commands = OneShotCommands::begin(gpu);
     if (!commands) {
         return std::unexpected(std::move(commands.error()));
@@ -319,10 +319,30 @@ bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
                              .vertical_fov = std::numbers::pi_v<float> / 2.0f, // 90°: faces tile the sphere
                              .near_plane = near_plane};
     const glm::mat4 projection = projection_matrix(face_camera, 1.0f);
-    const float flags = kProbeFlagEnabled + kProbeFlagCapturing +
-                        (std::fmod(base.probe_position.w, 2.0f * kProbeFlagStale) >= kProbeFlagStale
-                             ? kProbeFlagStale
-                             : 0.0f);
+    // Binding 7 during the capture is the previous cube, so the face data's probe anchor is that capture's,
+    // not this one's: box projection (lighting.glsl) interprets the sampled cube from its capture position,
+    // and the anchor may have moved since. Before the first capture there is no previous cube and binding 7
+    // is the environment stand-in: leave enabled clear so conductors sample the environment plainly (the
+    // disabled path) rather than box-projecting the stand-in with the probe's box and LOD scale.
+    const bool have_previous = probe.captured_;
+    const glm::vec3 sampled_anchor = have_previous ? probe.capture_position_ : position;
+    // The marble metadata switches with the cube too: faces sample the previous capture, so they carry its
+    // recorded marble and travel, not this capture's (base's, stored below for the main view). Its stale
+    // flag is recomputed, not replayed: capture_stale_ only says the previous capture was fresh when it was
+    // recorded, and the marble may have moved past the trust limit since (base.probe_marble is this
+    // capture's recorded centre, i.e. where the marble is now). Without this a centre-ray sphere hit --
+    // inside the recorded disc, so the rim guard passes -- would trust a marble image taken 0.30 m ago.
+    // No current recorded marble (radius 0) cannot prove freshness, so it counts as stale too; the shader
+    // already trusts nothing when the previous capture recorded no marble.
+    const bool previous_stale =
+        have_previous &&
+        (probe.capture_stale_ ||
+         (probe.capture_marble_.w > 0.0f &&
+          (base.probe_marble.w <= 0.0f ||
+           glm::length(glm::vec3{base.probe_marble} - glm::vec3{probe.capture_marble_}) + probe.capture_travel_ >
+               kProbeStaleLimit)));
+    const float flags = kProbeFlagCapturing + (have_previous ? kProbeFlagEnabled : 0.0f) +
+                        (previous_stale ? kProbeFlagStale : 0.0f);
     std::array<FrameData, ReflectionProbe::kFaces> face_data;
     for (std::uint32_t face = 0; face < ReflectionProbe::kFaces; ++face) {
         FrameData& data = face_data[face];
@@ -332,7 +352,9 @@ bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
         data.view_projection = projection * data.view;
         data.inverse_view_projection = glm::inverse(data.view_projection);
         data.camera_position = glm::vec4{position, 1.0f};
-        data.probe_position = glm::vec4{position, flags};
+        data.probe_position = glm::vec4{sampled_anchor, flags};
+        data.probe_marble = have_previous ? probe.capture_marble_ : glm::vec4{0.0f};
+        data.probe_box_half_extents.w = have_previous ? probe.capture_travel_ : 0.0f;
     }
     Buffer& buffer = probe.face_frame_data_[frame_slot];
     if (buffer.write(std::as_bytes(std::span{face_data})) != VK_SUCCESS) {
@@ -340,8 +362,8 @@ bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
         return false;
     }
 
-    // The written cube was sampled as the previous capture (and as current() in the main view from slice 2
-    // on): wait for those fragment reads before overwriting it. Mip 0 is rendered, the rest are blit targets.
+    // The written cube was sampled as the previous capture and as current() in the main view: wait for those
+    // fragment reads before overwriting it. Mip 0 is rendered, the rest are blit targets.
     barrier(cmd, cube.handle(), {.from = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                  .to = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                  .src_stage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
@@ -361,6 +383,10 @@ bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
     }
 
     const SceneInputs dummy = probe.dummy_samplers_.inputs(probe.dummy_color_, probe.dummy_depth_);
+    // Binding 7 inside the capture: the previous capture (current() before this one flips it), so reflective
+    // draws mirror each other one capture old and never the face being written. Before the first capture
+    // there is none: null handles bind the environment specular cube (mesh_draw.hpp).
+    const ProbeInput previous = probe.input();
     const VkExtent2D extent{.width = probe.face_size_, .height = probe.face_size_};
     for (std::uint32_t face = 0; face < ReflectionProbe::kFaces; ++face) {
         // The depth target is reused per face and discarded: wait for the previous face's depth writes.
@@ -413,11 +439,11 @@ bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
         // The main view's pass order, minus the scene captures: reflective and transparent draws read the
         // dummy inputs and take their no-scene path (capturing flag). Mirrored view: cube face winding.
         record_mesh_draws(cmd, pipelines, pool, environment, shadow_map, frame_data, draws, MaterialPass::Opaque,
-                          {}, true);
+                          {}, true, previous);
         record_mesh_draws(cmd, pipelines, pool, environment, shadow_map, frame_data, draws,
-                          MaterialPass::Reflective, dummy, true);
+                          MaterialPass::Reflective, dummy, true, previous);
         record_mesh_draws(cmd, pipelines, pool, environment, shadow_map, frame_data, draws,
-                          MaterialPass::Transparent, dummy, true);
+                          MaterialPass::Transparent, dummy, true, previous);
         vkCmdEndRendering(cmd);
     }
 
@@ -447,6 +473,10 @@ bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
                                  .mip_count = mips});
 
     probe.current_ = write;
+    probe.capture_position_ = position;
+    probe.capture_marble_ = base.probe_marble;
+    probe.capture_travel_ = base.probe_box_half_extents.w;
+    probe.capture_stale_ = std::fmod(base.probe_position.w, 2.0f * kProbeFlagStale) >= kProbeFlagStale;
     probe.captured_ = true;
     return true;
 }

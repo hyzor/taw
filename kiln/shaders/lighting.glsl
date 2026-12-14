@@ -25,6 +25,58 @@ layout(set = 0, binding = 2) uniform sampler2D brdf_lut;          // (A, B) per 
 layout(set = 0, binding = 3) uniform sampler2DShadow shadow_map;  // reverse-Z sun depth; compare ref >= texel: lit
 // The shadow map's view of the sun occluders' contents (white: clear).
 layout(set = 0, binding = 4) uniform sampler2D sun_transmittance;
+// The dynamic reflection probe (PLAN 10.2g): the scene captured into a cube near the action, mip m the
+// box-averaged reflection at roughness m / (mips - 1). Bound to the environment specular cube when the probe is
+// disabled or not yet captured, so it is always a valid descriptor; probe_enabled() says whether to sample it.
+layout(set = 0, binding = 7) uniform samplerCube probe_cube;
+
+// probe_position.w flags (camera.hpp's kProbeFlag*): enabled (a usable capture is bound), capturing (recording
+// into the probe: bindings 5-6 are dummies, scene_inputs.glsl), stale (the marble moved past the trust limit
+// since the capture, so sphere hits fall back to the analytic contents proxy).
+bool probe_enabled()
+{
+    return (uint(pc.frame.probe_position.w) & 1u) != 0u;
+}
+
+bool probe_capturing()
+{
+    return (uint(pc.frame.probe_position.w) & 2u) != 0u;
+}
+
+bool probe_stale()
+{
+    return (uint(pc.frame.probe_position.w) & 4u) != 0u;
+}
+
+// Radiance the reflection probe holds along the unit ray `r` from the surface point `position`, at perceptual
+// `roughness`: box-projected parallax correction against the frame's fixed probe box (centre + half extents;
+// the ray is intersected with the box and the sample direction taken from the capture anchor to that point, so
+// reflections sit where the box's surfaces are instead of at infinity), then the cube at the roughness LOD
+// (probe_box_centre.w, the mip count - 1 the caller captured with; 0 reads it from the cube). A zero half
+// extent on any axis means no box: the direction is sampled plain, as from the anchor.
+float probe_lod_scale()
+{
+    return pc.frame.probe_box_centre.w > 0.0 ? pc.frame.probe_box_centre.w
+                                             : float(textureQueryLevels(probe_cube) - 1);
+}
+
+vec3 probe_reflection(vec3 position, vec3 r, float roughness)
+{
+    vec3 direction = r;
+    const vec3 half_extents = pc.frame.probe_box_half_extents.xyz;
+    if (all(greaterThan(half_extents, vec3(0.0)))) {
+        const vec3 box_min = pc.frame.probe_box_centre.xyz - half_extents;
+        const vec3 box_max = pc.frame.probe_box_centre.xyz + half_extents;
+        const vec3 planes = mix(box_max, box_min, lessThan(r, vec3(0.0)));
+        // Per axis, the distance to the box face the ray heads for; axes it runs parallel to never bind.
+        const vec3 distances = mix(vec3(1e30), (planes - position) / r, greaterThan(abs(r), vec3(1e-6)));
+        const float distance = min(distances.x, min(distances.y, distances.z));
+        if (distance > 0.0 && distance < 1e29) {
+            direction = (position + r * distance) - pc.frame.probe_position.xyz;
+        }
+    }
+    return textureLod(probe_cube, direction, roughness * probe_lod_scale()).rgb;
+}
 
 // Normal offset in shadow map texels, scaled up as the surface turns away from the sun: moves the lookup off the
 // surface so it doesn't shadow itself (acne), without the large depth bias that detaches shadows (peter-panning).
@@ -287,8 +339,11 @@ vec3 shade_surface(Material m, ClearCoat coat, vec3 position, vec3 n)
 
 // ---- Local reflections ---------------------------------------------------------------------------------------------
 // The environment cube holds the sky, not the scene, so a mirror-like surface would reflect a dark, empty ground where
-// it should see the floor it stands on and the marble beside it (HANDBOOK A-054). Sharp reflections (conductors) trace
-// their reflection ray against two analytic proxies instead, nearest first:
+// it should see the floor it stands on and the marble beside it (HANDBOOK A-054). With the reflection probe
+// enabled (PLAN 10.2g) the probe image is that reflection: box-projected for the scene at large, and for a glass
+// sphere the ray meets, sampled along the direction the capture saw it from, so the marble shows its swirl
+// instead of a flat contents average. The analytic proxies below are the probe-disabled path (and, for sphere
+// hits, the stale-marble fallback): sharp reflections trace their ray against them, nearest first:
 //   - the frame's glass spheres (the sun occluders): a smooth dielectric ball, reflecting the environment with exact
 //     Fresnel and a glint of the sun, and passing the rest, tinted over its chord, from behind it (straight through:
 //     the ball's lens inversion isn't traced);
@@ -405,9 +460,17 @@ struct LocalReflection {
     float sphere_distance;
 };
 
-// Radiance reaching `origin` along the unit reflection ray r: the nearest glass sphere or the ground, else
-// `environment` (the prefiltered cube's value for r at the surface's perceptual `roughness`). The spheres' sharp image
-// fades out from roughness 0.25 to 0.6, where a blurred ball would barely show; the ground is smooth enough already.
+// Radiance reaching `origin` along the unit reflection ray r. Probe enabled: the probe image (probe_reflection()),
+// except where the ray meets a glass sphere nearer than the ground plane: that hit keeps the probe radiance
+// sampled from the capture anchor towards the hit point -- the direction the capture saw the marble along, with
+// its swirl -- while the capture is fresh, and the analytic contents proxy once it is stale (probe_stale()) or
+// the hit falls outside the recorded disc shrunk by the capture's travel (the rim guard: a moved marble's far
+// rim would otherwise sample the background behind where it was, and still outrank a screen-space hit). The
+// sphere distance is reported either way, so a screen-space floor hit behind the marble never wins over it (the
+// marble is not in the scene copy). Probe disabled: the nearest glass sphere or the ground, else `environment`
+// (the prefiltered cube's value for r at the surface's perceptual `roughness`), exactly as before the probe.
+// The spheres' sharp image fades out from roughness 0.25 to 0.6, where a blurred ball would barely show; the
+// ground is smooth enough already.
 LocalReflection local_reflection_detail(vec3 origin, vec3 r, float roughness, GroundProxy g, vec3 environment)
 {
     float nearest = 1e30;
@@ -433,9 +496,43 @@ LocalReflection local_reflection_detail(vec3 origin, vec3 r, float roughness, Gr
         }
     }
     const float ground = ground_distance(g, origin, r);
-    const vec3 past_spheres = ground_or_environment(g, origin, r, 0.0, environment);
     const float sharpness = 1.0 - smoothstep(0.25, 0.6, roughness);
-    if (hit >= 0 && (ground < 0.0 || nearest < ground) && sharpness > 0.0) {
+    const bool sphere_hit = hit >= 0 && (ground < 0.0 || nearest < ground) && sharpness > 0.0;
+    if (probe_enabled()) {
+        const vec3 base = probe_reflection(origin, r, roughness);
+        if (!sphere_hit) {
+            return LocalReflection(base, 1e30);
+        }
+        const vec3 hit_point = origin + nearest * r;
+        const vec3 anchor = pc.frame.probe_position.xyz;
+        const vec3 recorded = pc.frame.probe_marble.xyz;
+        const float radius = pc.frame.probe_marble.w;
+        const float travel = pc.frame.probe_box_half_extents.w;
+        const vec3 to_recorded = recorded - anchor;
+        const float centre_distance = length(to_recorded);
+        // Trusted only inside the recorded disc shrunk by the capture's travel: every face's marble disc is
+        // displaced by at most the travel from the recorded centre, so a direction inside the shrunk disc is
+        // inside every face's captured disc. No recorded marble (radius 0) trusts nothing.
+        bool trusted = !probe_stale() && radius > 0.0 && centre_distance > 0.0;
+        if (trusted) {
+            const float disc = asin(clamp(max(radius - travel, 0.0) / centre_distance, 0.0, 1.0));
+            const float angle = acos(clamp(dot(normalize(hit_point - anchor), to_recorded / centre_distance),
+                                           -1.0, 1.0));
+            trusted = angle <= disc;
+        }
+        vec3 ball;
+        if (trusted) {
+            ball = textureLod(probe_cube, hit_point - anchor, roughness * probe_lod_scale()).rgb;
+        } else {
+            const vec4 sphere = pc.frame.occluder_spheres[hit];
+            const vec4 glass = pc.frame.occluder_glass[hit];
+            ball = glass_sphere_radiance(sphere.xyz, sphere.w, glass.rgb, glass.a,
+                                         pc.frame.occluder_lens[hit].yzw, hit_point, r, g);
+        }
+        return LocalReflection(mix(base, ball, sharpness), nearest);
+    }
+    const vec3 past_spheres = ground_or_environment(g, origin, r, 0.0, environment);
+    if (sphere_hit) {
         const vec4 sphere = pc.frame.occluder_spheres[hit];
         const vec4 glass = pc.frame.occluder_glass[hit];
         const vec3 ball = glass_sphere_radiance(sphere.xyz, sphere.w, glass.rgb, glass.a,
@@ -482,12 +579,18 @@ vec3 image_based_light_conductor(Conductor m, vec3 position, vec3 n, vec3 t, vec
     const float mips = float(textureQueryLevels(specular_cube));
     const LocalReflection local = local_reflection_detail(
         position, r, roughness, ground, textureLod(specular_cube, r, roughness * (mips - 1.0)).rgb);
-    // The screen-space hit fills in where it is confident, unless a glass sphere is nearer along the ray: the
-    // marble isn't in the scene copy, so the march would otherwise reflect the floor through it. A bottom-exit
-    // fallback (not validated_hit) has no surface distance to compare, so any sphere hit wins over it.
+    // The screen-space hit fills in where it is confident, over the probe image (or, probe disabled, the
+    // proxies and environment), unless a glass sphere is nearer along the ray: the marble isn't in the scene
+    // copy, so the march would otherwise reflect the floor through it. A bottom-exit fallback (not
+    // validated_hit) has no surface distance to compare, so any sphere hit wins over it; and with the probe
+    // enabled it never blends at all -- it is a clamped bottom-row stand-in for the floor below the frame,
+    // which the probe image already holds properly, so only a validated hit may replace the probe fill.
+    // Probe disabled, the fallback keeps its pre-probe role over the proxies and environment.
     const bool sphere_wins = local.sphere_distance < 1e30 &&
                              (!screen.validated_hit || local.sphere_distance < screen.distance);
-    const float screen_weight = sphere_wins ? 0.0 : clamp(screen.confidence, 0.0, 1.0);
+    const bool unvalidated_over_probe = probe_enabled() && !screen.validated_hit;
+    const float screen_weight =
+        sphere_wins || unvalidated_over_probe ? 0.0 : clamp(screen.confidence, 0.0, 1.0);
     const vec3 radiance = mix(local.radiance, screen.radiance, screen_weight);
     const vec3 irradiance = textureLod(irradiance_cube, n, 0.0).rgb;
     const vec3 a = f82_factor(m.f0, m.f82_tint);
