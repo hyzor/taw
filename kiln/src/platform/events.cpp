@@ -54,6 +54,7 @@ void pump_events(Window& window, Keyboard& keyboard) noexcept
 
         case SDL_EVENT_WINDOW_MINIMIZED:
             window.minimized_ = true;
+            window.hidden_ = true;
             log::debug("Window: minimized");
             break;
 
@@ -70,6 +71,7 @@ void pump_events(Window& window, Keyboard& keyboard) noexcept
         case SDL_EVENT_WINDOW_EXPOSED:
             if (event.window.windowID == window.id_) {
                 const bool occluded = event.type == SDL_EVENT_WINDOW_OCCLUDED;
+                window.hidden_ = window.hidden_ || occluded;
                 if (window.occluded_ != occluded) {
                     window.occluded_ = occluded;
                     log::debug("Window: {}", occluded ? "occluded" : "exposed");

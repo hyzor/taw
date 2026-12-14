@@ -188,7 +188,7 @@ private:
     std::optional<Benchmark> benchmark_; // benchmark mode (GameOptions::benchmark), created at load
     std::optional<glm::vec3> held_marble_; // benchmark mode: the marble's centre, put back there every tick
     glm::uvec2 benchmark_size_{0};         // benchmark mode: the render size the current view is measured at
-    bool benchmark_interrupted_ = false;   // benchmark mode: minimized or a frame refused since the last frame
+    bool benchmark_interrupted_ = false;   // benchmark mode: a frame refused since the last frame
     bool benchmark_restarting_ = false;    // benchmark mode: in a burst of restarts (logged once)
     double benchmark_last_restart_ = 0.0;  // benchmark mode: time_ of the last restart
     std::uint32_t last_width_ = 0;       // the last frame's size, for the benchmark's report

@@ -2525,6 +2525,7 @@ minimizes itself (`Wayland_MinimizeWindow`); xdg-shell has no minimized state, s
 arrives as `suspended`, which SDL reports as `SDL_EVENT_WINDOW_OCCLUDED` (and `SDL_EVENT_WINDOW_EXPOSED` when it is
 shown again). `kiln::Window::minimized()` therefore stays false, the loop keeps rendering (mailbox presentation
 doesn't block on the compositor's frame callbacks), and no long frame shows the gap.
-- `kiln::Window::occluded()` now tracks OCCLUDED/EXPOSED. The benchmark treats occluded like minimized (restarts
+- `kiln::Window::occluded()` now tracks OCCLUDED/EXPOSED, and `consume_hidden()` latches any minimize or occlusion
+  until it is read, so a hide shorter than a frame (OCCLUDED then EXPOSED in one event pump) is not lost. The benchmark treats occluded like minimized (restarts
   while hidden). The game loop still renders while occluded; skipping those frames to save power is a separate
   decision, not made here.

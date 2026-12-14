@@ -648,9 +648,6 @@ void TawGame::tick(const kiln::TickContext& ctx)
     }
     // A benchmark run takes no input but Quit: its views and the marble's rest must not be disturbed.
     const bool input = !benchmark_.has_value();
-    if (benchmark_ && window_.minimized()) {
-        benchmark_interrupted_ = true; // nothing renders while minimized: the first frame after restarts the run
-    }
     if (input && actions_.pressed(ctx.keyboard, Action::NextMarble)) {
         marble_seed_ = (marble_seed_ + 1) & kMaxMarbleSeed;
         apply_marble_seed();
@@ -734,7 +731,8 @@ void TawGame::tick(const kiln::TickContext& ctx)
     run_.tick(ctx.dt);
 
     const glm::vec3 position = scene_.transform(marble_).position;
-    if (position.y < kill_height_) {
+    // A benchmark view holds the marble where the view puts it, even below the kill height: no respawn.
+    if (!held_marble_.has_value() && position.y < kill_height_) {
         kiln::log::info("Marble fell off at ({:.2f}, {:.2f}, {:.2f}): respawn", position.x, position.y, position.z);
         run_.fell();
         respawn();
@@ -909,10 +907,12 @@ void TawGame::step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx
             return;
         }
     }
-    // Hidden or minimized now (on Wayland a minimized window is only "occluded", F-048), minimized since the last
-    // frame, or a frame the renderer refused (swapchain out of date, a failed rebuild): what renders meanwhile isn't a
-    // visible window's timing, so the run starts over from its setup, and keeps doing so until it is visible again.
-    if (benchmark_interrupted_ || window_.minimized() || window_.occluded()) {
+    // Hidden or minimized now or at any point since the last frame, however briefly (on Wayland a minimized window is
+    // only "occluded", F-048), or a frame the renderer refused (swapchain out of date, a failed rebuild): what renders
+    // meanwhile isn't a visible window's timing, so the run starts over from its setup, and keeps doing so until the
+    // window is visible again.
+    const bool hidden = window_.consume_hidden();
+    if (hidden || benchmark_interrupted_ || window_.minimized() || window_.occluded()) {
         benchmark_interrupted_ = false;
         start_over("rendering was interrupted (hidden, minimized or a frame refused)");
         return;

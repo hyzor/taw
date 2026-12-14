@@ -45,6 +45,7 @@ Window::Window(Window&& other) noexcept
       occluded_{other.occluded_},
       close_requested_{other.close_requested_},
       resized_{other.resized_},
+      hidden_{other.hidden_},
       fullscreen_pending_{other.fullscreen_pending_},
       fullscreen_target_{other.fullscreen_target_}
 {
@@ -61,6 +62,7 @@ Window& Window::operator=(Window&& other) noexcept
         occluded_ = other.occluded_;
         close_requested_ = other.close_requested_;
         resized_ = other.resized_;
+        hidden_ = other.hidden_;
         fullscreen_pending_ = other.fullscreen_pending_;
         fullscreen_target_ = other.fullscreen_target_;
     }
@@ -83,6 +85,11 @@ void Window::destroy() noexcept
 bool Window::consume_resized() noexcept
 {
     return std::exchange(resized_, false);
+}
+
+bool Window::consume_hidden() noexcept
+{
+    return std::exchange(hidden_, false);
 }
 
 void Window::set_title(std::string_view title) noexcept

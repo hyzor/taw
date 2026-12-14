@@ -66,6 +66,9 @@ public:
 
     // Returns true once after the pixel size changed, then resets.
     [[nodiscard]] bool consume_resized() noexcept;
+    // True if the window was minimized or occluded at any point since the last call, even if it is shown again by
+    // now: a brief hide between two checks still counts.
+    [[nodiscard]] bool consume_hidden() noexcept;
 
     // Sets the title bar text (cut to kMaxTitleLength bytes, never inside a UTF-8 character). No heap allocation of
     // ours, so a game can show live values in it; SDL keeps its own copy (one malloc per call, HANDBOOK F-032).
@@ -92,6 +95,7 @@ private:
     bool occluded_ = false;
     bool close_requested_ = false;
     bool resized_ = false;
+    bool hidden_ = false; // minimized or occluded since the last consume_hidden()
     bool fullscreen_pending_ = false; // a set_fullscreen() request SDL has not confirmed yet
     bool fullscreen_target_ = false;  // the state that request asked for
 };
