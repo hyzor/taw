@@ -2487,8 +2487,9 @@ camera by hand, so no two measurements saw the same scene.
 - **Robustness (CodeRabbit on PR #83):** GPU times arrive frames after submission, so each frame is begun with a tag
   (run, view, measured or settling) that Kiln hands back with its times (`Renderer::begin_frame(tag)`,
   `GpuFrameTimes::tag`, generic): a sample counts towards the view it was rendered in, only if that frame was past
-  the settle period, and never across a restart. A minimized window (whatever the gap), a frame longer than 0.5 s
-  (a stall) or a render-size change restarts the whole run from view 0 (each view from its run-time-zero
+  the settle period, and never across a restart; after the last view, 4 unmeasured frames collect its last
+  samples. A minimized window (whatever the gap), a frame the renderer refused (so only rendered frames are counted),
+  a frame longer than 0.5 s (a stall) or a render-size change restarts the whole run from view 0 (each view from its run-time-zero
   setup again, every row at the size the report names; second review), so the benchmark needs more than 2 fps;
   the marble is put back on its spot every tick (a view on a slope would roll away); fullscreen toggles are ignored
   like other input. Views steeper than 85° are rejected (the fly camera stops at 1.5 rad and would silently show

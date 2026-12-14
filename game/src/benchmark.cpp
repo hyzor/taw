@@ -58,6 +58,13 @@ Benchmark::Step Benchmark::frame(double frame_seconds, const BenchmarkGpuSample*
         started_ = true;
         return Step::NextView;
     }
+    if (draining_ > 0) {
+        if (--draining_ == 0) {
+            finished_ = true;
+            return Step::Finished;
+        }
+        return Step::Hold;
+    }
     if (frame_seconds > times_.max_frame) {
         restart();
         return Step::Restart;
@@ -72,8 +79,12 @@ Benchmark::Step Benchmark::frame(double frame_seconds, const BenchmarkGpuSample*
         return Step::Hold;
     }
     if (view_ + 1 == results_.size()) {
-        finished_ = true;
-        return Step::Finished;
+        if (times_.drain_frames == 0) {
+            finished_ = true;
+            return Step::Finished;
+        }
+        draining_ = times_.drain_frames;
+        return Step::Hold;
     }
     ++view_;
     elapsed_ = 0.0;
@@ -82,7 +93,7 @@ Benchmark::Step Benchmark::frame(double frame_seconds, const BenchmarkGpuSample*
 
 std::uint64_t Benchmark::frame_tag() const noexcept
 {
-    const bool measured = started_ && !finished_ && elapsed_ > times_.settle;
+    const bool measured = started_ && !finished_ && draining_ == 0 && elapsed_ > times_.settle;
     return (static_cast<std::uint64_t>(run_) << kRunShift) | ((static_cast<std::uint64_t>(view_) & kViewMask) << kViewShift) |
            (measured ? kMeasuredBit : 0);
 }
@@ -111,6 +122,7 @@ void Benchmark::restart() noexcept
     std::ranges::fill(results_, BenchmarkResult{});
     view_ = 0;
     elapsed_ = 0.0;
+    draining_ = 0;
     ++run_;
 }
 

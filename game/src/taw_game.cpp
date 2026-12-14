@@ -649,7 +649,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     // A benchmark run takes no input but Quit: its views and the marble's rest must not be disturbed.
     const bool input = !benchmark_.has_value();
     if (benchmark_ && window_.minimized()) {
-        benchmark_minimized_ = true; // nothing renders meanwhile; the next frame starts the run over
+        benchmark_interrupted_ = true; // nothing renders meanwhile; the next frame starts the run over
     }
     if (input && actions_.pressed(ctx.keyboard, Action::NextMarble)) {
         marble_seed_ = (marble_seed_ + 1) & kMaxMarbleSeed;
@@ -780,6 +780,7 @@ bool TawGame::render(const kiln::FrameContext& ctx)
     // Tagged so the benchmark knows which of its frames each GPU measurement describes when it arrives.
     auto frame = renderer_.begin_frame(benchmark_ ? benchmark_->frame_tag() : 0);
     if (!frame) {
+        benchmark_interrupted_ = benchmark_.has_value(); // the frame just counted was never rendered
         return false;
     }
 
@@ -898,11 +899,12 @@ void TawGame::step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx
             return;
         }
     }
-    // Minimized since the last frame: however short the gap, the run starts over from its setup (and not counted).
-    if (benchmark_minimized_) {
-        benchmark_minimized_ = false;
+    // Minimized, or a frame the renderer refused (swapchain out of date, a failed rebuild), since the last frame:
+    // however short the gap, the run starts over from its setup, so only rendered frames are ever counted.
+    if (benchmark_interrupted_) {
+        benchmark_interrupted_ = false;
         benchmark.restart();
-        kiln::log::warn("Benchmark: the window was minimized; starting over");
+        kiln::log::warn("Benchmark: rendering was interrupted (minimized, or a frame was refused); starting over");
         show_view(views_[benchmark.view()]);
         return;
     }

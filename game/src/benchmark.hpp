@@ -25,6 +25,9 @@ struct BenchmarkTimes {
     // A longer frame means rendering was interrupted (a stall, a minimized window): the whole run starts over from
     // view 0 rather than count the gap. The benchmark therefore needs more than 2 fps (it runs uncapped by default).
     double max_frame = 0.5;
+    // After the last view, this many more frames are shown unmeasured, so the GPU times of its last measured frames
+    // (still in flight, kiln::Renderer::kFramesInFlight) arrive before the results are final.
+    std::uint32_t drain_frames = 4;
 };
 
 // One view's averages, over the frames after the settle period.
@@ -84,6 +87,7 @@ private:
     std::size_t view_ = 0;
     double elapsed_ = 0.0;  // in the current view
     std::uint32_t run_ = 1; // counts restarts, so samples from frames before one are dropped (tag 0 never matches)
+    std::uint32_t draining_ = 0; // frames left to collect the last view's GPU times; 0 while measuring
     bool started_ = false;
     bool finished_ = false;
 };

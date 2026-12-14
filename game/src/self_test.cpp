@@ -1722,6 +1722,29 @@ void test_benchmark(Checker& c)
     c.check(step == Benchmark::Step::Finished && benchmark.finished() &&
                 benchmark.frame(kFrame, nullptr) == Benchmark::Step::Finished && (benchmark.frame_tag() & 1U) == 0,
             "after the last view the run is finished, and stays so");
+    // After the last view a few unmeasured frames collect its last GPU times before the results are final.
+    Benchmark draining{1, BenchmarkTimes{.settle = 0.0, .hold = 0.25, .drain_frames = 4}};
+    (void)draining.frame(kFrame, nullptr);
+    std::uint64_t last_measured = 0;
+    Benchmark::Step drain_step = Benchmark::Step::Hold;
+    int drain_calls = 0;
+    std::uint32_t frames_at_end = 0;
+    while (drain_step != Benchmark::Step::Finished && drain_calls < 100) {
+        ++drain_calls;
+        const bool was_measuring = (draining.frame_tag() & 1U) != 0;
+        if (was_measuring) {
+            last_measured = draining.frame_tag();
+        }
+        const BenchmarkGpuSample late = sample(last_measured);
+        drain_step = draining.frame(kFrame, was_measuring ? nullptr : &late);
+        if (was_measuring) {
+            frames_at_end = draining.results()[0].frames;
+        }
+    }
+    c.check(drain_step == Benchmark::Step::Finished && draining.results()[0].frames == frames_at_end &&
+                draining.results()[0].gpu_samples >= 1,
+            "the last view's late GPU times are collected after it, without counting more frames");
+
     const std::array<std::string, 2> names{"first", "second"};
     const std::array<std::string_view, 2> pass_names{"shadow", "probe"};
     const std::string table = format_benchmark_table(names, benchmark.results(), pass_names);
