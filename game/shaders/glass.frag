@@ -53,13 +53,18 @@ bool on_screen(vec4 screen)
 }
 
 // What the ray from `origin` along `direction` sees, read from the scene copy where it can tell. The ray point starts
-// `start` along the ray; its projection's scene depth corrects the ray length, three times. The copy is used only if
-// the ray then really lies at the scene's depth there (within 10%); otherwise, off screen, at the sky, or where the
-// answer is hidden behind nearer geometry, fallback() stands in. A sky-depth pixel is the visible sky itself
-// (drawn before the capture, writing no depth): the copy's colour there is what the ray sees, cloud deck below
-// the horizon included -- substituting the lighting environment there made the marble's upper half, whose rays
-// refract down past the platform edge into the cloud sea, read dark grey against the bright sky (G-046).
-// Reflections use it too, so the rim mirrors the floor rather than the environment's ground.
+// `start` along the ray; its projection's scene depth corrects the ray length, three times, seeking the fixed point
+// where the ray lies at the scene's depth. Where that fixed point exists the copy's colour there is the answer. At a
+// depth discontinuity -- a platform edge against the sky, the marble's usual backdrop -- it may not: the iteration
+// straddles the edge, alternating between the platform's depth and sky, and a hard validation switch then flips
+// neighbouring pixels between the copy's wood and the fallback's pale sky along a straight seam through the ball
+// (G-048). So every geometry sample along the iteration is kept as a candidate weighted by its depth mismatch
+// (full weight within 3%, none past 25%), and the result blends the best candidate with the sky or the fallback:
+// edge pixels cross-fade instead of switching. A sky-depth pixel is the visible sky itself (drawn before the
+// capture, writing no depth): the copy's colour there is what the ray sees, cloud deck below the horizon included
+// -- substituting the lighting environment there made the marble's upper half, whose rays refract down past the
+// platform edge into the cloud sea, read dark grey against the bright sky (G-046). Reflections use it too, so the
+// rim mirrors the floor rather than the environment's ground.
 vec3 trace_scene(vec3 origin, vec3 direction, float start)
 {
     if (probe_capturing()) {
@@ -73,29 +78,36 @@ vec3 trace_scene(vec3 origin, vec3 direction, float start)
     const float origin_distance = view_axis_distance(origin);
     float ray_length = start;
     vec4 screen = project_to_screen(origin + direction * ray_length);
-    for (int i = 0; i < 3 && on_screen(screen); ++i) {
+    vec3 best_colour = vec3(0.0);
+    float best_weight = 0.0;
+    for (int i = 0; i < 4 && on_screen(screen); ++i) {
         const float scene_distance = view_depth(scene_depth_at(screen.xy));
         // The sky, or a depth this ray can't reach: aim far along it; the next lookup decides.
         float next = 100.0;
-        if (scene_distance < 1e29 && abs(along) > 1e-3) {
-            const float to_depth = (scene_distance - origin_distance) / along;
-            next = to_depth > 0.0 ? to_depth : next;
+        if (scene_distance < 1e29) {
+            const float ray_distance = origin_distance + along * ray_length;
+            const float mismatch = abs(scene_distance - ray_distance) / max(abs(ray_distance), 0.1);
+            const float weight = 1.0 - smoothstep(0.03, 0.25, mismatch);
+            if (weight > best_weight) {
+                best_weight = weight;
+                best_colour = textureLod(scene_color, screen.xy, 0.0).rgb;
+            }
+            if (abs(along) > 1e-3) {
+                const float to_depth = (scene_distance - origin_distance) / along;
+                next = to_depth > 0.0 ? to_depth : next;
+            }
+        }
+        if (i == 3) {
+            break;
         }
         ray_length = next;
         screen = project_to_screen(origin + direction * ray_length);
     }
-    if (!on_screen(screen)) {
-        return fallback(origin, direction);
+    if (on_screen(screen) && view_depth(scene_depth_at(screen.xy)) >= 1e29) {
+        // The visible sky along this ray, cross-faded with any platform edge the iteration straddled.
+        return mix(textureLod(scene_color, screen.xy, 0.0).rgb, best_colour, best_weight);
     }
-    const float scene_distance = view_depth(scene_depth_at(screen.xy));
-    if (scene_distance >= 1e29) {
-        return textureLod(scene_color, screen.xy, 0.0).rgb; // the visible sky along this ray
-    }
-    const float ray_distance = origin_distance + along * ray_length;
-    if (abs(scene_distance - ray_distance) > 0.1 * ray_distance) {
-        return fallback(origin, direction);
-    }
-    return textureLod(scene_color, screen.xy, 0.0).rgb;
+    return mix(fallback(origin, direction), best_colour, best_weight);
 }
 
 // Interleaved gradient noise (Jimenez 2014): a per-pixel offset of the march, so the steps don't band.

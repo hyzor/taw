@@ -225,10 +225,11 @@ std::optional<GlassTestResources> create_glass_test_resources(const kiln::GpuCon
 // Renders the backdrop (brightness `backdrop`) and, if `glass_params` is set, the glass sphere through the
 // transparent pass. Returns every pixel, row after row; empty on failure.
 std::vector<glm::vec4> render_glass(const kiln::GpuContext& gpu, Checker& c, GlassTestResources& r, float backdrop,
-                                    std::optional<glm::vec4> glass_params, bool backdrop_present = true)
+                                    std::optional<glm::vec4> glass_params, bool backdrop_present = true,
+                                    float backdrop_offset_x = 0.0f)
 {
     const glm::mat4 backdrop_model =
-        glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.0f, kBackdropZ - 0.5f}),
+        glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{backdrop_offset_x, 0.0f, kBackdropZ - 0.5f}),
                    glm::vec3{6.0f, 6.0f, 0.5f});
     const std::array draws{
         kiln::MeshDraw{.model = glm::mat4{1.0f},
@@ -370,6 +371,24 @@ void test_glass(const kiln::GpuContext& gpu, Checker& c)
     kiln::log::info("         sky behind, centre: {}", format_vec(a, sky_centre));
     c.check(close(sky_centre, glm::vec3{kF0}, 1e-3f),
             "sky-depth pixels refract the copy's sky colour, not the environment");
+
+    // A platform edge behind the ball: the backdrop shifted so its edge runs through the centre, sky (black
+    // clear) on the other side. The refracted edge must cross-fade over neighbouring pixels, not flip in one
+    // pixel between the copy's backdrop and the fallback -- that hard validation switch drew a straight seam
+    // down the marble where a platform edge sat behind it (G-048). The backdrop alone jumps by ~0.4 in red
+    // across the edge; through the glass no adjacent pair inside the ball may jump by as much.
+    const std::vector<glm::vec4> edge =
+        render_glass(gpu, c, r, 1.0f, glass_params(1, kGlassIor, 0.0f), true, 3.0f);
+    if (edge.empty()) {
+        return;
+    }
+    float worst_jump = 0.0f;
+    for (std::size_t x = 24; x < 41; ++x) {
+        const std::size_t i = (32 * kExtent.width) + x;
+        worst_jump = std::max(worst_jump, std::abs(edge[i + 1].r - edge[i].r));
+    }
+    kiln::log::info("         backdrop edge through glass: worst adjacent red jump {:.4f}", worst_jump);
+    c.check(worst_jump < 0.25f, "a backdrop edge refracts as a cross-fade, not a one-pixel seam");
 }
 
 // A small level using every piece type and every ramp direction.

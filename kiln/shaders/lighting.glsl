@@ -88,7 +88,30 @@ vec3 probe_reflection(vec3 position, vec3 r, float roughness)
             direction = (position + r * distance) - pc.frame.probe_position.xyz;
         }
     }
-    return textureLod(probe_cube, direction, probe_lod(roughness)).rgb;
+    const vec3 dir = normalize(direction);
+    const float lod = probe_lod(roughness);
+    if (roughness <= 0.0) {
+        return textureLod(probe_cube, dir, lod).rgb; // glass: sharp, as before (its footprint is the swirl's)
+    }
+    // Footprint sampling (G-047): a pixel's reflection direction sweeps an ellipse of the probe image, and on
+    // a peg's side it is long and thin -- the direction rotates fast around the circumference (minified:
+    // several probe texels per pixel) and slowly along the height (magnified). The isotropic roughness LOD
+    // above blurs both axes by the same mip, so texel-scale shapes streak vertically down the side and the
+    // horizon transition stays hard at close camera. textureGrad with the anisotropic probe sampler averages
+    // along the footprint's long axis at the mip its short axis earns, softening the streaks while the image
+    // keeps its contrast. The gradients are scaled up so the long axis covers at least the roughness blur
+    // (2^lod texels): footprint alone would sharpen polished steel back to the texel-scale shapes the
+    // roughness floor exists to hide (G-043). Where the footprint magnifies on both axes (a flat cap close
+    // up, a constant test ray) there is no ellipse to average along and the plain roughness LOD stands.
+    const vec3 grad_x = dFdx(dir);
+    const vec3 grad_y = dFdy(dir);
+    const float texel_angle = (0.5 * kPi) / max(float(textureSize(probe_cube, 0).x), 1.0);
+    const float major = max(length(grad_x), length(grad_y)) / texel_angle; // probe texels per pixel, long axis
+    if (major <= 1.0) {
+        return textureLod(probe_cube, dir, lod).rgb;
+    }
+    const float scale = max(1.0, exp2(lod) / major);
+    return textureGrad(probe_cube, dir, grad_x * scale, grad_y * scale).rgb;
 }
 
 // Normal offset in shadow map texels, scaled up as the surface turns away from the sun: moves the lookup off the

@@ -203,7 +203,9 @@ std::expected<ReflectionProbe, std::string> ReflectionProbe::create(const GpuCon
                                            .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
                                            .debug_name = "reflection probe dummy scene depth"});
     auto dummy_samplers = SceneSamplers::create(gpu);
-    auto sampler = Sampler::create(gpu, {.debug_name = "reflection probe sampler"});
+    // Anisotropic: probe_reflection() samples with the pixel footprint (textureGrad), and a cylinder side's
+    // footprint is a long thin ellipse -- minified around the circumference, magnified along the height.
+    auto sampler = Sampler::create(gpu, {.max_anisotropy = 8.0f, .debug_name = "reflection probe sampler"});
     if (!dummy_color) {
         return std::unexpected(std::move(dummy_color.error()));
     }

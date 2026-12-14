@@ -268,6 +268,8 @@ std::expected<Sampler, std::string> Sampler::create(const GpuContext& gpu, const
         .addressModeU = desc.address,
         .addressModeV = desc.address,
         .addressModeW = desc.address,
+        .anisotropyEnable = desc.max_anisotropy > 1.0f ? VK_TRUE : VK_FALSE,
+        .maxAnisotropy = std::clamp(desc.max_anisotropy, 1.0f, gpu.max_sampler_anisotropy()),
         .compareEnable = desc.compare ? VK_TRUE : VK_FALSE,
         .compareOp = desc.compare_op,
         .maxLod = VK_LOD_CLAMP_NONE,

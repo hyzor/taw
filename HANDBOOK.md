@@ -575,6 +575,42 @@ Pinned by a glass self test with no backdrop (sky depth, black clear): the centr
 environment reflection, where the old path refracted the white environment through. Re-playtest wanted:
 marble against sky/cloud sea at low camera, translucency over wood unchanged, probe ms still unmeasured.
 
+### G-047 · 2026-12-14 · Probe re-playtest 3: close camera still streaks the peg side; footprint is anisotropic
+**Playtest (user, PR #81 screenshots after A-077 and the G-046 glass fix):** "Better. Still kind of messed
+up when I get real close with the camera." The wedge is improved and the marble reads translucent against
+the sky, but close up the big peg's upper side is a pale silver streaked band over the wood rings, with a
+hard-ish transition. Diagnosis: that band is the probe image itself (sky/cloud sea above the horizon, SSR
+floor hits below), and a cylinder side's pixel footprint in the probe image is a long thin ellipse -- the
+reflection direction rotates fast around the circumference (minified, several 256² texels per pixel) and
+slowly along the height (magnified). The isotropic roughness-floor LOD (G-043) blurs both axes by one mip,
+so texel-scale cloud shapes streak vertically and the horizon line stays hard. Fix: footprint sampling in
+`probe_reflection()` -- `textureGrad` with the direction's screen-space derivatives and an anisotropic
+probe sampler (8x, `samplerAnisotropy` now a required device feature), gradients scaled so the long axis
+covers at least the roughness blur; where the footprint magnifies on both axes (flat cap close up) the
+plain roughness LOD stands, and glass (roughness 0) is unchanged. Pinned by a footprint self test: a ray
+sweeping 0.6 rad/px horizontally averages the sky beside a captured red box into the centre pixel, a
+0.001 rad/px sweep reads the box at the roughness LOD. What this cannot fix is the 256² face itself: close
+enough, one texel still spans tens of pixels vertically, so the band can soften but not gain detail; the
+lever for that is face size (512²), whose capture cost is unmeasured -- the probe pass ms against the
+0.5 ms budget is still outstanding, and decides whether that lever is affordable. Re-playtest wanted: close
+peg side streaks and transition, caps and marble reflection unchanged at normal distance, probe ms.
+
+### G-048 · 2026-12-14 · Marble seam at a platform edge: glass validation switch flips copy/fallback per pixel
+**Playtest (user, PR #81 screenshots):** partial sky/platform behind the marble shows sharp boundary
+artefacts -- a sky patch in the lower half, and a vertical seam down the centre with the two halves
+refracting differently where a platform edge sits behind the ball. Diagnosis: `trace_scene()` in glass.frag
+seeks the fixed point where the refracted ray lies at the scene copy's depth; at a depth discontinuity
+(platform edge against sky) that fixed point may not exist and the iteration straddles the edge, alternating
+platform depth and sky. The old hard validation (copy within 10% depth mismatch, else probe/environment
+fallback) then flipped neighbouring pixels between the copy's wood and the fallback's pale sky, drawing the
+edge as a straight seam through the ball instead of a refracted, inverted one. Fix: every geometry sample
+along the iteration is a candidate weighted by depth mismatch (full within 3%, none past 25%), and the
+result blends the best candidate with the sky colour or the fallback, so edge pixels cross-fade. The G-046
+sky path is preserved (sky-depth still refracts the visible sky; no candidate, no blend). Pinned by a glass
+self test with the backdrop edge through the centre: worst adjacent red jump inside the ball 0.014, against
+the backdrop's own ~0.4 jump. Re-playtest wanted: marble at a platform edge, seam gone or softened to a
+refracted edge; translucency against sky unchanged.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)

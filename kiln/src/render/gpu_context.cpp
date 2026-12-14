@@ -119,10 +119,16 @@ std::expected<std::unique_ptr<GpuContext>, std::string> GpuContext::create(const
     features13.shaderDemoteToHelperInvocation = VK_TRUE;
     VkPhysicalDeviceVulkan12Features features12{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     features12.bufferDeviceAddress = VK_TRUE;
+    // Anisotropic filtering for the reflection probe's footprint sampling (G-047): a peg's side minifies the
+    // probe image around its circumference while magnifying it along its height, and isotropic mip selection
+    // streaks that. Universally supported on desktop parts and lavapipe.
+    VkPhysicalDeviceFeatures features{};
+    features.samplerAnisotropy = VK_TRUE;
 
     auto candidates = vkb::PhysicalDeviceSelector{*instance}
                         .set_surface(context->surface_)
                         .set_minimum_version(1, 3)
+                        .set_required_features(features)
                         .set_required_features_13(features13)
                         .set_required_features_12(features12)
                         // Textures are bound per pass with push descriptors: no descriptor pools (core in 1.4).
@@ -193,6 +199,7 @@ std::expected<std::unique_ptr<GpuContext>, std::string> GpuContext::create(const
     }
 
     const VkPhysicalDeviceProperties& props = physical->properties;
+    context->max_sampler_anisotropy_ = props.limits.maxSamplerAnisotropy;
     context->timestamp_period_ = props.limits.timestampPeriod;
     context->timestamp_valid_bits_ = device->queue_families[context->graphics_family_].timestampValidBits;
 

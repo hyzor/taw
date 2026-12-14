@@ -3748,6 +3748,10 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
                                         {.fragment_shader = "probe_bottom_exit_test.frag",
                                          .debug_name = "self-test probe bottom exit",
                                          .pass = MaterialPass::Reflective});
+    auto footprint = add_lit_material(gpu, r.cache, r.pipelines,
+                                      {.fragment_shader = "probe_footprint_test.frag",
+                                       .debug_name = "self-test probe footprint",
+                                       .pass = MaterialPass::Reflective});
     // The controlled-ray material again, in the probe's format: a reflective draw inside a capture.
     auto probe_sampling = add_lit_material(gpu, r.cache, *pipelines,
                                            {.fragment_shader = "probe_sampling_test.frag",
@@ -3758,6 +3762,7 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
         !c.expect(opaque_conductor, "opaque conductor material added") ||
         !c.expect(probe_conductor, "probe reflective conductor material added") ||
         !c.expect(bottom_exit, "probe bottom-exit material added") ||
+        !c.expect(footprint, "probe footprint material added") ||
         !c.expect(probe_sampling, "probe sampling-in-capture material added")) {
         return;
     }
@@ -4110,6 +4115,39 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
                 "a hit outside the travel-shrunk disc reads the contents proxy");
         c.check(edge_still->g > edge_still->r && edge_still->g > edge_still->b,
                 "the same hit inside the unshrunk disc reads the probe marble");
+    }
+
+    // Footprint sampling (G-047): a red box on +Z in the capture. The footprint material's ray rotates
+    // about Y per screen pixel: at 0.001 rad/px the centre pixel magnifies the probe image (well under a
+    // texel per pixel on the 64² face) and reads the box at the plain roughness LOD; at 0.6 rad/px its
+    // footprint sweeps ~24 texels horizontally and none vertically -- a peg side's long thin ellipse -- so
+    // the anisotropic textureGrad average must pull the sky beside the box into the centre pixel: the red
+    // desaturates towards the sky (blue up several-fold, red/blue ratio collapsing). Isotropic LOD at the
+    // roughness floor would read the box nearly as saturated as the slow sweep (the box fills the roughness
+    // blur), so this pins the footprint path, not just a blur.
+    {
+        const std::array capture_draws{box_at({0.0f, 0.0f, 3.0f}, glm::vec3{1.0f}, {0.8f, 0.1f, 0.1f})};
+        if (!capture(capture_draws, glm::vec3{0.0f},
+                     frame(0.0f, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec4{0.0f}, 0.0f, {}, 3.0f))) {
+            return;
+        }
+        const auto sweep = [&](float radians_per_pixel) {
+            const std::array draws{box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f}, *footprint,
+                                          glm::vec4{radians_per_pixel, 0.06f, 0.0f, 0.0f})};
+            return centre(frame(kProbeFlagEnabled, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}), draws,
+                          probe->input());
+        };
+        const auto slow = sweep(0.001f);
+        const auto fast = sweep(0.6f);
+        if (!slow || !fast) {
+            return;
+        }
+        show("probe footprint, slow sweep", *slow);
+        show("probe footprint, fast sweep", *fast);
+        c.check(slow->r > 1.5f * slow->g && slow->r > 1.5f * slow->b,
+                "a magnifying footprint reads the captured box at the roughness LOD");
+        c.check(fast->b > 2.0f * slow->b && fast->r < 2.0f * fast->b,
+                "a wide anisotropic footprint averages the scene beside the box into the centre pixel");
     }
 
     // Bottom-exit arbitration: the material hands shade_conductor() an unvalidated red fallback at 0.9
