@@ -2719,7 +2719,7 @@ marble speed)", and the wood bump "triggers too much, the threshold is too low".
   the marble still counted as grounded; the tangential travel excludes it, as does drilling spin about the normal.
 - **The rate span widens** from 0.85–1.1× (G-049) to 0.70–1.30× over 0–7 m/s (≈ −6 to +4.5 semitones; the clip at
   its own tempo at 3.5 m/s): at cruising speeds the tempo now moves audibly with speed — about 0.96× at 3 m/s,
-  1.13× at 5 m/s — where G-049 moved by ≈ 2 semitones between them. Still far inside G-048's rejected 0.5–1.6×.
+  1.13× at 5 m/s — where G-049 moved by ≈ 1.25 semitones between them. Still far inside G-048's rejected 0.5–1.6×.
   The gain curve is unchanged (G-049): only the input and the rate move, so the playtest judges one change.
 - **Impact thresholds are per surface.** Wood's minimum velocity change rises 0.8 → 1.5 m/s (≈ 1.15 m/s closing
   into a block at e = 0.3, or a ≈ 7 cm drop): rolling over a ramp's foot or a bump's crest rotates the velocity
@@ -2730,3 +2730,28 @@ marble speed)", and the wood bump "triggers too much, the threshold is too low".
   is ≈ 0.13 rather than ≈ 0.05.
 **Pending:** the user's ear on the new rate span and travel-or-rotation input, and on whether 1.5 m/s is the
 right wood threshold (both are playtest numbers, like G-048/G-049 before them).
+
+### G-053 · 2026-12-15 · Rolling clip replaced: the old sample was a tone, the new one is grain (amends G-052, G-048)
+**Finding (user playtest of G-052, then measured):** better, but still not truly connected to the marble; the
+user suspected the sample itself. Measured (`rolling.wav`, 10 s as shipped by G-048): 82% of its power in
+400–800 Hz, one peak at 492 Hz holding 30%, above 1.6 kHz only 0.15%, centroid 506 Hz, and no clean periodicity
+in its envelope (strongest modulation peak 3.1 Hz at 7%) — a pitched body hum with almost no surface grain.
+That is the ceiling G-048/G-049/G-052 kept hitting: resampling to change tempo drags the 492 Hz tone with it, so
+a wide rate span sounds synthetic and a narrow one sounds disconnected, and there is no grain whose tempo could
+track the roll at a fixed pitch.
+**Decision:** replace the clip with a new ElevenLabs generation from the user (sound-effects v3, prompted as a
+seamless loop; same free-plan placeholder terms as G-047, to be replaced before any release). Measured on the
+source MP3 (44.1 kHz stereo, channels correlated only 0.27 — wide decorrelated room): centroid 1138 Hz, 64% of
+power in 800–3200 Hz grain, the 504 Hz peak down to 5.7%, envelope peaks at 0.98 Hz and its harmonic 1.95 Hz
+(≈ this marble's rotation rate at ≈ 3 m/s, for what a generated clip's implied size is worth), crest 27 dB.
+Converted for the game the way the impact clips were: mono mix, resampled to 48 kHz 16-bit WAV, level raised
+×6 (peak 0.66, no clipping), and the generator's ≈ 0.25 s fade-in at the head trimmed — 9.75 s as
+`game/assets/audio/rolling.wav` (the MP3 source is not committed, as with the impact clips' originals). The
+replaced clip is kept beside it as `rolling_backup.wav` (user request): it is not loaded and not in CMake's
+copy list, so it ships nowhere — swap the file names to hear the old one again.
+`prepare_loop` is unchanged (RMS 0.08, soft clip at 12× RMS: only 0.02% of the new clip's samples lie beyond
+it, measured), and its 200 ms seam blend covers the head/tail join. The G-052 rate span (0.70–1.30×) and
+travel-or-rotation input are unchanged for the first playtest of the new clip: grain tempo can now track speed
+without dragging a dominant tone, which is the variable under test.
+**Pending:** the user's ear — whether the grain reads as connected at the G-052 span, and whether the span
+should now move (wider, since noise grain tolerates resampling better than a tone).
