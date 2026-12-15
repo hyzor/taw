@@ -850,9 +850,11 @@ default 4, i.e. history weight 0.75 — the strength the user picked, mapped to 
 differs, the item says *superseded* and the slice 1 result and HANDBOOK A-085/G-051 give what was built.
 1. *Jitter:* `Camera` projection gains a sub-pixel offset (*superseded:* built as a clip-space shear
    `J * P` in `apply_temporal_jitter()`, A-085 — an `m[3]` offset would shrink with distance) and the
-   frame data inverts the jittered matrix, so `inverse_view_projection` stays exact. The game (taw_game.cpp) advances a Halton
-   (2,3) sequence once per *rendered* frame, resets it with the history (below), and puts the previous
-   frame's `view_projection` in a new `FrameData::previous_view_projection` (mirrored in
+   frame data inverts the jittered matrix, so `inverse_view_projection` stays exact. The game (taw_game.cpp)
+   advances a Halton (2,3) sequence once per *rendered* frame, resets it with the history (below), and puts the
+   previous frame's `view_projection` in a new `FrameData::previous_view_projection` (*superseded:* the previous
+   frame's *unjittered* matrix with this frame's jitter applied, so a camera at rest reprojects onto itself,
+   A-085) (mirrored in
    `frame_data.glsl`, static_assert updated; default = current VP, so existing callers/tests get zero
    camera motion). Shadows (own matrix) and probe faces (own matrices) are unjittered.
 2. *History:* the renderer owns two ping-ponged R16G16B16A16 history images at swapchain size (created with
@@ -938,7 +940,8 @@ the real-GPU run is the user's machine).
   fragment reads → attachment write); history-read stays SHADER_READ_ONLY. Create the history images
   already transitioned to SHADER_READ_ONLY (one-shot in `create_targets()`, the reflection probe's
   creation does the same) so the sampled descriptor is layout-valid even on the history-invalid first
-  frame. Render the fullscreen resolve into history-write (loadOp DONT_CARE), then let `record_tonemap`
+  frame. (*Superseded:* no initialisation; on a history-invalid frame the HDR image, already readable, is
+  bound as the history and not read, and the output is taken from UNDEFINED every frame, A-085.) Render the fullscreen resolve into history-write (loadOp DONT_CARE), then let `record_tonemap`
   transition that image COLOR_ATTACHMENT → SHADER_READ_ONLY exactly as it does HDR today — parameterize
   the tonemap source image instead of branching barriers. Next frame's `begin_frame()` transitions HDR and
   depth from UNDEFINED as today (contents discarded; their actual leftover layouts are don't-care there).
