@@ -2769,3 +2769,17 @@ RMS), so G-052's span, widened for a tone, overshoots on grain.
   pitch climbs little), the bottom end at 0.80× (≈ −4 semitones) so a crawl still sounds slower; the clip's own
   tempo falls near 4.7 m/s. Tempo still spans 0.80→1.10× across the speed range.
 **Pending:** the user's ear on whether subtle is now right, or still too much/too little either way.
+
+### G-055 · 2026-12-15 · Rolling clip replaced again: a low, rough loop (user-supplied, amends G-053)
+**Decision (user):** swap in another new clip — an ElevenLabs v3 generation of the original "Heavy solid glass
+marble rolling on wood" prompt (same free-plan placeholder terms, G-047). Measured on the source MP3 (44.1 kHz
+stereo, channels correlated 0.38): centroid 330 Hz with 98% of power below 800 Hz (dominant peak 185 Hz at 20%,
+then 504 Hz at 9%), crest 24 dB, and — unlike the G-053 clip — a 15 s level arc: a ≈ 4 s fade-in, a rough
+plateau, and a fade-out over the last ≈ 2 s. Looped whole, that arc would swell and die every cycle regardless
+of speed, so the conversion takes the steady middle: mono mix, 48 kHz WAV, trimmed to 4–12 s, level ×4
+(peak 0.63) — 8 s as `rolling.wav`. The G-053 grain clip it replaces is kept as `rolling_backup_g053.wav`
+beside the existing `rolling_backup.wav` (both unloaded and uncopied, as before), so all three clips are one
+file swap apart. The soft clip at 12× RMS touches 0.002% of this clip's samples (measured), so
+`prepare_loop` is again unchanged, as are G-054's gain (0.4 × (v/7)^2.5) and rate (0.80–1.10×): the sample is
+the only variable, and its low, tonal character against the G-052/G-054 spans is what the playtest judges.
+**Pending:** the user's ear.
