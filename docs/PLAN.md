@@ -25,7 +25,8 @@ against the 0.5 ms budget -- 10.2g is not done until then. It carries the remain
 with its swirl in reflections, rays that leave the screen), before 10.2e; 10.2h (sky and clouds) is
 implemented as a cloud sea (G-042), merged (#79). Track X done (X.1–X.5). Track A (audio): A.1, the rolling sound, in progress.
 Step 10.2k (temporal anti-aliasing, pulled ahead of 10.2e by user request 2026-12-15) is in progress: slice 1
-(TAA core) implemented on `step-10.2k-temporal-aa`, slice 2 (playtest tuning) next.
+(TAA core) implemented on `step-10.2k-temporal-aa`, first slice-2 playtest done (G-051); slice 3 (marble
+motion) to be planned.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -983,6 +984,11 @@ the resolve (no history, at rest, reprojected surface and sky, clip, behind the 
 the GCC release build pass. Cost 0.17–0.20 ms at 720p (≈ 0.37–0.46 ms at 1080p, estimated), F-049; overview
 crops and a 2 cm pose pair show continuous seams with no crawl and unchanged close-up grain. Next: the
 slice 2 playtest in motion (`--samples 1/2/4/8/16`); not yet run on Windows or at 1080p.
+
+**Slice 2 playtest, first round (2026-12-15, G-051):** good overall; the marble ghosts at speed, worst rolling
+sideways to the camera. The clip box was tightened to the variance clip (mean ± 1σ inside min/max) and the user
+accepts the result for now. Slice 3 (marble motion) is now wanted, scope to be planned: analytic sphere motion
+for the marble (exact, cheap, no new target) or per-object motion vectors (also movers and the spinner).
 
 **10.2e Rail and banked platform** · ⏳ planned (split from 10.2d)
 - **Rail** `[[rail]]` (`position`, `length`, `height` (default 0.15 m), `direction`): a low walnut lip,

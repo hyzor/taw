@@ -1131,6 +1131,10 @@ void test_temporal_jitter(Checker& c)
     c.check(shifted, "the jittered projection moves points by the jitter at every depth, depth unchanged");
     c.check(reconstructed, "the jittered inverse view-projection reconstructs world points");
     c.check(static_identity, "with the camera at rest, the previous view-projection maps each point onto itself");
+    FrameData aliased = make_frame_data(camera, 16.0f / 9.0f, SunLight{}, 0.0f);
+    apply_temporal_jitter(aliased, kJitter, aliased.view_projection);
+    c.check(aliased.previous_view_projection == aliased.view_projection,
+            "apply_temporal_jitter with the frame's own matrix as the previous one means no motion");
 
     constexpr std::uint32_t kWidth = 1280;
     constexpr std::uint32_t kHeight = 720;
@@ -1187,6 +1191,8 @@ void test_temporal_resolve(const GpuContext& gpu, Checker& c)
                                        kTemporalHistoryUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     auto bright_history = color_image("self-test TAA bright history",
                                       kTemporalHistoryUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    auto very_bright = color_image("self-test TAA very bright",
+                                   kTemporalHistoryUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     auto output = color_image("self-test TAA output", kTemporalHistoryUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     auto depth = Image::create(gpu, {.format = VK_FORMAT_D32_SFLOAT,
                                      .extent = extent,
@@ -1200,7 +1206,7 @@ void test_temporal_resolve(const GpuContext& gpu, Checker& c)
                                            .debug_name = "self-test TAA frame data"});
     if (!c.expect(resolve, "temporal resolve created") || !c.expect(color, "color image created") ||
         !c.expect(shifted_history, "history image created") || !c.expect(bright_history, "history image created") ||
-        !c.expect(output, "output image created") || !c.expect(depth, "depth image created") ||
+        !c.expect(very_bright, "very bright image created") || !c.expect(output, "output image created") || !c.expect(depth, "depth image created") ||
         !c.expect(frame_data, "frame data buffer created")) {
         return;
     }
@@ -1221,10 +1227,13 @@ void test_temporal_resolve(const GpuContext& gpu, Checker& c)
     const std::vector<std::uint16_t> shifted_texels =
         texels([](std::uint32_t x) { return x < kEdge + 1 ? kLeft : kRight; });
     const std::vector<std::uint16_t> bright_texels = texels([](std::uint32_t) { return 4.0f; });
+    constexpr float kVeryBright = 16384.0f; // near RGBA16F's top (a sun-disk value): must survive the compression
+    const std::vector<std::uint16_t> very_bright_texels = texels([](std::uint32_t) { return kVeryBright; });
     UploadBatch upload{gpu};
     upload.add_image(*color, std::as_bytes(std::span{current_texels}));
     upload.add_image(*shifted_history, std::as_bytes(std::span{shifted_texels}));
     upload.add_image(*bright_history, std::as_bytes(std::span{bright_texels}));
+    upload.add_image(*very_bright, std::as_bytes(std::span{very_bright_texels}));
     auto uploaded = upload.submit();
     if (!c.expect(uploaded, "TAA inputs uploaded")) {
         return;
@@ -1246,14 +1255,16 @@ void test_temporal_resolve(const GpuContext& gpu, Checker& c)
 
     // Records one resolve: the color image back to an attachment (as the scene leaves it), depth cleared to
     // `depth_value` and made an attachment, the resolve, then the output copied out.
-    const auto run = [&](const FrameData& data, const Image& history, float history_weight, float depth_value) {
+    const auto run = [&](const FrameData& data, const Image& history, float history_weight, float depth_value,
+                         const Image* input = nullptr) {
+        const Image& source = input != nullptr ? *input : *color;
         std::array<float, kPixels> values{};
         if (frame_data->write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
             c.check(false, "frame data written");
             return values;
         }
         const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
-            testing::test_barrier(cmd, color->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
+            testing::test_barrier(cmd, source.handle(), VK_IMAGE_ASPECT_COLOR_BIT,
                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                   VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE,
                                   VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -1271,7 +1282,7 @@ void test_temporal_resolve(const GpuContext& gpu, Checker& c)
                                   VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
                                       VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
                                   VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
-            record_temporal_resolve(cmd, *resolve, *color, *depth, history, *output, frame_data->device_address(),
+            record_temporal_resolve(cmd, *resolve, source, *depth, history, *output, frame_data->device_address(),
                                     history_weight);
             testing::test_barrier(cmd, output->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
                                   VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -1326,10 +1337,15 @@ void test_temporal_resolve(const GpuContext& gpu, Checker& c)
 
     c.check(matches(run(still, *bright_history, 0.0f, kDepth), current),
             "TAA without valid history outputs the current frame");
-    // At rest, the edge column blends this frame's right value with the history's left one (in the compressed
-    // space c / (1 + c) the shader blends in); the left one is inside the column's neighbourhood, so unclipped.
+    // At rest, the edge column blends this frame's right value with the history's left one, in the compressed
+    // space c / (1 + c) the shader works in. Its neighbourhood is one left and two right columns: the history is
+    // clipped up to mean - 1 standard deviation (the shader's variance clip, kClipSigma = 1).
     const auto compress = [](float v) { return v / (1.0f + v); };
-    const float blended_c = glm::mix(compress(kRight), compress(kLeft), weight);
+    const float mean = (compress(kLeft) + (2.0f * compress(kRight))) / 3.0f;
+    const float mean_squares =
+        ((compress(kLeft) * compress(kLeft)) + (2.0f * compress(kRight) * compress(kRight))) / 3.0f;
+    const float clipped = std::max(compress(kLeft), mean - std::sqrt(mean_squares - (mean * mean)));
+    const float blended_c = glm::mix(compress(kRight), clipped, weight);
     const float blended = blended_c / (1.0f - blended_c);
     Columns at_rest = current;
     at_rest[kEdge] = blended;
@@ -1344,6 +1360,10 @@ void test_temporal_resolve(const GpuContext& gpu, Checker& c)
             "TAA clips the history to the current neighbourhood");
     c.check(matches(run(behind, *bright_history, weight, kDepth), current),
             "TAA ignores history behind the previous camera");
+    Columns very_bright_columns{};
+    very_bright_columns.fill(kVeryBright);
+    c.check(matches(run(still, *very_bright, weight, kDepth, &*very_bright), very_bright_columns),
+            "TAA keeps very bright HDR values through its colour compression");
 }
 
 // CPU copy of sky_radiance() in sky.glsl.

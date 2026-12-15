@@ -4,8 +4,8 @@
 // Temporal anti-aliasing resolve (PLAN 10.2k, kiln/render/temporal_resolve.hpp): this frame's jittered HDR image
 // blended with the previous resolved image (the history). The history is reprojected by camera motion only: each
 // pixel's world point (from its depth, or its view direction for the sky) is projected with the previous frame's
-// view-projection. The history sample is then clipped to the current 3×3 neighbourhood's colour range, widened
-// by its standard deviation, which rejects what the camera-only reprojection gets wrong (disocclusions, moving
+// view-projection. The history sample is then clipped to the current 3×3 neighbourhood's mean ± its standard
+// deviation (within its colour range), which rejects what the camera-only reprojection gets wrong (disocclusions, moving
 // objects, the animated sky). The blend runs on colours compressed by c / (1 + max(c)) (Karis, "High Quality
 // Temporal Supersampling", 2014): in linear HDR a bright highlight on a sub-pixel edge dominates the average and
 // the edge stays jagged after tonemapping.
@@ -23,6 +23,8 @@ layout(push_constant) uniform Push {
     float history_weight; // the history's share, 1 - 1/samples; 0: no valid history, output = this frame
 } pc;
 
+const float kClipSigma = 1.0; // the clip box's half-width in neighbourhood standard deviations
+
 vec3 compress(vec3 c)
 {
     return c / (1.0 + max(c.r, max(c.g, c.b)));
@@ -30,7 +32,8 @@ vec3 compress(vec3 c)
 
 vec3 uncompress(vec3 c)
 {
-    return c / max(1.0 - max(c.r, max(c.g, c.b)), 1.0e-4);
+    // Floor at 1 / 65504: compress() maps the whole RGBA16F range (max 65504) above it, so nothing is clamped.
+    return c / max(1.0 - max(c.r, max(c.g, c.b)), 1.0 / 65504.0);
 }
 
 void main()
@@ -74,7 +77,12 @@ void main()
     const vec3 mean = sum / 9.0;
     const vec3 sigma = sqrt(max(sum_squares / 9.0 - mean * mean, vec3(0.0)));
 
-    const vec3 previous = clamp(compress(texture(history, previous_uv).rgb), lo - sigma, hi + sigma);
+    // Variance clip (Salvi 2016): mean ± kClipSigma standard deviations, kept inside the neighbourhood's range.
+    // Tighter than the range itself, so a glass marble whose colours resemble the wood behind it still rejects the
+    // wood the camera-only reprojection fetches for it (PLAN 10.2k slice 2).
+    const vec3 box_lo = max(lo, mean - kClipSigma * sigma);
+    const vec3 box_hi = min(hi, mean + kClipSigma * sigma);
+    const vec3 previous = clamp(compress(texture(history, previous_uv).rgb), box_lo, box_hi);
     const vec3 resolved = mix(compress(current.rgb), previous, pc.history_weight);
     out_color = vec4(uncompress(resolved), current.a);
 }

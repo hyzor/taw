@@ -2681,3 +2681,18 @@ marble, movers and spinner, which only the neighbourhood clip handles in slice 1
 **GCC 16 finding:** a `constexpr VkExtent2D` used inside the self test's lambdas crashed GCC (internal compiler
 error in `make_decl_rtl`, after a bogus `-Wmaybe-uninitialized`); plain `constexpr std::uint32_t` width and height
 compile. clang accepted both.
+
+### G-051 · 2026-12-15 · TAA playtest: marble ghosting at speed; variance clip accepted for now (Step 10.2k slice 2)
+**Finding (user playtest, 2026-12-15):** slice 1 looks good overall, but the marble ghosts when it rolls fast,
+worst when it rolls *sideways* to the camera. That is where camera-only reprojection is most wrong: the follow
+camera lags a sideways roll, so the marble crosses the screen, its pixels fetch the wood that was behind it, and
+the trail behind it is widest. Glass shows that wood through it, so the loose `[min − σ, max + σ]` clip kept it.
+**Decision:** the clip box becomes the variance clip mean ± 1σ inside the neighbourhood's min/max
+(`kClipSigma`, taa_resolve.frag); the user re-tested and accepts the ghosting "for now". At rest the seams are
+slightly less smooth than with the loose box, still continuous (overview crop, 2 cm pose pair). The real fix
+is the contingent slice 3 (the marble's own motion); its scope (analytic marble motion vs per-object motion
+vectors) is open and is planned before implementation.
+**Also fixed (local CodeRabbit review):** the compressed-colour inverse floored at 1e-4, capping resolved HDR at
+≈ 10⁴ (a 16384 sun-disk value came back ≈ 9999); now 1/65504, the RGBA16F range. And
+`apply_temporal_jitter(data, j, data.view_projection)` read the matrix it had just jittered (an aliasing bug,
+not hit by the game, which passes a copy). Both have self tests; the bright one fails on the old floor.
