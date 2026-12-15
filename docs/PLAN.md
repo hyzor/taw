@@ -904,7 +904,9 @@ would need), and a level with no dynamic draws on screen this frame or the last 
 
 1. *Dynamic draws and previous models (Kiln, scene + scene_draws):* `MeshRenderer` and `MeshDraw` gain
    `dynamic` (default false: static geometry, probe, shadow and test draws are unaffected; the game sets it
-   on the entities it moves) and `MeshDraw` gains `previous_model`. A new `MotionHistory` (scene_draws.hpp)
+   on the entities it moves) and `MeshDraw` gains `previous_model` and its source renderer's index
+   (`renderer_index`, filled by `append_mesh_draws`; the velocity pass writes it to the alpha channel for
+   (c) below). A new `MotionHistory` (scene_draws.hpp)
    keeps the last *rendered* model per mesh-renderer index (interpolated, as drawn; not the tick transform):
    `append_mesh_draws(scene, alpha, draws, &history)` fills `previous_model` from it and stages the new
    models; `history.commit()` makes them the previous ones and is called only after the frame was actually
@@ -916,23 +918,32 @@ would need), and a level with no dynamic draws on screen this frame or the last 
    the sky_draw/temporal_resolve sharing pattern so self tests run the production recording):
    `Renderer::draw_motion_vectors(frame, draws)` after `end_scene()`, recording every `dynamic` draw, moving
    or not. Target R16G16B16A16_SFLOAT: rg = the motion (below), b = the object's *own* motion in pixels (its motion
-   minus the motion the camera alone gives that surface point, both computed in `motion.vert`; 0 for a
+   minus the motion the camera alone gives that surface point, both computed in `motion.frag`; 0 for a
    still object under any camera motion, parallax included), cleared to a sentinel (b < 0) meaning "no
-   dynamic object here". The scene depth is
+   dynamic object here"; a = the draw's `renderer_index` + 1, identifying the object for (c) below (0 when
+   cleared; renderer counts are far below FP16's exact-integer range, and indices are stable within a load,
+   which resets the history anyway). The scene depth is
    attached with test GREATER_OR_EQUAL *and write*: only the visible part of each dynamic object is written
    (a mover behind a static peg is not), and where two overlap the nearer one wins (the glass marble writes
    no depth in the scene pass, so it passes where it is in front of the floor, exactly where it is visible,
    and then occludes a mover behind it). Nothing after this pass reads the scene depth but the resolve, and
    for these pixels the object motion replaces the depth-based reprojection. Back-face culling with a
    normal/mirrored pipeline pair, as the lit pipelines, so a spinning arm's far side doesn't overwrite its
-   near side. Push constants `{frame_data, model rows (mat3x4), previous model rows (mat3x4)}` = 112 bytes,
-   within the guaranteed 128 (affine transforms; no storage buffer). Output = this pixel's uv minus its
+   near side. Push constants `{frame_data, model rows (mat3x4), previous model rows (mat3x4),
+   renderer_index}` — still within the guaranteed 128 (affine transforms; no storage buffer). `motion.vert` passes the vertex's world
+   position under the current model and under `previous_model` (two `vec3` varyings, the `mesh_vertex.glsl`
+   pattern); `motion.frag` projects per fragment and forms the motion there: rg = this pixel's uv minus its
    previous uv, the previous position projected with `previous_view_projection` (which carries this frame's
-   jitter, A-085): a still object under a still camera gives 0, a still one under a moving camera the same
-   motion the slice-1 camera path computes. Where the previous position is not a valid projection (previous
-   clip w ≤ 0 or nearer than the near plane, as slice 1 tests for the camera path; e.g. a surface entering
-   from behind the fly camera), a second sentinel "dynamic, no valid history" (another negative b) is written instead of a motion,
-   so the resolve rejects it rather than trusting an in-range uv. Two velocity images ping-pong with the history (created with
+   jitter, A-085), and b's camera-only term likewise projects the current-model point. Projecting in the
+   fragment shader is load-bearing: interpolating already-projected (NDC) motions between vertices is not the
+   motion of the interpolated point when vertex depths differ (perspective division is nonlinear — across a
+   triangle spanning very different depths the interpolated motion is pixels away from the projected one at
+   interior fragments, and exact at flat depth, so a flat test quad would not catch it). A still object under a
+   still camera gives 0, a still one under a moving camera the same motion the slice-1 camera path computes.
+   Where the previous projected position is not valid (previous clip w ≤ 0 or nearer than the near plane, as
+   slice 1 tests for the camera path; e.g. a surface entering from behind the fly camera), a second sentinel
+   "dynamic, no valid history" (another negative b) is written instead of a motion, so the resolve rejects it
+   rather than trusting an in-range uv. Two velocity images ping-pong with the history (created with
    the history images, only when TAA is on): the previous frame's image is its *visible* dynamic coverage.
 3. *Resolve (taa_resolve.frag):* bindings 3 and 4 = this frame's and the previous frame's velocity.
    (a) Where the pixel shows a dynamic object (velocity not the sentinel), `previous_uv = uv − motion`;
@@ -949,14 +960,32 @@ would need), and a level with no dynamic draws on screen this frame or the last 
    about a pixel) or it holds the invalid-projection sentinel (its motion unknown: treated as moving), so the silhouette of a still object, rasterized with a different jitter each frame and
    shifted by parallax when the camera translates, never costs its neighbours their history. *Accepted limits* (judged in the playtest, not designed around): on the
    first frame an object moves, its previous texels carry the still object's motion (≈ the background's),
-   so that one frame (1/240 s at most) relies on the neighbourhood clip; and motion below the threshold is
-   never rejected, a sub-pixel-per-frame trail the clip handles. The threshold (0.5–1 px) trades those
-   against the still object's anti-aliased rim and is a slice-2-style tuning value. The trail behind the marble
-   resolves to the current frame instead of the marble. Because still dynamic objects are drawn too, the
+   so that one frame (one *rendered* frame — about 16.7 ms at a 60 Hz cap, the fallback when the display
+   refresh is unknown and less at a higher-refresh cap, more after a stall; 240 Hz is the simulation tick
+   rate, not the frame interval) relies on the
+   neighbourhood clip; and motion below the threshold is never rejected, a sub-pixel-per-rendered-frame trail
+   the clip handles. The threshold (0.5–1 px) trades those
+   against the still object's anti-aliased rim and is a slice-2-style tuning value. (c) *Revealed dynamic
+   behind dynamic:* (b) cannot see a dynamic object uncovered by another dynamic one — the pixel is dynamic
+   now, so it takes path (a), and its `previous_uv` can land on the foreground object's previous texels (a
+   mover vacating a still object's pixels, a moving object emerging from behind a still one, two objects
+   crossing at equal speed in opposite directions). The dynamic path therefore makes the same jitter-shifted
+   previous-velocity reading at `previous_uv` (the (b) gather) and compares identity, not motion: if a
+   footprint texel there has a ≠ 0 and ≠ this pixel's a, the history sample is that other object, not this
+   surface, and is rejected. Motion cannot decide this — a still foreground has b = 0, and equal speeds in
+   opposite directions share one b — which is why the velocity pass writes the renderer identity into a. The
+   same object passes whatever its motion, including its first frame of movement and a previous texel holding
+   its own invalid-projection sentinel. A footprint texel with a = 0 (background, or a static occluder, which
+   writes no velocity) does not reject: that is the accepted limit in *Out of scope* below, left to the
+   clip. The trail behind the marble resolves to the current frame instead of the marble. Because still dynamic objects are drawn too, the
    coverage exists from the frame after a motion starts (the first frame is the limit above); because the coverage is depth-tested, a static peg
    in front of a moving object keeps its history. Push constants gain flags "dynamic draws this frame / last
-   frame"; with neither set the velocity fetches are skipped and `draw_motion_vectors` records nothing (the
-   resolve then equals slice 1).
+   frame", and each velocity read is gated by its own flag: this frame's velocity only under the first, the
+   previous-frame reads above (the (b) gather, (c)'s mismatch test) only under the second. The per-flag
+   gating matters: when neither frame has dynamic draws `draw_motion_vectors` records nothing, so the
+   previous image still holds coverage from two or more frames earlier — gated off, that stale image is never
+   consulted, and motion resuming after skipped frames cannot reject or mismatch history with it. With
+   neither set the resolve equals slice 1.
 4. *Game:* `dynamic = true` on the marble, mover and spinner renderers; `MotionHistory` member;
    `append_mesh_draws(..., &motion_history_)`; `draw_motion_vectors()` between `end_scene()` and
    `end_frame()`; `motion_history_.commit()` after a successful `end_frame()`; reset with the TAA reset.
@@ -971,18 +1000,26 @@ The object's rim (no dilation) likewise relies on the clip; dilation is the foll
 
 *Self tests (production recording, tolerance readback):* the velocity pass on a dynamic quad translated one
 texel gives that motion inside it and the sentinel outside; a still dynamic quad under a still camera gives
-0; a dynamic quad behind a static occluder is written only where visible; where two overlap, the nearer
+0; a triangle whose vertices are at very different depths under a translating camera writes, at interior
+fragments, the projection of the interpolated point (the vertices' interpolated motions are pixels away
+there, so readback at such a fragment distinguishes them); a dynamic quad behind a static occluder is written
+only where visible; where two overlap, the nearer
 one's motion is written; a rotated mirrored model is drawn (not culled). The resolve with an object moving one
 texel reads the history at the object's previous place: the shifted history holds values different from the
 current frame but inside its clip box, and the output must be their exact blend (so a resolve that skipped
 the history on dynamic pixels fails, and moving objects are shown to keep accumulating), static pixels still use camera reprojection, a pixel the object covered last frame and
 uncovers now rejects the history (output = current) while the pixel just ahead of it keeps its own (camera)
 history, the frame after a motion starts rejects the same way (the first frame is an accepted limit), and a static
-occluder's pixels in front of a moving object keep their history; a dynamic pixel with an invalid previous
+occluder's pixels in front of a moving object keep their history; a still dynamic object uncovered by a
+moving dynamic object vacating its pixels rejects at those pixels (output = current) while the moving
+object's own pixels still accumulate, a moving dynamic object emerging from behind a stationary dynamic
+object rejects likewise, and where foreground and revealed objects move at equal speed in opposite
+directions the revealed pixels reject (identity in a, not b, decides); a dynamic pixel with an invalid previous
 projection (behind the previous camera) rejects; a static pixel whose history footprint touches a moving
 object's previous texel only through bilinear filtering rejects; around a *still* dynamic object, under
 alternating jitter and under a translating camera (parallax against a distant background), the background
-keeps its history; with both flags clear, the resolve output
+keeps its history; with only the this-frame flag set and stale moving coverage planted in the previous
+image (as a skipped pass leaves it), neither (b) nor (c) fires; with both flags clear, the resolve output
 is identical to slice 1. CPU: `MotionHistory` gives `previous_model == model` on the first frame and after
 `reset()`, the last committed frame's matrix after a move, and an uncommitted (failed) frame leaves the
 previous models unchanged.
