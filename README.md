@@ -34,11 +34,12 @@ tonemapping), procedural wood, turned steel (anisotropic GGX with F82-tint Fresn
 constants) reflecting the scene around it (screen-space reflections over a dynamic cubemap probe captured
 near the marble every frame, so pegs mirror the planks, blocks, other pegs and the marble itself), and a glass marble that refracts the scene
 behind it and casts a focused glass shadow.
-`--test-scene` shows the lighting test scene. See [PLAN.md](PLAN.md) for the roadmap.
+`--test-scene` shows the lighting test scene. See [docs/PLAN.md](docs/PLAN.md) for the roadmap.
 
-**Docs:** [PLAN.md](PLAN.md) (live roadmap) · [GAME_DESIGN.md](GAME_DESIGN.md) (game and level design) ·
-[HANDBOOK.md](HANDBOOK.md) (timestamped decisions and findings) · [PERF.md](PERF.md) (raw performance
-numbers, tabulated) · [AGENTS.md](AGENTS.md) (working rules for contributors and AI agents).
+**Docs:** [docs/PLAN.md](docs/PLAN.md) (live roadmap; completed steps in
+[docs/plan-history.md](docs/plan-history.md)) · [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md) (game and level design) ·
+[docs/HANDBOOK.md](docs/HANDBOOK.md) (timestamped decisions and findings) · [docs/PERF.md](docs/PERF.md) (raw
+performance numbers, tabulated) · [AGENTS.md](AGENTS.md) (working rules for contributors and AI agents).
 
 ## Goals
 
@@ -104,7 +105,7 @@ face size and capture cadence; defaults 256 and every frame).
 its `[[view]]`s in turn for 4 s with the marble at rest and the movers restarted, and logs one table of fps and
 per-pass GPU times (measured after a 1 s settle per view), then exits. It runs uncapped unless `--max-fps` is given,
 and takes `--level` for another level with views. Resizing, minimizing or hiding the window starts the run over;
-a run stopped before its table exits with status 1. Use it for before/after numbers on rendering changes (PERF.md)
+a run stopped before its table exits with status 1. Use it for before/after numbers on rendering changes (docs/PERF.md)
 and to look at the same views every time. After each view it also saves a screenshot.
 
 **Screenshots** go to `screenshots/` in the working directory (run from the repository root; git ignores it), and
@@ -134,7 +135,7 @@ The first configure downloads the dependencies and takes a minute or two; `ccach
 ### Building on Windows
 
 The Windows toolchain mirrors Linux: **clang-cl** (same LLVM major version) with the MSVC standard library
-and Windows SDK, Ninja, CMake and the Vulkan SDK (HANDBOOK A-058, PLAN Track X.2). `cl.exe` is not a
+and Windows SDK, Ninja, CMake and the Vulkan SDK (HANDBOOK A-058, docs/plan-history.md Track X.2). `cl.exe` is not a
 supported target.
 
 Install the pieces (winget, as on the development machine):
@@ -166,6 +167,7 @@ both systems are in AGENTS.md ("Cross-platform").
 ## Project layout
 
 ```
+docs/           Project documents: PLAN, GAME_DESIGN, HANDBOOK, PERF (and the logo above)
 cmake/          Build options, dependency pins, shader compilation
 kiln/           The engine: platform, core, rendering, audio, physics wrapper, procedural meshes
   include/kiln/   Public headers

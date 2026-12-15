@@ -2,7 +2,7 @@
 
 // Benchmark runs (PLAN 10.2i, `taw --benchmark`): a level's fixed [[view]]s shown one after another, each held for a
 // set time. After a settle period per view (GPU clocks ramp, the reflection probe recaptures), frame and GPU times
-// are averaged per view; at the end one table goes to the log, in PERF.md's row format. Plain bookkeeping on numbers
+// are averaged per view; at the end one table goes to the log, in docs/PERF.md's row format. Plain bookkeeping on numbers
 // fed in by the game: no GPU, no allocation per frame, so the self tests can drive it with synthetic frames.
 //
 // GPU times arrive frames after the frame they measure, so each frame is begun with frame_tag() (the renderer hands

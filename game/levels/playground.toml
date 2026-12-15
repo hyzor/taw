@@ -1,7 +1,7 @@
 # Playground: a test ground for physics and handling, not a course (run `taw --playground`).
 #
 # Every piece the game has, laid out as stations round a start hub, so the marble's feel can be tried and
-# tuned quickly (GAME_DESIGN.md §3, §4). Each new piece (movers, spinner, pegs, rails, banked platforms) gets
+# tuned quickly (docs/GAME_DESIGN.md §3, §4). Each new piece (movers, spinner, pegs, rails, banked platforms) gets
 # a station here in the PR that adds it. The rendering test scene is separate (`taw --test-scene`).
 #
 # Layout, seen from the start (the camera looks along -Z):
