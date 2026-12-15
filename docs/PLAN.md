@@ -24,6 +24,9 @@ re-playtest pending), GPU cost measurement on the 780M still
 against the 0.5 ms budget -- 10.2g is not done until then. It carries the remaining metal look (the marble
 with its swirl in reflections, rays that leave the screen), before 10.2e; 10.2h (sky and clouds) is
 implemented as a cloud sea (G-042), merged (#79). Track X done (X.1–X.5). Track A (audio): A.1, the rolling sound, in progress.
+Step 10.2k (temporal anti-aliasing, pulled ahead of 10.2e by user request 2026-12-15) is in progress: slice 1
+(TAA core) implemented on `step-10.2k-temporal-aa`, first slice-2 playtest done (G-051); slice 3 (marble
+motion) to be planned.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -820,6 +823,178 @@ follow distance, then shimmering there). User playtest: shimmer acceptable at fo
 lines persist; remaining jagged edges are geometric aliasing — MSAA/TAA stays a separate Later step. Scene pass
 on pegs-low 1.618 → 1.679 ms (clocks unpinned). HANDBOOK G-050.
 
+**10.2k Temporal anti-aliasing (TAA)** · 🚧 in progress (user request 2026-12-15, pulled ahead of 10.2e; promoted
+from Later's "MSAA or TAA"). Slice 1 implemented 2026-12-15 (result below); slice 2 playtest next.
+
+Goal: the jagged, crawling edges — above all the dotted seam lines between planks — stop crawling in motion
+and read as continuous edges, without softening the resolved wood grain 10.2j just fixed, and at a measured
+cost the 780M budget accepts. One engine slice, then a playtest-tuning round; object-motion velocity is
+contingent (below), not committed scope.
+
+**Diagnosis (2026-12-15, zoomed crop of the overview benchmark view):** a plank seam is two 15 mm bevels
+(`kPlankBevel`, level.cpp) meeting in a shallow groove. At follow distance the groove is sub-pixel, so a
+pixel either catches the bevel or the flat top and the seam renders as a dotted line that crawls as the
+camera moves — geometric coverage aliasing, exactly G-050's leftover. The scene has no AA at all: HDR color
+and depth are single-sample (`create_targets()`), every pipeline is created with
+`VK_SAMPLE_COUNT_1_BIT` (pipeline.cpp), and the tonemapper fetches texels 1:1. MSAA would fix the groove
+(static coverage), but in this renderer it also has to resolve through the two mid-frame scene captures
+(color + depth copies for SSR/glass, scene_color.cpp) and split the lit pipelines between the main view and
+the 1-sample reflection-probe faces. The user chose TAA over MSAA, render-scale SSAA and an SMAA post pass
+(2026-12-15): TAA needs no multisample plumbing or device support, also temporally filters specular/SSR
+sparkle, and leaves the capture/probe paths untouched. MSAA stays in Later as the fallback if TAA's
+ghosting loses the playtest.
+Assumption: the `--samples` flag is the temporal sample count, 1..16 (1 = TAA off, the A/B baseline;
+default 4, i.e. history weight 0.75 — the strength the user picked, mapped to accumulation length).
+
+**Approach — slice 1, TAA core (Kiln + game wiring, one PR).** The starter as planned; where the implementation
+differs, the item says *superseded* and the slice 1 result and HANDBOOK A-085/G-051 give what was built.
+1. *Jitter:* `Camera` projection gains a sub-pixel offset (*superseded:* built as a clip-space shear
+   `J * P` in `apply_temporal_jitter()`, A-085 — an `m[3]` offset would shrink with distance) and the
+   frame data inverts the jittered matrix, so `inverse_view_projection` stays exact. The game (taw_game.cpp)
+   advances a Halton (2,3) sequence once per *rendered* frame, resets it with the history (below), and puts the
+   previous frame's `view_projection` in a new `FrameData::previous_view_projection` (*superseded:* the previous
+   frame's *unjittered* matrix with this frame's jitter applied, so a camera at rest reprojects onto itself,
+   A-085) (mirrored in
+   `frame_data.glsl`, static_assert updated; default = current VP, so existing callers/tests get zero
+   camera motion). Shadows (own matrix) and probe faces (own matrices) are unjittered.
+2. *History:* the renderer owns two ping-ponged R16G16B16A16 history images at swapchain size (created with
+   the other targets, recreated on resize; only when `taa_samples > 1`). `RendererDesc::taa_samples`
+   (default 4, clamped 1..16) selects the history weight `1 - 1/N`; 1 skips the pass entirely and tonemaps
+   the HDR target as today. `Renderer::reset_temporal_history()` marks the next resolve history-invalid
+   (output = current frame); the game calls it on respawn/teleport, view changes (`show_view`), marble
+   look change and level load, and `recreate_swapchain()` resets it too. History validity is renderer
+   state, not FrameData: frames in flight share the targets as they already share HDR/depth.
+3. *Resolve pass* (new `kiln/render/temporal_resolve.{hpp,cpp}` + `kiln/shaders/taa_resolve.frag`, the
+   sky_draw/scene_color sharing pattern so self tests exercise the production path): a fullscreen triangle
+   after `end_scene()`, before the tonemap barriers. Inputs by push descriptor: current HDR (`texelFetch`),
+   current depth (`texelFetch` on the depth attachment in depth-read-only layout after end_scene), history
+   (bilinear). Reprojection is camera-motion only: reconstruct the world point from depth via
+   `inverse_view_projection` (sky depth 0 → the ray at the distance cap `view_depth` already uses), project
+   with `previous_view_projection`; prev UV off-screen or behind the previous camera → history weight 0.
+   The history sample is clipped to the current frame's 3×3 neighborhood (*superseded:* mean ± 1σ inside
+   min/max, G-051, instead of min/max expanded by σ), the standard TAA neighborhood clip that rejects disocclusion and object-motion
+   ghosts; output = `mix(current, clipped_history, weight)`, written to the other history image. Its cost
+   is timed inside the existing `tonemap` pass (no new pass name: PERF rows keep their shape, and the delta
+   reads as the resolve cost). The tonemapper then samples the history image just written (binding 0
+   switches images; with TAA off it still samples HDR). Screenshots copy the swapchain as today: benchmark
+   views are held for seconds before capture (Benchmark::Capture), so the capture is converged — verify
+   this in the before/after shots rather than assuming it.
+4. *Game CLI:* `--samples <1..16>` parsed in main.cpp into the desc (the `--probe-size` precedent:
+   compared without a rebuild), invalid values rejected with the usage line; README updated.
+
+**Slice 2, playtest tuning (user, in motion):** rolling marble at follow distance, the spinner station,
+movers, fly camera, and the cloud sea (the sky animates by `time` with no velocity — the neighborhood clip
+is its only defence). Tune the weight curve and clip expansion against ghosting vs remaining crawl;
+`--samples 1/2/4/8/16` is the comparison set. A tuning-only change is a small follow-up PR; recorded in
+HANDBOOK either way.
+
+**Slice 3 (contingent, only if slice 2 rejects the marble/mover ghosts):** object velocity. The camera-only
+reprojection above is wrong for exactly the marble, movers and spinner arm. The drawn-from evidence decides:
+if needed, per-draw previous model matrices (the 112-byte push constants have no room for a second mat4
+within the guaranteed 128, so this means a storage buffer indexed by draw order, or a device-limit-gated
+larger push range) feeding `mesh.vert` motion output consumed by the resolve. Not designed further until
+the playtest says so.
+
+**Self tests:** a `test_temporal_resolve` in kiln/src/render/self_test.cpp on the production recording
+function: a hard edge rendered with a half-texel jitter between frames resolves to a blend between the two
+frames' edge values (and exactly the current frame where history is invalid/off-screen); camera tests check
+the jittered projection shifts a projected point by the requested texels and that the default
+previous-view-projection is the identity motion. No CPU mirror of the resolve (tolerance readback, as with
+other GPU tests).
+
+**Cost and measurement:** baseline first (`--benchmark`, overview + pegs-low scene/tonemap rows), then the
+same rows with TAA on; target: resolve inside ~0.5 ms at 1080p on the 780M (one fullscreen pass reading
+current + depth + history, writing one image; the 780M's budget in F-043/F-047 frames is whole-frame
+~4 ms, so this must stay a small slice of it). PERF.md rows for `--samples 1` (unchanged path) and default,
+plus screenshots (overview, pegs-low) before/after at the same poses and a pose pair ~2 cm apart for crawl,
+as in 10.2j.
+
+**Files:** `kiln/include/kiln/render/camera.hpp`, `kiln/src/render/camera.cpp`,
+`kiln/shaders/frame_data.glsl` (previous VP), new `kiln/include/kiln/render/temporal_resolve.hpp` +
+`kiln/src/render/temporal_resolve.cpp` + `kiln/shaders/taa_resolve.frag`, `kiln/CMakeLists.txt` (sources +
+shader), `kiln/include/kiln/render/renderer.hpp` + `kiln/src/render/renderer.cpp` (desc, history targets,
+resolve recording, reset, tonemap source), `kiln/src/render/self_test.cpp`, `game/src/main.cpp`
+(`--samples`), `game/src/taw_game.{hpp,cpp}` (jitter sequence, previous VP, resets), README, PLAN result,
+HANDBOOK (A- entry), PERF.md.
+
+**Done when:** the self test passes and `tools/verify.sh` passes; before/after screenshots show continuous
+plank seams (no dotted groove) with close-up grain intact; the pose pair shows no crawl; the user has
+playtested rolling marble, spinner and movers in motion and accepted the ghosting level (slice 2 tuning
+recorded); cost recorded in PERF.md; Windows run noted per AGENTS.md (lavapipe CI exercises the pass, but
+the real-GPU run is the user's machine).
+
+**Handoff notes for the implementing agent (2026-12-15):**
+- *Baseline first, from the repo root, before any code:* `./build/debug/taw --benchmark` (record the
+  per-pass rows) and `./build/debug/taw --screenshots --level game/levels/benchmark.toml` (all views into
+  `screenshots/benchmark/latest/`; the previous run rotates to `previous/`). Inspect the overview crop at
+  4× nearest-neighbour (ImageMagick `magick` is installed) — the dotted groove is there. Rebuild after
+  every code change before re-shooting; one view-run per level/root at a time (AGENTS.md).
+- *Branch/PR:* `step-10.2k-temporal-aa` off current `main`, one PR for slice 1 (+ tuning fixes from slice 2
+  playtest as follow-up commits under AGENTS.md's local-review rule: self-review the touched paths, GCC
+  build, `coderabbit review --base main --deep --agent -c AGENTS.md` before each push; `git add` new files
+  first or the review skips them). Never commit `build/` or `screenshots/`.
+- *Barrier sequence for the resolve* (validate, don't guess — sync validation is on in debug): after
+  `end_scene()` HDR is COLOR_ATTACHMENT_OPTIMAL and depth DEPTH_ATTACHMENT_OPTIMAL. Transition HDR →
+  SHADER_READ_ONLY (attachment-output write → fragment sampled read), depth → DEPTH_STENCIL_READ_ONLY_OPTIMAL
+  (late fragment tests write → fragment read), history-write → COLOR_ATTACHMENT_OPTIMAL (previous frame's
+  fragment reads → attachment write); history-read stays SHADER_READ_ONLY. Create the history images
+  already transitioned to SHADER_READ_ONLY (one-shot in `create_targets()`, the reflection probe's
+  creation does the same) so the sampled descriptor is layout-valid even on the history-invalid first
+  frame. (*Superseded:* no initialisation; on a history-invalid frame the HDR image, already readable, is
+  bound as the history and not read, and the output is taken from UNDEFINED every frame, A-085.) Render the fullscreen resolve into history-write (loadOp DONT_CARE), then let `record_tonemap`
+  transition that image COLOR_ATTACHMENT → SHADER_READ_ONLY exactly as it does HDR today — parameterize
+  the tonemap source image instead of branching barriers. Next frame's `begin_frame()` transitions HDR and
+  depth from UNDEFINED as today (contents discarded; their actual leftover layouts are don't-care there).
+  Ping-pong: `history_read = history[write ^ 1]` flips per *recorded* resolve; resize (target recreation)
+  and every reset restart it at index 0 with history invalid.
+- *Shader starter* (tune in slice 2, don't redesign): combined `sampler2D` bindings (current: NEAREST
+  sampler, read by texelFetch; depth: NEAREST; history: LINEAR/CLAMP) pushed as one push-descriptor set, and
+  push constants `{uint64 frame_data, float weight, float valid}` (16 bytes, mirrors sky_draw's
+  frame-data push). `px = ivec2(gl_FragCoord.xy)` (the tonemapper's convention); `uv = gl_FragCoord.xy /
+  extent` (extent from a push-constant vec2 or `textureSize`). World: `h = inverse_view_projection *
+  vec4(ndc, depth, 1)`; if depth > 0, `world = h.xyz / h.w`; for sky (depth 0) project the direction
+  instead — `prevVP * vec4(normalize((inverse_view_projection * vec4(ndc, 0, 0)).xyz), 0)` (*superseded:*
+  `(ndc, 0, 1)`, whose w is 0, A-085) — so no
+  divide-by-infinity. `valid` also requires `prev_clip.w > 0` and prev UV inside [0,1]`. Neighborhood:
+  3×3 texelFetch of current (clamped), per-channel min/max/mean/variance; clip box = `[min − σ, max + σ]`
+  with σ the neighborhood standard deviation (*superseded:* mean ± 1σ clamped into [min, max], G-051); `out = mix(current, clamp(history, box), weight · valid)`.
+  Alpha out = current alpha. `frame_data.glsl`'s existing `view_depth()` helper is in
+  `scene_inputs.glsl`, not visible to a standalone frag — inline the `projection[3][2] / depth` form if
+  needed rather than including `scene_inputs.glsl` (that would also declare bindings 5/6).
+- *Jitter plumbing traps:* (1) the game calls `set_frame_data()` twice on the probe-capture-failure path
+  (taw_game.cpp) — assign `previous_view_projection` and advance the jitter index once per rendered frame,
+  not per `set_frame_data()` call, or a failed capture shifts the sequence. (2) `make_frame_data()` must
+  apply jitter *before* computing `inverse_view_projection` (camera.cpp) or reconstruction lands half a
+  texel off — the CPU jitter test exists to catch exactly this. (3) `Renderer::capture_reflection_probe`
+  rewrites its own copy of FrameData (probe anchor); the new field rides along untouched in that buffer —
+  the probe capture's face data overrides camera matrices per face and must leave
+  `previous_view_projection` alone (nothing in a face reads it). (4) Benchmark/screenshot view changes go
+  through `show_view()` — reset there or the first captured frames ghost (they're seconds-long holds, but
+  the measurement frames right after a restart are the PERF rows).
+- *Reset sites* (call `reset_temporal_history()` where `probe_force_capture_ = true` is set today):
+  level load, `respawn()`, marble look change, `show_view()`. Resize resets inside the renderer.
+- *CLI:* mirror `--probe-size` in main.cpp (parse, range-check 1..16, usage error) and add the field to
+  the `RendererDesc` designated initializer at main.cpp — designated initializers must follow declaration
+  order, so declare `taa_samples` where the initializer can keep order or reorder the initializer.
+- *What not to touch:* pipelines stay 1-sample; probe faces, shadow maps and the scene captures are
+  unchanged (the captures run *before* the resolve, on the jittered frame, consistently); `tonemap.frag`
+  is unchanged apart from which image it is bound to.
+
+**Slice 1 result (2026-12-15):** implemented as planned with five deliberate changes to the starter (HANDBOOK
+A-085): jitter is a clip-space shear (the starter's `m[3]` offset would shrink with distance), the previous
+view-projection carries this frame's jitter (a static camera reprojects onto itself), sky reprojection uses
+`(ndc, 0, 1)` → direction with w 0, the blend runs on Karis-compressed colour, and no history image is
+pre-initialised (the HDR image stands in when the history is invalid). Self tests cover the jitter maths and
+the resolve (no history, at rest, reprojected surface and sky, clip, behind the camera); `tools/verify.sh` and
+the GCC release build pass. Cost 0.17–0.20 ms at 720p (≈ 0.37–0.46 ms at 1080p, estimated), F-049; overview
+crops and a 2 cm pose pair show continuous seams with no crawl and unchanged close-up grain. Next: the
+slice 2 playtest in motion (`--samples 1/2/4/8/16`); not yet run on Windows or at 1080p.
+
+**Slice 2 playtest, first round (2026-12-15, G-051):** good overall; the marble ghosts at speed, worst rolling
+sideways to the camera. The clip box was tightened to the variance clip (mean ± 1σ inside min/max) and the user
+accepts the result for now. Slice 3 (marble motion) is now wanted, scope to be planned: analytic sphere motion
+for the marble (exact, cheap, no new target) or per-object motion vectors (also movers and the spinner).
+
 **10.2e Rail and banked platform** · ⏳ planned (split from 10.2d)
 - **Rail** `[[rail]]` (`position`, `length`, `height` (default 0.15 m), `direction`): a low walnut lip,
   bevelled box mesh + box collision; catches a slow marble, a fast one can hop it.
@@ -924,7 +1099,8 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   and the game's impact detection on synthetic velocities (rolling, flying, a bump, a landing, a double step).
 
 ### Later (not in the first pass)
-- Bloom, SSAO or baked AO, fake caustics under the marble, MSAA or TAA.
+- Bloom, SSAO or baked AO, fake caustics under the marble. (TAA is Step 10.2k; MSAA stays as the fallback
+  if TAA's ghosting loses its playtest.)
 - Metal reflecting metal (HANDBOOK A-062): pegs draw after the scene capture they sample, so a peg never mirrors
   another peg. Would need a second reflective pass or capture; only worth it if dense peg fields look wrong.
 - Per-occluder sun transmittance (array layers, one per SunOccluder): the shared map lets glass spheres that overlap as

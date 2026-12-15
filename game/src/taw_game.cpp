@@ -241,6 +241,7 @@ std::expected<void, std::string> TawGame::load()
     follow_camera_.place(spawn_position_);
     probe_anchor_.place(spawn_position_, follow_camera_.settings().yaw);
     probe_force_capture_ = true; // level load: the first rendered frame captures
+    taa_reset_ = true;
     kiln::log::info("Marble: {:.0f} kg of glass, radius {} m", marble_mass_, kMarbleRadius);
     if (options_.benchmark || options_.screenshots) {
         if (auto started = start_view_run(); !started) {
@@ -673,6 +674,7 @@ void TawGame::respawn()
     follow_camera_.place(spawn_position_); // a cut, not a sweep across the level
     probe_anchor_.place(spawn_position_, follow_camera_.settings().yaw); // likewise: no sweep, fresh capture
     probe_force_capture_ = true;
+    taa_reset_ = true;
 }
 
 void TawGame::move_movers(double dt)
@@ -730,6 +732,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
         marble_seed_ = (marble_seed_ + 1) & kMaxMarbleSeed;
         apply_marble_seed();
         probe_force_capture_ = true; // the marble in the probe is the old look until recaptured
+        taa_reset_ = true;
     }
     if (input && actions_.pressed(ctx.keyboard, Action::ToggleFly)) {
         flying_ = !flying_;
@@ -738,6 +741,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
             const kiln::Camera follow = follow_camera_.interpolated(1.0f);
             fly_camera_.place(follow.position, follow_camera_.settings().yaw, follow_camera_.pitch());
         }
+        taa_reset_ = true; // back to the follow camera is a cut
         kiln::log::info("{} camera", flying_ ? "Fly" : "Follow");
     }
     // Alt+Enter arrives latched from the event pump (Alt may be up again by tick time); F11 takes the same path.
@@ -892,6 +896,20 @@ bool TawGame::render(const kiln::FrameContext& ctx)
         probe_capture_due(frames_since_probe_capture_, probe.capture_interval_frames(), probe_force_capture_);
     kiln::FrameData frame_data =
         kiln::make_frame_data(camera, aspect, kSun, static_cast<float>(time_), shadow_bounds_, occluders);
+    // Temporal anti-aliasing (PLAN 10.2k): once per rendered frame (not per set_frame_data(), which the probe
+    // failure path below repeats), jitter the projection and reproject from the last frame's unjittered matrix.
+    if (std::exchange(taa_reset_, false)) {
+        renderer_.reset_temporal_history();
+        previous_view_projection_.reset();
+        taa_frame_ = 0;
+    }
+    const glm::mat4 unjittered_view_projection = frame_data.view_projection;
+    if (renderer_.taa_samples() > 1) {
+        kiln::apply_temporal_jitter(frame_data,
+                                    kiln::temporal_jitter(taa_frame_++, frame->extent.width, frame->extent.height),
+                                    previous_view_projection_.value_or(unjittered_view_projection));
+    }
+    previous_view_projection_ = unjittered_view_projection;
     const float lod_scale = static_cast<float>(std::max(probe.mip_levels(), 1u) - 1u);
     frame_data.probe_box_centre = glm::vec4{probe_box_centre_, lod_scale};
     if (capture_probe) {
@@ -958,6 +976,7 @@ void TawGame::show_view(const View& view)
     follow_camera_.place(marble);
     probe_anchor_.place(marble, follow_camera_.settings().yaw);
     probe_force_capture_ = true;
+    taa_reset_ = true;
     reset_movers(); // movers and spinners start each view from their run-time-0 pose
     // FlyCamera angles: yaw 0 looks along -Z and positive turns left (towards -X); positive pitch looks up.
     const glm::vec3 direction = glm::normalize(view.target - view.camera);

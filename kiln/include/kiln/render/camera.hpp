@@ -10,11 +10,13 @@
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 
 namespace kiln {
@@ -58,8 +60,12 @@ struct FrameData {
     glm::vec4 probe_marble{0.0f};            // xyz: marble centre recorded at capture; w: its radius
     glm::vec4 probe_box_centre{0.0f};        // xyz: fixed parallax-box centre; w: roughness LOD scale
     glm::vec4 probe_box_half_extents{0.0f};  // xyz: per-axis half extents; w: capture travel (rim guard)
+    // Temporal anti-aliasing (PLAN 10.2k): world → the clip position where the previous frame's resolved image
+    // holds that point. The previous frame's unjittered view_projection with this frame's jitter applied
+    // (apply_temporal_jitter()); make_frame_data() sets it to view_projection, i.e. no camera motion.
+    glm::mat4 previous_view_projection{1.0f};
 };
-static_assert(sizeof(FrameData) == (5 * 64) + (9 * 16) + (3 * kMaxSunOccluders * 16),
+static_assert(sizeof(FrameData) == (6 * 64) + (9 * 16) + (3 * kMaxSunOccluders * 16),
               "FrameData must match frame_data.glsl");
 
 // probe_position.w flags (PLAN 10.2g). They combine: a reflective draw inside a capture whose previous cube is
@@ -108,5 +114,15 @@ struct SunOccluder {
 [[nodiscard]] FrameData make_frame_data(const Camera& camera, float aspect, const SunLight& sun, float time_seconds,
                                         const ShadowBounds& shadow = {},
                                         std::span<const SunOccluder> occluders = {}) noexcept;
+
+// Temporal anti-aliasing jitter (PLAN 10.2k). The sub-pixel offset, in NDC, for frame `index` of a repeating
+// 16-frame Halton (2, 3) sequence: within ±half a pixel of a `width` × `height` target on each axis.
+[[nodiscard]] glm::vec2 temporal_jitter(std::uint32_t index, std::uint32_t width, std::uint32_t height) noexcept;
+// Shifts the frame's projection by `jitter_ndc` (every projected point moves by it after the perspective
+// divide, whatever its depth) and recomputes the inverse view-projection from the jittered matrix, so depth
+// reconstruction stays exact. `previous_view_projection` is the previous frame's *unjittered* view_projection
+// (the one make_frame_data() returned before this call), or this frame's to mean "no history motion"; it gets
+// this frame's jitter too, so a static camera reprojects every pixel onto itself.
+void apply_temporal_jitter(FrameData& data, glm::vec2 jitter_ndc, const glm::mat4& previous_view_projection) noexcept;
 
 } // namespace kiln

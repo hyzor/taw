@@ -78,11 +78,22 @@ std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create(GpuContex
 
     std::unique_ptr<Renderer> renderer{new Renderer(gpu, window, std::move(*swapchain))};
     renderer->pipeline_cache_ = std::move(*cache);
+    renderer->taa_samples_ = std::clamp(desc.taa_samples, 1u, kMaxTemporalSamples);
     if (auto slots = renderer->create_frame_slots(); !slots) {
         return std::unexpected(std::move(slots.error()));
     }
     if (auto pipelines = renderer->create_pipelines(); !pipelines) {
         return std::unexpected(std::move(pipelines.error()));
+    }
+    if (renderer->taa_samples_ > 1) {
+        auto temporal = TemporalResolve::create(gpu, renderer->pipeline_cache_, kHdrFormat);
+        if (!temporal) {
+            return std::unexpected(std::move(temporal.error()));
+        }
+        renderer->temporal_ = std::move(*temporal);
+        log::info("Temporal anti-aliasing: {} samples", renderer->taa_samples_);
+    } else {
+        log::info("Temporal anti-aliasing: off");
     }
     auto scene_samplers = SceneSamplers::create(gpu);
     if (!scene_samplers) {
@@ -289,7 +300,8 @@ std::expected<void, std::string> Renderer::create_targets()
     }
     auto depth = Image::create(gpu_, {.format = kDepthFormat,
                                       .extent = extent,
-                                      .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | kSceneDepthTargetUsage,
+                                      .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | kSceneDepthTargetUsage |
+                                               kTemporalDepthUsage,
                                       .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
                                       .debug_name = "depth"});
     if (!depth) {
@@ -310,10 +322,27 @@ std::expected<void, std::string> Renderer::create_targets()
     if (!scene_depth) {
         return std::unexpected(std::move(scene_depth.error()));
     }
+    std::array<Image, 2> history;
+    if (taa_samples_ > 1) {
+        for (std::size_t i = 0; i < history.size(); ++i) {
+            auto image = Image::create(gpu_, {.format = kHdrFormat,
+                                              .extent = extent,
+                                              .usage = kTemporalHistoryUsage,
+                                              .debug_name = i == 0 ? "TAA history 0" : "TAA history 1"});
+            if (!image) {
+                return std::unexpected(std::move(image.error()));
+            }
+            history[i] = std::move(*image);
+        }
+    }
     hdr_ = std::move(*hdr);
     depth_ = std::move(*depth);
     scene_color_ = std::move(*scene_color);
     scene_depth_ = std::move(*scene_depth);
+    history_ = std::move(history);
+    // New images hold nothing: the first resolve writes one without reading the other.
+    history_write_ = 0;
+    history_valid_ = false;
     log::debug("Render targets: {}x{} HDR RGBA16F + D32 + scene color and depth copies", extent.width, extent.height);
     return {};
 }
@@ -359,6 +388,7 @@ bool Renderer::recreate_swapchain()
     depth_ = {};
     scene_color_ = {};
     scene_depth_ = {};
+    history_ = {};
     if (auto rebuilt = swapchain_.recreate(size); !rebuilt) {
         log::error("{}", rebuilt.error());
         return false;
@@ -801,13 +831,13 @@ void Renderer::capture_scene_color(const Frame& frame) noexcept
     scene_pass_ = MaterialPass::Transparent;
 }
 
-void Renderer::record_tonemap(const Frame& frame) noexcept
+void Renderer::record_tonemap(const Frame& frame, const Image& source) noexcept
 {
     const VkImage image = swapchain_.images()[frame.image_index];
-    // HDR: scene writes → fragment shader reads. Swapchain image: the acquire semaphore is waited on at
-    // COLOR_ATTACHMENT_OUTPUT, so its layout change chains after it.
+    // Source (HDR or the resolved history): attachment writes → fragment shader reads. Swapchain image: the acquire
+    // semaphore is waited on at COLOR_ATTACHMENT_OUTPUT, so its layout change chains after it.
     transition_images(frame.cmd, std::array{
-        Transition{.image = hdr_.handle(),
+        Transition{.image = source.handle(),
                    .from = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                    .to = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                    .src_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -846,7 +876,7 @@ void Renderer::record_tonemap(const Frame& frame) noexcept
     vkCmdSetScissor(frame.cmd, 0, 1, &scissor);
     vkCmdBindPipeline(frame.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tonemap_.handle());
 
-    const VkDescriptorImageInfo hdr_info{.imageView = hdr_.view(),
+    const VkDescriptorImageInfo hdr_info{.imageView = source.view(),
                                          .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     const VkWriteDescriptorSet write{
         .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
@@ -869,7 +899,20 @@ void Renderer::end_frame(const Frame& frame)
     FrameSlot& slot = slots_[slot_index_];
 
     KILN_ASSERT(scene_recorded_ && !in_scene_, "end_frame needs a complete begin_scene/end_scene pass");
-    record_tonemap(frame);
+    if (taa_samples_ > 1) {
+        // Timed with the tonemap pass (kGpuPassNames keeps its shape; the delta to --samples 1 is the resolve).
+        const Image& output = history_[history_write_];
+        const Image& history = history_[history_write_ ^ 1u];
+        // Without this frame's data (its write failed: the renderer has stopped) the reprojection would be stale.
+        const bool reproject = history_valid_ && frame_data_written_;
+        record_temporal_resolve(frame.cmd, temporal_, hdr_, depth_, history, output, frame.frame_data,
+                                reproject ? temporal_history_weight(taa_samples_) : 0.0f);
+        record_tonemap(frame, output);
+        history_write_ ^= 1u;
+        history_valid_ = true;
+    } else {
+        record_tonemap(frame, hdr_);
+    }
     record_present_transition(frame, slot);
     vkEndCommandBuffer(frame.cmd);
 

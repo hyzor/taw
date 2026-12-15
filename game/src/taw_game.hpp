@@ -180,6 +180,12 @@ private:
     ProbeAnchor probe_anchor_;
     std::uint32_t frames_since_probe_capture_ = 0;
     bool probe_force_capture_ = true; // the first frame captures: level load
+    // Temporal anti-aliasing (PLAN 10.2k): the jitter sequence's next frame, the last rendered frame's unjittered
+    // view-projection (the next frame reprojects its history from it), and a pending history reset, set with
+    // probe_force_capture_ on camera cuts and applied by the next rendered frame.
+    std::uint32_t taa_frame_ = 0;
+    std::optional<glm::mat4> previous_view_projection_;
+    bool taa_reset_ = true;
     float kill_height_ = 0.0f; // below it the marble has fallen off: respawn
     std::string level_name_;
     std::optional<glm::vec3> goal_; // the goal pad's centre; none in the test scene
