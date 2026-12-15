@@ -86,6 +86,16 @@ struct GpuFrameTimes {
     std::uint64_t tag = 0;
 };
 
+// A frame's final image, as presented: tonemapped, 8-bit sRGB, 4 bytes per pixel (B, G, R, A when `bgra`, else
+// R, G, B, A), rows top to bottom without padding.
+struct CapturedImage {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    bool bgra = true;
+    std::uint64_t tag = 0; // the captured frame's begin_frame() tag, as GpuFrameTimes::tag
+    std::vector<std::byte> pixels;
+};
+
 class Renderer {
 public:
     static constexpr std::uint32_t kFramesInFlight = 2;
@@ -153,6 +163,14 @@ public:
     // Linear multiplier applied to the HDR image before tonemapping.
     void set_exposure(float exposure) noexcept { exposure_ = exposure; }
 
+    // Makes the next end_frame() copy its final image (after tonemapping, outside the timed passes) for
+    // take_capture(). False, and nothing requested, when the swapchain images can't be copied from (the surface
+    // doesn't offer TRANSFER_SRC). Meant for occasional screenshots: each capture allocates a readback buffer.
+    bool request_capture() noexcept;
+    // The requested capture once the GPU has finished that frame (read in a later begin_frame(), like the GPU
+    // times), then empty again. Empty also when the capture failed (logged).
+    [[nodiscard]] std::optional<CapturedImage> take_capture() noexcept { return std::exchange(capture_, std::nullopt); }
+
     // GPU times of the most recently completed frame (from timestamp queries). Each measurement is returned once;
     // empty if there is no new one since the last call.
     [[nodiscard]] std::optional<GpuFrameTimes> take_gpu_times() noexcept
@@ -178,8 +196,11 @@ private:
         VkSemaphore image_acquired = VK_NULL_HANDLE;  // signalled when the acquired image is ready
         VkQueryPool timestamps = VK_NULL_HANDLE;      // kTimestampCount queries: frame start, after each pass
         bool timestamps_written = false;
-        std::uint64_t tag = 0;                        // begin_frame()'s tag for the timestamps written
+        std::uint64_t tag = 0;                        // begin_frame()'s tag, for the timestamps and the capture
         Buffer frame_data;                            // FrameData, mapped; written only after in_flight signals
+        Buffer capture;                               // request_capture()'s copy of this slot's frame, if any
+        VkExtent2D capture_extent{};
+        bool capture_bgra = true;
     };
 
     Renderer(GpuContext& gpu, Window& window, Swapchain swapchain) noexcept;
@@ -194,6 +215,10 @@ private:
     [[nodiscard]] std::expected<void, std::string> create_present_semaphores();
     void destroy_present_semaphores() noexcept;
     void read_timestamps(FrameSlot& slot) noexcept;
+    void read_capture(FrameSlot& slot);
+    // Records end_frame()'s final transition of the swapchain image to PRESENT_SRC, through a copy into the slot's
+    // capture buffer when one was requested (and the buffer could be created).
+    void record_present_transition(const Frame& frame, FrameSlot& slot);
     void fail(std::string_view what, VkResult result) noexcept;
     bool recreate_swapchain();
 
@@ -233,6 +258,8 @@ private:
     bool swapchain_dirty_ = false;
     bool failed_ = false;
     std::optional<GpuFrameTimes> last_gpu_times_;
+    bool capture_requested_ = false;
+    std::optional<CapturedImage> capture_;
     double timestamp_period_ns_ = 0.0;
     std::uint64_t timestamp_mask_ = 0;
 };

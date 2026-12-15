@@ -58,6 +58,7 @@ numbers, tabulated) · [AGENTS.md](AGENTS.md) (working rules for contributors an
 | `N` | Next marble (steps the marble's seed) |
 | `F` | Toggle the fly camera (debug): `W`/`S` forward/back, `A`/`D` strafe, `Q`/`E` down/up, arrow keys turn, `Shift` faster |
 | `F11` or `Alt+Enter` | Toggle fullscreen (borderless, at the display's size; `--fullscreen` starts that way) |
+| `F12` | Screenshot to `screenshots/manual/` (the newest 20 are kept); the log gives the camera pose to reproduce it |
 | `Esc` | Quit |
 
 ## Tech stack
@@ -104,7 +105,20 @@ its `[[view]]`s in turn for 4 s with the marble at rest and the movers restarted
 per-pass GPU times (measured after a 1 s settle per view), then exits. It runs uncapped unless `--max-fps` is given,
 and takes `--level` for another level with views. Resizing, minimizing or hiding the window starts the run over;
 a run stopped before its table exits with status 1. Use it for before/after numbers on rendering changes (PERF.md)
-and to look at the same views every time.
+and to look at the same views every time. After each view it also saves a screenshot.
+
+**Screenshots** go to `screenshots/` in the working directory (run from the repository root; git ignores it), and
+never pile up. `taw --screenshots` saves one PNG per `[[view]]` of a level (default `benchmark.toml`, `--level` for
+another, `--view <name>` for one) without timing anything, a little over 1 s per view: `screenshots/<level>/latest/`,
+with the run before kept as `previous/` for comparison. `taw --screenshot --camera x,y,z --target x,y,z [--marble x,y,z]
+[--at <seconds>] [--level <file>] [--marble-seed <n>]` saves one image from any pose to
+`screenshots/<level>/shot.png` (default level `level1.toml`; `--at`, default 1 s, is how long the scene runs first).
+`F12` in play logs its pose as exactly these flags (level and marble seed included, so they restore the level, the
+marble's look, the camera and its place) and as a `[[view]]` block (camera and marble place only, in the level file
+it is pasted into). A level path containing an apostrophe logs a `--level <the level file below>` placeholder in the
+flags instead, the path itself on the next log line: substitute it, shell-quoted. `--shots <directory>` writes
+somewhere else. Agents use these to review visuals
+(AGENTS.md, "Looking at the game").
 
 Levels are data: `game/levels/*.toml` lists a level's platforms, ramps and blocks, its start and goal (the format is
 described in `game/levels/level1.toml` and HANDBOOK G-008). The build copies them next to the executable; to try an

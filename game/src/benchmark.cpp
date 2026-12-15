@@ -58,6 +58,15 @@ Benchmark::Step Benchmark::frame(double frame_seconds, const BenchmarkGpuSample*
         started_ = true;
         return Step::NextView;
     }
+    if (capturing_) {
+        // Unmeasured, and no stall restart: the capture frame itself is slow (the copy, the PNG write).
+        if (!captured_) {
+            return Step::Hold;
+        }
+        capturing_ = false;
+        captured_ = false;
+        return leave_view();
+    }
     if (frame_seconds > times_.max_frame) {
         restart();
         return Step::Restart;
@@ -78,6 +87,15 @@ Benchmark::Step Benchmark::frame(double frame_seconds, const BenchmarkGpuSample*
     if (elapsed_ < times_.hold) {
         return Step::Hold;
     }
+    if (times_.capture) {
+        capturing_ = true;
+        return Step::Capture;
+    }
+    return leave_view();
+}
+
+Benchmark::Step Benchmark::leave_view() noexcept
+{
     if (view_ + 1 == results_.size()) {
         if (times_.drain_frames == 0) {
             finished_ = true;
@@ -93,7 +111,7 @@ Benchmark::Step Benchmark::frame(double frame_seconds, const BenchmarkGpuSample*
 
 std::uint64_t Benchmark::frame_tag() const noexcept
 {
-    const bool measured = started_ && !finished_ && draining_ == 0 && elapsed_ > times_.settle;
+    const bool measured = started_ && !finished_ && !capturing_ && draining_ == 0 && elapsed_ > times_.settle;
     const std::uint64_t view = static_cast<std::uint64_t>(view_) & kViewMask;
     return (static_cast<std::uint64_t>(run_) << kRunShift) | (view << kViewShift) | (measured ? kMeasuredBit : 0);
 }
@@ -123,7 +141,14 @@ void Benchmark::restart() noexcept
     view_ = 0;
     elapsed_ = 0.0;
     draining_ = 0;
+    capturing_ = false;
+    captured_ = false;
     ++run_;
+}
+
+void Benchmark::capture_done() noexcept
+{
+    captured_ = capturing_;
 }
 
 std::string format_benchmark_table(std::span<const std::string> view_names, std::span<const BenchmarkResult> results,

@@ -1,5 +1,6 @@
 #include "marble_look.hpp"
 #include "self_test.hpp"
+#include "level.hpp"
 #include "taw_game.hpp"
 
 #include <kiln/audio/self_test.hpp>
@@ -14,6 +15,8 @@
 #include <kiln/render/gpu_context.hpp>
 #include <kiln/render/renderer.hpp>
 #include <kiln/render/self_test.hpp>
+
+#include <glm/vec3.hpp>
 
 #include <bit>
 #include <charconv>
@@ -48,15 +51,49 @@ std::optional<T> parse_number(std::string_view text)
     return value;
 }
 
+// "x,y,z" (metres, as in a level's vec3s).
+std::optional<glm::vec3> parse_vec3(std::string_view text)
+{
+    glm::vec3 v{0.0f};
+    for (int i = 0; i < 3; ++i) {
+        const std::size_t comma = i < 2 ? text.find(',') : text.size();
+        if (comma == std::string_view::npos) {
+            return std::nullopt;
+        }
+        const auto value = parse_number<float>(text.substr(0, comma));
+        if (!value || !std::isfinite(*value)) {
+            return std::nullopt;
+        }
+        v[i] = *value;
+        text.remove_prefix(i < 2 ? comma + 1 : comma);
+    }
+    return v;
+}
+
 std::optional<Options> parse_options(std::span<char*> args)
 {
     constexpr std::string_view kUsage =
         "Usage: taw [--run-for <seconds>] [--max-fps <n, 0 = uncapped>] [--present-mode mailbox|fifo|immediate] "
         "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--fullscreen] [--self-test] "
-        "[--benchmark] [--probe-size <64..512, power of two>] [--probe-interval <frames>]";
+        "[--benchmark] [--probe-size <64..512, power of two>] [--probe-interval <frames>] [--screenshots] "
+        "[--view <name>] [--screenshot --camera <x,y,z> --target <x,y,z> [--marble <x,y,z>] [--at <seconds>]] "
+        "[--shots <directory>]";
     Options options;
+    // --screenshot's pose, checked once all arguments are read.
+    std::optional<glm::vec3> camera;
+    std::optional<glm::vec3> target;
+    std::optional<glm::vec3> marble;
+    std::optional<double> at;
+    bool screenshot = false;
     // A cursor rather than a for-loop counter: options with a value consume the next argument too.
     std::size_t next = 1;
+    const auto vec3_option = [&](std::string_view name, std::optional<glm::vec3>& out) {
+        out = parse_vec3(args[next++]);
+        if (!out) {
+            kiln::log::error("Invalid {} value (x,y,z in metres). {}", name, kUsage);
+        }
+        return out.has_value();
+    };
     while (next < args.size()) {
         const std::string_view arg = args[next++];
         const bool has_value = next < args.size();
@@ -92,6 +129,32 @@ std::optional<Options> parse_options(std::span<char*> args)
             options.self_test = true;
         } else if (arg == "--benchmark") {
             options.game.benchmark = true;
+        } else if (arg == "--screenshots") {
+            options.game.screenshots = true;
+        } else if (arg == "--screenshot") {
+            screenshot = true;
+        } else if (arg == "--view" && has_value) {
+            options.game.only_view = args[next++];
+        } else if (arg == "--shots" && has_value) {
+            options.game.shots_root = args[next++];
+        } else if (arg == "--camera" && has_value) {
+            if (!vec3_option(arg, camera)) {
+                return std::nullopt;
+            }
+        } else if (arg == "--target" && has_value) {
+            if (!vec3_option(arg, target)) {
+                return std::nullopt;
+            }
+        } else if (arg == "--marble" && has_value) {
+            if (!vec3_option(arg, marble)) {
+                return std::nullopt;
+            }
+        } else if (arg == "--at" && has_value) {
+            at = parse_number<double>(args[next++]);
+            if (!at || !std::isfinite(*at) || *at <= 0.0 || *at > 60.0) {
+                kiln::log::error("Invalid --at value (seconds, above 0 and at most 60). {}", kUsage);
+                return std::nullopt;
+            }
         } else if (arg == "--probe-size" && has_value) {
             const auto size = parse_number<std::uint32_t>(args[next++]);
             if (!size || *size < 64 || *size > 512 || !std::has_single_bit(*size)) {
@@ -123,8 +186,34 @@ std::optional<Options> parse_options(std::span<char*> args)
             return std::nullopt;
         }
     }
-    // The benchmark level unless another one was asked for (--level, --playground).
-    if (options.game.benchmark && options.game.shipped_level == taw::GameOptions{}.shipped_level) {
+    if (screenshot) {
+        if (!camera || !target) {
+            kiln::log::error("--screenshot needs --camera and --target. {}", kUsage);
+            return std::nullopt;
+        }
+        if (auto direction = taw::check_view_direction(*camera, *target); !direction) {
+            kiln::log::error("--screenshot: the view's {}", direction.error());
+            return std::nullopt;
+        }
+        options.game.shot = taw::ShotRequest{.camera = *camera, .target = *target, .marble = marble,
+                                             .at = at.value_or(1.0)};
+        options.game.screenshots = true;
+    } else if (camera || target || marble || at) {
+        kiln::log::error("--camera, --target, --marble and --at go with --screenshot. {}", kUsage);
+        return std::nullopt;
+    }
+    if (options.game.benchmark && options.game.screenshots) {
+        kiln::log::error("--benchmark already saves a screenshot per view; use it or --screenshots/--screenshot. {}",
+                         kUsage);
+        return std::nullopt;
+    }
+    if (!options.game.only_view.empty() && (screenshot || !(options.game.benchmark || options.game.screenshots))) {
+        kiln::log::error("--view picks one of a level's views for --benchmark or --screenshots. {}", kUsage);
+        return std::nullopt;
+    }
+    // The benchmark level for a run of fixed views unless another one was asked for (--level, --playground).
+    const bool fixed_views = options.game.benchmark || (options.game.screenshots && !screenshot);
+    if (fixed_views && options.game.shipped_level == taw::GameOptions{}.shipped_level) {
         options.game.shipped_level = "benchmark.toml";
     }
     return options;
@@ -217,9 +306,10 @@ int main(int argc, char** argv) try
     kiln::run_game_loop(*window, keyboard, game, loop_config);
 
     kiln::log::info("Shutting down");
-    if (game.benchmark_incomplete()) {
-        // No table was logged: a script reading the results must not take this run for a finished one.
-        kiln::log::error("Benchmark: stopped before every view was measured; no results");
+    if (game.view_run_failed()) {
+        // A script reading the results or images must not take this run for a complete one.
+        kiln::log::error("{}: stopped before every view was done, or an image is missing",
+                         options->game.benchmark ? "Benchmark" : "Screenshots");
         return 1;
     }
     return (*renderer)->failed() ? 1 : 0;

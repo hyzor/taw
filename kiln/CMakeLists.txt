@@ -9,6 +9,7 @@ add_library(kiln STATIC
     src/core/frame_stats.cpp
     src/core/log.cpp
     src/platform/events.cpp
+    src/platform/image.cpp
     src/platform/keyboard.cpp
     src/platform/platform.cpp
     src/platform/window.cpp

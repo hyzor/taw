@@ -10,6 +10,7 @@
 #include "kiln/procgen/mesh_merge.hpp"
 #include "kiln/procgen/rounded_prism.hpp"
 #include "kiln/render/camera.hpp"
+#include "kiln/platform/image.hpp"
 #include "kiln/render/environment.hpp"
 #include "kiln/render/fly_camera.hpp"
 #include "kiln/render/follow_camera.hpp"
@@ -40,6 +41,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -59,6 +61,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -70,6 +73,76 @@ using testing::read_back;
 using testing::record_offscreen_reflective_scene_test;
 using testing::record_offscreen_scene_test;
 using testing::record_offscreen_test;
+
+// Screenshots are written by save_png(): a BGRA image must come back from the file as the same colors, opaque.
+void test_png(Checker& c)
+{
+    constexpr std::uint32_t kWidth = 3;
+    constexpr std::uint32_t kHeight = 2;
+    std::vector<std::byte> bgra;
+    for (std::uint32_t i = 0; i < kWidth * kHeight; ++i) {
+        const auto value = [&](std::uint32_t k) { return static_cast<std::byte>((i * 40U + k * 7U) & 0xffU); };
+        bgra.insert(bgra.end(), {value(2), value(1), value(0), std::byte{0}}); // B, G, R, alpha 0 (dropped)
+    }
+    // A private fixture directory, claimed exclusively: a name collision fails the test instead of working in
+    // (and cleaning up) somebody else's directory.
+    const std::filesystem::path fixture =
+        std::filesystem::temp_directory_path() /
+        std::format("kiln-self-test-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+    std::error_code fixture_error;
+    if (!std::filesystem::create_directory(fixture, fixture_error) || fixture_error) {
+        c.check(false, "save_png test fixture directory claimed");
+        return;
+    }
+    const std::filesystem::path path = fixture / "image.png";
+    const auto saved = save_png(path, {.width = kWidth, .height = kHeight, .bgra = true, .pixels = bgra});
+    c.check(saved.has_value(), "save_png writes a 3x2 BGRA image");
+    const auto loaded = load_png(path);
+    bool same = loaded && loaded->width == kWidth && loaded->height == kHeight &&
+                loaded->rgba.size() == bgra.size();
+    for (std::size_t i = 0; same && i < bgra.size(); i += 4) {
+        same = loaded->rgba[i] == bgra[i + 2] && loaded->rgba[i + 1] == bgra[i + 1] &&
+               loaded->rgba[i + 2] == bgra[i] && loaded->rgba[i + 3] == std::byte{255};
+    }
+    c.check(same, "the PNG reads back with the same colors, opaque, rows top to bottom");
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+    const auto short_pixels =
+        save_png(path, {.width = kWidth, .height = kHeight, .pixels = std::span{bgra}.first(4)});
+    c.check(!short_pixels && !std::filesystem::exists(path), "save_png rejects too few pixels and writes nothing");
+    const PixelsView pixels{.width = kWidth, .height = kHeight, .bgra = true, .pixels = bgra};
+    c.check(save_png(path, pixels) && save_png(path, pixels), "save_png creates a file and overwrites a regular file");
+    const std::filesystem::path dir_path = path.parent_path() / (path.filename().string() + "-dir");
+    std::filesystem::create_directories(dir_path, ignored);
+    c.check(!save_png(dir_path, pixels) && std::filesystem::is_directory(dir_path),
+            "save_png refuses a directory as its output");
+    std::filesystem::remove_all(dir_path, ignored);
+    // A link as the output: opening it would truncate its target. Checked where links can be created.
+    const std::filesystem::path link_path = path.parent_path() / (path.filename().string() + "-link.png");
+    std::error_code link_error;
+    std::filesystem::create_symlink(path, link_path, link_error);
+    if (!link_error) {
+        const auto size_before = std::filesystem::file_size(path, ignored);
+        c.check(!save_png(link_path, pixels) && std::filesystem::file_size(path, ignored) == size_before &&
+                    std::filesystem::is_symlink(link_path),
+                "save_png refuses a link as its output, its target untouched");
+        std::filesystem::remove(link_path, ignored);
+    }
+    // A hard link to the output: replacing the entry leaves the other name's contents alone.
+    const std::filesystem::path hard_path = path.parent_path() / (path.filename().string() + "-hard.png");
+    std::error_code hard_error;
+    std::filesystem::create_hard_link(path, hard_path, hard_error);
+    if (!hard_error) {
+        const PixelsView smaller{.width = 2, .height = 1, .bgra = true, .pixels = std::span{bgra}.first(8)};
+        const auto replaced = save_png(path, smaller);
+        const auto through_hard = load_png(hard_path);
+        const auto at_path = load_png(path);
+        c.check(replaced && through_hard && through_hard->width == kWidth && at_path && at_path->width == 2,
+                "save_png replaces the output entry; a hard-linked name keeps the old image");
+        std::filesystem::remove(hard_path, ignored);
+    }
+    std::filesystem::remove_all(fixture, ignored);
+}
 
 void test_gpu_memory(const GpuContext& gpu, Checker& c)
 {
@@ -4964,6 +5037,7 @@ bool run_render_self_test(const GpuContext& gpu)
     Checker checker;
     test_heap_tracking(checker);
     test_frame_arena_and_scene(checker);
+    test_png(checker);
     test_gpu_memory(gpu, checker);
     test_upload(gpu, checker);
     test_pipelines(gpu, checker);

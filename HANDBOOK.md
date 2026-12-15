@@ -2548,3 +2548,40 @@ whole branch; on #83's last round it reported nothing, and GitHub then had only 
   dropped: the `coderabbit config` CLI only generates review profiles, so the key can't be set through it
   (AGENTS.md: config changes go through the CLI), and with a clean local review the hosted review costs no extra
   round, only the same wait a requested final review would.
+
+### A-082 · 2026-12-15 · Screenshots by the game: views, any pose, F12; bounded and gitignored
+**Decision (PLAN 10.2i slice 2, with the user):** the game writes its own screenshots, so a visual check doesn't
+depend on a desktop capture tool, window focus or timing (slice 1's desktop captures caught the wrong window and
+drifted between views), and so AI agents can take and review screenshots themselves (user, 2026-12-15).
+- **Kiln:** `Renderer::request_capture()` copies the next frame's tonemapped swapchain image into a readback buffer
+  after the timed passes; `take_capture()` hands it over once that slot's fence has signalled (as the GPU times are
+  read). A host barrier makes the copy visible to the CPU. `kiln::save_png()` / `load_png()` use SDL 3.4's built-in
+  PNG support (no new dependency), writing opaque RGB.
+- **Taw:** `--benchmark` captures each view after its measured hold (an unmeasured frame, so the copy and the write
+  don't skew the numbers); `--screenshots` runs a level's `[[view]]`s for images only (1 s hold, no timings, no
+  restarts when hidden: the rendered image is still right); `--screenshot --camera --target [--marble] [--at]` takes
+  one image from any pose and exits, so an agent "flies" by running it again with another pose; F12 in play saves the
+  frame and logs its pose as those flags and as a `[[view]]` block. `--view` keeps one view.
+- **Bounded, in the repo, gitignored** (user direction): `screenshots/<level>/latest/` plus `previous/` (the run
+  before, for before/after), `screenshots/<level>/shot.png` overwritten, `screenshots/manual/` the newest 20. Only
+  files named as the game names them are deleted; a `previous/` holding anything else, or a file or link where a
+  level, `latest/`, `previous/` or `manual/` directory is expected, stops a view run before anything is deleted
+  through it (a `--benchmark` warns and times without images; an F12 save into a linked `manual/` is refused, so
+  nothing is written or pruned there either, and a shot file that is itself a link is never written through). Level
+  and view names become plain file names (letters, digits, `-`, `_`; at most 64 characters), so neither can point
+  outside the root. One run per level and root at a time. A view may now look up or down as far as the fly camera
+  goes (1.5 rad, 85.9°), superseding A-080's 85°, so every pose F12 logs can be replayed: the logged flags restore
+  the level, marble seed (so its look), camera and marble place, the `[[view]]` block only the camera and marble
+  place, in the file it is pasted into (the seed comes from the run), and neither restores moving pieces or the
+  marble's spin; a level path containing an apostrophe logs a `--level <the level file below>` placeholder in the
+  flags, the path itself on the next log line to substitute, shell-quoted. PNGs are encoded in memory (SDL's file
+  writer doesn't report a short write, so the stream is checked) and published with `kiln::write_file_atomic`:
+  an exclusively-created temporary neighbour renamed over the output, so a failed write keeps the old file and a
+  hard-linked other name keeps its contents; rotation recognizes and removes leftover temporaries of view shots, a
+  `--screenshot` start removes leftovers of `shot.png`, and `manual/` leftovers are left alone (another session may
+  be mid-save in the shared directory).
+- **Rejected:** capturing at a view's midpoint (inside the measured window); a pref-path default (outside the repo,
+  harder for agents to find); driving a running game from outside (a command channel), left for later.
+- **Findings:** vk-bootstrap fails swapchain creation outright when a requested image usage isn't in the surface's
+  `supportedUsageFlags`, so `TRANSFER_SRC` is requested only where offered (`Swapchain::readable()`). The PNGs are
+  0.3 to 0.7 MB each at 1280×720 (benchmark views); a Debug `--screenshots` run takes about 1.15 s per view.

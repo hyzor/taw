@@ -44,6 +44,8 @@ public:
     [[nodiscard]] VkFormat format() const noexcept { return format_; }
     [[nodiscard]] VkExtent2D extent() const noexcept { return extent_; }
     [[nodiscard]] PresentMode present_mode() const noexcept { return present_mode_; }
+    // The images can be copied from (TRANSFER_SRC usage), for screenshots; false where the surface doesn't allow it.
+    [[nodiscard]] bool readable() const noexcept { return readable_; }
     [[nodiscard]] std::uint32_t image_count() const noexcept { return static_cast<std::uint32_t>(images_.size()); }
     [[nodiscard]] std::span<const VkImage> images() const noexcept { return images_; }
     [[nodiscard]] std::span<const VkImageView> image_views() const noexcept { return image_views_; }
@@ -61,6 +63,7 @@ private:
     VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
     VkFormat format_ = VK_FORMAT_UNDEFINED;
     VkExtent2D extent_{};
+    bool readable_ = false;
     std::vector<VkImage> images_;
     std::vector<VkImageView> image_views_;
 };

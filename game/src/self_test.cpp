@@ -7,6 +7,7 @@
 #include "metal.hpp"
 #include "probe_anchor.hpp"
 #include "run.hpp"
+#include "shots.hpp"
 #include "sounds.hpp"
 
 #include <kiln/core/log.hpp>
@@ -16,6 +17,7 @@
 #include <kiln/procgen/rounded_prism.hpp>
 #include <kiln/render/camera.hpp>
 #include <kiln/render/environment.hpp>
+#include <kiln/render/fly_camera.hpp>
 #include <kiln/render/gpu_context.hpp>
 #include <kiln/render/gpu_memory.hpp>
 #include <kiln/render/mesh.hpp>
@@ -36,17 +38,21 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <numbers>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <limits>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -550,7 +556,7 @@ void test_level_parsing(Checker& c)
                  .expected = "bad.toml:2:8: 'name' may only use letters, digits"},
         BadLevel{.what = "view looking straight down",
                  .text = "[[view]]\nname = \"v\"\ncamera = [0, 10, 0]\ntarget = [0, 0, 0]\nmarble = [0, 0, 0]\n",
-                 .expected = "a [[view]] may look at most 85 degrees up or down"},
+                 .expected = "a [[view]]'s direction may be at most 85.9 degrees up or down"},
         BadLevel{.what = "two views with one name",
                  .text = "[[view]]\nname = \"v\"\ncamera = [0, 1, 3]\ntarget = [0, 0, 0]\nmarble = [0, 0, 0]\n"
                          "[[view]]\nname = \"v\"\ncamera = [0, 1, 3]\ntarget = [0, 0, 0]\nmarble = [0, 0, 0]\n",
@@ -570,6 +576,18 @@ void test_level_parsing(Checker& c)
             kiln::log::error("         got: {}", parsed ? std::string{"(parsed)"} : parsed.error());
         }
     }
+    // --screenshot passes any finite floats: a direction past float range must not slip through as horizontal.
+    c.check(!check_view_direction(glm::vec3{0.0f}, glm::vec3{0.0f, 1e30f, 0.0f}) &&
+                !check_view_direction(glm::vec3{0.0f}, glm::vec3{1e30f, 0.0f, 0.0f}) &&
+                check_view_direction(glm::vec3{0.0f, 2.0f, 6.0f}, glm::vec3{0.0f, 0.5f, 0.0f}),
+            "a view direction out of float range is rejected, an ordinary one accepted");
+    // F12 logs whatever the fly camera shows, up to its pitch limit: that pose, rounded as logged, must be accepted.
+    const float limit = kiln::FlySettings{}.max_pitch;
+    const auto ahead = [](float pitch) { return glm::vec3{0.0f, std::sin(pitch), -std::cos(pitch)} * 10.0f; };
+    const glm::vec3 logged = glm::round(ahead(limit) * 1000.0f) / 1000.0f;
+    c.check(check_view_direction(glm::vec3{0.0f}, logged) && check_view_direction(glm::vec3{0.0f}, -logged) &&
+                !check_view_direction(glm::vec3{0.0f}, ahead(limit + 0.01f)),
+            "a view at the fly camera's pitch limit is accepted (as logged), a steeper one rejected");
     auto missing = parse_level("[start]\nposition = [0, 0, 0]\n[[platform]]\nposition = [0,0,0]\nsize = [1,1,1]\n",
                                "bad.toml");
     c.check(!missing && missing.error().find("[goal]") == std::string::npos &&
@@ -1781,6 +1799,186 @@ void test_benchmark(Checker& c)
             "the table has a header, a rule and one row per view");
 }
 
+// A view run with captures: each view ends with Step::Capture and waits, unmeasured, until capture_done().
+void test_benchmark_capture(Checker& c)
+{
+    constexpr double kFrame = 1.0 / 128.0;
+    Benchmark run{2, BenchmarkTimes{.settle = 0.0, .hold = 0.25, .drain_frames = 0, .capture = true}};
+    (void)run.frame(kFrame, nullptr); // starts view 0
+    Benchmark::Step step = Benchmark::Step::Hold;
+    int frames = 0;
+    while (step == Benchmark::Step::Hold && frames < 1000) {
+        step = run.frame(kFrame, nullptr);
+        ++frames;
+    }
+    c.check(step == Benchmark::Step::Capture && run.capturing() && run.view() == 0 && frames == 32,
+            "a view's hold ends with Step::Capture (32 frames of 1/128 s for 0.25 s)");
+    const std::uint32_t measured = run.results()[0].frames;
+    bool held = true;
+    for (int i = 0; i < 10; ++i) {
+        held = held && run.frame(1.0, nullptr) == Benchmark::Step::Hold && (run.frame_tag() & 1U) == 0;
+    }
+    c.check(held && run.results()[0].frames == measured && run.view() == 0,
+            "while the capture is awaited the view is held, unmeasured, even through long frames");
+    run.capture_done();
+    c.check(run.frame(kFrame, nullptr) == Benchmark::Step::NextView && run.view() == 1 && !run.capturing(),
+            "capture_done() moves on to the next view");
+    step = Benchmark::Step::Hold;
+    while (step == Benchmark::Step::Hold && frames < 2000) {
+        step = run.frame(kFrame, nullptr);
+        ++frames;
+    }
+    run.restart();
+    c.check(step == Benchmark::Step::Capture && !run.capturing() && run.view() == 0,
+            "a restart drops an awaited capture and starts over at view 0");
+    run.capture_done(); // not capturing: no effect
+    c.check(run.frame(kFrame, nullptr) == Benchmark::Step::Hold, "capture_done() without a capture does nothing");
+    while (step != Benchmark::Step::Finished && frames < 5000) {
+        step = run.frame(kFrame, nullptr);
+        if (step == Benchmark::Step::Capture) {
+            run.capture_done();
+        }
+        ++frames;
+    }
+    c.check(step == Benchmark::Step::Finished, "the run finishes once the last view's capture is done");
+}
+
+// The screenshot directories stay bounded: latest/ and previous/ per view run, the newest N manual shots, and only
+// .png files are ever deleted.
+void test_shots(Checker& c)
+{
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() /
+                          std::format("taw-shots-test-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto touch = [](const fs::path& path) { std::ofstream{path} << "x"; };
+    std::error_code ignored;
+    // Claim the fixture directory exclusively: a name collision fails the test instead of recursively cleaning
+    // up a preexisting same-named directory at the end.
+    if (!fs::create_directory(root, ignored) || ignored) {
+        c.check(false, "shots test fixture directory claimed");
+        return;
+    }
+    auto first = start_view_run_directory(root);
+    c.check(first && *first == root / "latest" && fs::is_directory(*first) && fs::is_empty(*first),
+            "a first view run gets an empty latest/");
+    if (first) {
+        touch(*first / "01-a.png");
+    }
+    auto second = start_view_run_directory(root);
+    c.check(second && fs::is_empty(root / "latest") && fs::exists(root / "previous" / "01-a.png"),
+            "the next run moves latest/ to previous/");
+    if (second) {
+        touch(*second / "01-b.png");
+    }
+    auto third = start_view_run_directory(root);
+    c.check(third && fs::exists(root / "previous" / "01-b.png") && !fs::exists(root / "previous" / "01-a.png"),
+            "previous/ holds only the run before (older images deleted)");
+    // No latest/ to replace it (a rotation that failed after the rename): previous/ is kept, not deleted early.
+    fs::remove_all(root / "latest", ignored);
+    auto recovered = start_view_run_directory(root);
+    c.check(recovered && fs::exists(root / "previous" / "01-b.png") && fs::is_empty(root / "latest"),
+            "a previous/ with no latest/ to replace it is kept");
+    // An atomic writer's leftover temp in latest/ (a save interrupted before its rename): it rotates into
+    // previous/ like a shot and is cleaned up with it, instead of refusing every run after. A look-alike refuses.
+    touch(root / "latest" / "01-b.png.0123456789abcdef.tmp");
+    auto with_temp = start_view_run_directory(root);
+    c.check(with_temp && fs::exists(root / "previous" / "01-b.png.0123456789abcdef.tmp"),
+            "a leftover atomic temp rotates into previous/ like a shot");
+    auto cleaned_temp = start_view_run_directory(root);
+    c.check(cleaned_temp && !fs::exists(root / "previous" / "01-b.png.0123456789abcdef.tmp"),
+            "a leftover atomic temp is cleaned up with previous/");
+    touch(root / "previous" / "01-b.png.bad.tmp");
+    auto bogus_temp = start_view_run_directory(root);
+    c.check(!bogus_temp && fs::exists(root / "previous" / "01-b.png.bad.tmp"),
+            "a look-alike temporary name still refuses the run");
+    fs::remove(root / "previous" / "01-b.png.bad.tmp", ignored);
+    touch(root / "previous" / "01-b.png"); // the state the foreign-entry checks below expect
+    for (const std::string_view foreign : {"notes.txt", "photo.png"}) {
+        touch(root / "previous" / foreign);
+        auto refused = start_view_run_directory(root);
+        c.check(!refused && fs::exists(root / "previous" / foreign) && fs::exists(root / "previous" / "01-b.png"),
+                std::format("a previous/ also holding '{}' is left alone, its screenshots too, and the run refused",
+                            foreign));
+        fs::remove(root / "previous" / foreign, ignored);
+    }
+    fs::remove_all(root / "previous", ignored);
+    touch(root / "previous");
+    auto not_directory = start_view_run_directory(root);
+    c.check(!not_directory && fs::is_regular_file(root / "previous"),
+            "a file named previous is left alone and the run refused");
+    fs::remove(root / "previous", ignored);
+    // A link's target might hold anything. Creating links needs a privilege on Windows: checked where it works.
+    const fs::path elsewhere = root / "elsewhere";
+    fs::create_directories(elsewhere, ignored);
+    touch(elsewhere / "01-x.png");
+    std::error_code linked;
+    fs::create_directory_symlink(elsewhere, root / "previous", linked);
+    if (!linked) {
+        auto through_link = start_view_run_directory(root);
+        c.check(!through_link && fs::exists(elsewhere / "01-x.png"),
+                "a previous/ that is a link is refused, its target untouched");
+        fs::remove(root / "previous", ignored);
+        std::error_code level_linked;
+        fs::create_directory_symlink(elsewhere, root / "linked-level", level_linked);
+        if (!level_linked) {
+            auto through_level_link = start_view_run_directory(root / "linked-level");
+            c.check(!through_level_link && fs::exists(elsewhere / "01-x.png") && !fs::exists(elsewhere / "latest"),
+                    "a level directory that is a link is refused, its target untouched");
+        }
+    }
+
+    const fs::path manual = root / "manual";
+    fs::create_directories(manual);
+    for (int i = 0; i < 5; ++i) {
+        touch(manual / std::format("2026121{}-000000-000.png", i));
+    }
+    touch(manual / "keep.txt");
+    touch(manual / "00000000-photo.png");
+    touch(manual / "20261212-000000-000.png.0123456789abcdef.tmp");
+    prune_shots(manual, 3);
+    c.check(!fs::exists(manual / "20261210-000000-000.png") && !fs::exists(manual / "20261211-000000-000.png") &&
+                fs::exists(manual / "20261212-000000-000.png") && fs::exists(manual / "20261214-000000-000.png") &&
+                fs::exists(manual / "keep.txt") && fs::exists(manual / "00000000-photo.png") &&
+                fs::exists(manual / "20261212-000000-000.png.0123456789abcdef.tmp"),
+            "prune_shots keeps the newest F12 shots and touches nothing else (a manual temp may be another session's)");
+    // A manual/ that is a link: pruning it would delete in its target. Checked where links can be created.
+    const fs::path manual_elsewhere = root / "manual-elsewhere";
+    fs::create_directories(manual_elsewhere, ignored);
+    touch(manual_elsewhere / "20261210-000000-000.png");
+    std::error_code manual_linked;
+    fs::create_directory_symlink(manual_elsewhere, root / "manual-link", manual_linked);
+    if (!manual_linked) {
+        prune_shots(root / "manual-link", 0);
+        c.check(fs::exists(manual_elsewhere / "20261210-000000-000.png") && is_link(root / "manual-link") &&
+                    !is_link(manual_elsewhere) && !is_link(root / "does-not-exist"),
+                "prune_shots through a linked manual/ deletes nothing; is_link sees the link itself");
+    }
+    // Leftover one-shot temporaries: recognized shot.png temps go, look-alikes and shot.png itself stay.
+    touch(root / "shot.png.0123456789abcdef.tmp");
+    touch(root / "shot.png.bad.tmp");
+    touch(root / "shot.png");
+    remove_one_shot_temporaries(root);
+    c.check(!fs::exists(root / "shot.png.0123456789abcdef.tmp") && fs::exists(root / "shot.png.bad.tmp") &&
+                fs::exists(root / "shot.png"),
+            "one-shot temporaries are cleaned up, look-alikes and shot.png left alone");
+    c.check(view_shot_name(4, "spinner ramp") == "05-spinner_ramp.png" &&
+                view_shot_name(0, "../a/b:c.d") == "01-___a_b_c_d.png" &&
+                view_shot_name(0, std::string(300, 'v')) == "01-" + std::string(kMaxShotNameChars, 'v') + ".png",
+            "view shots are numbered, their names kept to short plain file names");
+    c.check(is_view_shot_name(view_shot_name(63, std::string(300, 'v'))) && is_view_shot_name("01-a.png") &&
+                !is_view_shot_name("photo.png") && !is_view_shot_name("01-.png") && !is_view_shot_name("01-a b.png"),
+            "view shot names are recognised, others not");
+    c.check(shot_directory_name("benchmark") == "benchmark" && shot_directory_name("..") == "__" &&
+                shot_directory_name("") == "level",
+            "level directory names are plain (never . or ..)");
+    const auto time = std::chrono::sys_days{std::chrono::year{2026} / 12 / 15} + std::chrono::hours{10} +
+                      std::chrono::minutes{15} + std::chrono::seconds{30} + std::chrono::milliseconds{7};
+    c.check(manual_shot_name(time) == "20261215-101530-007.png" && is_manual_shot_name(manual_shot_name(time)) &&
+                !is_manual_shot_name("20261215-101530-007.jpg") && !is_manual_shot_name("2026121x-101530-007.png"),
+            "manual shot names are UTC times to the ms, and recognised");
+    fs::remove_all(root, ignored);
+}
+
 } // namespace
 
 bool run_game_self_test(const kiln::GpuContext& gpu)
@@ -1792,6 +1990,8 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
     test_impact_sound(checker);
     test_level_parsing(checker);
     test_benchmark(checker);
+    test_benchmark_capture(checker);
+    test_shots(checker);
     test_level_building(checker);
     test_level_physics(checker);
     test_movers(checker);

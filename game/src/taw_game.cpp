@@ -4,11 +4,13 @@
 #include "marble.hpp"
 #include "marble_look.hpp"
 #include "metal.hpp"
+#include "shots.hpp"
 #include "sounds.hpp"
 #include "wood.hpp"
 
 #include <kiln/core/assert.hpp>
 #include <kiln/core/log.hpp>
+#include <kiln/platform/image.hpp>
 #include <kiln/platform/platform.hpp>
 #include <kiln/platform/window.hpp>
 #include <kiln/procgen/icosphere.hpp>
@@ -24,10 +26,15 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <format>
+#include <limits>
 #include <memory_resource>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -171,6 +178,7 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::FlyFast, kiln::Key::LeftShift);
     actions_.bind(Action::FlyFast, kiln::Key::RightShift);
     actions_.bind(Action::ToggleFullscreen, kiln::Key::F11);
+    actions_.bind(Action::Screenshot, kiln::Key::F12);
     actions_.bind(Action::Quit, kiln::Key::Escape);
 
     marble_ = scene_.create(kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
@@ -234,14 +242,10 @@ std::expected<void, std::string> TawGame::load()
     probe_anchor_.place(spawn_position_, follow_camera_.settings().yaw);
     probe_force_capture_ = true; // level load: the first rendered frame captures
     kiln::log::info("Marble: {:.0f} kg of glass, radius {} m", marble_mass_, kMarbleRadius);
-    if (options_.benchmark) {
-        if (views_.empty()) {
-            return std::unexpected(std::string{"--benchmark needs a level with [[view]]s (e.g. benchmark.toml)"});
+    if (options_.benchmark || options_.screenshots) {
+        if (auto started = start_view_run(); !started) {
+            return std::unexpected(std::move(started.error()));
         }
-        const BenchmarkTimes times;
-        benchmark_.emplace(views_.size(), times);
-        kiln::log::info("Benchmark: {} views, {:.0f} s each ({:.0f} s settling)", views_.size(), times.hold,
-                        times.settle);
     }
     update_title();
     load_audio();
@@ -318,6 +322,78 @@ void TawGame::update_rolling_sound()
     rolling_sound_->set_rate(rolling_rate(speed));
 }
 
+std::expected<void, std::string> TawGame::start_view_run()
+{
+    if (level_id_.empty()) {
+        level_id_ = "test-scene";
+    }
+    if (const std::optional<ShotRequest>& shot = options_.shot; shot.has_value()) {
+        views_ = {View{.name = "shot",
+                       .camera = shot->camera,
+                       .target = shot->target,
+                       .marble = shot->marble.value_or(spawn_position_ - glm::vec3{0.0f, kMarbleRadius, 0.0f})}};
+    } else if (!options_.only_view.empty()) {
+        const auto view = std::ranges::find(views_, options_.only_view, &View::name);
+        if (view == views_.end()) {
+            std::string names;
+            for (const View& v : views_) {
+                names += std::format("{}'{}'", names.empty() ? "" : ", ", v.name);
+            }
+            return std::unexpected(std::format("--view '{}': the level has no such [[view]] (it has: {})",
+                                               options_.only_view, names.empty() ? "none" : names));
+        }
+        views_ = {*view};
+    }
+    const std::string_view mode = options_.benchmark ? "--benchmark" : "--screenshots";
+    if (views_.empty()) {
+        return std::unexpected(std::format("{} needs a level with [[view]]s (e.g. benchmark.toml)", mode));
+    }
+    // The benchmark measures, then captures each view after its measured hold; --screenshots only captures, after a
+    // short hold (no settle period to discard, no stall restarts: nothing is measured).
+    BenchmarkTimes times{.capture = true};
+    if (options_.screenshots) {
+        times = BenchmarkTimes{.settle = 0.0,
+                               .hold = options_.shot ? options_.shot->at : 1.0,
+                               .max_frame = std::numeric_limits<double>::infinity(),
+                               .drain_frames = 0,
+                               .capture = true};
+    }
+    const std::filesystem::path level_dir = options_.shots_root / level_id_;
+    if (options_.shot) {
+        if (is_link(level_dir)) { // shot.png would be overwritten in its target
+            return std::unexpected(std::format("screenshots: '{}' is a link; move it away", kiln::to_utf8(level_dir)));
+        }
+        std::error_code error;
+        std::filesystem::create_directories(level_dir, error);
+        if (error) {
+            return std::unexpected(std::format("Creating '{}' failed: {}", kiln::to_utf8(level_dir), error.message()));
+        }
+        remove_one_shot_temporaries(level_dir); // leftovers of an interrupted --screenshot write
+        view_shots_dir_ = level_dir;
+    } else {
+        auto dir = start_view_run_directory(level_dir);
+        if (!dir && options_.screenshots) {
+            return std::unexpected("screenshots: " + dir.error());
+        }
+        if (!dir) { // a benchmark times its views whether or not images can be published (PLAN 10.2i)
+            kiln::log::warn("Benchmark: screenshots unavailable ({}); timings only", dir.error());
+        } else {
+            view_shots_dir_ = std::move(*dir);
+        }
+    }
+    benchmark_.emplace(views_.size(), times);
+    if (options_.benchmark) {
+        kiln::log::info("Benchmark: {} views, {:.0f} s each ({:.0f} s settling){}", views_.size(), times.hold,
+                        times.settle,
+                        view_shots_dir_.empty()
+                            ? std::string{" (no screenshots)"}
+                            : std::format(", screenshots to '{}'", kiln::to_utf8(view_shots_dir_)));
+    } else {
+        kiln::log::info("Screenshots: {} view(s) to '{}'", views_.size(), view_shots_dir_.string());
+    }
+    return {};
+}
+
 std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& upload, const Materials& materials)
 {
     const std::uint32_t wood_material = materials.wood;
@@ -329,6 +405,8 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
         }
         path = *directory / options_.shipped_level;
     }
+    level_file_ = path;
+    level_id_ = shot_directory_name(kiln::to_utf8(path.stem())); // a plain name: never ".." or a separator
     auto level = taw::load_level(path);
     if (!level) {
         return std::unexpected("level: " + level.error());
@@ -680,6 +758,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
         };
         fly_camera_.update(fly, static_cast<float>(ctx.dt));
     }
+    if (input && actions_.pressed(ctx.keyboard, Action::Screenshot)) {
+        manual_shot_wanted_ = true; // the next rendered frame is captured (render())
+    }
     if (input && actions_.pressed(ctx.keyboard, Action::Reset)) {
         respawn();
         reset_movers();
@@ -788,6 +869,7 @@ bool TawGame::render(const kiln::FrameContext& ctx)
 
     const glm::vec3 marble = scene_.interpolated(marble_, ctx.alpha).position;
     const kiln::Camera camera = flying_ ? fly_camera_.interpolated(ctx.alpha) : follow_camera_.interpolated(ctx.alpha);
+    handle_captures(camera, marble);
     const float aspect = static_cast<float>(frame->extent.width) / static_cast<float>(frame->extent.height);
     last_width_ = frame->extent.width;
     last_height_ = frame->extent.height;
@@ -883,6 +965,98 @@ void TawGame::show_view(const View& view)
     fly_camera_.place(view.camera, std::atan2(-direction.x, -direction.z), std::asin(direction.y));
 }
 
+void TawGame::drop_view_capture() noexcept
+{
+    if (capture_for_ == CaptureFor::View) {
+        capture_for_ = CaptureFor::None;
+    }
+    shots_written_ = 0;
+    shots_missing_ = 0;
+}
+
+void TawGame::handle_captures(const kiln::Camera& camera, glm::vec3 marble_centre)
+{
+    // A capture arrives kFramesInFlight frames after the frame it copies; this many frames without one means it
+    // failed (logged by the renderer) and won't come.
+    constexpr std::uint32_t kCaptureWaitFrames = 2 * kiln::Renderer::kFramesInFlight + 4;
+    std::optional<kiln::CapturedImage> image = renderer_.take_capture(); // taken even unawaited: frees it
+    if (image && capture_for_ == CaptureFor::View && image->tag != capture_tag_) {
+        image.reset(); // begun before a restart: not this view's image
+    }
+    const bool gave_up = capture_for_ != CaptureFor::None && !image && ++capture_wait_frames_ > kCaptureWaitFrames;
+    if (gave_up) {
+        kiln::log::warn("Screenshot: the capture never arrived");
+    }
+    if (capture_for_ != CaptureFor::None && (image || gave_up)) {
+        const CaptureFor what = std::exchange(capture_for_, CaptureFor::None);
+        std::filesystem::path path;
+        if (what == CaptureFor::Manual) {
+            path = options_.shots_root / "manual" / manual_shot_name(std::chrono::system_clock::now());
+        } else if (benchmark_ && !view_shots_dir_.empty()) { // a view capture comes only from a view run (empty: timing only)
+            const std::size_t view = benchmark_->view();
+            path = view_shots_dir_ / (options_.shot ? std::string{"shot.png"} : view_shot_name(view, views_[view].name));
+        }
+        bool saved = false;
+        if (image && !path.empty()) {
+            const kiln::PixelsView pixels{
+                .width = image->width, .height = image->height, .bgra = image->bgra, .pixels = image->pixels};
+            if (what == CaptureFor::Manual && is_link(path.parent_path())) {
+                // saving (and then pruning) would happen in the link's target, which may hold the user's own shots
+                kiln::log::warn("Screenshot: '{}' is a link; move it away", kiln::to_utf8(path.parent_path()));
+            } else if (auto written = kiln::save_png(path, pixels); written) {
+                saved = true;
+                kiln::log::info("Screenshot: '{}' ({}x{})", path.string(), image->width, image->height);
+                if (what == CaptureFor::Manual) {
+                    prune_shots(path.parent_path(), kMaxManualShots); // after the save: a failed one deletes nothing
+                }
+            } else {
+                kiln::log::warn("Screenshot: {}", written.error());
+            }
+        }
+        if (what == CaptureFor::View && benchmark_) {
+            ++(saved ? shots_written_ : shots_missing_);
+            benchmark_->capture_done();
+        }
+    }
+    if (manual_shot_wanted_ && capture_for_ == CaptureFor::None) {
+        manual_shot_wanted_ = false;
+        if (renderer_.request_capture()) {
+            capture_for_ = CaptureFor::Manual;
+            capture_wait_frames_ = 0;
+            log_shot_pose(camera, marble_centre);
+        } else {
+            kiln::log::warn("Screenshot skipped: this display's swapchain images can't be copied");
+        }
+    }
+}
+
+void TawGame::log_shot_pose(const kiln::Camera& camera, glm::vec3 marble_centre) const
+{
+    // The camera looks along its -Z; a target 10 m ahead gives the same direction to --screenshot and [[view]].
+    const glm::vec3 eye = camera.position;
+    const glm::vec3 target = eye + camera.orientation * glm::vec3{0.0f, 0.0f, -10.0f};
+    // The interpolated centre of the frame being captured (not the latest tick's): --marble takes the resting point.
+    const glm::vec3 marble = marble_centre - glm::vec3{0.0f, kMarbleRadius, 0.0f};
+    // Single quotes keep the path one literal argument in POSIX shells and PowerShell alike; a path with a quote in
+    // it is logged on its own line instead of in the command.
+    const std::string file = kiln::to_utf8(level_file_);
+    const bool quotable = !file.contains('\'');
+    std::string level = "--test-scene";
+    if (!level_file_.empty()) {
+        level = quotable ? std::format("--level '{}'", file) : std::string{"--level <the level file below>"};
+    }
+    const auto vec = [](const glm::vec3& v, std::string_view separator) {
+        return std::format("{:.3f}{}{:.3f}{}{:.3f}", v.x, separator, v.y, separator, v.z);
+    };
+    kiln::log::info("Screenshot pose: taw --screenshot {} --marble-seed {} --camera {} --target {} --marble {}", level,
+                    marble_seed_, vec(eye, ","), vec(target, ","), vec(marble, ","));
+    if (!level_file_.empty() && !quotable) {
+        kiln::log::info("Screenshot pose: level file {}", file);
+    }
+    kiln::log::info("Screenshot pose as a view:\n[[view]]\nname = \"shot\"\ncamera = [{}]\ntarget = [{}]\nmarble = [{}]",
+                    vec(eye, ", "), vec(target, ", "), vec(marble, ", "));
+}
+
 void TawGame::step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx, const kiln::GpuFrameTimes* gpu)
 {
     if (benchmark.finished()) {
@@ -893,8 +1067,9 @@ void TawGame::step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx
     constexpr double kQuietSeconds = 0.5;
     const auto start_over = [&](std::string_view why) {
         benchmark.restart();
+        drop_view_capture();
         if (!benchmark_restarting_) {
-            kiln::log::warn("Benchmark: {}; starting over", why);
+            kiln::log::warn("{}: {}; starting over", run_label(), why);
         }
         benchmark_restarting_ = true;
         benchmark_last_restart_ = time_;
@@ -915,15 +1090,16 @@ void TawGame::step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx
     // only "occluded", F-048), or a frame the renderer refused (swapchain out of date, a failed rebuild): what renders
     // meanwhile isn't a visible window's timing, so the run starts over from its setup, and keeps doing so until the
     // window is visible again.
+    // Only the benchmark measures: --screenshots keeps going (what renders while hidden is still the image).
     const bool hidden = window_.consume_hidden();
-    if (hidden || benchmark_interrupted_ || window_.minimized() || window_.occluded()) {
-        benchmark_interrupted_ = false;
+    const bool interrupted = std::exchange(benchmark_interrupted_, false);
+    if (options_.benchmark && (hidden || interrupted || window_.minimized() || window_.occluded())) {
         start_over("rendering was interrupted (hidden, minimized or a frame refused)");
         return;
     }
     if (benchmark_restarting_ && time_ - benchmark_last_restart_ > kQuietSeconds) {
         benchmark_restarting_ = false;
-        kiln::log::info("Benchmark: running again at {}x{}", last_width_, last_height_);
+        kiln::log::info("{}: running again at {}x{}", run_label(), last_width_, last_height_);
     }
     std::optional<BenchmarkGpuSample> sample;
     if (gpu != nullptr) {
@@ -932,18 +1108,46 @@ void TawGame::step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx
     switch (benchmark.frame(ctx.frame_dt, sample ? &*sample : nullptr)) {
     case Benchmark::Step::Hold: break;
     case Benchmark::Step::Restart: // a stall: Benchmark::frame() restarted the run itself
+        drop_view_capture();
         kiln::log::warn("Benchmark: rendering stalled (a {:.2f} s frame); starting over", ctx.frame_dt);
         benchmark_restarting_ = true;
         benchmark_last_restart_ = time_;
         show_view(views_[benchmark.view()]);
         break;
+    case Benchmark::Step::Capture:
+        // This frame is the view's image: requested before begin_frame(), copied by its end_frame().
+        if (renderer_.request_capture()) {
+            capture_for_ = CaptureFor::View;
+            capture_wait_frames_ = 0;
+            capture_tag_ = benchmark.frame_tag(); // this frame's: an image from before a restart doesn't match
+        } else {
+            kiln::log::warn("Screenshot of '{}' skipped: this display's swapchain images can't be copied",
+                            views_[benchmark.view()].name);
+            ++shots_missing_;
+            benchmark.capture_done();
+        }
+        break;
     case Benchmark::Step::NextView: {
         const View& view = views_[benchmark.view()];
-        kiln::log::info("Benchmark view {}/{}: {}", benchmark.view() + 1, views_.size(), view.name);
+        kiln::log::info("{} view {}/{}: {}", run_label(), benchmark.view() + 1, views_.size(), view.name);
         show_view(view);
         break;
     }
     case Benchmark::Step::Finished: {
+        ctx.control.request_quit();
+        const std::string images =
+            std::format("{} screenshot(s){}{}", shots_written_,
+                        view_shots_dir_.empty() ? std::string{}
+                                                : std::format(" in '{}'", kiln::to_utf8(view_shots_dir_)),
+                        shots_missing_ > 0 ? std::format(", {} missing", shots_missing_) : "");
+        if (options_.screenshots) {
+            if (shots_missing_ > 0) {
+                kiln::log::error("Screenshots: {}", images);
+            } else {
+                kiln::log::info("Screenshots: {}", images);
+            }
+            break;
+        }
         // Once, at the end: the allocations here don't matter.
         std::vector<std::string> names;
         names.reserve(views_.size());
@@ -956,11 +1160,10 @@ void TawGame::step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx
 #else
         constexpr std::string_view kBuild = "Debug";
 #endif
-        kiln::log::info("Benchmark results: '{}', {}x{}, {} build, probe {}² every {} frame(s), marble seed {}\n{}",
-                        level_name_, last_width_, last_height_, kBuild, probe.face_size(),
-                        probe.capture_interval_frames(), marble_seed_,
-                        format_benchmark_table(names, benchmark.results(), kiln::Renderer::kGpuPassNames));
-        ctx.control.request_quit();
+        kiln::log::info(
+            "Benchmark results: '{}', {}x{}, {} build, probe {}² every {} frame(s), marble seed {}; {}\n{}", level_name_,
+            last_width_, last_height_, kBuild, probe.face_size(), probe.capture_interval_frames(), marble_seed_, images,
+            format_benchmark_table(names, benchmark.results(), kiln::Renderer::kGpuPassNames));
         break;
     }
     }

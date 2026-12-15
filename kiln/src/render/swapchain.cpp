@@ -61,6 +61,7 @@ Swapchain::Swapchain(Swapchain&& other) noexcept
       swapchain_{std::exchange(other.swapchain_, VK_NULL_HANDLE)},
       format_{other.format_},
       extent_{other.extent_},
+      readable_{other.readable_},
       images_{std::move(other.images_)},
       image_views_{std::move(other.image_views_)}
 {
@@ -76,6 +77,7 @@ Swapchain& Swapchain::operator=(Swapchain&& other) noexcept
         swapchain_ = std::exchange(other.swapchain_, VK_NULL_HANDLE);
         format_ = other.format_;
         extent_ = other.extent_;
+        readable_ = other.readable_;
         images_ = std::move(other.images_);
         image_views_ = std::move(other.image_views_);
     }
@@ -98,6 +100,18 @@ std::expected<void, std::string> Swapchain::recreate(Extent2D size)
 
 std::expected<void, std::string> Swapchain::build(Extent2D size)
 {
+    // Copying out of the images (Renderer::request_capture()) needs TRANSFER_SRC, which surfaces may not offer;
+    // vk-bootstrap fails on an unsupported usage, so ask for it only where it is supported.
+    VkSurfaceCapabilitiesKHR capabilities{.currentTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR};
+    if (const VkResult r =
+            vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu_->physical_device(), gpu_->surface(), &capabilities);
+        r != VK_SUCCESS) {
+        destroy();
+        return std::unexpected(std::format("Querying the surface capabilities failed: {}", to_string(r)));
+    }
+    const bool readable = (capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
+    const VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                                    (readable ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
     auto result = vkb::SwapchainBuilder{gpu_->physical_device(), gpu_->device(), gpu_->surface(),
                                         gpu_->graphics_family(), gpu_->present_family()}
                       .set_desired_format({.format = VK_FORMAT_B8G8R8A8_SRGB,
@@ -107,7 +121,7 @@ std::expected<void, std::string> Swapchain::build(Extent2D size)
                       .set_desired_present_mode(to_vk(preferred_))
                       .add_fallback_present_mode(VK_PRESENT_MODE_FIFO_KHR)
                       .set_desired_extent(size.width, size.height)
-                      .set_image_usage_flags(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
+                      .set_image_usage_flags(usage)
                       .set_old_swapchain(swapchain_)
                       .build();
 
@@ -143,6 +157,7 @@ std::expected<void, std::string> Swapchain::build(Extent2D size)
     format_ = result->image_format;
     extent_ = result->extent;
     present_mode_ = from_vk(result->present_mode);
+    readable_ = readable;
     images_ = std::move(*images);
     image_views_ = std::move(*views);
     return {};

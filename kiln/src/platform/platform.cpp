@@ -83,6 +83,12 @@ std::expected<std::filesystem::path, std::string> base_path()
     return utf8_path(path);
 }
 
+std::string to_utf8(const std::filesystem::path& path)
+{
+    const std::u8string text = path.u8string();
+    return {text.begin(), text.end()};
+}
+
 std::expected<std::filesystem::path, std::string> pref_path(std::string_view app_name)
 {
     const std::string app{app_name};

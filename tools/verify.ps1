@@ -97,7 +97,7 @@ try {
     foreach ($preset in $presets) {
         ctest --preset $preset --output-on-failure *> "$logs/ctest-$preset.log"
         if (Test-NativeOk) {
-            Pass "$preset ctest: self-test, game and playground runs clean"
+            Pass "$preset ctest: self-test, game, playground and screenshot runs clean"
         } else {
             Fail "$preset ctest (full log: $logs/ctest-$preset.log)"
             Get-Content "$logs/ctest-$preset.log" |

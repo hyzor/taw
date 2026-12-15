@@ -6,6 +6,7 @@
 #include <kiln/platform/platform.hpp>
 #include <kiln/procgen/cylinder.hpp>
 #include <kiln/procgen/mesh_merge.hpp>
+#include <kiln/render/fly_camera.hpp>
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -37,8 +38,9 @@ namespace {
 constexpr std::size_t kMaxLevelFileSize = std::size_t{1} << 20;
 // Coordinates and sizes are limited to a sane range, so a typo (an extra zero) fails instead of building a giant mesh.
 constexpr double kMaxCoordinate = 1000.0;
-// The steepest a benchmark view may look up or down (under the fly camera's 1.5 rad limit).
-constexpr float kMaxViewPitchDegrees = 85.0f;
+// The steepest a view may look up or down: the fly camera's limit, so every pose it can show (F12 logs it) is accepted.
+// The tolerance covers the logged pose's rounding (to the millimetre, 10 m ahead); the camera clamps to its limit.
+constexpr float kMaxViewPitch = kiln::FlySettings{}.max_pitch + 0.001f;
 // A benchmark run tags each frame with its view index in 16 bits (Benchmark::frame_tag); far more than any level needs.
 constexpr std::size_t kMaxViews = 64;
 constexpr double kMaxSize = 200.0;
@@ -422,6 +424,32 @@ std::expected<Peg, std::string> parse_peg(const Parser& p, const toml::table& t)
     return peg;
 }
 
+} // namespace
+
+std::expected<void, std::string> check_view_direction(glm::vec3 camera, glm::vec3 target)
+{
+    // The camera looks from `camera` towards `target`: the same point has no direction, and points too far apart
+    // (a squared length past float range) none that show_view() could compute either.
+    constexpr float kMaxDistance = 1.0e6f;
+    const float distance = glm::distance(camera, target);
+    if (!(distance >= 0.01f)) { // NaN fails too
+        return std::unexpected(std::string{"'target' must differ from its 'camera'"});
+    }
+    if (!(distance <= kMaxDistance)) {
+        return std::unexpected(std::format("'target' may be at most {:.0e} m from its 'camera'", kMaxDistance));
+    }
+    // The fly camera that shows the view stops short of straight up or down (kiln::FlySettings::max_pitch, 1.5 rad):
+    // a steeper view would silently render another direction.
+    const glm::vec3 direction = (target - camera) / distance;
+    if (std::abs(direction.y) > std::sin(kMaxViewPitch)) {
+        return std::unexpected(std::format("direction may be at most {:.1f} degrees up or down",
+                                           glm::degrees(kiln::FlySettings{}.max_pitch)));
+    }
+    return {};
+}
+
+namespace {
+
 std::expected<View, std::string> parse_view(const Parser& p, const toml::table& t)
 {
     constexpr std::string_view kWhat = "a [[view]]";
@@ -455,16 +483,8 @@ std::expected<View, std::string> parse_view(const Parser& p, const toml::table& 
         }
         *value = *point;
     }
-    // The camera looks from `camera` towards `target`: the same point has no direction.
-    if (glm::distance(view.camera, view.target) < 0.01f) {
-        return std::unexpected(p.error_at(t.source(), "a [[view]]'s 'target' must differ from its 'camera'"));
-    }
-    // The fly camera that shows the view stops short of straight up or down (kiln::FlySettings::max_pitch, 1.5 rad):
-    // a steeper view would silently render another direction.
-    const glm::vec3 direction = glm::normalize(view.target - view.camera);
-    if (std::abs(direction.y) > std::sin(glm::radians(kMaxViewPitchDegrees))) {
-        return std::unexpected(p.error_at(
-            t.source(), std::format("a [[view]] may look at most {:.0f} degrees up or down", kMaxViewPitchDegrees)));
+    if (auto direction = check_view_direction(view.camera, view.target); !direction) {
+        return std::unexpected(p.error_at(t.source(), "a [[view]]'s " + direction.error()));
     }
     return view;
 }
