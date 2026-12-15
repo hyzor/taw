@@ -1939,8 +1939,8 @@ void test_shots(Checker& c)
     c.check(!fs::exists(manual / "20261210-000000-000.png") && !fs::exists(manual / "20261211-000000-000.png") &&
                 fs::exists(manual / "20261212-000000-000.png") && fs::exists(manual / "20261214-000000-000.png") &&
                 fs::exists(manual / "keep.txt") && fs::exists(manual / "00000000-photo.png") &&
-                !fs::exists(manual / "20261212-000000-000.png.0123456789abcdef.tmp"),
-            "prune_shots keeps the newest F12 shots, removes atomic leftovers, and touches nothing else");
+                fs::exists(manual / "20261212-000000-000.png.0123456789abcdef.tmp"),
+            "prune_shots keeps the newest F12 shots and touches nothing else (a manual temp may be another session's)");
     // A manual/ that is a link: pruning it would delete in its target. Checked where links can be created.
     const fs::path manual_elsewhere = root / "manual-elsewhere";
     fs::create_directories(manual_elsewhere, ignored);
@@ -1953,6 +1953,14 @@ void test_shots(Checker& c)
                     !is_link(manual_elsewhere) && !is_link(root / "does-not-exist"),
                 "prune_shots through a linked manual/ deletes nothing; is_link sees the link itself");
     }
+    // Leftover one-shot temporaries: recognized shot.png temps go, look-alikes and shot.png itself stay.
+    touch(root / "shot.png.0123456789abcdef.tmp");
+    touch(root / "shot.png.bad.tmp");
+    touch(root / "shot.png");
+    remove_one_shot_temporaries(root);
+    c.check(!fs::exists(root / "shot.png.0123456789abcdef.tmp") && fs::exists(root / "shot.png.bad.tmp") &&
+                fs::exists(root / "shot.png"),
+            "one-shot temporaries are cleaned up, look-alikes and shot.png left alone");
     c.check(view_shot_name(4, "spinner ramp") == "05-spinner_ramp.png" &&
                 view_shot_name(0, "../a/b:c.d") == "01-___a_b_c_d.png" &&
                 view_shot_name(0, std::string(300, 'v')) == "01-" + std::string(kMaxShotNameChars, 'v') + ".png",

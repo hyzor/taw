@@ -173,20 +173,9 @@ void prune_shots(const fs::path& dir, std::size_t keep)
         kiln::log::warn("Screenshots: reading '{}' failed: {}", kiln::to_utf8(dir), entries.error().message());
         return;
     }
-    // Leftover atomic temps of manual shots (an interrupted save) are incomplete files of ours: remove them.
-    for (const Entry& entry : *entries) {
-        if (!entry.regular_file) {
-            continue;
-        }
-        const std::string name = kiln::to_utf8(entry.path.filename());
-        const auto base = atomic_temp_base(name);
-        if (base && is_manual_shot_name(*base)) {
-            std::error_code error;
-            if (!fs::remove(entry.path, error) || error) {
-                kiln::log::warn("Screenshots: deleting '{}' failed: {}", kiln::to_utf8(entry.path), error.message());
-            }
-        }
-    }
+    // Leftover atomic temps of manual shots are left alone here: a matching name does not prove its writer stopped
+    // (another session may be mid-save in this shared directory), so pruning must not delete them. They are
+    // incomplete PNGs from an interrupted save, removed by hand when they pile up.
     std::vector<fs::path> shots;
     for (const Entry& entry : *entries) {
         if (entry.regular_file && is_manual_shot_name(kiln::to_utf8(entry.path.filename()))) {
@@ -200,6 +189,28 @@ void prune_shots(const fs::path& dir, std::size_t keep)
         std::error_code error;
         if (!fs::remove(file, error) || error) {
             kiln::log::warn("Screenshots: deleting '{}' failed: {}", kiln::to_utf8(file), error.message());
+        }
+    }
+}
+
+void remove_one_shot_temporaries(const fs::path& dir)
+{
+    auto entries = list_directory(dir);
+    if (!entries) {
+        kiln::log::warn("Screenshots: reading '{}' failed: {}", kiln::to_utf8(dir), entries.error().message());
+        return;
+    }
+    for (const Entry& entry : *entries) {
+        if (!entry.regular_file) {
+            continue;
+        }
+        const std::string name = kiln::to_utf8(entry.path.filename()); // owns the view `base` points into
+        const auto base = atomic_temp_base(name);
+        if (base && *base == "shot.png") {
+            std::error_code error;
+            if (!fs::remove(entry.path, error) || error) {
+                kiln::log::warn("Screenshots: deleting '{}' failed: {}", kiln::to_utf8(entry.path), error.message());
+            }
         }
     }
 }

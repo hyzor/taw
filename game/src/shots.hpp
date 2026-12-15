@@ -31,7 +31,12 @@ constexpr std::size_t kMaxShotNameChars = 64;
     const std::filesystem::path& dir);
 
 // Deletes the oldest F12 shots in `dir` (manual_shot_name()s, by name: they are timestamps) until at most `keep`
-// remain. Other files are left alone, as is everything when `dir` itself is a link.
+// remain. Other files are left alone (atomic-writer temporaries included: another session may still be writing
+// one), as is everything when `dir` itself is a link.
+
+// Removes leftover atomic temporaries of shot.png in a level directory (an interrupted --screenshot save), leaving
+// everything else alone. Called when a --screenshot run starts, under the one-run-per-level-and-root rule above.
+void remove_one_shot_temporaries(const std::filesystem::path& dir);
 void prune_shots(const std::filesystem::path& dir, std::size_t keep);
 
 // "benchmark": a level's file stem as a plain directory name (as view_shot_name() keeps view names), never "." or "..".

@@ -368,6 +368,7 @@ std::expected<void, std::string> TawGame::start_view_run()
         if (error) {
             return std::unexpected(std::format("Creating '{}' failed: {}", kiln::to_utf8(level_dir), error.message()));
         }
+        remove_one_shot_temporaries(level_dir); // leftovers of an interrupted --screenshot write
         view_shots_dir_ = level_dir;
     } else {
         auto dir = start_view_run_directory(level_dir);
@@ -868,7 +869,7 @@ bool TawGame::render(const kiln::FrameContext& ctx)
 
     const glm::vec3 marble = scene_.interpolated(marble_, ctx.alpha).position;
     const kiln::Camera camera = flying_ ? fly_camera_.interpolated(ctx.alpha) : follow_camera_.interpolated(ctx.alpha);
-    handle_captures(camera);
+    handle_captures(camera, marble);
     const float aspect = static_cast<float>(frame->extent.width) / static_cast<float>(frame->extent.height);
     last_width_ = frame->extent.width;
     last_height_ = frame->extent.height;
@@ -973,7 +974,7 @@ void TawGame::drop_view_capture() noexcept
     shots_missing_ = 0;
 }
 
-void TawGame::handle_captures(const kiln::Camera& camera)
+void TawGame::handle_captures(const kiln::Camera& camera, glm::vec3 marble_centre)
 {
     // A capture arrives kFramesInFlight frames after the frame it copies; this many frames without one means it
     // failed (logged by the renderer) and won't come.
@@ -1022,19 +1023,20 @@ void TawGame::handle_captures(const kiln::Camera& camera)
         if (renderer_.request_capture()) {
             capture_for_ = CaptureFor::Manual;
             capture_wait_frames_ = 0;
-            log_shot_pose(camera);
+            log_shot_pose(camera, marble_centre);
         } else {
             kiln::log::warn("Screenshot skipped: this display's swapchain images can't be copied");
         }
     }
 }
 
-void TawGame::log_shot_pose(const kiln::Camera& camera) const
+void TawGame::log_shot_pose(const kiln::Camera& camera, glm::vec3 marble_centre) const
 {
     // The camera looks along its -Z; a target 10 m ahead gives the same direction to --screenshot and [[view]].
     const glm::vec3 eye = camera.position;
     const glm::vec3 target = eye + camera.orientation * glm::vec3{0.0f, 0.0f, -10.0f};
-    const glm::vec3 marble = scene_.transform(marble_).position - glm::vec3{0.0f, kMarbleRadius, 0.0f};
+    // The interpolated centre of the frame being captured (not the latest tick's): --marble takes the resting point.
+    const glm::vec3 marble = marble_centre - glm::vec3{0.0f, kMarbleRadius, 0.0f};
     // Single quotes keep the path one literal argument in POSIX shells and PowerShell alike; a path with a quote in
     // it is logged on its own line instead of in the command.
     const std::string file = kiln::to_utf8(level_file_);

@@ -2577,7 +2577,9 @@ drifted between views), and so AI agents can take and review screenshots themsel
   flags, the path itself on the next log line to substitute, shell-quoted. PNGs are encoded in memory (SDL's file
   writer doesn't report a short write, so the stream is checked) and published with `kiln::write_file_atomic`:
   an exclusively-created temporary neighbour renamed over the output, so a failed write keeps the old file and a
-  hard-linked other name keeps its contents; rotation and pruning recognize and remove its leftover temporaries.
+  hard-linked other name keeps its contents; rotation recognizes and removes leftover temporaries of view shots, a
+  `--screenshot` start removes leftovers of `shot.png`, and `manual/` leftovers are left alone (another session may
+  be mid-save in the shared directory).
 - **Rejected:** capturing at a view's midpoint (inside the measured window); a pref-path default (outside the repo,
   harder for agents to find); driving a running game from outside (a command channel), left for later.
 - **Findings:** vk-bootstrap fails swapchain creation outright when a requested image usage isn't in the surface's

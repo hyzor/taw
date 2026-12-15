@@ -147,7 +147,7 @@ private:
     void step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx, const kiln::GpuFrameTimes* gpu);
     // After begin_frame(): saves a capture that has arrived (a view's or an F12 shot), or gives up on one that
     // doesn't come; asks for an F12 shot of `camera`'s frame.
-    void handle_captures(const kiln::Camera& camera);
+    void handle_captures(const kiln::Camera& camera, glm::vec3 marble_centre);
     // A restarted view run no longer awaits its view's capture (one still in flight is dropped when it arrives) and
     // counts its images from zero (each view's image is written again, over the old one).
     void drop_view_capture() noexcept;
@@ -156,7 +156,7 @@ private:
         return options_.benchmark ? "Benchmark" : "Screenshots";
     }
     // Logs an F12 shot's pose in the forms that reproduce it: --screenshot flags and a [[view]] block.
-    void log_shot_pose(const kiln::Camera& camera) const;
+    void log_shot_pose(const kiln::Camera& camera, glm::vec3 marble_centre) const;
 
     kiln::Renderer& renderer_;
     kiln::Window& window_;
