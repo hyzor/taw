@@ -54,8 +54,11 @@ void main()
     world = depth > 0.0 ? world / world.w : vec4(world.xyz, 0.0);
     const vec4 previous_clip = pc.frame.previous_view_projection * world;
     const vec2 previous_uv = (previous_clip.xy / previous_clip.w) * 0.5 + 0.5;
-    if (previous_clip.w <= 0.0 || any(lessThan(previous_uv, vec2(0.0))) || any(greaterThan(previous_uv, vec2(1.0)))) {
-        out_color = current; // off-screen or behind the previous camera: nothing to accumulate
+    // Off-screen, behind the previous camera, or nearer than its near plane (reverse-Z depth z / w above 1; the
+    // sky's z is 0): the previous frame did not draw this point, nothing to accumulate.
+    if (previous_clip.w <= 0.0 || previous_clip.z > previous_clip.w || any(lessThan(previous_uv, vec2(0.0))) ||
+        any(greaterThan(previous_uv, vec2(1.0)))) {
+        out_color = current;
         return;
     }
 
@@ -80,9 +83,12 @@ void main()
     // Variance clip (Salvi 2016): mean ± kClipSigma standard deviations, kept inside the neighbourhood's range.
     // Tighter than the range itself, so a glass marble whose colours resemble the wood behind it still rejects the
     // wood the camera-only reprojection fetches for it (PLAN 10.2k slice 2).
-    const vec3 box_lo = max(lo, mean - kClipSigma * sigma);
-    const vec3 box_hi = min(hi, mean + kClipSigma * sigma);
-    const vec3 previous = clamp(compress(texture(history, previous_uv).rgb), box_lo, box_hi);
+    // Each end clamped into [lo, hi]: on a flat patch rounding can put the mean just outside the range, and
+    // clamp() is undefined for lo > hi.
+    const vec3 box_lo = clamp(mean - kClipSigma * sigma, lo, hi);
+    const vec3 box_hi = clamp(mean + kClipSigma * sigma, lo, hi);
+    // Explicit LOD: implicit derivatives are undefined after the early returns above (non-uniform control flow).
+    const vec3 previous = clamp(compress(textureLod(history, previous_uv, 0.0).rgb), box_lo, box_hi);
     const vec3 resolved = mix(compress(current.rgb), previous, pc.history_weight);
     out_color = vec4(uncompress(resolved), current.a);
 }

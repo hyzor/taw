@@ -2696,3 +2696,12 @@ vectors) is open and is planned before implementation.
 ≈ 10⁴ (a 16384 sun-disk value came back ≈ 9999); now 1/65504, the RGBA16F range. And
 `apply_temporal_jitter(data, j, data.view_projection)` read the matrix it had just jittered (an aliasing bug,
 not hit by the game, which passes a copy). Both have self tests; the bright one fails on the old floor.
+
+### F-050 · 2026-12-15 · TAA resolve: three shader-correctness fixes from PR review (Step 10.2k)
+**Finding (CodeRabbit on PR #88):** (1) a point nearer than the previous frame's near plane (camera backing away
+from a surface within centimetres) passed the on-screen check: history is now also rejected when the previous
+reverse-Z depth z / w exceeds 1 (the sky's z is 0, unaffected). (2) On a flat patch rounding can put the mean
+just outside [min, max], so `max(min, mean − σ)` exceeded `min(max, mean + σ)` and GLSL `clamp()` is undefined
+for lo > hi: each end of mean ± σ is now clamped into [min, max]. (3) The bilinear history fetch used implicit
+derivatives after non-uniform early returns, undefined in Vulkan: now `textureLod(..., 0)`. None was visible in
+the shots or tests; all three are spec-correctness, at no measurable cost.

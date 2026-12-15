@@ -846,10 +846,11 @@ ghosting loses the playtest.
 Assumption: the `--samples` flag is the temporal sample count, 1..16 (1 = TAA off, the A/B baseline;
 default 4, i.e. history weight 0.75 — the strength the user picked, mapped to accumulation length).
 
-**Approach — slice 1, TAA core (Kiln + game wiring, one PR):**
-1. *Jitter:* `Camera` projection gains a sub-pixel offset (`projection_matrix(..., jitter_ndc)`,
-   `m[3][0]/m[3][1]` += offset, so the offset scales with clip w); `make_frame_data()` takes it and inverts
-   the jittered matrix, so `inverse_view_projection` stays exact. The game (taw_game.cpp) advances a Halton
+**Approach — slice 1, TAA core (Kiln + game wiring, one PR).** The starter as planned; where the implementation
+differs, the item says *superseded* and the slice 1 result and HANDBOOK A-085/G-051 give what was built.
+1. *Jitter:* `Camera` projection gains a sub-pixel offset (*superseded:* built as a clip-space shear
+   `J * P` in `apply_temporal_jitter()`, A-085 — an `m[3]` offset would shrink with distance) and the
+   frame data inverts the jittered matrix, so `inverse_view_projection` stays exact. The game (taw_game.cpp) advances a Halton
    (2,3) sequence once per *rendered* frame, resets it with the history (below), and puts the previous
    frame's `view_projection` in a new `FrameData::previous_view_projection` (mirrored in
    `frame_data.glsl`, static_assert updated; default = current VP, so existing callers/tests get zero
@@ -868,8 +869,8 @@ default 4, i.e. history weight 0.75 — the strength the user picked, mapped to 
    (bilinear). Reprojection is camera-motion only: reconstruct the world point from depth via
    `inverse_view_projection` (sky depth 0 → the ray at the distance cap `view_depth` already uses), project
    with `previous_view_projection`; prev UV off-screen or behind the previous camera → history weight 0.
-   The history sample is clipped to the current frame's 3×3 neighborhood (min/max expanded by the
-   neighborhood's variance), the standard TAA neighborhood clip that rejects disocclusion and object-motion
+   The history sample is clipped to the current frame's 3×3 neighborhood (*superseded:* mean ± 1σ inside
+   min/max, G-051, instead of min/max expanded by σ), the standard TAA neighborhood clip that rejects disocclusion and object-motion
    ghosts; output = `mix(current, clipped_history, weight)`, written to the other history image. Its cost
    is timed inside the existing `tonemap` pass (no new pass name: PERF rows keep their shape, and the delta
    reads as the resolve cost). The tonemapper then samples the history image just written (binding 0
@@ -949,10 +950,11 @@ the real-GPU run is the user's machine).
   frame-data push). `px = ivec2(gl_FragCoord.xy)` (the tonemapper's convention); `uv = gl_FragCoord.xy /
   extent` (extent from a push-constant vec2 or `textureSize`). World: `h = inverse_view_projection *
   vec4(ndc, depth, 1)`; if depth > 0, `world = h.xyz / h.w`; for sky (depth 0) project the direction
-  instead — `prevVP * vec4(normalize((inverse_view_projection * vec4(ndc, 0, 0)).xyz), 0)` — so no
+  instead — `prevVP * vec4(normalize((inverse_view_projection * vec4(ndc, 0, 0)).xyz), 0)` (*superseded:*
+  `(ndc, 0, 1)`, whose w is 0, A-085) — so no
   divide-by-infinity. `valid` also requires `prev_clip.w > 0` and prev UV inside [0,1]`. Neighborhood:
   3×3 texelFetch of current (clamped), per-channel min/max/mean/variance; clip box = `[min − σ, max + σ]`
-  with σ the neighborhood standard deviation; `out = mix(current, clamp(history, box), weight · valid)`.
+  with σ the neighborhood standard deviation (*superseded:* mean ± 1σ clamped into [min, max], G-051); `out = mix(current, clamp(history, box), weight · valid)`.
   Alpha out = current alpha. `frame_data.glsl`'s existing `view_depth()` helper is in
   `scene_inputs.glsl`, not visible to a standalone frag — inline the `projection[3][2] / depth` form if
   needed rather than including `scene_inputs.glsl` (that would also declare bindings 5/6).
