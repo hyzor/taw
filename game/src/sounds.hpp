@@ -20,9 +20,9 @@ namespace taw {
 inline constexpr std::string_view kRollingSoundFile = "rolling.wav";
 
 // The loop follows the marble's rolling speed (relative to the surface under it); silent in the air. Playtested
-// (HANDBOOK G-048, G-049, G-052, G-054): volume and pitch must change late, or the marble sounds faster than it
+// (HANDBOOK G-048, G-049, G-052): volume and pitch must change late, or the marble sounds faster than it
 // moves and the pitch sounds synthetic (the push reaches 3 m/s in under a second) — but G-049's narrow rate span
-// then read as disconnected from the roll. With the G-053 grain clip both sat too far the other way (too loud,
+// then read as disconnected from the roll. With the grain clip both sat too far the other way (too loud,
 // speeding up too fast), so gain and rate are now pulled back partway.
 //
 // Volume: kRollingMaxGain × (speed / kRollingFullSpeed)^kRollingGainExponent: about 0.05 (−26 dB) at 3 m/s, 0.17 at
@@ -33,7 +33,7 @@ inline constexpr float kRollingGainExponent = 2.5f;
 inline constexpr float kRollingMaxGain = 0.4f;
 inline constexpr float kRollingSilentBelow = 0.3f; // m/s
 // Playback rate (tempo and pitch together): from kRollingMinRate at rest to kRollingMaxRate at kRollingFullSpeed,
-// in proportion to speed. The top is kept low (≈ +1.6 semitones, G-054: the pitch must not climb much), the bottom
+// in proportion to speed. The top is kept low (≈ +1.6 semitones: the pitch must not climb much), the bottom
 // lower (≈ −4 semitones) so a crawl still sounds slower; the clip plays at its own tempo near 4.7 m/s.
 inline constexpr float kRollingMinRate = 0.80f;
 inline constexpr float kRollingMaxRate = 1.10f;
