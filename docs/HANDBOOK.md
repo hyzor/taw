@@ -2713,7 +2713,7 @@ changes, not separate decisions):
   both relative to the surface under it (`rolling_speed`); tangential travel excludes a hop's normal velocity
   and drilling spin about the normal.
 - **Final mapping** (after an intermediate 0.70–1.30× rate span proved too loud/fast/pitchy on the grain clip):
-  gain 0.4 × (v/7)^2.5 (0.05 at 3 m/s, 0.17 at 5 m/s), rate 0.80–1.10× (top pitch ≈ +1.6 semitones, clip's own
+  gain 0.4 × (v/7)^2.25 (0.06 at 3 m/s, 0.19 at 5 m/s), rate 0.80–1.10× (top pitch ≈ +1.6 semitones, clip's own
   tempo near 4.7 m/s).
 - **Impact thresholds per surface:** wood 1.5 m/s, steel 0.8 m/s — at a shared 0.8 the wood knock fired on plain
   rolling over ramp feet and bump crests.

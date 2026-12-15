@@ -1055,7 +1055,7 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
 - **Fails soft:** with no audio device (CI, headless) the game logs one line and runs silent. The self test forces
   SDL's `dummy` backend with an override hint, so the device and the mixing callback run under sanitizers and on
   Windows CI without any CI change (amended in implementation: no `SDL_AUDIO_DRIVER` env var needed).
-- **Game:** gain = 0.4 × (speed / 7 m/s)^2.5 and rate from 0.80× at rest to 1.10× at 7 m/s (gain and rate pulled
+- **Game:** gain = 0.4 × (speed / 7 m/s)^2.25 and rate from 0.80× at rest to 1.10× at 7 m/s (gain and rate pulled
   back after the grain clip's first playtest, G-052: at the wider span it got too loud, sped up too fast and pitched
   up too much; the span
   itself widened after the third playtest, G-052: 0.85–1.1× read as disconnected from the roll; before that two in-game

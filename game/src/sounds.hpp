@@ -25,11 +25,11 @@ inline constexpr std::string_view kRollingSoundFile = "rolling.wav";
 // then read as disconnected from the roll. With the grain clip both sat too far the other way (too loud,
 // speeding up too fast), so gain and rate are now pulled back partway.
 //
-// Volume: kRollingMaxGain × (speed / kRollingFullSpeed)^kRollingGainExponent: about 0.05 (−26 dB) at 3 m/s, 0.17 at
+// Volume: kRollingMaxGain × (speed / kRollingFullSpeed)^kRollingGainExponent: about 0.06 (−24 dB) at 3 m/s, 0.19 at
 // 5 m/s, its maximum only at the push's top speed; fading to silence below kRollingSilentBelow so a marble coming to
 // rest goes quiet smoothly.
 inline constexpr float kRollingFullSpeed = 7.0f;   // m/s: kPushTopSpeed
-inline constexpr float kRollingGainExponent = 2.5f;
+inline constexpr float kRollingGainExponent = 2.25f;
 inline constexpr float kRollingMaxGain = 0.4f;
 inline constexpr float kRollingSilentBelow = 0.3f; // m/s
 // Playback rate (tempo and pitch together): from kRollingMinRate at rest to kRollingMaxRate at kRollingFullSpeed,
