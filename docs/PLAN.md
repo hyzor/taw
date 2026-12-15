@@ -25,8 +25,8 @@ against the 0.5 ms budget -- 10.2g is not done until then. It carries the remain
 with its swirl in reflections, rays that leave the screen), before 10.2e; 10.2h (sky and clouds) is
 implemented as a cloud sea (G-042), merged (#79). Track X done (X.1–X.5). Track A (audio): A.1, the rolling sound, in progress.
 Step 10.2k (temporal anti-aliasing, pulled ahead of 10.2e by user request 2026-12-15) is in progress: slice 1
-(TAA core) implemented on `step-10.2k-temporal-aa`, first slice-2 playtest done (G-051); slice 3 (marble
-motion) to be planned.
+(TAA core) implemented on `step-10.2k-temporal-aa`, first slice-2 playtest done (G-051); slice 3 (object
+motion vectors) planned, awaiting review.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -888,12 +888,161 @@ is its only defence). Tune the weight curve and clip expansion against ghosting 
 `--samples 1/2/4/8/16` is the comparison set. A tuning-only change is a small follow-up PR; recorded in
 HANDBOOK either way.
 
-**Slice 3 (contingent, only if slice 2 rejects the marble/mover ghosts):** object velocity. The camera-only
-reprojection above is wrong for exactly the marble, movers and spinner arm. The drawn-from evidence decides:
-if needed, per-draw previous model matrices (the 112-byte push constants have no room for a second mat4
-within the guaranteed 128, so this means a storage buffer indexed by draw order, or a device-limit-gated
-larger push range) feeding `mesh.vert` motion output consumed by the resolve. Not designed further until
-the playtest says so.
+**Slice 3, object motion vectors** · ⏳ planned (user decision 2026-12-15 after G-051: per-object motion vectors,
+not marble-only; "the problem is fast-moving objects, so optimize for that").
+
+*Why slice 1 ghosts:* the follow camera moves with the marble, so camera-only reprojection fetches, for each
+marble pixel, the wood that was behind it; behind the marble (the trailing edge) it fetches the marble that
+used to cover the wood. The glass shows wood through it, so the neighbourhood clip can't tell them apart.
+Movers and the spinner arm have the same error, less visible because they are opaque and slower.
+
+*Shape — motion only on dynamic objects:* a small velocity pass after the scene re-draws only the *dynamic*
+draws (the ones the game moves: marble, movers, spinner arm; typically 1–10) into a screen-size velocity
+image. Everything static keeps the camera reprojection from slice 1. So no change to the lit pipelines,
+materials, scene captures, probe faces or shadow pass (the second color attachment an in-scene MRT approach
+would need), and a level with no dynamic draws on screen this frame or the last skips the pass and its reads.
+
+1. *Dynamic draws and previous models (Kiln, scene + scene_draws):* `MeshRenderer` and `MeshDraw` gain
+   `dynamic` (default false: static geometry, probe, shadow and test draws are unaffected; the game sets it
+   on the entities it moves) and `MeshDraw` gains `previous_model` and its source renderer's index
+   (`renderer_index`, filled by `append_mesh_draws`; the velocity pass writes it to the alpha channel for
+   (c) below). A new `MotionHistory` (scene_draws.hpp)
+   keeps the last *rendered* model per mesh-renderer index (interpolated, as drawn; not the tick transform):
+   `append_mesh_draws(scene, alpha, draws, &history)` fills `previous_model` from it and stages the new
+   models; `history.commit()` makes them the previous ones and is called only after the frame was actually
+   submitted (`end_frame()` without `failed()`), so a frame that never rendered can't become "previous".
+   `history.reset()` snaps all to current; the game calls it with the existing TAA reset (`taa_reset_`:
+   level load, respawn, view change, fly toggle), so teleports never produce a streak. Fixed capacity after
+   load (resized in `load()`), no per-frame allocation.
+2. *Velocity pass (new `kiln/render/motion_vectors.{hpp,cpp}`, `kiln/shaders/motion.vert` + `motion.frag`,
+   the sky_draw/temporal_resolve sharing pattern so self tests run the production recording):
+   `Renderer::draw_motion_vectors(frame, draws)` after `end_scene()`, recording every `dynamic` draw, moving
+   or not. Target R16G16B16A16_SFLOAT: rg = the motion (below), b = the object's *own* motion in pixels (its motion
+   minus the motion the camera alone gives that surface point, both computed in `motion.frag`; 0 for a
+   still object under any camera motion, parallax included), cleared to a sentinel (b < 0) meaning "no
+   dynamic object here"; a = the draw's `renderer_index` + 1, identifying the object for (c) below (0 when
+   cleared; renderer counts are far below FP16's exact-integer range, and indices are stable within a load,
+   which resets the history anyway). The scene depth is
+   attached with test GREATER_OR_EQUAL *and write*: only the visible part of each dynamic object is written
+   (a mover behind a static peg is not), and where two overlap the nearer one wins (the glass marble writes
+   no depth in the scene pass, so it passes where it is in front of the floor, exactly where it is visible,
+   and then occludes a mover behind it). Nothing after this pass reads the scene depth but the resolve, and
+   for these pixels the object motion replaces the depth-based reprojection. Back-face culling with a
+   normal/mirrored pipeline pair, as the lit pipelines, so a spinning arm's far side doesn't overwrite its
+   near side. Push constants `{frame_data, model rows (mat3x4), previous model rows (mat3x4),
+   renderer_index}` — still within the guaranteed 128 (affine transforms; no storage buffer). `motion.vert` passes the vertex's world
+   position under the current model and under `previous_model` (two `vec3` varyings, the `mesh_vertex.glsl`
+   pattern); `motion.frag` projects per fragment and forms the motion there: rg = this pixel's uv minus its
+   previous uv, the previous position projected with `previous_view_projection` (which carries this frame's
+   jitter, A-085), and b's camera-only term likewise projects the current-model point. Projecting in the
+   fragment shader is load-bearing: interpolating already-projected (NDC) motions between vertices is not the
+   motion of the interpolated point when vertex depths differ (perspective division is nonlinear — across a
+   triangle spanning very different depths the interpolated motion is pixels away from the projected one at
+   interior fragments, and exact at flat depth, so a flat test quad would not catch it). A still object under a
+   still camera gives 0, a still one under a moving camera the same motion the slice-1 camera path computes.
+   Where the previous projected position is not valid (previous clip w ≤ 0 or nearer than the near plane, as
+   slice 1 tests for the camera path; e.g. a surface entering from behind the fly camera), a second sentinel
+   "dynamic, no valid history" (another negative b) is written instead of a motion, so the resolve rejects it
+   rather than trusting an in-range uv. Two velocity images ping-pong with the history (created with
+   the history images, only when TAA is on): the previous frame's image is its *visible* dynamic coverage.
+3. *Resolve (taa_resolve.frag):* bindings 3 and 4 = this frame's and the previous frame's velocity.
+   (a) Where the pixel shows a dynamic object (velocity not the sentinel), `previous_uv = uv − motion`;
+   elsewhere the slice-1 camera reprojection. *No dilation* (taking a neighbour's motion): a background pixel
+   ahead of a moving object would borrow the object's motion and fetch the wrong background (a blur ahead of
+   it), and behind it a just-exposed pixel would fetch the object; the object's anti-aliased rim is left to
+   the neighbourhood clip. (b) *Disocclusion:* a pixel that shows no dynamic object now, but whose
+   camera-reprojected history did, was covered by that object last frame and now is not: its history is
+   rejected (weight 0). Three details make this exact enough: the coverage lookup is shifted by the jitter
+   difference (the previous velocity image was rasterized with the previous frame's jitter; `FrameData` gains
+   a `jitter` vec4, this frame's and the previous frame's NDC offsets); it reads the history's whole bilinear
+   footprint (one `textureGather` of b over the 2×2 texels the history fetch blends), so a dynamic texel
+   can't leak in through filtering; and a previous texel counts only if its object *itself* moved (b above
+   about a pixel) or it holds the invalid-projection sentinel (its motion unknown: treated as moving), so the silhouette of a still object, rasterized with a different jitter each frame and
+   shifted by parallax when the camera translates, never costs its neighbours their history. *Accepted limits* (judged in the playtest, not designed around): on the
+   first frame an object moves, its previous texels carry the still object's motion (≈ the background's),
+   so that one frame (one *rendered* frame — about 16.7 ms at a 60 Hz cap, the fallback when the display
+   refresh is unknown and less at a higher-refresh cap, more after a stall; 240 Hz is the simulation tick
+   rate, not the frame interval) relies on the
+   neighbourhood clip; and motion below the threshold is never rejected, a sub-pixel-per-rendered-frame trail
+   the clip handles. The threshold (0.5–1 px) trades those
+   against the still object's anti-aliased rim and is a slice-2-style tuning value. (c) *Revealed dynamic
+   behind dynamic:* (b) cannot see a dynamic object uncovered by another dynamic one — the pixel is dynamic
+   now, so it takes path (a), and its `previous_uv` can land on the foreground object's previous texels (a
+   mover vacating a still object's pixels, a moving object emerging from behind a still one, two objects
+   crossing at equal speed in opposite directions). The dynamic path therefore makes the same jitter-shifted
+   previous-velocity reading at `previous_uv` (the (b) gather) and compares identity, not motion: if a
+   footprint texel there has a ≠ 0 and ≠ this pixel's a, the history sample is that other object, not this
+   surface, and is rejected. Motion cannot decide this — a still foreground has b = 0, and equal speeds in
+   opposite directions share one b — which is why the velocity pass writes the renderer identity into a. The
+   same object passes whatever its motion, including its first frame of movement and a previous texel holding
+   its own invalid-projection sentinel. A footprint texel with a = 0 (background, or a static occluder, which
+   writes no velocity) does not reject: that is the accepted limit in *Out of scope* below, left to the
+   clip. The trail behind the marble resolves to the current frame instead of the marble. Because still dynamic objects are drawn too, the
+   coverage exists from the frame after a motion starts (the first frame is the limit above); because the coverage is depth-tested, a static peg
+   in front of a moving object keeps its history. Push constants gain flags "dynamic draws this frame / last
+   frame", and each velocity read is gated by its own flag: this frame's velocity only under the first, the
+   previous-frame reads above (the (b) gather, (c)'s mismatch test) only under the second. The per-flag
+   gating matters: when neither frame has dynamic draws `draw_motion_vectors` records nothing, so the
+   previous image still holds coverage from two or more frames earlier — gated off, that stale image is never
+   consulted, and motion resuming after skipped frames cannot reject or mismatch history with it. With
+   neither set the resolve equals slice 1.
+4. *Game:* `dynamic = true` on the marble, mover and spinner renderers; `MotionHistory` member;
+   `append_mesh_draws(..., &motion_history_)`; `draw_motion_vectors()` between `end_scene()` and
+   `end_frame()`; `motion_history_.commit()` after a successful `end_frame()`; reset with the TAA reset.
+
+*Out of scope (noted, not fixed here):* the refraction *inside* the marble shows the floor moving at the
+floor's speed while the marble's surface moves at the marble's; the surface motion is used (it tracks the
+swirl, which rotates with the ball), and the neighbourhood clip handles the refracted floor. Reflections of the
+moving marble in the pegs (SSR/probe) also stay on camera reprojection (the peg is static). A moving object
+coming out from behind a static one (the marble passing behind a peg) fetches the occluder's history for its
+newly visible pixels: with no previous depth to test, only the neighbourhood clip rejects it (playtest item).
+The object's rim (no dilation) likewise relies on the clip; dilation is the follow-up if rims smear.
+
+*Self tests (production recording, tolerance readback):* the velocity pass on a dynamic quad translated one
+texel gives that motion inside it and the sentinel outside; a still dynamic quad under a still camera gives
+0; a triangle whose vertices are at very different depths under a translating camera writes, at interior
+fragments, the projection of the interpolated point (the vertices' interpolated motions are pixels away
+there, so readback at such a fragment distinguishes them); a dynamic quad behind a static occluder is written
+only where visible; where two overlap, the nearer
+one's motion is written; a rotated mirrored model is drawn (not culled). The resolve with an object moving one
+texel reads the history at the object's previous place: the shifted history holds values different from the
+current frame but inside its clip box, and the output must be their exact blend (so a resolve that skipped
+the history on dynamic pixels fails, and moving objects are shown to keep accumulating), static pixels still use camera reprojection, a pixel the object covered last frame and
+uncovers now rejects the history (output = current) while the pixel just ahead of it keeps its own (camera)
+history, the frame after a motion starts rejects the same way (the first frame is an accepted limit), and a static
+occluder's pixels in front of a moving object keep their history; a still dynamic object uncovered by a
+moving dynamic object vacating its pixels rejects at those pixels (output = current) while the moving
+object's own pixels still accumulate, a moving dynamic object emerging from behind a stationary dynamic
+object rejects likewise, and where foreground and revealed objects move at equal speed in opposite
+directions the revealed pixels reject (identity in a, not b, decides); a dynamic pixel with an invalid previous
+projection (behind the previous camera) rejects; a static pixel whose history footprint touches a moving
+object's previous texel only through bilinear filtering rejects; around a *still* dynamic object, under
+alternating jitter and under a translating camera (parallax against a distant background), the background
+keeps its history; with only the this-frame flag set and stale moving coverage planted in the previous
+image (as a skipped pass leaves it), neither (b) nor (c) fires; with both flags clear, the resolve output
+is identical to slice 1. CPU: `MotionHistory` gives `previous_model == model` on the first frame and after
+`reset()`, the last committed frame's matrix after a move, and an uncommitted (failed) frame leaves the
+previous models unchanged.
+
+*Cost (780M, `--benchmark`, same rows as slice 1):* the marble is a dynamic draw in every view, so every
+row now includes the pass (the at-rest marble too: it is drawn so the first frame of a roll has coverage);
+the delta to slice 1's rows is its cost at rest, and `movers`/`spinner-ramp` add moving pieces; the marble
+rolling is measured from the frame stats in play. Target: the velocity clear and draws plus the two extra
+resolve fetches (velocity, one gather) within ~0.1 ms at 720p over slice 1. If it is over: clear only a scissor covering the union of the
+dynamic draws' screen bounds in this frame and the bounds last written *into the image being reused* (two
+frames ago, kept per velocity image), so all of its old coverage returns to the sentinel, instead of a full
+clear.
+
+*Playtest (user):* fast sideways roll at follow distance (the G-051 case), movers, spinner arm, with
+`--samples 4` and `8`. Done when the trail behind the marble is gone or acceptable, nothing new ghosts, the
+benchmark rows are within the cost target over slice 1, verify.sh and the GCC build pass, and the cost is in PERF.md.
+
+*Files:* `kiln/include/kiln/render/camera.hpp` + `kiln/shaders/frame_data.glsl` (`jitter`),
+`kiln/include/kiln/render/mesh_draw.hpp`, `kiln/include/kiln/scene/scene.hpp` (MeshRenderer),
+`scene_draws.{hpp,cpp}`, new
+`motion_vectors.{hpp,cpp}` + `kiln/shaders/motion.vert`, `motion.frag`, `temporal_resolve.{hpp,cpp}`,
+`taa_resolve.frag`, `renderer.{hpp,cpp}`, `kiln/CMakeLists.txt`, `self_test.cpp`, `game/src/taw_game.{hpp,cpp}`,
+PLAN, HANDBOOK (A- entry for the design), PERF.md. *Branch/PR:* `step-10.2k-motion-vectors`, one PR.
 
 **Self tests:** a `test_temporal_resolve` in kiln/src/render/self_test.cpp on the production recording
 function: a hard edge rendered with a half-texel jitter between frames resolves to a blend between the two
