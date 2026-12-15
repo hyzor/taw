@@ -1,4 +1,4 @@
-# GitHub CodeQL analysis for C/C++ (PLAN.md Track C.2, hardened in C.4): security and code-quality queries.
+# GitHub CodeQL analysis for C/C++ (docs/plan-history.md Track C.2, hardened in C.4): security and code-quality queries.
 # Results appear in the repository's Security tab and as pull request annotations.
 #
 # Two jobs, so pull-request code never runs with a write-capable token:

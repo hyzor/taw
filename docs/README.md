@@ -1,0 +1,15 @@
+# Taw — Documentation
+
+The project's documents, in one folder. [README.md](../README.md) (build, controls, overview) and
+[AGENTS.md](../AGENTS.md) (working rules for contributors and AI agents) stay at the repository root,
+where GitHub and agent tooling look for them.
+
+| Document | Role |
+|---|---|
+| [PLAN.md](PLAN.md) | Implementation plan: decisions, strategy, architecture, and the steps still open. **Live document.** |
+| [plan-history.md](plan-history.md) | Completed Steps 0–9 and Tracks C and X, archived verbatim out of PLAN.md (2026-12-15, A-083). |
+| [GAME_DESIGN.md](GAME_DESIGN.md) | Game design, level design, aesthetics: pillars, difficulty, piece catalogue, course roster. **Live document.** |
+| [HANDBOOK.md](HANDBOOK.md) | Timestamped log of decisions and findings (`G-`/`A-`/`F-` entries). **Append-only.** |
+| [PERF.md](PERF.md) | Raw performance numbers over time, tabulated. **Append-only.** |
+
+`taw-logo.jpg` is the README's logo image, kept here with the documents it sits among.

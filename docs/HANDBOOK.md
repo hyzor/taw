@@ -2610,3 +2610,18 @@ after; user playtest at follow distance and beyond: shimmer acceptable, ring lin
 edges are geometric/specular aliasing (no MSAA on the HDR target) — a separate anti-aliasing step (Later), not
 this one. Scene pass on pegs-low 1.618 → 1.679 ms (780M, Debug, clocks unpinned; PERF.md final row supersedes
 the earlier 10.2j after row).
+
+### A-083 · 2026-12-15 · Documentation in docs/; PLAN.md split into the live plan and a completed-steps archive
+**Decision (with the user):** `PLAN.md`, `GAME_DESIGN.md`, `HANDBOOK.md` and `PERF.md` move from the repository
+root into `docs/` (`git mv`, contents intact apart from link fixes in the live documents), and `docs/README.md`
+indexes them. `README.md`, `AGENTS.md` and `CLAUDE.md` stay at the root, where GitHub and agent tooling look
+for them. `docs/PLAN.md` keeps the decisions, look-and-lighting notes, performance strategy, architecture and
+the work still open (Step 10, Track A, Later, Toolchain); the completed Steps 0–9 and Tracks C and X move
+verbatim to `docs/plan-history.md`, which is an archive corrected only to fix errors.
+**Why:** PLAN.md had reached 1,866 lines, most of it done history, while the session-start read only needs the
+current step and what is still open; the four project documents also sat scattered at the root next to the
+build files. References are updated in `README.md`, `AGENTS.md` and the `.md` path mentions in code and CI
+comments. Historical text is not rewritten: bare "PLAN Step X" comments and the entries here keep naming the
+plan as it was when written, and `plan-history.md` is the verbatim record those names now resolve to.
+HANDBOOK.md itself is unsplit: its `G-`/`A-`/`F-` IDs are cited from code and data files, and the append-only
+log is cheaper to grep in one file than to route across three.

@@ -1,9 +1,9 @@
 # Taw benchmark level (PLAN 10.2i): every piece type in a compact space, with fixed views for `taw --benchmark`.
 #
 # `taw --benchmark` shows each [[view]] in turn, the marble at rest on the view's spot and movers restarted, holds it
-# for a few seconds and logs one table of frame and per-pass GPU times (PERF.md's format), so a rendering change gets
+# for a few seconds and logs one table of frame and per-pass GPU times (docs/PERF.md's format), so a rendering change gets
 # the same before/after every time. It is also a visual check: run it, or hold a view, and look. The views are what
-# makes runs comparable: change one and the numbers before and after it no longer line up (say so in PERF.md).
+# makes runs comparable: change one and the numbers before and after it no longer line up (say so in docs/PERF.md).
 # It loads as a normal level too (`taw --level <path to this file>`), to look around with the fly camera (F).
 #
 # Layout, seen from the start (camera looks along -Z):

@@ -1,0 +1,923 @@
+# Taw — Plan history (completed steps)
+
+Steps and tracks that are done, moved verbatim out of [PLAN.md](PLAN.md) on 2026-12-15
+(A-083) so the live plan stays short enough to read at the start of a session. Nothing
+here changes any more except corrections; decisions and findings behind these steps are
+in [HANDBOOK.md](HANDBOOK.md).
+
+## Completed steps and tracks
+
+### Step 0: Project skeleton · ✅ done (2026-12-10)
+- CMake project with `kiln` (static lib) and `taw` (executable) targets; presets `debug`, `release`, `profile`.
+- FetchContent for SDL3, Vulkan-Headers, volk, VMA, GLM, Jolt (Tracy optional); shader compile step via `glslc`.
+- Strict warnings, ASan/UBSan in Debug, LTO in Release, `lld`, `compile_commands.json` for clangd.
+- **Done when:** `cmake --preset debug && cmake --build --preset debug` produces `taw`, which prints a log line.
+
+### Step 1: Window and platform layer · ✅ done (2026-12-10)
+- SDL3 init, resizable window, event pump, quit on close or Escape.
+- Keyboard state with *pressed / held / released* per tick, from key events so short taps are never missed (HANDBOOK A-010).
+- Temporary software-framebuffer placeholder so Wayland shows the window before Vulkan exists (HANDBOOK F-006); removed in Step 3.
+- `--run-for <seconds>` for unattended runs.
+- High-resolution clock.
+- **Done when:** an empty window opens on Wayland, resizes and closes cleanly; arrow-key states are logged.
+
+### Step 2: Core game engine · ✅ done (2026-12-10)
+- `Application` loop: fixed 240 Hz simulation with a clamped accumulator, variable-rate render with an interpolation alpha.
+- Logging (`std::format`-based), asserts. (Linear frame allocator moved to Step 4, HANDBOOK A-013.)
+- Data-oriented scene: entities as indices; `Transform` (previous + current, for interpolation) in arrays.
+  Render and physics components arrive in Steps 4 and 8.
+- Input actions (`RollForward/Back/Left/Right`, `Reset`) mapped to keys.
+- **Done when:** a test entity moves in the fixed tick, the tick rate is stable regardless of frame rate, and frame stats are logged.
+
+### Step 3: Vulkan bootstrap · ✅ done (2026-12-10)
+- Instance + validation + debug messenger (Debug only); surface from SDL3. Setup via vk-bootstrap (HANDBOOK A-016).
+- Device selection (prefer discrete, accept integrated) with required 1.3 features; graphics/present queue.
+- Swapchain with MAILBOX/FIFO and recreation on resize or minimize; 2 frames in flight.
+- Remove `Window::present_placeholder()` (Step 1 workaround).
+- GPU timestamp queries.
+- **Done when:** the window clears to an animated color with zero validation errors, and resizing works.
+
+### Step 4: Rendering basics · ✅ done (2026-12-10)
+Goal: a lit, spinning cube rendered into an HDR target, tonemapped to the swapchain, with per-pass GPU timings.
+Split into sub-steps, **one PR each**, each building, running validation-clean and showing a visible or logged result.
+
+**Design decisions for Step 4** (recorded in HANDBOOK when implemented):
+- **Per-frame data via buffer device address (BDA):** per-frame uniform data (camera, time, light) lives in a
+  persistently mapped buffer per frame in flight; shaders get its 64-bit address in push constants. No descriptor
+  sets needed for buffers.
+- **Textures/images via push descriptors** (`VK_KHR_push_descriptor`, core in Vulkan 1.4, widely supported on 1.3
+  drivers including RADV, NVIDIA, Intel and MoltenVK): bound per pass with no descriptor pools to manage.
+  Becomes a device requirement in 4.4.
+- **Vertex input:** classic vertex buffers + `vkCmdBindVertexBuffers` (one interleaved binding), not vertex pulling:
+  fast everywhere, easy to inspect in RenderDoc. Revisit if a measurement says otherwise.
+- **Reverse-Z with an infinite far plane:** depth `D32_SFLOAT`, cleared to 0, compare `GREATER`. Best precision
+  for large view distances.
+- **HDR target:** `R16G16B16A16_SFLOAT`, linear Rec.709. **Tonemapper:** AgX (base look), applied in a
+  fullscreen-triangle pass that writes the sRGB swapchain. ACES fit kept as an option for comparison.
+- **Uploads:** load-time only for now, through a staging buffer and a one-shot command buffer on the graphics queue
+  with a fence. A dedicated transfer queue only if loading becomes measurably slow.
+- **Pipeline cache** saved to the user's preference directory (`SDL_GetPrefPath`); drivers validate cache headers,
+  so a stale or foreign cache is simply ignored.
+
+#### 4.1 GPU memory with VMA · ✅ done (2026-12-10)
+- Create the `VmaAllocator` in `GpuContext` (Vulkan 1.3, volk function pointers, BDA flag).
+- RAII `Buffer` (handle, allocation, size, optional persistent mapping, device address) and `Image`
+  (handle, allocation, view, format, extent) types with creation helpers in `kiln/render/`.
+- `taw --self-test` mode runs these checks on the GPU and exits 0/1 (HANDBOOK A-019).
+- **Done when:** test buffers (device-local, host-visible mapped) and a test image are created and destroyed;
+  VMA statistics are logged at startup; validation clean; VMA reports no leaked allocations at shutdown.
+
+#### 4.2 Upload path · ✅ done (2026-12-10)
+- `UploadBatch`: collects buffer and image uploads, copies data into one staging buffer, records copies
+  (with layout transitions for images) into a one-shot command buffer, submits with a fence and waits.
+- **Done when:** a device-local test buffer is uploaded and read back through a host-visible buffer, contents
+  verified; upload time logged.
+- Done as `UploadBatch` + `OneShotCommands` (`kiln/render/upload.hpp`, HANDBOOK A-028); the self test also uploads
+  and reads back an RGBA8 image. Overlapping uploads to one destination in a batch are rejected (F-017).
+
+#### 4.3 Shaders, pipeline builder, pipeline cache · ✅ done (2026-12-10)
+- Locate compiled SPIR-V next to the executable (`SDL_GetBasePath()` + `shaders/`) and load it into shader modules.
+- `GraphicsPipelineBuilder`: shaders, vertex layout, topology, rasterization (cull mode), depth test/write/compare,
+  color attachment formats (dynamic rendering), blending, push-constant range; dynamic viewport/scissor.
+- On-disk pipeline cache: load at startup, save at shutdown, log hit/size and pipeline creation time.
+- **Done when:** the tonemap pipeline (fullscreen triangle + placeholder fragment shader) is created at startup;
+  the second run loads the cache and creation is faster; validation clean.
+- Done as `ShaderModule`, `PipelineCache` and `GraphicsPipeline` + `GraphicsPipelineDesc` (a designated-initializer
+  struct instead of a fluent builder) in `kiln/render/pipeline.hpp` (HANDBOOK A-029). The renderer draws the
+  placeholder tonemap pass every frame. Cache miss 5.7 ms → hit 0.45 ms (Debug), 3.4 ms → 0.07 ms (Release).
+  Pipeline recreation on a swapchain format change was exercised by temporarily forcing it: rebuilt cleanly, and a
+  forced failure stops the renderer (exit 1) without leaks or validation messages.
+
+#### 4.4 HDR target, depth, tonemapping, per-pass timings · ✅ done (2026-12-10)
+- HDR color and depth targets owned by the renderer, sized to the swapchain, recreated on resize.
+- Frame becomes two passes: **scene** (clears HDR + depth) → **tonemap** (samples HDR through a push descriptor,
+  AgX, writes the swapchain). Correct sync2 barriers between them.
+- Require `VK_KHR_push_descriptor`.
+- Timestamp queries per pass (named), reported in frame stats as `scene x ms, tonemap y ms`.
+- **Done when:** the clear color is now an HDR value (above 1.0) and visibly tonemapped; resizing recreates the
+  targets; per-pass GPU times are logged; validation (including sync validation) clean.
+- Done (HANDBOOK A-031): `begin_scene`/`end_scene` render into RGBA16F + D32 targets, `end_frame` runs AgX through
+  a push descriptor. The self test tonemaps 0 / 0.18 / 1 / 16 on the GPU and matches a CPU reference exactly
+  (0, 128, 202, 254 in sRGB). The clear color is now HDR (red ≈ 1.4). Per-pass GPU time at 1280x720 (780M):
+  scene 0.12 ms, tonemap 0.21 ms. Resizes to 800x600 and 1600x900 rebuilt the targets cleanly (forced in a
+  temporary test patch); minimize was handled, restore not exercised.
+
+#### 4.5 Per-frame data, camera, allocation tracking · ✅ done (2026-12-10)
+- Per-frame persistently mapped buffer per frame in flight (`Dynamic` memory), `FrameData`: view, projection,
+  view-projection and its inverse, camera position, sun direction/color, time. Shaders read it through a buffer
+  device address in push constants (`kiln/shaders/frame_data.glsl`, `GL_EXT_buffer_reference`).
+  API: `Renderer::set_frame_data(frame, make_frame_data(camera, aspect, sun, time))`, `Frame::frame_data`.
+- `Camera` (`kiln/render/camera.hpp`): position, orientation, vertical FOV, near plane; reverse-Z infinite
+  projection in Vulkan clip space (Y flipped in the matrix); `yaw_pitch_orientation()`.
+- `Renderer::draw_sky()`: procedural sky (`sky.frag`, gradient by view direction + sun disk), the scene's background.
+  Taw shows it from a slowly turning camera that follows the marble.
+- **Heap allocation tracking:** counting global `operator new`/`delete` (`kiln/src/core/new_delete.cpp`, compiled
+  into the executable), `KILN_TRACK_ALLOCATIONS` option (on; off automatically in Debug with sanitizers). Frame
+  stats report allocations per second and warn on steady-state allocations (after 1 s warm-up); a summary at exit
+  feeds `tools/verify.sh`, which now also runs the Release game and requires zero.
+- The per-frame scratch allocator moved to 4.7, where its first consumer (the draw list) appears (HANDBOOK A-033).
+- **Result:** the frame loop makes **0 tracked C++ heap allocations** (C libraries and drivers calling `malloc`
+  aren't counted; 21 000+ uncapped frames in 5 s, Release; also 0 during
+  warm-up). A resize allocates 16 times per swapchain rebuild, reported as a warning. Self tests: camera
+  conventions on the CPU, and the sky rendered on the GPU for three cameras matches a CPU reference within 1e-3
+  (frame data reaches the shader through its address; the sky follows the view). Scene pass with the sky
+  0.14 ms at 1280×720 on the Radeon 780M (was 0.11 ms with only the clear). Validation clean, including resize.
+
+#### 4.6 Meshes · ✅ done (2026-12-10)
+- Vertex format (`kiln/render/mesh.hpp`): position, normal, UV, RGBA8 color, interleaved, 36 bytes;
+  `kVertexLayout` for pipelines.
+- `MeshPool`: shared device-local vertex and index buffers (32-bit indices), meshes appended at load time through
+  an `UploadBatch` as ranges (`MeshRange`: first index, count, vertex offset); bump allocation, `reset()` for
+  level changes. Owned by the `Renderer` (`renderer.meshes()`, capacity in `RendererDesc`).
+- `procgen::box()` (`kiln/procgen/box.hpp`): 24 vertices with per-face normals, 36 indices, counter-clockwise
+  from outside.
+- **Result:** Taw generates a cube at startup and logs `Mesh 'cube': 24 vertices at offset 0, 36 indices from 0
+  (1008 bytes uploaded in ~2 ms)`. Self tests: box geometry (outward normals, winding, extents); pool ranges, rejection
+  of full-pool and out-of-range meshes, and a byte-exact readback of both buffers. Validation clean.
+
+#### 4.7 Spinning lit cube · ✅ done (2026-12-10)
+- Forward pipeline (`mesh.vert`, `lit.frag`): model matrix and color in push constants, camera and sun from the
+  per-frame data via BDA; Lambert + normalized Blinn-Phong from the sun, the sky as ambient light, linear HDR;
+  reverse-Z depth test and write, back faces culled (counter-clockwise front faces). `Renderer::draw_meshes()`.
+- Per-frame scratch allocator (moved from 4.5): `FrameArena`, a `std::pmr::monotonic_buffer_resource` over a
+  1 MiB buffer owned by the game loop, reset before every `render()` (`FrameContext::arena`), with a counting
+  upstream that warns on overflow. First consumer: the frame's draw list (`append_mesh_draws()`).
+- `MeshRenderer` component in `kiln::Scene` (mesh range + color); Taw's marble entity is a cube that spins in
+  `tick()` and is drawn interpolated in `render()`. The camera no longer orbits (fixed orientation, following the
+  marble), so the only motion is the cube's spin. The sun's color is now its irradiance; the sky draws the disk 15×
+  brighter.
+- Mirrored models (negative determinant) draw through a clockwise-front-face pipeline; singular ones are skipped.
+  The renderer and the self test share the recording code (`kiln/render/mesh_draw.hpp`).
+- **Result:** the lit cube spins under the sky; Release, uncapped: 0 heap allocations over 20 759 frames. GPU at
+  1280×720 on the Radeon 780M (Debug shaders, uncapped): scene 0.151 ms (sky + cube), tonemap 0.096 ms. A GPU self
+  test renders a near box (normal and mirrored) and a larger box behind it through the renderer's recording code and
+  matches the centre pixel to a CPU lighting reference; it fails as expected with inverted front faces, the depth
+  test off, LESS instead of GREATER, or a mirrored model drawn with the normal pipeline. Validation clean. The spin
+  was confirmed smooth by eye by the user (default run).
+
+### Step 5: Lighting core · ✅ done (2026-12-10)
+Goal: physically based lighting for opaque surfaces: GGX from the sun, image-based lighting from a procedural
+environment, and a soft sun shadow.
+Split into sub-steps, **one PR each**, each building, running validation-clean and showing a visible or logged result.
+
+**Design decisions for Step 5** (recorded in HANDBOOK when implemented):
+- **BRDF:** Cook-Torrance with GGX distribution, height-correlated Smith visibility and Schlick Fresnel; Lambert
+  diffuse. Metallic/roughness parameters (perceptual roughness, squared for alpha), F0 = 0.04 for dielectrics.
+  The same functions live in one shader include (`brdf.glsl`) and are mirrored on the CPU by the self tests.
+- **Material per draw in push constants:** `MeshDraw`/`MeshRenderer` gain `roughness` and `metallic`; push constants
+  stay within the guaranteed 128 bytes (model 64 + color 16 + frame address 8 + material 8 = 96).
+- **The sun is not in the environment map:** it is the analytic directional light (and casts the shadow), so it
+  isn't counted twice. The environment is the sky gradient plus a few soft bright "workshop" panels that give
+  glossy surfaces something to reflect; the skybox adds the sun disk analytically, as `sky.frag` does now.
+- **IBL generated on the GPU once at startup** with compute shaders, in one one-shot submission, timed with
+  timestamps and logged: environment cube 256² RGBA16F with a mip chain (for filtered importance sampling);
+  prefiltered specular cube 128² RGBA16F, 6 mips, roughness = mip / 5; irradiance cube 32² RGBA16F; split-sum
+  BRDF LUT 128² RG16F (Karis 2013). Regenerated only if the environment changes (not per frame).
+- **Binding:** lit shaders get the IBL images and the shadow map through one push-descriptor set (combined image
+  samplers), as the tonemap pass does; no descriptor pools.
+- **Shadow:** one orthographic cascade fitted to a bounding sphere given by the game (`set_shadow_bounds()`; the
+  level is small), D32 2048², reverse-Z like the main view, slope-scaled depth bias plus a normal offset, PCF with a
+  comparison sampler (hardware 2×2 per tap, a 4×4 tap grid). New GPU pass `shadow` in the frame stats. The glass
+  marble's lighter, tinted shadow comes with the glass shader (Step 6).
+- **Icosphere moves here from Step 6:** the test scene needs spheres.
+
+#### 5.1 PBR direct lighting, icosphere, test scene · ✅ done (2026-12-10)
+- `procgen::icosphere(subdivisions)` (`kiln/procgen/icosphere.hpp`): shared vertices, smooth normals, UVs, CCW.
+- `brdf.glsl` (GGX, Smith, Schlick); `lit.frag` uses it for the sun. Ambient stays the sky-based approximation
+  (diffuse only) until 5.3. Material (roughness, metallic) in `MeshDraw`, `MeshRenderer` and push constants.
+- Taw shows a **lighting test scene** until levels exist (Step 7): a floor box, two rows of spheres (dielectric and
+  metal) with roughness 0 → 1, and the spinning cube as the marble placeholder.
+- **Done when:** highlights shrink and sharpen as roughness falls, metals take their albedo as specular color;
+  self tests: icosphere geometry (unit radius, outward normals, winding), and the BRDF evaluated on the GPU for a
+  few (n·l, n·v, roughness, metallic) points matches a CPU reference. Validation clean, zero frame-loop allocations.
+- **Result** (HANDBOOK A-037): `brdf.glsl` + `lit.frag`; the sun's highlight is never narrower than its 1.8° disk
+  (GGX alpha ≥ 0.0316), so roughness 0 shows a small round highlight instead of a sub-pixel spark.
+  `procgen::icosphere()` (capped at 6 subdivisions; UV seam and poles handled). Taw's test scene: blue plastic row
+  in front, gold row behind, roughness 0 → 1 left to right; the camera moved higher and further back (camera-space
+  offset (0, 1.1, 6.7), pitch −0.47) so the whole cube sits below the spheres on screen (CodeRabbit, PR #26). Smooth metals look black away from the highlight, as expected
+  until 5.3 (no specular ambient). Self tests: icosphere geometry (winding, unit radius, closed volume, seam), and a
+  sweep of six BRDF cases (rough, highlight peak with and without the sun-lobe clamp, metal, n·v = 0.27, sun behind)
+  through the renderer's recording path matches the CPU reference within 1e-4 relative. Release: 0 heap
+  allocations over 15 325 uncapped frames. GPU at 1280×720 (780M, Debug, uncapped): scene 0.260 ms (was 0.151 with
+  sky + cube; now ~62k triangles), tonemap 0.092 ms. Validation clean.
+
+#### 5.2 Compute pipelines, cubemaps, environment and skybox · ✅ done (2026-12-10)
+- `ComputePipeline` (+ desc) in `pipeline.hpp`; `Image` gains array layers / cube compatibility and per-mip views
+  for storage writes; RAII `Sampler`.
+- `env.comp`: renders the procedural environment (sky gradient + workshop panels, no sun) into the environment
+  cube, then its mip chain (blits). One-shot at renderer creation, GPU time logged.
+- Skybox: `sky.frag` samples the cube instead of computing the gradient, plus the analytic sun disk.
+- **Done when:** the skybox looks like the old sky plus the panels; self test: cube texels match a CPU reference of
+  the environment function per face (checks face orientation), and mips average their parents.
+- **Result** (HANDBOOK A-038, F-021): `Environment` (`kiln/render/environment.hpp`) owns the cube and its sampler;
+  `ComputePipeline`, `Sampler`, `ImageView` and cube/array `Image`s are new engine types; the skybox is shared code
+  (`kiln/render/sky_draw.hpp`) used by the renderer and the self test. Three panels: an overhead softbox, a window
+  to the left and a warm strip light front right. Generation (256², 9 mips): 0.17 ms GPU, 1.1 ms CPU including
+  pipeline creation (Release, pipeline cache hit); 0.39 ms GPU in Debug. Self tests: every texel of a 16² cube
+  matches the CPU environment (worst 9.4e-4 relative, fp16), mip 1 equals the 2×2 average of mip 0 (8.1e-4); the
+  skybox through the production path matches the analytic sky for six views whose centres sample all six faces
+  (≤ 0.8% away from the gradient's two kinks, F-021; 3% allowed, 12% within 1.2° of the horizon, all channels).
+  Hardware sampling confirms the orientation where the content allows it: a view straight at the window sees it at
+  the centre, looking down sees the ground and looking up the zenith; the uniform ground can't reveal a flip within
+  the −Y face. The graphics queue family is now chosen to support compute too (CodeRabbit, PR #27). GPU at 1280×720 (780M, Debug, uncapped): scene 0.297 ms (was 0.260; sampling the cube
+  instead of the analytic gradient), tonemap 0.091 ms. Release: 0 heap allocations over 13 534 uncapped frames.
+  Validation clean (including sync validation).
+
+#### 5.3 Image-based lighting · ✅ done (2026-12-10)
+- Compute shaders: irradiance convolution, GGX prefiltered specular (importance sampling with filtered sampling from
+  the environment mips), BRDF LUT. Generated after the environment, same submission; total time logged.
+- `lit.frag`: diffuse irradiance + split-sum specular (with multi-scatter energy compensation if cheap), replacing the
+  sky ambient.
+- **Done when:** smooth spheres mirror the panels and the sky, rough ones show a blurred, dimmer reflection, and
+  metals don't go black in the shade; self tests: BRDF LUT at sample points vs a CPU reference, a white furnace test
+  (uniform environment → irradiance and prefiltered texels equal the environment, LUT scale + bias ≤ 1).
+  Startup IBL generation time logged (Debug and Release).
+- **Result** (HANDBOOK A-039, F-022): `Environment` now also owns the irradiance cube (32², E/π), the prefiltered
+  specular cube (128², 6 mips for roughness 0, 0.2, ..., 1) and the BRDF LUT (128², RGBA16F), generated by
+  `irradiance.comp`, `specular.comp` and `brdf_lut.comp` in the same submission as the environment. `lit.frag`
+  uses diffuse irradiance plus split-sum specular with multiple-scattering compensation (Fdez-Agüera); the maps are
+  pushed as one descriptor set per `record_mesh_draws()`. Smooth spheres mirror sky, ground and panels, rough ones
+  blur and dim, metals keep their color in the shade. Self tests: white furnace (irradiance and every specular
+  mip equal the uniform radiance, worst 4.9e-4), LUT texel for texel against the CPU integration (4.9e-4,
+  A + B ≤ 1, ≥ 0.9995 when smooth), irradiance of the procedural environment against a fine CPU integration
+  (≤ 2.2%, F-022), the roughest specular mip against the same GGX estimator on the CPU (≤ 1%, F-022), the lit
+  and BRDF tests now include the IBL terms under a uniform environment (≤ 1e-4), and per-mip colors check that
+  roughness selects the specular mip (lod 2 and 2.5). Generation: IBL 5.5 ms GPU (Release and Debug alike),
+  13 ms CPU for environment + IBL including pipeline creation (Release). Scene pass 0.298 → 0.339 ms (780M, Debug, uncapped). Release: 0 heap allocations in the
+  frame loop. Validation clean.
+
+#### 5.4 Sun shadow map with PCF · ✅ done (2026-12-10)
+- Shadow pass before the scene pass: depth-only pipeline (`shadow.vert`, no fragment shader) drawing the same draw
+  list; light-space matrix in `FrameData`; `shadow` GPU timing.
+- `lit.frag`: PCF lookup on the sun term only (IBL is unshadowed: no ambient occlusion yet).
+- **Done when:** the spheres and the cube cast soft-edged shadows on the floor without acne or visible peter-panning;
+  self test: a depth-only draw of a known quad into the shadow map gives the expected depths and the PCF lookup
+  returns 0, 1 and a partial value at a shadow edge. Shadow pass time logged; validation (including sync) clean.
+- **Result** (HANDBOOK A-040): `ShadowMap` (`kiln/render/shadow.hpp`: D32 2048², comparison sampler, depth-only
+  pipeline) and `record_shadow_pass()`, shared by the renderer and the self tests; `Renderer::draw_shadows()` runs
+  before `begin_scene()` with the same draw list. Shadow bounds come with the frame data (`make_frame_data(...,
+  ShadowBounds)`, matrix from `sun_shadow_matrix()`) instead of a `set_shadow_bounds()` call. Slope-scaled bias
+  (−1 constant, −2 slope) plus a 0.75–1.5 texel normal offset; 4×4 bilinear PCF taps. Taw's bounds cover the
+  floor (radius 9 m, 8.8 mm texels): the cube and spheres cast soft shadows that meet the spheres at the contact
+  point, no acne seen. Self tests: depths of a box drawn into the map (exact to 6e-8, clear elsewhere) and, through
+  the lit path, visibility 0 in the umbra, 0.46 on the edge and 1.000 in the open (on a receiver at 45° to the
+  sun). GPU (780M, Debug, uncapped): shadow 0.12 ms, scene 0.339 → 0.385 ms. Release: 0 heap allocations in the
+  frame loop. Validation, including sync validation, clean.
+
+**Step 5 is done when** the test scene shows correct reflections, soft shadows and smooth highlights, and startup
+IBL generation is timed.
+
+### Step 6: Procedural meshes and materials · ✅ done (2026-12-11)
+Goal: the game's two looks: bevelled wooden pieces with procedural grain and varnish, and a seeded glass marble that
+reflects the environment and refracts the scene behind it.
+Split into sub-steps, **one PR each**, each building, running validation-clean and showing a visible result.
+
+**Design decisions for Step 6** (recorded in HANDBOOK when implemented):
+- **Bevels as sphere-swept convex prisms:** one generator, `procgen::rounded_prism(profile, depth, radius,
+  segments)`, takes a convex 2D profile and sweeps it into a prism whose edges are quarter cylinders and whose
+  corners are sphere patches (a Minkowski sum of the shrunken prism with a sphere). `bevelled_box()` (rectangle
+  profile) and `ramp()` (right-triangle profile: a wedge) wrap it. Smooth normals across bevels, flat on faces, so
+  edges catch the light. The bevel matches Jolt's *convex radius* (rounded box / convex hull shapes, Step 8), so
+  render and collision shapes agree exactly. Bevel ~1 cm, 3 segments per quarter circle.
+- **Game materials through custom fragment shaders:** Kiln stays game-agnostic. `create_lit_pipelines()` takes the
+  fragment shader name (and a blend/depth mode), so the game builds pipelines from its own shaders with the same
+  vertex shader, pipeline layout and lighting inputs. `MeshDraw` gains a material index (into a small table of
+  pipelines held by the renderer, 0 = the default `lit.frag`) and a `vec4 params` for material-specific values
+  (push constants 96 → 112 of 128 bytes). `record_mesh_draws()` rebinds the pipeline only when it changes.
+- **Shared lighting include:** the body of `lit.frag` moves into `lighting.glsl` (`shade_surface(material, position,
+  normal)`: sun with shadow + IBL), so custom shaders compute their surface and call it; `lit.frag` becomes a thin
+  wrapper and the self tests keep covering the production code. `kiln_add_shaders()` gets an include path so game
+  shaders (`game/shaders/`) can include Kiln's.
+- **Wood** (`game/shaders/wood.frag`): growth rings from the distance to a per-plank grain axis in object space,
+  distorted by 3D value noise, plus fine fibres and pores; early/late wood colors from the species base color.
+  Per-vertex data, so it also works for the merged level mesh of Step 7 (one draw, many planks): the vertex color's
+  rgb is the species color, alpha packs the grain axis (2 bits) and a plank seed (6 bits) that offsets and tilts the
+  rings. Species: maple (track) and walnut (rails, blocks). **Varnish** as a clear-coat lobe: a second GGX lobe
+  (roughness ~0.08, F0 0.04) on top, whose Fresnel attenuates the base layer (Filament's clear-coat model), added to
+  `brdf.glsl` with a CPU mirror in the self tests.
+- **Scene color copy for refraction:** after the opaque draws and the sky, `Renderer::capture_scene_color()` ends the
+  rendering pass, copies the HDR target into a `scene_color` image (same size, recreated with the swapchain; one
+  copy per frame), and resumes rendering with load ops for the transparent draws. Transparent draws test depth
+  without writing it, with the depth target in a read-only layout, so the glass shader can also sample scene depth.
+  The copy and the glass draws are timed as a new GPU pass `transparent`.
+- **Glass marble** (`game/shaders/glass.frag`, drawn on the icosphere mesh): the shader intersects the view ray with
+  the analytic sphere (centre and radius from the model matrix), so the silhouette refraction is exact.
+  Schlick Fresnel splits reflection (prefiltered environment, roughness 0, plus the sun's GGX highlight) from
+  refraction (IOR 1.5): the ray refracts in, marches a fixed number of steps (48, F-024) through the interior in object
+  space (so the swirl rolls with the ball), accumulates swirl ribbons and Beer–Lambert absorption, refracts out
+  (total internal reflection falls back to the internal reflection direction), and the exit ray samples the scene
+  color copy at its projected screen position. Samples off screen or whose scene depth lies in front of the marble
+  fall back to the environment cube.
+- **Swirl:** 2–4 thin ribbons, each a twisted sheet through the axis (angle ≈ θ₀ + twist · y, thickness falling off
+  towards the surface), opaque-ish colored glass with soft edges, plus a faint core. **Seeded look:** a
+  `MarbleLook` struct (game code, built from a 32-bit seed with a small hash): ribbon count, colors from curated
+  palettes, twist, thickness, glass tint and absorption. Passed in the draw's `params` (seed bits; the shader rebuilds
+  the look with the same hash, mirrored on the CPU).
+- **Glass shadow:** a glass sphere casts a lighter, tinted shadow, computed analytically instead of through the depth
+  shadow map: `FrameData` gains up to 4 *sphere occluders* (centre, radius, transmittance tint); `shade_surface()`
+  multiplies the sun by a soft transmittance where the sun ray passes through one, with a slight brightening at the
+  centre (a cheap caustic). The marble is left out of the shadow map (`MeshDraw` gets a `casts_shadow` flag).
+
+#### 6.1 Bevelled box and ramp · ✅ done (2026-12-10)
+- `procgen::rounded_prism()` (`kiln/procgen/rounded_prism.hpp`), `bevelled_box()`, `ramp()`; UVs in metres
+  (for later use), white vertex color.
+- Taw's test scene: the floor becomes bevelled planks, plus a bevelled block and a ramp.
+- **Done when:** the bevels catch the sun as thin highlights; self tests: for both generators: closed volume,
+  counter-clockwise winding, unit-length outward normals, every vertex within `radius` of the unrounded shape and
+  the bounding box equal to the requested extents, normals continuous across bevel seams. Validation clean.
+- **Result** (HANDBOOK A-041): one generator builds rings around the shrunken profile from the -Z cap to the +Z cap
+  (every vertex = core point + radius × normal), with fans for the caps; shared vertices, so the surface has no hard
+  edges. UVs: u around the outline, v along the surface between the caps (the caps reuse their rings' UVs), since a
+  smooth shared-vertex mesh can't also have per-face UVs. The ramp keeps a vertical lip at its low end
+  (`RampDesc::low_height`): rounding an acute edge pulls it back from the sharp tip (~6.7 r for a 15° slope), the lip
+  lets it meet a floor flush. Taw's floor is 24 bevelled planks (1.5 cm bevels: 110 vertices each), plus a bevelled
+  block and a ramp; the plank seams and block edges show as thin lines of light. Self tests (bevelled box, a box with
+  no flat sides, a hexagonal prism, the ramp): every vertex inside the sharp shape and at `radius` from its core, each
+  face touched, unit normals, counter-clockwise winding, closed (every welded edge shared by two triangles in opposite
+  directions), equal positions share their normal, triangle normals within two bevel steps. Validation clean.
+
+#### 6.2 Material pipelines and wood · ✅ done (2026-12-11)
+- Kiln: `lighting.glsl`, clear coat in `brdf.glsl`, `MeshDraw::material` / `params`, material table in the
+  renderer (`Renderer::add_material(fragment_shader, MaterialDesc)` → index), shader include path for game shaders.
+- Taw: `wood.frag`, species colors and plank packing helper (`game/src/wood.hpp`); the test scene's planks, block and
+  ramp use it (maple floor, walnut block).
+- **Done when:** grain reads as wood (rings on end faces, long streaks on the sides, no two planks alike), varnish
+  shows a sharp reflection on top of the grain; self tests: a custom material pipeline built from a test shader
+  draws through the production path, the clear-coat BRDF matches the CPU reference, `lit.frag` still matches
+  `lit_reference()`. Scene pass time logged (before/after).
+- **Result** (HANDBOOK A-042, G-006, F-023): a material is a fragment shader on the shared vertex shader, pipeline
+  layout and lighting inputs; `Renderer::add_material()` builds its pipeline pair (normal and mirrored winding) up
+  front and returns its index, and `MeshDraw::material` / `MeshRenderer::material` pick it (0 = `lit.frag`).
+  `MeshDraw::params` (a `vec4` push constant) carries per-draw material data; `mesh.vert` also passes the object-space
+  position. `lighting.glsl` holds the shared sun + shadow + IBL lighting (`shade_surface()`), with an optional clear
+  coat (Filament's model) in `brdf.glsl`; `lit_coated.frag` is a Kiln material reading the coat from `params`.
+  `kiln_add_shaders(... INCLUDE_DIRS ${KILN_SHADER_INCLUDE_DIR})` lets game shaders include Kiln's.
+  Taw's `wood.frag` grows rings around a per-plank pith in object space, with fibres and pores, a per-plank seed
+  (vertex color alpha) combined with a per-draw seed, and varnish as a clear coat; feature sizes are scaled to the
+  game's oversized pieces (F-023). The floor is 20 rows of maple planks 0.6 m × 3.25 m with staggered joints (three
+  plank meshes), plus a walnut block and a maple ramp. Self tests: a custom material (`lit_coated.frag`) draws through
+  the production path and matches the CPU clear-coat reference, `lit.frag` still matches `lit_reference()`.
+  Scene pass ~0.45 → ~1.0 ms (Debug, 1280×720, uncapped; GPU clock not pinned, so rough), the grain pattern being
+  most of the increase (HANDBOOK G-006). Validation clean, zero steady-state heap allocations.
+
+
+#### 6.3 Scene color copy and glass marble · ✅ done (2026-12-11)
+**Frame order** (the game's `render()`): shadows → `begin_scene` → sky → `draw_meshes(draws)` (opaque materials
+only) → `capture_scene_color()` → `draw_meshes(draws)` again (now only transparent materials) → `end_scene` →
+tonemap. Calling `draw_meshes()` twice with the same list keeps the game side simple; each call skips the draws of the
+other pass (a material-index check, ~100 draws).
+
+**Kiln**
+- `MaterialDesc::pass` (`MaterialPass::Opaque` default, `MaterialPass::Transparent`): transparent pipelines test
+  depth without writing it and don't blend (the glass shader composes the background itself from the copy).
+- Lit descriptor set (push descriptors, set 0) grows two bindings: 4 `scene_color` (sampler2D), 5 `scene_depth`
+  (sampler2D). The opaque pass pushes bindings 0-3 only (unused bindings may stay unwritten); the transparent pass
+  pushes all six. Declared in a new `kiln/shaders/scene_inputs.glsl` with helpers: world → screen UV, reverse-Z
+  depth → view distance.
+- `Renderer::capture_scene_color(frame)`: ends rendering (depth now stored, not discarded), copies the HDR target into
+  `scene_color_` (`vkCmdCopyImage`, same size and format, recreated with the swapchain), moves depth to a read-only
+  layout (depth test + sampling at once) and resumes rendering with load ops. Depth gains `SAMPLED` usage.
+  Without a capture (no transparent draws), the frame is unchanged.
+- GPU pass `transparent` (copy + transparent draws): one more timestamp, `GpuTimes::transparent`, shown in the
+  frame stats line.
+- Self test (Kiln): a transparent test material that outputs `scene_color` at its own pixel reproduces the opaque
+  image exactly, and its sampled depth equals the depth written by the opaque pass.
+- `kiln/render/test_support.hpp`: the offscreen render + readback helpers that `self_test.cpp` already has, made
+  public, so Taw can test its own shaders through the production pipelines (Kiln still never includes game code).
+
+**Taw**
+- `game/shaders/glass.frag`: analytic sphere from the model matrix (centre, uniform scale); Schlick Fresnel
+  (F0 from the IOR) splits reflection (environment at roughness 0 + the sun's GGX highlight) from refraction:
+  refract in, march 48 steps through the interior in object space (so the swirl rolls with the ball), accumulate
+  swirl ribbons and Beer-Lambert absorption, refract out (total internal reflection → reflect inside, one bounce,
+  then environment). The exit ray's background: estimate its distance from the scene depth under the exit point,
+  project, refine once, sample `scene_color`; off screen, or depth in front of the marble → environment cube.
+  `params`: x = seed, y = IOR (1.5 in game), z = look strength (0 disables swirl and absorption, for tests).
+- `game/src/marble_look.hpp`: `MarbleLook` from a 32-bit seed (ribbon count 2-4, colors from curated palettes,
+  twist, thickness, tint, absorption), the same hash and decoding as `glass.frag` (CPU mirror for tests and logs).
+- The spinning cube becomes the marble: icosphere (5 subdivisions), radius 0.5 m, resting on the floor; it rolls
+  with its movement (rotation from displacement / radius) instead of spinning, so the swirl turns with the ball.
+  `--marble-seed N` (default 1) and `N` steps to the next seed (logged). It still casts an opaque shadow-map
+  shadow until 6.4.
+- `game/src/self_test.cpp`, run by `--self-test` after Kiln's tests: over a known scene copy (gradient + checker),
+  a glass sphere with IOR 1 and look strength 0 passes the scene through unchanged; with IOR 1.5 the centre pixel
+  shows the point straight behind; with a black copy, uniform white environment and no sun, the centre is ≈ 0.04
+  (Fresnel at normal incidence); `MarbleLook` decoding is deterministic per seed and seeds differ.
+
+**Done when:** the wood is visible, distorted and flipped, through the glass, the swirl reads clearly and rotates
+with the ball, changing the seed changes the marble; the self tests above pass; GPU cost of the copy and the glass
+draw logged (`transparent` pass); validation clean (incl. sync validation for the copy), zero steady-state heap
+allocations; resize and minimize/restore exercised (the copy target is recreated).
+- **Result** (HANDBOOK A-043, G-007, F-024, F-025): the frame order, capture and transparent pass as planned;
+  `record_scene_color_capture()` and `test_support.hpp` shared by renderer and tests. `glass.frag` uses exact
+  dielectric Fresnel (Schlick left a rim at IOR 1) and 48 march steps (24 speckled). Vanes are narrow (seeded reach
+  0.35-0.65 of the radius, ending short of the poles) with crisp edges: full planes read as painted plastic, soft
+  edges as a blur face-on. Reflections and refractions both trace the scene copy (accepted where the ray's depth
+  matches the scene's), so the rim mirrors the wood instead of a grey environment ring (F-025). Self tests
+  pass (Kiln: copy reproduces the opaque image, depth readable, transparent depth state; Taw: GPU decodes the CPU's
+  MarbleLook, IOR 1 invisible with zero error, IOR 1.5 centre matches the point behind, F0 = 0.040, image flipped).
+  `transparent` pass 0.225 ms (copy 0.135, glass ~0.09; Debug, 720p, clock not pinned). Validation clean, zero
+  steady-state heap allocations.
+
+
+#### 6.4 Glass shadow · ✅ done (2026-12-11)
+- **Goal:** a glass marble casts a glass shadow, not an opaque one: a tinted shadow with a dark rim and a bright
+  focused spot (a ball is a lens), where the shadow map would give a solid disc.
+- **Approach:** transparent spheres don't go in the shadow map. They're passed to the shaders as analytic **sun
+  occluders**, and `sun_visibility()` becomes a colour: the shadow map's opaque visibility × the occluders'
+  transmitted light. For a receiver point, follow the ray towards the sun; it meets the sphere at impact parameter
+  b = ρ/R (ρ: distance from the sphere's sun axis):
+  - **direct:** light passes only outside the sphere's disc (ρ > R);
+  - **refracted** (*superseded after review by exact tracing, see Result; kept as the original plan*: paraxial ball
+    lens, focal length f = nR / (2(n − 1)) from the centre): at distance d behind the
+    centre, the light that entered at impact b lands at ρ = b·R·m, with m = |1 − d/f|, spread over m² the area. So
+    a receiver point gets T(ρ/(R·m)) / m², where T(b) = (1 − F)² × tint^(chord/diameter) (exact Fresnel at the
+    entry angle, as glass.frag uses). The sun disc's angular size blurs the focus: m is floored by the sun's
+    angular radius (√(m² + (α·d/R)²)), so the brightest spot stays finite.
+  - the result: a dark ring at the shadow's rim (light there bends towards the centre), a tinted shadow, and a
+    bright caustic in the middle when the floor sits near the focal distance. With IOR 1 it reduces to
+    tint^(chord/diameter) inside the disc, which the self test checks.
+  - The swirl's ribbons don't colour the shadow (Kiln knows nothing of them); Taw can darken the tint by their
+    average coverage. Glass doesn't shadow itself (its own shader doesn't use `sun_visibility()`).
+- **Kiln:**
+  - `camera.hpp`: `struct SunOccluder { glm::vec3 centre; float radius; glm::vec3 transmittance; float ior; }`
+    (transmittance: light left after one diameter) and `kMaxSunOccluders = 4`; `FrameData` gains the occluder array
+    (two vec4 each) and their count in `shadow.y`; `make_frame_data(..., std::span<const SunOccluder> occluders = {})`
+    copies them (more than 4: asserts in Debug, the rest are ignored); `frame_data.glsl` mirrors it.
+  - `MeshDraw::casts_shadow` (default true): `record_shadow_draws()` skips draws without it.
+  - `lighting.glsl`: `vec3 sun_occlusion(position, l)` loops over the occluders (a few ALU per pixel, no textures)
+    and `shade_surface()` multiplies the sun by it. `lit_reference()` (the CPU mirror) follows.
+  - Self test: a lit floor under one occluder sphere and no shadow casters. IOR 1: the pixel under the sphere's
+    centre equals the unoccluded value × tint, pixels outside the disc equal the unoccluded value. IOR 1.5 at a
+    known distance: the centre's gain equals 1/m² (within a few %), and a ring just inside the disc's edge is darker
+    than the centre. *(Superseded with the paraxial model: the final tests are listed in the Result.)*
+- **Taw:** the marble draw sets `casts_shadow = false` and passes a `SunOccluder` each frame (interpolated centre,
+  0.5 m radius, the look's tint, `kGlassIor`); a `kShadowBounds` check that the marble stays inside the bounds isn't
+  needed for occluders (they're analytic).
+- **Measure:** GPU scene pass before and after (Debug, uncapped; rough, as the clock isn't pinned).
+- **Done when:** the marble's shadow is lighter, tinted with the glass colour, with a dark rim and a brighter
+  centre, and moves with the marble; the self tests in the Result pass (traced 48-ring model: IOR 1 tint, clear soft
+  glass unchanged, IOR 1.5 core and dimmer ring, pattern carried across); validation clean; `tools/verify.sh` passes;
+  HANDBOOK entry (A-044: sun occluders and the traced refraction model, superseding the paraxial lens).
+- **Revision (user review, 2026-12-11): ribbons in the shadow.** The analytic shadow looked disconnected from the
+  marble's swirl (a plain bright spot). Approved addition, a **sun transmittance map**:
+  - `ShadowMap` also owns an RGBA8 map (default half the shadow map's size) over the same sun view, cleared to white
+    each frame; materials may name a `sun_transmittance_shader` (`MaterialDesc`), drawn after the depth pass from
+    the sun (`sun_mesh.vert`, multiplicative blend) for draws that don't cast a shadow-map shadow. It holds what
+    the occluder's contents let through along the sun ray, beyond its tint.
+  - `sun_occlusion()` reads it where each traced ring of light entered the sphere, so the swirl's colours travel
+    with the light into the caustic.
+    Lit set binding 4 = the map (opaque pass pushes 5 bindings); scene color and depth move to 5 and 6.
+  - `GraphicsPipelineDesc::blend` (none / premultiplied alpha / multiply) replaces `alpha_blend`.
+  - Taw: `glass_shadow.frag` marches the straight sun ray through the ball (48 steps, the interior code shared with
+    glass.frag), ribbons tinting the light by their colour. `SunOccluder::softness` (0 for the marble: as sharp as the
+    other shadows) can blur the edges.
+  - Self test: a pattern material (half the disc tinted) casts its pattern scaled and flipped where predicted; the
+    CPU mirror matches away from the pattern's edge.
+- **Result** (HANDBOOK A-044): after three review rounds, the refracted light is traced exactly instead of
+  paraxially: 48 rings of sunlight followed through the sphere to the receiver, each blurred by the sun disc, carrying
+  the transmittance map's colour from where it entered. Spherical aberration then gives what photos of real marbles
+  show: a dark shadow, outlined as sharply as the other shadows, around a small bright caustic core with a soft halo,
+  flecked with the ribbons' colours (at their true density). The paraxial lens, `max_focus` and the disc averaging
+  are gone. Self tests pass (GPU matches the CPU mirror; IOR 1: the tint at the centre within 1%, full sun outside;
+  IOR 1.5: core 3.5× the sun, ring dimmer, no shadow outside the disc; a tinted half carried to the far side, its
+  tint continuous across the axis; clear IOR-1 glass with soft edges passes all the sun, at the rim and beside it).
+  Debug, uncapped: shadow pass 0.165 → 0.193 ms, scene pass ~1.02 → ~1.10 ms (the tracing near the marble).
+
+**Step 6 is done when** a marble sits on a wooden plank, the wood is visible distorted through the glass, the swirl
+reads clearly, and changing the seed changes the marble.
+
+### Step 7: Levels from data files · ✅ done (2026-12-11)
+Goal: levels are **data**: a hand-editable file per level (e.g. `levels/level1.toml`) that the game loads at
+start-up; changing a platform's height is a file edit, no rebuild. The level is built from pieces (platforms, ramps,
+blocks) with open edges, so the marble can roll off and fall: falling is part of the challenge (fall → "die" →
+respawn, Steps 8-9). Start with a small first level and grow it progressively.
+Split into two sub-steps, **one PR each**.
+
+**Design decisions for Step 7** (recorded in HANDBOOK when implemented):
+- **File format: TOML, parsed with toml++** (header-only, MIT, pinned tag, `SYSTEM`, only included by the level
+  loader `.cpp`). TOML has comments and is easy to edit by hand; JSON has no comments, and a custom format would be
+  a parser to maintain. New dependency → HANDBOOK entry.
+- **Pieces, not a tile grid:** a platform, ramp or block is placed and sized directly, which is what editing a level
+  means ("raise this platform 0.5 m"). A grid can come back later as a generator *producing* pieces (seeded levels).
+  First file shape (metres, Y up, -Z forward; sizes are full extents):
+  ```toml
+  name = "First steps"
+  kill_height = -5.0                  # below this the marble has fallen off: respawn
+
+  [start]
+  position = [0.0, 0.0, 0.0]          # on the surface; the marble's centre is placed one radius above
+
+  [[platform]]                        # maple planks, top face at position.y
+  position = [0.0, 0.0, -2.0]
+  size = [3.0, 0.3, 6.0]
+
+  [[ramp]]                            # maple, rises towards `direction` from the platform it joins
+  position = [0.0, 0.0, -5.0]         # centre of its low edge, on the surface
+  width = 3.0
+  length = 4.0
+  rise = 1.0
+  direction = "forward"               # forward | back | left | right
+
+  [[platform]]                        # the upper platform, at the ramp's top (z -9 .. -15)
+  position = [0.0, 1.0, -12.0]
+  size = [3.0, 0.3, 6.0]
+
+  [[block]]                           # walnut box: an obstacle
+  position = [0.8, 1.0, -11.5]        # centre of its bottom face
+  size = [0.8, 0.8, 0.8]
+
+  [goal]
+  position = [0.0, 1.0, -14.0]
+  ```
+  Unknown keys and out-of-range values are load errors with the file, line and key (`std::expected`), so typos don't
+  silently do nothing.
+- **Kiln vs game:** the loader and level types live in the game (`game/src/level.{hpp,cpp}`, `namespace taw`).
+  Kiln gains only a generic merge helper, `procgen::append(MeshData& dst, const MeshData& src, const glm::mat4&)`
+  (positions by the matrix, normals by its inverse transpose, indices offset), in `kiln/procgen/mesh_merge.hpp`.
+- **One merged mesh, one draw:** every piece is generated with the existing bevelled generators (`bevelled_box`,
+  `ramp`), painted with `paint_wood()` (species, grain axis and plank seed per vertex, so merged planks still differ)
+  and appended to one `MeshData` in level space; wood.frag's grain is in object space, which is level space after
+  merging. Platforms are laid as maple planks (grooves between them, like the current floor); blocks are walnut.
+  The goal is marked by a distinct inset pad on the surface (look refined later).
+- **No rails yet:** edges are open, so the marble can fall. Rails can come later as an explicit piece type.
+- **Collision shapes from the same data:** `build_level()` returns the merged mesh plus one collision shape per piece
+  (a box or ramp with its exact transform, extents and convex radius = bevel radius, A-041). A platform's planks are
+  several render pieces but one collision box. Step 8 turns the shapes into Jolt bodies. No Jolt in Step 7.
+- **Loading:** levels are copied next to the executable at build time (like shaders); `--level <path>` picks a file
+  (default: level 1). A level that fails to load is a start-up error with the parser's message. Hot reload is Later.
+- **Test scene behind a flag:** the lighting test scene (sphere rows, planks, block, ramp) stays for tests and
+  debugging behind `--test-scene`; the default start loads the level.
+- **Shadow bounds from the level's bounds.** If the larger area looks too soft in the 2048² map, raise the
+  resolution or fit the bounds to the view (measured, noted in HANDBOOK).
+
+#### 7.1 Level file, loader, merged mesh and collision data · ✅ done (2026-12-11)
+- **Files:** `cmake/KilnDependencies.cmake` (toml++), `kiln/include/kiln/procgen/mesh_merge.hpp` +
+  `kiln/src/procgen/mesh_merge.cpp`, `game/levels/level1.toml`, `game/src/level.{hpp,cpp}` (types, TOML loader,
+  `build_level()`), `game/src/taw_game.{hpp,cpp}` and `game/src/main.cpp` (`--level`, `--test-scene`, one draw,
+  shadow bounds, spawn at the start), `game/CMakeLists.txt` (copy levels), self tests in
+  `kiln/src/render/self_test.cpp` (merge) and `game/src/self_test.cpp` (loader errors, level build).
+- **First level:** a start platform, a ramp up to a higher platform, a walnut block on it, the goal at its end.
+- **Done when:** `level1.toml` loads at start-up and renders as **one MeshDraw**, lit and shadowed, validation-clean;
+  editing a platform's height in the file and restarting moves it; a broken file fails with a clear message; self
+  tests cover `append()`, loader errors and that each collision shape's bounds match its render pieces;
+  `--test-scene` still shows the lighting scene; `tools/verify.sh` passes; screenshots of the level.
+- **Result:** as planned (HANDBOOK G-008, A-045, A-046), with two refinements: ramps are laid from planks up the
+  slope like platforms (one collision ramp), and the default level is loaded from `<build>/levels/` (copied at build
+  time; `--level game/levels/level1.toml` loads the source file directly). Level 1: 5188 vertices, 9456 triangles,
+  one draw. The shadow map needed no change at this size.
+
+#### 7.2 Keyboard fly camera · ✅ done (2026-12-11)
+- `F` toggles a free camera (debug aid; the follow camera stays the default). Keyboard only, per the controls
+  decision: `W`/`S` forward/back, `A`/`D` strafe, `Q`/`E` down/up, arrow keys turn (yaw/pitch), `Shift` faster.
+  The marble keeps its placeholder controls only while the fly camera is off. Generic parts (a yaw/pitch fly-camera
+  state with `update(input, dt)`) go in Kiln next to `camera.hpp`; key bindings stay in the game's action map.
+- **Done when:** the whole level can be inspected from any angle at 240 Hz ticks with interpolated rendering (no
+  stutter), toggling back restores the follow camera, and `tools/verify.sh` passes.
+- **Result:** `kiln::FlyCamera` (`kiln/render/fly_camera.hpp`, HANDBOOK A-047) with self tests for movement, turning,
+  the pitch clamp and tick interpolation. Checked visually from a side view of level 1. No key injection tool is
+  available to agents here, so the `F` toggle, flying and toggling back to the follow camera were tested by hand by
+  the user (2026-12-11): they work.
+
+### Step 8: Physics integration · ✅ done (2026-12-11)
+Goal: the marble is a Jolt rigid body on the level's collision shapes: it drops, rolls, climbs and descends the ramp,
+comes to rest, and falls off open edges into a respawn. Split into two sub-steps, **one PR each** (like Step 7).
+
+**Design decisions for Step 8** (recorded in HANDBOOK when implemented):
+- **Jolt stays behind a thin Kiln wrapper** (`kiln::physics`, `kiln/include/kiln/physics/`): public headers use GLM
+  types and small handles only; Jolt headers are included by `kiln/src/physics/*.cpp` alone (pimpl), so the game and
+  most of Kiln don't pay Jolt's compile cost. Game-agnostic: no marble or level knowledge in Kiln.
+- **Global setup as one RAII owner:** `physics::Runtime` registers Jolt's allocator hooks, factory and types on
+  construction and unregisters them on destruction; declared in `main.cpp` before anything that creates a `World`
+  (dependency order, AGENTS.md). Jolt's allocation hooks route through our `operator new`/`delete`, so the allocation
+  tracker sees Jolt's heap use too.
+- **No heap allocations per tick:** a preallocated `TempAllocatorImpl` (sized up front, e.g. 1 MiB) and fixed body /
+  pair / contact limits from `WorldConfig`. A self test counts allocations across many steps (expected: 0).
+- **Job system: single-threaded to start** (`JobSystemSingleThreaded`). With one dynamic body, a thread pool's
+  wake-up and sync cost would exceed the work; it also keeps the laptop quiet. The step time is measured (expected
+  well under 0.1 ms per tick); `JobSystemThreadPool` sized to the CPU is a one-line switch if the body count grows,
+  justified by a measurement.
+- **Stepping inside the 240 Hz tick:** one `PhysicsSystem::Update(dt, 1 collision step)` per tick, after input is
+  applied and before transforms are synced, so input reaches the simulation in the same tick.
+- **Two object layers, two broadphase layers:** `Static` and `Moving`; static never collides with static.
+- **The whole level is one static body** (static = never moves itself; the marble rolls on, climbs and descends every
+  piece of it): a `StaticCompoundShape` with one sub-shape per collision shape: a
+  `BoxShape` (half extents, convex radius = bevel radius) or a `ConvexHullShape` from the ramp's eight sharp corners
+  (`procgen::ramp_corners()`; the low end has a lip)
+  with the same convex radius. Jolt rounds both as the Minkowski sum of the shrunk shape and a sphere, exactly what
+  `rounded_prism()` renders (A-041). One body lets the marble's **enhanced internal edge removal** work across all
+  pieces, so it doesn't catch on seams where a platform meets a ramp (ghost contacts).
+- **The marble:** a dynamic `SphereShape`, motion quality `LinearCast` (CCD: a fast marble can't tunnel through a
+  thin platform), enhanced internal edge removal on, never sleeping while the player can push it (or woken on input).
+- **Glass on wood, physically based starting values** (tuned by eye in 8.2, final numbers in HANDBOOK): glass density
+  2500 kg/m³ (mass follows from the radius), restitution 0.3 (a small bounce when dropped, none when rolling),
+  friction 0.5 (rolls without slipping on the ramp), linear damping 0 (air drag is negligible). Rolling resistance:
+  Jolt has none built in; start with a small angular damping and measure the roll-out distance. If that reads wrong
+  (damping also slows a free spin in the air), replace it with a contact-based rolling resistance torque
+  (μ_r · N · r against the angular velocity while touching), which is the physical model.
+- **Gravity 9.81 m/s².** The marble is 0.5 m in radius, so it rolls like a large ball, slower than a tabletop marble
+  would look. If it feels sluggish in 8.2, scale gravity (a tuning constant, logged in HANDBOOK) rather than shrink the
+  world, which would move every level and camera number.
+- **Physics → render sync:** after each step the game copies the marble body's position and rotation into its
+  `Scene` transform; `Scene` already keeps the previous tick for interpolated rendering, and its rotation blend
+  makes the swirl turn smoothly. Respawn sets the body's transform, zeroes its velocities and `teleport()`s the
+  entity, so it doesn't interpolate across the level.
+- **Placeholder push until Step 9:** arrow keys apply a torque about the world's horizontal axes,
+  enough to drive the marble onto the ramp and off an edge. Step 9 replaces it with camera-relative torque, assist
+  force and braking.
+
+#### 8.1 Kiln physics wrapper and physics self tests · ✅ done (2026-12-11)
+- **Files:** `kiln/include/kiln/physics/physics.hpp` (`Runtime`, `WorldConfig`, `World`, `BodyId`, shape and body
+  descriptions, `BodyMaterial{friction, restitution}`), `kiln/src/physics/physics.cpp` (Jolt layers, filters, world,
+  body creation, step, body state get/set, forces/torques, `cast_ray()` for tests and later gameplay),
+  `kiln/CMakeLists.txt` (new sources), `kiln/src/render/self_test.cpp` or a new `kiln/src/physics/self_test.cpp`
+  hooked into `--self-test` (CPU tests).
+- **API sketch:** `World::create(const WorldConfig&) -> std::expected<World, std::string>`;
+  `add_static_compound(span<const StaticShape>, BodyMaterial)`; `add_dynamic_sphere(SphereBodyDesc)`;
+  `step(float dt)`; `position()`, `rotation()`, `linear_velocity()`, `angular_velocity()`; `set_transform()` (zeroes
+  velocities); `add_torque()`, `add_force()`; `cast_ray()`. Move-only; destroying the `World` removes its bodies.
+- **Self tests (CPU, deterministic):**
+  - A sphere dropped on a rounded box comes to rest at `top + radius` (±1 mm) and its first bounce is low
+    (restitution sanity).
+  - A sphere released on a slope of angle θ rolls without slipping: its acceleration matches **5/7 · g · sin θ**
+    (solid sphere) within 3 % over the first second.
+  - The rounded collision shapes match `rounded_prism()`: rays cast at a box's and a ramp's edges and corners hit
+    within 0.5 mm of the rendered surface.
+  - A fast sphere fired at a thin platform doesn't tunnel through it (CCD).
+  - **Zero heap allocations** across 1000 steps after warm-up (allocation tracker), and the mean step time is logged.
+- **Done when:** the self tests pass in Debug (sanitizers) and Release, the step time is measured and logged in
+  HANDBOOK, `tools/verify.sh` passes. No game changes yet.
+- **Result:** as planned (HANDBOOK A-048; the API names became `add_static_body()` and `reset()`), with two
+  findings. Jolt clamps convex radii above 5 cm and its ray/shape
+  casts see rounded shapes sharp (F-027): larger radii are rejected, and the rounding is tested with contact queries
+  (`collide_sphere()`, added for that) instead of rays. Jolt's broadphase allocates on every step while a body moves
+  (F-028): Jolt's small blocks are recycled in its allocation hook, so stepping makes zero allocations. Step time:
+  1.5 µs (Release), one sphere rolling on a box.
+
+#### 8.2 Marble on the level: bodies, sync, respawn, tuning · ✅ done (2026-12-11)
+- **Files:** `game/src/taw_game.{hpp,cpp}` (the level's static compound from `LevelGeometry::shapes`, the marble body,
+  step and sync in `tick()`, kill height and `R` respawn, placeholder push), `game/src/main.cpp` (`physics::Runtime`),
+  `game/src/self_test.cpp` (level 1's compound: a ray straight down at the start hits `start.y`; a marble spawned
+  there settles on the platform), README (controls).
+- `--test-scene` gets the same treatment from its pieces (floor, block, ramp; spheres as static spheres) so the
+  marble can be rolled there too, or keeps no physics if that turns out not to be worth it (decided in the PR).
+- **Done when:** the marble drops onto the start platform, rolls up and down the ramp convincingly, comes to rest,
+  and rolling off an edge falls and respawns (and `R` resets at any time); no stutter at 240 Hz with interpolated
+  rendering; zero steady-state heap allocations in the frame stats; physics step time measured in the game;
+  `tools/verify.sh` passes. Manual checks by the user: rolling, the ramp, falling, respawn.
+- **Result** (HANDBOOK G-009 to G-013): as planned. The marble constants and push live in `game/src/marble.{hpp,cpp}`,
+  the level body in `level.cpp` (`add_level_body()`); `--test-scene` has physics too (its floor, block, ramp and
+  spheres as one static body). Self tests on level 1: resting height, push acceleration, climbing the ramp onto the
+  upper platform, rolling down with the speed lossless rolling predicts (within 2.4 %; a marble without rolling
+  resistance, to measure only other losses). Falling and respawning checked by hand, in a run with a level whose start
+  is off the platform (not a self test). Step time in the game: 5.8 µs on average. The user's playtest: all
+  good except that the marble stopped far too late, so rolling resistance became a contact torque with a constant
+  1.5 m/s² deceleration instead of angular damping (HANDBOOK G-010). Second playtest: better, but a stopped marble
+  kept spinning about the vertical after glancing off the block, so it now has spinning resistance too (G-011, with a
+  self test that reproduced the bug). Third playtest: relax the resistance, and a marble stopped on the ramp rolled
+  back down far too slowly, so rolling resistance is now a small constant part plus a speed-proportional one (G-012);
+  Jolt kept the marble awake after stopping, fixed in the wrapper (F-031). Fourth playtest: slopes still too slow, so
+  rolling resistance is now near real, with a release brake on flat ground and a top speed for the push (G-013).
+  The user's final playtest: fine.
+
+### Step 9: Gameplay · ✅ done (2026-12-11)
+Goal: level 1 is a short course you play start to finish: camera-relative controls that feel immediate, a smooth
+follow camera, a goal that ends the run with a time, and edges narrow enough that falling off is a real risk.
+Split into two sub-steps, **one PR each** (like Steps 7 and 8).
+
+**Design decisions for Step 9** (recorded in HANDBOOK when implemented):
+- **Camera yaw is fixed per level, not steered** (no mouse, G-003): the camera keeps one heading, from an optional
+  `camera_yaw` in the level file (degrees, default 0 = looking along -Z). "Relative to the camera" then means the
+  arrows always map to the same screen directions, which is what keeps keyboard steering predictable; a camera that
+  swings round behind the marble's motion would rotate the controls under the player's fingers. Auto-yaw stays a
+  "Later" option, if a level with turns needs it.
+- **The push keeps 8.2's model** (rolling torque, fading to `kPushTopSpeed` along the push, release brake on flat
+  ground, G-013: the user's tuned feel), with two additions:
+  - **Reversing brakes harder:** the component of the push against the current motion gets `kReverseBoost` × the
+    acceleration (e.g. 1.5 × 4 = 6 m/s², capped by grip so it doesn't skid; the cap is computed from μ and the
+    slope, not guessed). Turning and stopping get quicker without making the top speed higher.
+  - **Small assist force** at the centre, `kAssistAcceleration` (e.g. 0.5–1 m/s²), along the push: it gives a little
+    steering in the air and while skidding, where a torque alone does nothing useful. Small enough that a jump is
+    still committed (numbers offered for the user to pick, as in Step 8).
+- **Follow camera in Kiln, generic:** `kiln::FollowCamera` (`kiln/render/follow_camera.hpp`) tracks a target point
+  with a frame-rate-independent critically damped spring (separate horizontal and vertical smoothing times), a fixed
+  yaw / pitch / distance, updated in `tick()` and interpolated in `render()` like `FlyCamera` (A-047). Vertical
+  follow is slower than horizontal so bumps and the ramp don't bob the view, and it stops following below a floor
+  height (the level's lowest surface) so a fall is seen from above, not chased down. No camera collision: levels are
+  open.
+- **The run as a small state machine in game/** (`game/src/run.{hpp,cpp}`): `Ready` (at the start, timer 0) →
+  `Running` (on the first push, so time spent looking around doesn't count) → `Finished` (marble in the goal).
+  Falling off respawns and counts a fall; the clock keeps running. `R` restarts the run (time and falls to 0).
+  Pure data and functions, tested without a window or GPU.
+- **Goal trigger:** the marble's centre inside the goal pad's square (x/z) and within a few cm of resting height
+  above it; checked per tick after the physics step. No physics sensor body: one cheap test, no Jolt callbacks.
+- **Display in the title bar for now** (HUD is "Later"): "Taw · First steps · 12.34 s · 2 falls", updated at most
+  ~10 times a second, formatted into a fixed buffer (no heap allocation per update). Finishing also logs the result.
+  `TawGame` gets the `Window&` it needs for this through its constructor.
+
+#### 9.1 Controls and follow camera · ✅ done (2026-12-11)
+- **Files:** `kiln/include/kiln/render/follow_camera.hpp` + `kiln/src/render/follow_camera.cpp` (new, with self tests:
+  converges to the target, frame-rate independence across tick rates, floor clamp), `game/src/marble.{hpp,cpp}`
+  (camera-relative direction, reverse boost, assist force), `game/src/taw_game.{hpp,cpp}` (follow camera replaces the
+  placeholder; fly camera toggle starts from it), `game/src/level.{hpp,cpp}` (optional `camera_yaw`),
+  `game/src/self_test.cpp` (push direction rotates with the yaw; reversing stops sooner than coasting; assist force
+  acts in the air), README (controls).
+- **Done when:** the arrows roll the marble in screen directions at any `camera_yaw`, reversing visibly stops it
+  sooner, the camera follows smoothly with no stutter at 240 Hz ticks and any refresh rate, zero steady-state heap
+  allocations, `tools/verify.sh` passes. Manual check by the user: feel of steering, reversing, the camera.
+- **Result** (HANDBOOK G-014, A-050): as planned. Assist 0.75 m/s² (of the 4 m/s² push), reverse brake up to 2 m/s²
+  (from 4 m/s to 0.5 m/s in 0.56 s instead of 0.81 s), camera stiffness 10/s horizontally and 4/s vertically (trailing
+  1.2 m at 6 m/s). The user's playtest: feels good, no changes.
+
+#### 9.2 Goal, timer, falls and a real course · ✅ done (2026-12-11)
+- **Files:** `game/src/run.{hpp,cpp}` (new: run states, timer, falls), `game/src/taw_game.{hpp,cpp}` (goal check,
+  title bar), `game/src/main.cpp` (pass the window), `game/levels/level1.toml` (redesigned course),
+  `game/src/self_test.cpp` (run state transitions; goal detection; level 1 still loads and its start settles).
+- **Level 1 redesign** with the pieces we have (platforms, ramps, blocks): start platform → ramp up → a narrowing
+  bridge (3 m → ~1.2 m) → a sideways jog with a block to steer round → a ramp down → the goal. Roughly 30–40 s at
+  a careful pace; edges you can roll off on every section after the first ramp. Iterated with the user's playtests.
+- **Done when:** level 1 is playable start to finish, falling off is a real risk, the time and falls show in the
+  title bar and are logged on finishing, `R` restarts the run, `tools/verify.sh` passes. Manual check by the user:
+  a full run, a fall, a restart.
+- **Result** (HANDBOOK G-015, F-032): as planned. Level 1 is 35 m: two 1.2 m bridges, a landing that jogs 4 m right
+  round a block, a ramp down to the goal. The title bar's live timer costs one SDL-internal title copy per change
+  (F-032), accepted until the HUD. The user's playtest: "a good start"; difficulty tuning and more levels come later
+  (seeded level generation, multiple levels and a HUD are in "Later").
+
+### Track C: Continuous integration · ✅ done (2026-12-10)
+Runs alongside the main steps, one PR per sub-step. Goal: every PR to `main` is built, statically analyzed and
+(from C.3) leak-tested automatically, so problems surface in review instead of later.
+
+**Runner choice:** GitHub's Ubuntu images ship an older clang and libraries than our C++23/clang 23 toolchain, so
+jobs run in an **`archlinux:latest` container** on `ubuntu-latest`. That matches the development machine
+(F-001) and gets current clang, CMake, Ninja, glslc and Vulkan headers from pacman. Builds use `ccache`,
+cached with `actions/cache` per compiler and preset. Each job builds one configuration into `build/ci`, and
+its FetchContent sources (`build/ci/_deps/*-src` with the population stamps in `build/ci/CMakeFiles/fc-stamp` and `fc-tmp`) are cached with a key on
+`cmake/KilnDependencies.cmake`. Actions are pinned to full commit SHAs, and the
+workflow gets read-only `permissions` except where a job needs more (CodeQL: `security-events: write`).
+Concurrency group per PR cancels outdated runs.
+
+#### C.1 Build workflow · ✅ done (2026-12-10)
+- `.github/workflows/ci.yml`, triggered on `pull_request` to `main` and `push` to `main`.
+- Job `build` with a matrix: `clang debug`, `clang release`, `gcc release` (GCC 16 keeps the code portable across
+  compilers). Configure with the presets into `build/ci`, forcing `KILN_WARNINGS_AS_ERRORS=ON` and
+  `KILN_SANITIZE=ON`; warnings are errors, so a warning fails CI. Each job caches its FetchContent sources
+  (key: `cmake/KilnDependencies.cmake`) and its ccache directory, set up to cache precompiled-header compiles
+  (F-013). C.2 generates its own compile database.
+- **Done when:** a PR shows green `build (clang debug)`, `build (clang release)` and `build (gcc release)`
+  checks; a deliberately introduced warning turns them red; warm-cache builds finish in a few minutes.
+- Docs-only PRs (only `*.md`/`docs/` changed) skip the build, tidy, runtime and CodeQL jobs via a
+  `changes` job in each workflow (2026-12-13, A-060); pushes and the weekly CodeQL run always run all.
+
+#### C.2 Static analysis: clang-tidy and CodeQL · ✅ done (2026-12-10)
+- **`.clang-tidy`** at the repo root, used locally and in CI: `clang-analyzer-*` (Clang Static Analyzer: leaks,
+  use-after-free, use-after-move, null dereference, uninitialized values), `bugprone-*`, `concurrency-*`,
+  `misc-*`, `modernize-*`, `performance-*`, selected `cppcoreguidelines-*` (owning memory, special member
+  functions, casts, member init, forwarding) and selected `readability-*` checks, plus `readability-identifier-naming`
+  enforcing the AGENTS.md naming rules. Disabled checks have a one-line reason in the file. Only `kiln/` and `game/`
+  are analyzed. `WarningsAsErrors: '*'`.
+- **`tools/tidy.sh`** (`--changed`, `--fix`): runs `run-clang-tidy` on our sources with the Debug compile
+  database; needs only a configure, not a build. `tools/verify.sh` runs it.
+- `CMAKE_CXX_SCAN_FOR_MODULES OFF`: we don't use modules, and the scan put build-time `.modmap` files into the
+  compile database, which broke clang-tidy on an unbuilt tree (also saves a scan step per file).
+- CI job `clang-tidy` in `ci.yml` (configure + `tools/tidy.sh`).
+- **`codeql.yml`**: CodeQL `security-and-quality` for C/C++, manual build mode, on PRs, pushes to `main` and weekly.
+  Dependencies are built before CodeQL starts tracing, then only Kiln and Taw are rebuilt under it, so only our
+  code is analyzed.
+- AGENTS.md: clang-tidy and CI rules in Verification.
+- **Done when:** both jobs are green on `main`; a planted leak (`new` without `delete`) and a planted
+  use-after-move are reported by clang-tidy in CI. (Locally: both caught, each by two checks.)
+
+#### C.3 Runtime leak checks in CI (software Vulkan) · ✅ done (2026-12-10)
+- **Depends on Step 4.1** (PR #5: `taw --self-test` and the VMA shutdown leak report) and on `tools/verify.sh`
+  (PR #6). C.1 and C.2 have no such dependency.
+- Install Mesa's software Vulkan driver (**lavapipe**, `vulkan-swrast`) and the validation layers. No virtual
+  display: SDL's **offscreen** video driver supports Vulkan surfaces (F-015), so `SDL_VIDEO_DRIVER=offscreen`.
+- CI job `runtime` (Debug, ASan + LSan + UBSan): `VK_DRIVER_FILES` pointing at lavapipe, then
+  `tools/verify.sh --debug-only --no-tidy 3` (self test and a 3 s game run; exit code, sanitizer reports,
+  `GPU memory: no leaked allocations`, zero validation messages). Validation catches undestroyed Vulkan objects.
+- Upload the logs as an artifact on failure.
+- **Done when:** the job is green; the planted-leak test from F-011 turns it red in CI.
+
+#### C.4 Branch protection · ✅ done (2026-12-10, A-027)
+- ✅ **Prerequisite: harden the CodeQL workflow** (done 2026-12-10, A-026) before its results can gate merges. One job ran the PR's own
+  build (CMake configure, compilers, any build-time code) with a token that has `security-events: write`, so build
+  code in a PR could upload or overwrite code-scanning results (raised by CodeRabbit on PR #11). Split it:
+  - `codeql-build` (`contents: read` only): builds dependencies, creates the CodeQL database while building Kiln
+    and Taw (`codeql database create` with the CodeQL CLI from the pinned bundle), and uploads the database as a
+    short-lived artifact.
+  - `codeql-analyze` (`security-events: write`, needs `codeql-build`): runs no repository code. It downloads the
+    database, runs `codeql database analyze` with the `security-and-quality` suite, and uploads the SARIF with
+    `github/codeql-action/upload-sarif` (pinned).
+  - **Done when:** both jobs are green on a PR, the build job's token has no write scopes (check the job's
+    "GITHUB_TOKEN Permissions" log section), and results still appear in code scanning.
+- ✅ The user made the CI checks required on `main` with a repository ruleset (agents don't change repository
+  settings): all CI and CodeQL checks, CodeRabbit excluded; no force pushes or branch deletion.
+- ✅ AGENTS.md lists the required checks and the rule for renaming them; README has CI badges.
+
+### Track X: Cross-platform development (Linux + Windows) · ✅ done (2026-12-13)
+Goal: developers and agents can work on Arch Linux and Windows interchangeably. The same commands build, test
+and verify on both systems, and CI keeps both green. Runs alongside the main steps, one PR per sub-step. The
+Windows CI job (X.4) depends on Track C.1 (PR #8).
+
+**State today:** X.1 (CTest verification, `verify.ps1`, LF hygiene), X.2 (Windows presets with clang-cl,
+ASan-only Debug), X.3 (working conventions in AGENTS.md), X.4 (Windows build jobs in CI) and X.5
+(Windows runtime job in CI, on lavapipe) are implemented. Windows runtime coverage in CI is the
+lavapipe job plus the manual `tools\verify.ps1` run for real-GPU behaviour (AGENTS.md
+"Cross-platform"). The engine code was already
+portable (SDL3, Vulkan through volk, `std::` only; the two documented platform `#if` exceptions outside
+`kiln/src/platform/` are `sanitizer_support.cpp`, F-005, and `new_delete.cpp`, A-032).
+
+**Toolchain on Windows (approved by the user 2026-12-10):** **clang-cl** (LLVM, same major version as on Linux) with the MSVC
+standard library and Windows SDK from Visual Studio Build Tools, plus **Ninja**, **CMake** and the **Vulkan SDK**
+(for `glslc` and the validation layers). One compiler front end on both systems gives the same warnings and
+C++23 support. MSVC's own compiler (`cl.exe`) is not a supported target in the first pass.
+Linking uses `lld-link`. Runtime checking differs: ASan works with clang-cl, UBSan with clang-cl is untested (Linux
+runs provide undefined-behaviour coverage until X.2 shows it works), and LeakSanitizer doesn't exist on Windows: GPU leaks are still
+caught there (VMA leak check, validation layers), and host-memory leaks are caught on Linux, locally and in Linux CI (C.3).
+
+#### X.1 Repository hygiene and cross-platform verification · ✅ done (2026-12-12)
+- `.gitattributes`: `* text=auto eol=lf` (LF working trees on both systems), binary types marked `binary`.
+  `.editorconfig` with the style from AGENTS.md (LF, UTF-8, 4 spaces, final newline).
+- Move the checks in `tools/verify.sh` into **CTest** tests registered in CMake, so verification is
+  `ctest --preset <preset>` on every OS:
+  - `self-test` (`taw --self-test`) and `run` (`taw --run-for <seconds>`) get **the same checks as today, both of
+    them**. The run length stays configurable with today's default: a `KILN_VERIFY_RUN_SECONDS` cache variable
+    (default 5), and the wrappers keep accepting the seconds as their first argument:
+    exit code 0; no sanitizer reports (`ERROR: AddressSanitizer`, `ERROR: LeakSanitizer`, `runtime error:`);
+    the required clean summaries present (`GPU memory: no leaked allocations` always,
+    `Vulkan validation: no errors or warnings` in Debug).
+  - CTest ignores the exit code once `PASS_REGULAR_EXPRESSION` is set, so the tests run through a small driver,
+    `cmake/run_check.cmake` (`cmake -P`, works on every OS), which runs the program, captures its output, and
+    fails on a non-zero exit code, any forbidden pattern, or a missing required summary.
+  - Tests that need a GPU and display get the CTest label `gpu`, so CI can select or skip them.
+- `tools/verify.sh` and a new `tools/verify.ps1` become thin wrappers with the same steps: configure and build
+  Debug and Release, then run `ctest`.
+- **Done when:** `tools/verify.sh` reports the same results as today, through CTest; the planted-leak test
+  (F-011) still fails it.
+
+#### X.2 Windows build configuration · ✅ done (2026-12-13)
+- `CMakePresets.json`: `windows-debug`, `windows-release`, `windows-profile` configure presets (clang-cl, Ninja,
+  `condition` on `hostSystemName == Windows`), plus matching build and test presets. Linux presets unchanged.
+- `cmake/KilnOptions.cmake`: tell the **compiler** (`CMAKE_CXX_COMPILER_ID`: `Clang` vs `MSVC`) apart from its
+  **front end** (`CMAKE_CXX_COMPILER_FRONTEND_VARIANT`: `GNU` vs `MSVC`). clang-cl gets `/W4 /permissive- /utf-8`
+  plus our clang warnings (clang-cl accepts `-W...` flags), `/WX`, `lld-link`, and `-fsanitize=address` in Debug.
+  Record in HANDBOOK which sanitizers work on Windows.
+- Check that nothing outside `sanitizer_support.cpp` assumes POSIX.
+- README: Windows setup (Visual Studio Build Tools with "Desktop development with C++", LLVM, Ninja, CMake,
+  Vulkan SDK, Git, `gh`, CodeRabbit CLI; which developer shell to use) and build/run commands for both systems.
+- **Done when:** on the Windows PC, the Windows presets build Debug and Release with zero warnings, the game runs,
+  and `tools/verify.ps1` passes (self test, run, validation clean, no GPU leaks). This needs the user's Windows
+  machine; from Linux, agents can only check the build through CI (X.4).
+
+#### X.3 Conventions for working on both systems · ✅ done (2026-12-13)
+AGENTS.md gets a "Cross-platform" section:
+- Code: no platform APIs outside `kiln/src/platform/` (SDL covers windowing, input, user paths and timing);
+  `std::filesystem` for paths; no platform `#if` elsewhere without a HANDBOOK entry.
+- Build and tooling: everything goes through CMake presets and CTest. Project scripts come in pairs (`.sh` and
+  `.ps1`) with the same behaviour, or are CMake scripts (`cmake -P`). Prefer `cmake -E` over shell utilities in
+  CMake. No hard-coded path separators, no file names that differ only in case.
+- Line endings are LF in the repository.
+- Verification lists the commands for both shells. A change is done when it passes verification on the OS used
+  and CI is green. Windows CI coverage is phased (none until X.4, build-only until X.5): until X.5, changes to
+  rendering, platform or startup code that were made on Linux must also be run on the Windows PC (and vice versa
+  — CI's lavapipe job covers the Linux runtime, leak and validation checks on a software driver, but not
+  hardware-specific rendering behaviour) before claiming they work there; say which systems a change was
+  actually run on.
+- Toolchain: the same major LLVM version on both systems; the Toolchain section of PLAN.md records Windows
+  versions too.
+- **Result** (HANDBOOK A-059): AGENTS.md has the "Cross-platform" section, and its Verification section
+  (plus the memory-safety rules, `GAME_DESIGN.md` and README pointers) now lists both shells' commands.
+  The audit behind it found the code already compliant: no POSIX/Win32 headers outside the two documented
+  `#if` exceptions, paths through `std::filesystem`, no case-only filename collisions, and the script
+  pairs (`verify`, `tidy`) behaviour-matched.
+
+#### X.4 Windows CI job · ✅ done (2026-12-13)
+- Add a `windows-latest` job to `.github/workflows/ci.yml`: install a pinned LLVM version (same major version as
+  Linux) and a pinned Vulkan SDK, configure with the Windows presets, build Debug and Release. Cache compiler
+  output like the Linux jobs (ccache with clang-cl, or sccache; check which works and record it).
+- Tests labelled `gpu` are skipped on Windows CI (no GPU); the Linux runtime job (C.3) covers leak checks.
+  The Windows jobs carry the same docs-only gate as the Linux jobs (A-060).
+- **Done when:** `build (windows debug)` and `build (windows release)` are green on a PR, and a Windows-only
+  compile error turns them red.
+- **Result** (HANDBOOK A-061, F-039): `build-windows` matrix job on `windows-latest` (Server 2025 + VS2026
+  for the MSVC STL/SDK), pinned SHA256-verified LLVM 23.1.7 / CMake 4.4.4 / Ninja 1.13.2 / sccache 0.21.0 /
+  Vulkan SDK 1.4.363.0, sccache with PCH off (ccache cannot cache clang-cl builds, F-039). First green runs
+  (2026-12-13, cold caches): debug 5m25s, release 5m39s. The two job names are to be added to `main`'s
+  required checks by the maintainer (flagged in the PR).
+
+#### X.5 Windows runtime checks in CI · ✅ done (2026-12-13)
+- Run the `gpu` tests on Windows CI with a software Vulkan driver (Mesa's lavapipe builds for Windows, e.g. from
+  mesa-dist-win, pinned and checksummed) so Windows rendering and startup failures turn CI red. Windows has no
+  LeakSanitizer; these runs check exit code, ASan, the VMA leak check and validation messages.
+- If no reliable software driver works on the runners, record that in HANDBOOK and keep the manual Windows run
+  from X.3 as the rule.
+- **Probe (2026-12-13, HANDBOOK F-041):** Windows lavapipe has no headless surface (both downloadable
+  builds), dozen is Vulkan 1.2, SwiftShader lacks push descriptors - but lavapipe + SDL's windows driver
+  (Win32 surface) passes the full Debug ctest suite locally. The `runtime (windows, lavapipe)` job
+  implements that path; its first CI run answers whether hidden windows work on the runners.
+- **Result** (HANDBOOK A-063, F-041): the job is green on the runners, hidden windows included. Two
+  hurdles, both recorded in F-041: no headless surface on Windows Mesa builds (Win32 surface instead),
+  and the loader ignoring `VK_DRIVER_FILES` under the runner's elevated steps (fixed by registering
+  the ICD in `HKLM\SOFTWARE\Khronos\Vulkan\Drivers`).
+

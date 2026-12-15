@@ -5,7 +5,7 @@
 #   - the CTest verification tests (self tests, short game and playground runs; exit codes, no
 #     AddressSanitizer/LeakSanitizer reports, "GPU memory: no leaked allocations", zero Vulkan validation
 #     errors or warnings in Debug, zero steady-state heap allocations in Release game runs) - the checks
-#     live in cmake/run_check.cmake, so they are the same on every OS (PLAN Track X.1)
+#     live in cmake/run_check.cmake, so they are the same on every OS (docs/plan-history.md Track X.1)
 #
 # Usage: tools/verify.sh [--debug-only] [--no-tidy] [seconds to run the game, default 5]
 #   --debug-only  skip the Release build and Release tests (CI runs Release elsewhere)

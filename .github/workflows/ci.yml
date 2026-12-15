@@ -1,4 +1,4 @@
-# Builds Taw on every pull request to main and every push to main (PLAN.md Track C.1).
+# Builds Taw on every pull request to main and every push to main (docs/plan-history.md Track C.1).
 # Jobs run in an Arch Linux container so the toolchain matches development (clang 23, GCC 16, CMake 4.5);
 # GitHub's Ubuntu images ship an older clang that cannot build our C++23 code. Warnings are errors in our
 # code, so a warning fails the build.
@@ -213,9 +213,10 @@ jobs:
       - name: clang-tidy
         run: tools/tidy.sh
 
-  # Runtime checks without a GPU or display (PLAN.md Track C.3): Debug build with ASan + LSan + UBSan, run on Mesa's
-  # software Vulkan driver (lavapipe) with SDL's offscreen video driver. tools/verify.sh checks exit codes, sanitizer
-  # reports, the VMA leak check and Vulkan validation output (which also reports undestroyed Vulkan objects).
+  # Runtime checks without a GPU or display (docs/plan-history.md Track C.3): Debug build with ASan + LSan + UBSan,
+  # run on Mesa's software Vulkan driver (lavapipe) with SDL's offscreen video driver. tools/verify.sh checks exit
+  # codes, sanitizer reports, the VMA leak check and Vulkan validation output (which also reports undestroyed
+  # Vulkan objects).
   runtime:
     name: runtime (lavapipe, sanitizers)
     needs: changes
@@ -276,7 +277,7 @@ jobs:
           path: verify-logs/
           retention-days: 7
 
-  # Windows runtime checks (PLAN.md Track X.5): the Debug ctest suite on Mesa's lavapipe software Vulkan
+  # Windows runtime checks (docs/plan-history.md Track X.5): the Debug ctest suite on Mesa's lavapipe software Vulkan
   # driver, mirroring the Linux runtime job through tools\verify.ps1. Windows lavapipe builds advertise no
   # VK_EXT_headless_surface (probed: mmozeiko 26.3.2 and pal1000 26.3.1, HANDBOOK F-041), so SDL's
   # offscreen driver cannot create a surface; the working path is SDL's windows driver with lavapipe's
@@ -387,7 +388,7 @@ jobs:
           path: verify-logs/
           retention-days: 7
 
-  # Windows builds with clang-cl (PLAN.md Track X.4): the windows-* presets on GitHub's windows-latest
+  # Windows builds with clang-cl (docs/plan-history.md Track X.4): the windows-* presets on GitHub's windows-latest
   # image (Windows Server 2025 + VS2026, which supplies the MSVC STL and Windows SDK clang-cl drives).
   # The image's LLVM is 20.x, so pinned LLVM 23.1.7 (the same major as on Linux and on the Windows dev
   # machine), CMake, Ninja, sccache and the Vulkan SDK (for glslc) are installed from SHA256-verified
