@@ -2564,7 +2564,13 @@ drifted between views), and so AI agents can take and review screenshots themsel
   frame and logs its pose as those flags and as a `[[view]]` block. `--view` keeps one view.
 - **Bounded, in the repo, gitignored** (user direction): `screenshots/<level>/latest/` plus `previous/` (the run
   before, for before/after), `screenshots/<level>/shot.png` overwritten, `screenshots/manual/` the newest 20. Only
-  `.png` files are deleted; a `previous/` holding anything else refuses the run instead.
+  files named as the game names them are deleted; a `previous/` holding anything else, or a file or link where a
+  directory is expected, stops the run before anything is deleted. Level and view names become plain file names
+  (letters, digits, `-`, `_`; at most 64 characters), so neither can point outside the root. One run per level and
+  root at a time. A view may now look up or down as far as the fly camera goes (1.5 rad, 85.9°), superseding A-080's
+  85°, so every pose F12 logs can be replayed; the replay restores level, camera, marble place and look, not moving
+  pieces or the marble's spin. PNGs are encoded in memory and written with a checked stream: SDL's file writer
+  doesn't report a short write.
 - **Rejected:** capturing at a view's midpoint (inside the measured window); a pref-path default (outside the repo,
   harder for agents to find); driving a running game from outside (a command channel), left for later.
 - **Findings:** vk-bootstrap fails swapchain creation outright when a requested image usage isn't in the surface's

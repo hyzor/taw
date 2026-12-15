@@ -288,7 +288,9 @@ focus or key presses (README, "Screenshots"). Run from the repository root, so i
   before a change and once after to compare the same views.
 - To look somewhere else, change `--camera`/`--target` and run again (about 2 s a shot); for views worth keeping, add a
   `[[view]]` to the level. When the user presses F12, the log line gives the pose as `--screenshot` flags and as a
-  `[[view]]` block: paste either to see exactly what they saw.
+  `[[view]]` block: either restores the level, the camera, the marble's place and look; the moving pieces and the
+  marble's spin are not restored, so their PNG stays the reference for what they saw.
+- One view run per level and `--shots` root at a time: two at once rotate each other's `latest/` and `previous/`.
 - Say which images you looked at and what you saw in the PR. The screenshots are not committed; the game keeps them
   bounded (two runs per level, the newest 20 F12 shots).
 - `--screenshots` exits 1 when an image is missing. The game still opens its window as in any run; CTest's

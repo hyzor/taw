@@ -6,6 +6,7 @@
 #include <kiln/platform/platform.hpp>
 #include <kiln/procgen/cylinder.hpp>
 #include <kiln/procgen/mesh_merge.hpp>
+#include <kiln/render/fly_camera.hpp>
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -37,8 +38,9 @@ namespace {
 constexpr std::size_t kMaxLevelFileSize = std::size_t{1} << 20;
 // Coordinates and sizes are limited to a sane range, so a typo (an extra zero) fails instead of building a giant mesh.
 constexpr double kMaxCoordinate = 1000.0;
-// The steepest a benchmark view may look up or down (under the fly camera's 1.5 rad limit).
-constexpr float kMaxViewPitchDegrees = 85.0f;
+// The steepest a view may look up or down: the fly camera's limit, so every pose it can show (F12 logs it) is accepted.
+// The tolerance covers the logged pose's rounding (to the millimetre, 10 m ahead); the camera clamps to its limit.
+constexpr float kMaxViewPitch = kiln::FlySettings{}.max_pitch + 0.001f;
 // A benchmark run tags each frame with its view index in 16 bits (Benchmark::frame_tag); far more than any level needs.
 constexpr std::size_t kMaxViews = 64;
 constexpr double kMaxSize = 200.0;
@@ -439,8 +441,9 @@ std::expected<void, std::string> check_view_direction(glm::vec3 camera, glm::vec
     // The fly camera that shows the view stops short of straight up or down (kiln::FlySettings::max_pitch, 1.5 rad):
     // a steeper view would silently render another direction.
     const glm::vec3 direction = (target - camera) / distance;
-    if (std::abs(direction.y) > std::sin(glm::radians(kMaxViewPitchDegrees))) {
-        return std::unexpected(std::format("direction may be at most {:.0f} degrees up or down", kMaxViewPitchDegrees));
+    if (std::abs(direction.y) > std::sin(kMaxViewPitch)) {
+        return std::unexpected(std::format("direction may be at most {:.1f} degrees up or down",
+                                           glm::degrees(kiln::FlySettings{}.max_pitch)));
     }
     return {};
 }

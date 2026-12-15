@@ -17,6 +17,7 @@
 #include <kiln/procgen/rounded_prism.hpp>
 #include <kiln/render/camera.hpp>
 #include <kiln/render/environment.hpp>
+#include <kiln/render/fly_camera.hpp>
 #include <kiln/render/gpu_context.hpp>
 #include <kiln/render/gpu_memory.hpp>
 #include <kiln/render/mesh.hpp>
@@ -555,7 +556,7 @@ void test_level_parsing(Checker& c)
                  .expected = "bad.toml:2:8: 'name' may only use letters, digits"},
         BadLevel{.what = "view looking straight down",
                  .text = "[[view]]\nname = \"v\"\ncamera = [0, 10, 0]\ntarget = [0, 0, 0]\nmarble = [0, 0, 0]\n",
-                 .expected = "a [[view]]'s direction may be at most 85 degrees up or down"},
+                 .expected = "a [[view]]'s direction may be at most 85.9 degrees up or down"},
         BadLevel{.what = "two views with one name",
                  .text = "[[view]]\nname = \"v\"\ncamera = [0, 1, 3]\ntarget = [0, 0, 0]\nmarble = [0, 0, 0]\n"
                          "[[view]]\nname = \"v\"\ncamera = [0, 1, 3]\ntarget = [0, 0, 0]\nmarble = [0, 0, 0]\n",
@@ -580,6 +581,13 @@ void test_level_parsing(Checker& c)
                 !check_view_direction(glm::vec3{0.0f}, glm::vec3{1e30f, 0.0f, 0.0f}) &&
                 check_view_direction(glm::vec3{0.0f, 2.0f, 6.0f}, glm::vec3{0.0f, 0.5f, 0.0f}),
             "a view direction out of float range is rejected, an ordinary one accepted");
+    // F12 logs whatever the fly camera shows, up to its pitch limit: that pose, rounded as logged, must be accepted.
+    const float limit = kiln::FlySettings{}.max_pitch;
+    const auto ahead = [](float pitch) { return glm::vec3{0.0f, std::sin(pitch), -std::cos(pitch)} * 10.0f; };
+    const glm::vec3 logged = glm::round(ahead(limit) * 1000.0f) / 1000.0f;
+    c.check(check_view_direction(glm::vec3{0.0f}, logged) && check_view_direction(glm::vec3{0.0f}, -logged) &&
+                !check_view_direction(glm::vec3{0.0f}, ahead(limit + 0.01f)),
+            "a view at the fly camera's pitch limit is accepted (as logged), a steeper one rejected");
     auto missing = parse_level("[start]\nposition = [0, 0, 0]\n[[platform]]\nposition = [0,0,0]\nsize = [1,1,1]\n",
                                "bad.toml");
     c.check(!missing && missing.error().find("[goal]") == std::string::npos &&
@@ -1843,6 +1851,7 @@ void test_shots(Checker& c)
     const fs::path root = fs::temp_directory_path() /
                           std::format("taw-shots-test-{}", std::chrono::steady_clock::now().time_since_epoch().count());
     const auto touch = [](const fs::path& path) { std::ofstream{path} << "x"; };
+    std::error_code ignored;
     auto first = start_view_run_directory(root);
     c.check(first && *first == root / "latest" && fs::is_directory(*first) && fs::is_empty(*first),
             "a first view run gets an empty latest/");
@@ -1858,17 +1867,32 @@ void test_shots(Checker& c)
     auto third = start_view_run_directory(root);
     c.check(third && fs::exists(root / "previous" / "01-b.png") && !fs::exists(root / "previous" / "01-a.png"),
             "previous/ holds only the run before (older images deleted)");
-    touch(root / "previous" / "notes.txt");
-    auto refused = start_view_run_directory(root);
-    c.check(!refused && fs::exists(root / "previous" / "notes.txt"),
-            "a previous/ with other files is left alone and the run refused");
-    std::error_code removed;
-    fs::remove_all(root / "previous", removed);
+    for (const std::string_view foreign : {"notes.txt", "photo.png"}) {
+        touch(root / "previous" / foreign);
+        auto refused = start_view_run_directory(root);
+        c.check(!refused && fs::exists(root / "previous" / foreign) && fs::exists(root / "previous" / "01-b.png"),
+                std::format("a previous/ also holding '{}' is left alone, its screenshots too, and the run refused",
+                            foreign));
+        fs::remove(root / "previous" / foreign, ignored);
+    }
+    fs::remove_all(root / "previous", ignored);
     touch(root / "previous");
     auto not_directory = start_view_run_directory(root);
     c.check(!not_directory && fs::is_regular_file(root / "previous"),
             "a file named previous is left alone and the run refused");
-    fs::remove(root / "previous", removed);
+    fs::remove(root / "previous", ignored);
+    // A link's target might hold anything. Creating links needs a privilege on Windows: checked where it works.
+    const fs::path elsewhere = root / "elsewhere";
+    fs::create_directories(elsewhere, ignored);
+    touch(elsewhere / "01-x.png");
+    std::error_code linked;
+    fs::create_directory_symlink(elsewhere, root / "previous", linked);
+    if (!linked) {
+        auto through_link = start_view_run_directory(root);
+        c.check(!through_link && fs::exists(elsewhere / "01-x.png"),
+                "a previous/ that is a link is refused, its target untouched");
+        fs::remove(root / "previous", ignored);
+    }
 
     const fs::path manual = root / "manual";
     fs::create_directories(manual);
@@ -1876,18 +1900,27 @@ void test_shots(Checker& c)
         touch(manual / std::format("2026121{}-000000-000.png", i));
     }
     touch(manual / "keep.txt");
+    touch(manual / "00000000-photo.png");
     prune_shots(manual, 3);
     c.check(!fs::exists(manual / "20261210-000000-000.png") && !fs::exists(manual / "20261211-000000-000.png") &&
                 fs::exists(manual / "20261212-000000-000.png") && fs::exists(manual / "20261214-000000-000.png") &&
-                fs::exists(manual / "keep.txt"),
-            "prune_shots keeps the newest .png files and nothing else is touched");
+                fs::exists(manual / "keep.txt") && fs::exists(manual / "00000000-photo.png"),
+            "prune_shots keeps the newest F12 shots and touches nothing else");
     c.check(view_shot_name(4, "spinner ramp") == "05-spinner_ramp.png" &&
-                view_shot_name(0, "../a/b:c.d") == "01-___a_b_c_d.png",
-            "view shots are numbered, their names kept to plain file names");
+                view_shot_name(0, "../a/b:c.d") == "01-___a_b_c_d.png" &&
+                view_shot_name(0, std::string(300, 'v')) == "01-" + std::string(kMaxShotNameChars, 'v') + ".png",
+            "view shots are numbered, their names kept to short plain file names");
+    c.check(is_view_shot_name(view_shot_name(63, std::string(300, 'v'))) && is_view_shot_name("01-a.png") &&
+                !is_view_shot_name("photo.png") && !is_view_shot_name("01-.png") && !is_view_shot_name("01-a b.png"),
+            "view shot names are recognised, others not");
+    c.check(shot_directory_name("benchmark") == "benchmark" && shot_directory_name("..") == "__" &&
+                shot_directory_name("") == "level",
+            "level directory names are plain (never . or ..)");
     const auto time = std::chrono::sys_days{std::chrono::year{2026} / 12 / 15} + std::chrono::hours{10} +
                       std::chrono::minutes{15} + std::chrono::seconds{30} + std::chrono::milliseconds{7};
-    c.check(manual_shot_name(time) == "20261215-101530-007.png", "manual shot names are UTC times to the ms");
-    std::error_code ignored;
+    c.check(manual_shot_name(time) == "20261215-101530-007.png" && is_manual_shot_name(manual_shot_name(time)) &&
+                !is_manual_shot_name("20261215-101530-007.jpg") && !is_manual_shot_name("2026121x-101530-007.png"),
+            "manual shot names are UTC times to the ms, and recognised");
     fs::remove_all(root, ignored);
 }
 

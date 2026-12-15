@@ -1449,9 +1449,10 @@ implemented 2026-12-15, F12 checked by the user; A-080, A-082)
   - **Screenshots at any point** (user direction 2026-12-15: "trigger a screenshot at any point, so an agent could
     fly the camera to a certain point, screenshot, and review"):
     - *The player:* F12 in normal play (follow or fly camera) saves the current frame to
-      `screenshots/manual/<date-time>.png`. The log line gives the path and the exact camera pose, as a ready
-      `[[view]]` block and as the command-line flags below, so whatever the user saw can be reproduced by an agent
-      or turned into a fixed view.
+      `screenshots/manual/<date-time>.png`. The log line gives the path and the camera pose, as a ready
+      `[[view]]` block and as the command-line flags below (level and marble seed included), so an agent can reshoot
+      that view or turn it into a fixed one; moving pieces and the marble's spin are not restored, so the PNG stays
+      the reference for what the user saw.
     - *An agent:* `taw --screenshot --camera x,y,z --target x,y,z [--marble x,y,z] [--level ...] [--at <s>]` places the
       fly camera there (the marble too, else at the start), lets the scene run `--at` seconds (default 1: probe
       settled; movers at that time), saves one image to `screenshots/<level>/shot.png`, prints its path and exits:
@@ -1462,8 +1463,9 @@ implemented 2026-12-15, F12 checked by the user; A-080, A-082)
     `screenshots/<level>/latest/<NN>-<view>.png` under the working directory (the repo root when run as
     documented), with `/screenshots/` in `.gitignore`. Each run first moves `latest/` to `previous/` (replacing
     the old `previous/`), so at most two sets per level exist: the current one and the one before, which is what a
-    before/after comparison needs. Only `.png` files are ever deleted (by extension: a PNG of one's own put there
-    goes too); anything else in `previous/`, or a file where a directory is expected, stops the run instead. `--shots <directory>`
+    before/after comparison needs. Only files named as the game names them are ever deleted (`NN-<view>.png` in `previous/`,
+    `<date-time>.png` in `manual/`); anything else in `previous/`, a file or a link where a directory is expected,
+    stops the run before anything is deleted. `--shots <directory>`
     overrides the root (the CTest test writes into the build tree). 0.3-0.7 MB per image at 1280×720 (measured).
     `manual/` keeps the newest 20 images (older ones the game wrote are deleted on the next F12); `shot.png` is
     overwritten.

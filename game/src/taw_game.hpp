@@ -236,7 +236,7 @@ private:
     std::uint64_t capture_tag_ = 0; // the frame tag a view capture was requested with (CapturedImage::tag)
     bool manual_shot_wanted_ = false;       // F12 pressed: ask for a capture in the next frame
     std::filesystem::path level_file_;      // the level file loaded (empty in the test scene), for the pose log
-    std::filesystem::path level_id_;        // the shots directory name: the level file's stem, or "test-scene"
+    std::string level_id_;                  // the shots directory name: shot_directory_name(level stem), or "test-scene"
     std::filesystem::path view_shots_dir_;  // view runs: <root>/<level>/latest/, or <root>/<level>/ for `shot`
     std::uint32_t shots_written_ = 0;
     std::uint32_t shots_missing_ = 0;

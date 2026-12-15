@@ -395,7 +395,7 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
         path = *directory / options_.shipped_level;
     }
     level_file_ = path;
-    level_id_ = path.stem(); // a path, not a string: no lossy conversion on Windows
+    level_id_ = shot_directory_name(kiln::to_utf8(path.stem())); // a plain name: never ".." or a separator
     auto level = taw::load_level(path);
     if (!level) {
         return std::unexpected("level: " + level.error());
@@ -1022,13 +1022,22 @@ void TawGame::log_shot_pose(const kiln::Camera& camera) const
     const glm::vec3 eye = camera.position;
     const glm::vec3 target = eye + camera.orientation * glm::vec3{0.0f, 0.0f, -10.0f};
     const glm::vec3 marble = scene_.transform(marble_).position - glm::vec3{0.0f, kMarbleRadius, 0.0f};
-    const std::string level = level_file_.empty() ? std::string{"--test-scene"}
-                                                  : std::format("--level \"{}\"", level_file_.string());
+    // Single quotes keep the path one literal argument in POSIX shells and PowerShell alike; a path with a quote in
+    // it is logged on its own line instead of in the command.
+    const std::string file = kiln::to_utf8(level_file_);
+    const bool quotable = !file.contains('\'');
+    std::string level = "--test-scene";
+    if (!level_file_.empty()) {
+        level = quotable ? std::format("--level '{}'", file) : std::string{"--level <the level file below>"};
+    }
     const auto vec = [](const glm::vec3& v, std::string_view separator) {
         return std::format("{:.3f}{}{:.3f}{}{:.3f}", v.x, separator, v.y, separator, v.z);
     };
-    kiln::log::info("Screenshot pose: taw --screenshot {} --camera {} --target {} --marble {}", level, vec(eye, ","),
-                    vec(target, ","), vec(marble, ","));
+    kiln::log::info("Screenshot pose: taw --screenshot {} --marble-seed {} --camera {} --target {} --marble {}", level,
+                    marble_seed_, vec(eye, ","), vec(target, ","), vec(marble, ","));
+    if (!level_file_.empty() && !quotable) {
+        kiln::log::info("Screenshot pose: level file {}", file);
+    }
     kiln::log::info("Screenshot pose as a view:\n[[view]]\nname = \"shot\"\ncamera = [{}]\ntarget = [{}]\nmarble = [{}]",
                     vec(eye, ", "), vec(target, ", "), vec(marble, ", "));
 }
