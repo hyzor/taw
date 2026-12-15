@@ -906,14 +906,19 @@ would need), and a level with no dynamic draws on screen this frame or the last 
    `dynamic` (default false: static geometry, probe, shadow and test draws are unaffected; the game sets it
    on the entities it moves) and `MeshDraw` gains `previous_model`. A new `MotionHistory` (scene_draws.hpp)
    keeps the last *rendered* model per mesh-renderer index (interpolated, as drawn; not the tick transform):
-   `append_mesh_draws(scene, alpha, draws, &history)` fills `previous_model` from it and stores the new one.
+   `append_mesh_draws(scene, alpha, draws, &history)` fills `previous_model` from it and stages the new
+   models; `history.commit()` makes them the previous ones and is called only after the frame was actually
+   submitted (`end_frame()` without `failed()`), so a frame that never rendered can't become "previous".
    `history.reset()` snaps all to current; the game calls it with the existing TAA reset (`taa_reset_`:
    level load, respawn, view change, fly toggle), so teleports never produce a streak. Fixed capacity after
    load (resized in `load()`), no per-frame allocation.
 2. *Velocity pass (new `kiln/render/motion_vectors.{hpp,cpp}`, `kiln/shaders/motion.vert` + `motion.frag`,
    the sky_draw/temporal_resolve sharing pattern so self tests run the production recording):
    `Renderer::draw_motion_vectors(frame, draws)` after `end_scene()`, recording every `dynamic` draw, moving
-   or not. Target R16G16_SFLOAT, cleared to a sentinel meaning "no dynamic object here". The scene depth is
+   or not. Target R16G16B16A16_SFLOAT: rg = the motion (below), b = the object's *own* motion in pixels (its motion
+   minus the motion the camera alone gives that surface point, both computed in `motion.vert`; 0 for a
+   still object under any camera motion, parallax included), cleared to a sentinel (b < 0) meaning "no
+   dynamic object here". The scene depth is
    attached with test GREATER_OR_EQUAL *and write*: only the visible part of each dynamic object is written
    (a mover behind a static peg is not), and where two overlap the nearer one wins (the glass marble writes
    no depth in the scene pass, so it passes where it is in front of the floor, exactly where it is visible,
@@ -924,7 +929,10 @@ would need), and a level with no dynamic draws on screen this frame or the last 
    within the guaranteed 128 (affine transforms; no storage buffer). Output = this pixel's uv minus its
    previous uv, the previous position projected with `previous_view_projection` (which carries this frame's
    jitter, A-085): a still object under a still camera gives 0, a still one under a moving camera the same
-   motion the slice-1 camera path computes. Two velocity images ping-pong with the history (created with
+   motion the slice-1 camera path computes. Where the previous position is not a valid projection (previous
+   clip w ≤ 0 or nearer than the near plane, as slice 1 tests for the camera path; e.g. a surface entering
+   from behind the fly camera), a second sentinel "dynamic, no valid history" (another negative b) is written instead of a motion,
+   so the resolve rejects it rather than trusting an in-range uv. Two velocity images ping-pong with the history (created with
    the history images, only when TAA is on): the previous frame's image is its *visible* dynamic coverage.
 3. *Resolve (taa_resolve.frag):* bindings 3 and 4 = this frame's and the previous frame's velocity.
    (a) Where the pixel shows a dynamic object (velocity not the sentinel), `previous_uv = uv − motion`;
@@ -932,16 +940,26 @@ would need), and a level with no dynamic draws on screen this frame or the last 
    ahead of a moving object would borrow the object's motion and fetch the wrong background (a blur ahead of
    it), and behind it a just-exposed pixel would fetch the object; the object's anti-aliased rim is left to
    the neighbourhood clip. (b) *Disocclusion:* a pixel that shows no dynamic object now, but whose
-   camera-reprojected history texel did (previous velocity not the sentinel at `previous_uv`), was covered by
-   that object last frame and now is not: its history is rejected (weight 0). The trail behind the marble
-   resolves to the current frame instead of the marble. Because still dynamic objects are drawn too, this
-   also holds on the first frame an object starts moving; because the coverage is depth-tested, a static peg
+   camera-reprojected history did, was covered by that object last frame and now is not: its history is
+   rejected (weight 0). Three details make this exact enough: the coverage lookup is shifted by the jitter
+   difference (the previous velocity image was rasterized with the previous frame's jitter; `FrameData` gains
+   a `jitter` vec4, this frame's and the previous frame's NDC offsets); it reads the history's whole bilinear
+   footprint (one `textureGather` of b over the 2×2 texels the history fetch blends), so a dynamic texel
+   can't leak in through filtering; and a previous texel counts only if its object *itself* moved (b above
+   about a pixel) or it holds the invalid-projection sentinel (its motion unknown: treated as moving), so the silhouette of a still object, rasterized with a different jitter each frame and
+   shifted by parallax when the camera translates, never costs its neighbours their history. *Accepted limits* (judged in the playtest, not designed around): on the
+   first frame an object moves, its previous texels carry the still object's motion (≈ the background's),
+   so that one frame (1/240 s at most) relies on the neighbourhood clip; and motion below the threshold is
+   never rejected, a sub-pixel-per-frame trail the clip handles. The threshold (0.5–1 px) trades those
+   against the still object's anti-aliased rim and is a slice-2-style tuning value. The trail behind the marble
+   resolves to the current frame instead of the marble. Because still dynamic objects are drawn too, the
+   coverage exists from the frame after a motion starts (the first frame is the limit above); because the coverage is depth-tested, a static peg
    in front of a moving object keeps its history. Push constants gain flags "dynamic draws this frame / last
    frame"; with neither set the velocity fetches are skipped and `draw_motion_vectors` records nothing (the
    resolve then equals slice 1).
 4. *Game:* `dynamic = true` on the marble, mover and spinner renderers; `MotionHistory` member;
    `append_mesh_draws(..., &motion_history_)`; `draw_motion_vectors()` between `end_scene()` and
-   `end_frame()`; reset with the TAA reset.
+   `end_frame()`; `motion_history_.commit()` after a successful `end_frame()`; reset with the TAA reset.
 
 *Out of scope (noted, not fixed here):* the refraction *inside* the marble shows the floor moving at the
 floor's speed while the marble's surface moves at the marble's; the surface motion is used (it tracks the
@@ -959,16 +977,21 @@ texel reads the history at the object's previous place: the shifted history hold
 current frame but inside its clip box, and the output must be their exact blend (so a resolve that skipped
 the history on dynamic pixels fails, and moving objects are shown to keep accumulating), static pixels still use camera reprojection, a pixel the object covered last frame and
 uncovers now rejects the history (output = current) while the pixel just ahead of it keeps its own (camera)
-history, the first frame of a motion (previous velocity: the object still) rejects the same way, and a static
-occluder's pixels in front of a moving object keep their history; with both flags clear, the resolve output
+history, the frame after a motion starts rejects the same way (the first frame is an accepted limit), and a static
+occluder's pixels in front of a moving object keep their history; a dynamic pixel with an invalid previous
+projection (behind the previous camera) rejects; a static pixel whose history footprint touches a moving
+object's previous texel only through bilinear filtering rejects; around a *still* dynamic object, under
+alternating jitter and under a translating camera (parallax against a distant background), the background
+keeps its history; with both flags clear, the resolve output
 is identical to slice 1. CPU: `MotionHistory` gives `previous_model == model` on the first frame and after
-`reset()`, and the last frame's matrix after a move.
+`reset()`, the last committed frame's matrix after a move, and an uncommitted (failed) frame leaves the
+previous models unchanged.
 
 *Cost (780M, `--benchmark`, same rows as slice 1):* the marble is a dynamic draw in every view, so every
 row now includes the pass (the at-rest marble too: it is drawn so the first frame of a roll has coverage);
 the delta to slice 1's rows is its cost at rest, and `movers`/`spinner-ramp` add moving pieces; the marble
 rolling is measured from the frame stats in play. Target: the velocity clear and draws plus the two extra
-resolve fetches within ~0.1 ms at 720p over slice 1. If it is over: clear only a scissor covering the union of the
+resolve fetches (velocity, one gather) within ~0.1 ms at 720p over slice 1. If it is over: clear only a scissor covering the union of the
 dynamic draws' screen bounds in this frame and the bounds last written *into the image being reused* (two
 frames ago, kept per velocity image), so all of its old coverage returns to the sentinel, instead of a full
 clear.
@@ -977,7 +1000,8 @@ clear.
 `--samples 4` and `8`. Done when the trail behind the marble is gone or acceptable, nothing new ghosts, the
 benchmark rows are within the cost target over slice 1, verify.sh and the GCC build pass, and the cost is in PERF.md.
 
-*Files:* `kiln/include/kiln/render/mesh_draw.hpp`, `kiln/include/kiln/scene/scene.hpp` (MeshRenderer),
+*Files:* `kiln/include/kiln/render/camera.hpp` + `kiln/shaders/frame_data.glsl` (`jitter`),
+`kiln/include/kiln/render/mesh_draw.hpp`, `kiln/include/kiln/scene/scene.hpp` (MeshRenderer),
 `scene_draws.{hpp,cpp}`, new
 `motion_vectors.{hpp,cpp}` + `kiln/shaders/motion.vert`, `motion.frag`, `temporal_resolve.{hpp,cpp}`,
 `taa_resolve.frag`, `renderer.{hpp,cpp}`, `kiln/CMakeLists.txt`, `self_test.cpp`, `game/src/taw_game.{hpp,cpp}`,
