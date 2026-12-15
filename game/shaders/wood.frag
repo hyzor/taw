@@ -38,6 +38,14 @@ float fbm2(vec3 p)
     return value_noise(p) * 0.65 + value_noise(p * 2.03 + 11.7) * 0.35;
 }
 
+// One ring year at phase `t` (wrapped by the caller): early wood darkens gradually into late wood, then the
+// next year starts light again.
+float ring_profile(float t)
+{
+    const float w = fract(t);
+    return smoothstep(0.5, 0.88, w) * (1.0 - smoothstep(0.9, 1.0, w));
+}
+
 void main()
 {
     const uint packed = uint(round(clamp(in_color.a, 0.0, 1.0) * 255.0));
@@ -68,15 +76,24 @@ void main()
     const vec3 dp_dy = dFdy(p);
     const vec2 across_dx = vec2(dp_dx[(axis + 1u) % 3u], dp_dx[(axis + 2u) % 3u]) + tilt * dp_dx[axis];
     const vec2 across_dy = vec2(dp_dy[(axis + 1u) % 3u], dp_dy[(axis + 2u) % 3u]) + tilt * dp_dy[axis];
-    // Ring phase change per pixel along the ring normal, from the same Jacobian (the fbm term is a small,
-    // slow distortion next to the ring frequency, and its own derivative would only add flicker).
+    // Ring phase extent across the pixel footprint along the ring normal, from the same Jacobian (the fbm term
+    // is a small, slow distortion next to the ring frequency, and its own derivative would only add flicker).
     const vec2 from_pith = across - pith;
     const vec2 ring_dir = from_pith / max(length(from_pith), 1e-6);
-    const float ring_rate = frequency * length(vec2(dot(ring_dir, across_dx), dot(ring_dir, across_dy)));
-    // Early wood darkens gradually into late wood, then the next year starts light again.
+    const float ring_extent =
+        frequency * (abs(dot(ring_dir, across_dx)) + abs(dot(ring_dir, across_dy))); // cycles per footprint
+    // Average the ring profile over that extent (4 taps along the normal, like anisotropic filtering averages a
+    // texture over its footprint): lines compress into averaged bands instead of crawling or vanishing, and the
+    // sinc envelope settles the average to the profile mean (0.26) once the extent spans whole cycles.
     const float t = fract(rings);
-    const float late_sharp = smoothstep(0.5, 0.88, t) * (1.0 - smoothstep(0.9, 1.0, t));
-    const float late = mix(0.3, late_sharp, pattern_contrast(ring_rate));
+    float late_sum = 0.0;
+    for (int i = 0; i < 8; ++i) {
+        late_sum += ring_profile(t + ring_extent * (float(i) + 0.5) / 8.0 - 0.5 * ring_extent);
+    }
+    const float late_avg = late_sum * 0.125;
+    const float ring_att =
+        ring_extent < 1e-4 ? 1.0 : abs(sin(1.5707963 * ring_extent) / (1.5707963 * ring_extent));
+    const float late = mix(0.26, late_avg, clamp(ring_att, 0.0, 1.0));
 
     const vec3 species = in_color.rgb;
     const vec3 early_color = species * 1.08;

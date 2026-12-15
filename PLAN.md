@@ -1545,6 +1545,14 @@ marks still read; `tools/verify.sh` and CI green; cost recorded; the user has lo
 - How much near-field softness is acceptable if the wider fade needs it: stripes gone at every angle, even if grain
   gives up a little sooner with distance.
 
+**Result (2026-12-15):** rings are footprint-averaged (8 profile taps along the ring normal + sinc envelope to the
+profile mean — the procedural equivalent of mip/anisotropic texture filtering; hardware AF itself does nothing
+without textures), while fibres/pores/metal marks fade to zero by ~3 m under `pattern_contrast(0.08–0.35)` with
+Jacobian rates. Two point-sample fade curves for everything were tried and rejected in playtest (grain erased at
+follow distance, then shimmering there). User playtest: shimmer acceptable at follow distance and beyond, ring
+lines persist; remaining jagged edges are geometric aliasing — MSAA/TAA stays a separate Later step. Scene pass
+on pegs-low 1.618 → 1.679 ms (clocks unpinned). HANDBOOK G-050.
+
 **10.2e Rail and banked platform** · ⏳ planned (split from 10.2d)
 - **Rail** `[[rail]]` (`position`, `length`, `height` (default 0.15 m), `direction`): a low walnut lip,
   bevelled box mesh + box collision; catches a slow marble, a fast one can hop it.
