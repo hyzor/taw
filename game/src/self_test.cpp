@@ -1700,7 +1700,7 @@ void test_impact_sound(Checker& c)
                 surface(2.0f, 1.0f + 0.6f + kMarbleRadius + 0.3f, -3.0f) == ImpactSurface::Wood &&
                 impact_surface(glm::vec3{2.0f + touching, resting, -3.0f}, kMarbleRadius, {}) == ImpactSurface::Wood,
             "beside or above a peg, or in a level without pegs, in wood");
-    c.check(impact_gain(kImpactWoodMinDelta) < 0.15f &&
+    c.check(impact_gain(kImpactWoodMinDelta) < 0.2f &&
                 impact_gain(kImpactSteelMinDelta) < impact_gain(kImpactWoodMinDelta) &&
                 impact_gain(2.6f) > impact_gain(1.0f) && impact_gain(100.0f) == kImpactMaxGain,
             std::format("quiet at the thresholds ({:.3f} wood), louder when harder, capped",

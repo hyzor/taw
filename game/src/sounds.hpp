@@ -81,10 +81,12 @@ inline constexpr std::string_view kImpactSteelSoundFile = "impact_steel.wav";
 //
 // The threshold is per surface (G-052): wood's was 0.8 m/s for both, but merely rolling over a ramp's foot or a
 // speed bump's crest rotates the velocity vector by that much at cruising speed, so the wood knock fired on plain
-// rolling. Wood now needs 1.5 m/s (≈ 1.15 m/s into a block, or a ≈ 7 cm drop); a steel peg keeps 0.8 (≈ 0.5 m/s
-// closing at e = 0.7), since a peg tap is a distinct event rolling rarely mimics.
-inline constexpr float kImpactWoodMinDelta = 1.5f;  // m/s: gentler touches make no sound
-inline constexpr float kImpactSteelMinDelta = 0.8f; // m/s
+// rolling. Wood now needs 1.8 m/s (≈ 1.4 m/s into a block, or a ≈ 10 cm drop); a steel peg keeps 0.8 (≈ 0.5 m/s
+// closing at e = 0.7), since a peg tap is a distinct event rolling rarely mimics. Wood also sits a little under
+// steel in volume at the same impact (kImpactWoodGainScale, applied where the knock is played).
+inline constexpr float kImpactWoodMinDelta = 1.8f;   // m/s: gentler touches make no sound
+inline constexpr float kImpactSteelMinDelta = 0.8f;  // m/s
+inline constexpr float kImpactWoodGainScale = 0.8f;  // × impact_gain(): wood knocks play slightly quieter
 inline constexpr float kImpactFullDelta = 6.0f;     // m/s: the loudest knock
 inline constexpr float kImpactGainExponent = 1.5f;
 inline constexpr float kImpactMaxGain = 1.0f;
@@ -133,7 +135,8 @@ inline constexpr float kPegContactSlack = 0.05f; // m: the marble has started bo
     return ImpactSurface::Wood;
 }
 
-// The knock's volume: quiet at a threshold (≈ 0.13 wood, ≈ 0.05 steel), rising to kImpactMaxGain at kImpactFullDelta.
+// The knock's volume before the wood scale: quiet at a threshold (≈ 0.16 wood, ≈ 0.05 steel), rising to
+// kImpactMaxGain at kImpactFullDelta.
 [[nodiscard]] inline float impact_gain(float delta) noexcept
 {
     return kImpactMaxGain * std::pow(std::clamp(delta / kImpactFullDelta, 0.0f, 1.0f), kImpactGainExponent);

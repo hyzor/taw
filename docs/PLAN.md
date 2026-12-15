@@ -1088,7 +1088,7 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   the marble's velocity over the step, less what gravity and the player's push account for. Rolling, flying and
   riding a mover change it by a few cm/s per tick; an impact changes it at once by (1 + restitution) × the closing
   speed (a 2 m/s bump into a block ≈ 2.6 m/s, landing from a 0.3 m drop ≈ 3 m/s). Above a per-surface threshold
-  (wood 1.5 m/s, steel 0.8 m/s; G-052: at a shared 0.8 the wood knock fired on plain rolling over ramp feet and
+  (wood 1.8 m/s at 0.8× volume, steel 0.8 m/s; G-052: at a shared 0.8 the wood knock fired on plain rolling over ramp feet and
   bump crests, whose direction change alone reaches that) it triggers, at most once per ≈ 80 ms (Jolt may spread
   one impact over two steps). It covers every
   surface and moving pieces alike. **Which surface:** at the impact the game checks whether the marble is against

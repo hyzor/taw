@@ -311,7 +311,7 @@ void TawGame::update_impact_sound(const glm::vec3& velocity_before, float dt)
     }
     const std::optional<kiln::SoundId> knock = steel ? impact_steel_sound_ : impact_wood_sound_;
     if (knock && audio_) {
-        audio_->play(*knock, impact_gain(*delta)); // a full queue drops the knock: nothing to do
+        audio_->play(*knock, impact_gain(*delta) * (steel ? 1.0f : kImpactWoodGainScale)); // a full queue drops it
     }
 }
 
