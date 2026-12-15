@@ -11,7 +11,8 @@
 //     strength (0..1), z = varnish perceptual roughness.
 // Rings: distance from the pith (an axis parallel to the grain, off-centre per plank, slightly tilted, distorted by
 // noise), with a gradual early-wood to late-wood darkening and a sharp return; fine fibres along the grain and a few
-// pores. Ring and fibre contrast fade out where they get finer than a pixel (fwidth), so distant planks don't shimmer.
+// pores. Ring and fibre contrast fade out where they get finer than a few pixels, measured along the footprint's
+// major axis from the pattern Jacobian (Step 10.2j), so distant and grazing planks don't shimmer.
 // Lit by shade_surface() (Kiln's lighting.glsl) under a clear coat: the varnish.
 
 #include "lighting.glsl"
@@ -61,26 +62,42 @@ void main()
 
     const float frequency = kRingsPerMetre * mix(0.75, 1.25, hash01(seed, 6u));
     const float rings = length(across - pith) * frequency + 1.5 * fbm2(noise_point * 0.5);
+    // Footprint of the undistorted plank coordinates (object-space derivatives are exact and smooth; the wobble
+    // above is pixel noise by comparison): the Jacobian of `across` (tilt included) per screen axis.
+    const vec3 dp_dx = dFdx(p);
+    const vec3 dp_dy = dFdy(p);
+    const vec2 across_dx = vec2(dp_dx[(axis + 1u) % 3u], dp_dx[(axis + 2u) % 3u]) + tilt * dp_dx[axis];
+    const vec2 across_dy = vec2(dp_dy[(axis + 1u) % 3u], dp_dy[(axis + 2u) % 3u]) + tilt * dp_dy[axis];
+    // Ring phase change per pixel along the ring normal, from the same Jacobian (the fbm term is a small,
+    // slow distortion next to the ring frequency, and its own derivative would only add flicker).
+    const vec2 from_pith = across - pith;
+    const vec2 ring_dir = from_pith / max(length(from_pith), 1e-6);
+    const float ring_rate = frequency * length(vec2(dot(ring_dir, across_dx), dot(ring_dir, across_dy)));
     // Early wood darkens gradually into late wood, then the next year starts light again.
     const float t = fract(rings);
     const float late_sharp = smoothstep(0.5, 0.88, t) * (1.0 - smoothstep(0.9, 1.0, t));
-    const float late = mix(0.3, late_sharp, pattern_contrast(fwidth(rings)));
+    const float late = mix(0.3, late_sharp, pattern_contrast(ring_rate));
 
     const vec3 species = in_color.rgb;
     const vec3 early_color = species * 1.08;
     const vec3 late_color = species * vec3(0.58, 0.5, 0.45);
     vec3 albedo = mix(early_color, late_color, late);
 
-    // Fibres along the grain, and pores (small dark streaks), both faded out when finer than a pixel.
+    // Fibres along the grain, and pores (small dark streaks), both faded out when finer than a few pixels.
     const vec3 fibre_point = vec3(along * kFibreAlong, across * kFibreAcross);
-    const float across_rate = length(fwidth(across)); // metres across the grain per pixel
-    const float fibre_contrast = pattern_contrast(across_rate * kFibreAcross);
+    // Rate from the full pattern-point Jacobian: at grazing angles the footprint stretches along the grain, and
+    // the fibre noise (slow along the grain, fast across it) still aliases row-to-row.
+    const vec3 fibre_dx = vec3(dp_dx[axis] * kFibreAlong, across_dx * kFibreAcross);
+    const vec3 fibre_dy = vec3(dp_dy[axis] * kFibreAlong, across_dy * kFibreAcross);
+    const float fibre_contrast = pattern_contrast(footprint_major3(fibre_dx, fibre_dy));
     albedo *= 1.0 + 0.09 * value_noise(fibre_point) * fibre_contrast;
-    // Pores are 2.2x finer than the fibres across the grain, so they fade out sooner.
+    // Pores are 2.2x finer than the fibres across the grain, so they fade out sooner. The fade mixes toward the
+    // pore term's average (about 0.06 for this noise and threshold), so distance changes pore contrast without
+    // shifting average brightness.
     const vec3 kPoreScale = vec3(6.0, 2.2, 2.2);
-    const float pore_contrast = pattern_contrast(across_rate * kFibreAcross * kPoreScale.y);
+    const float pore_contrast = pattern_contrast(footprint_major3(fibre_dx * kPoreScale, fibre_dy * kPoreScale));
     const float pore = smoothstep(0.55, 0.85, value_noise(fibre_point * kPoreScale + 71.3));
-    albedo *= 1.0 - 0.3 * pore * pore_contrast;
+    albedo *= 1.0 - 0.3 * mix(0.06, pore, pore_contrast);
 
     // No two planks alike: brightness and a slight warm/cool shift per plank.
     const float brightness = mix(0.86, 1.12, hash01(seed, 7u));

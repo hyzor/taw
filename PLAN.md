@@ -1493,7 +1493,7 @@ implemented 2026-12-15, F12 checked by the user; A-080, A-082)
   and HANDBOOK with the face size and cadence chosen; `tools/verify.sh` and CI are green; the user has looked at
   each view.
 
-**10.2j Grazing-angle filtering for procedural patterns** · ⏳ planned (promoted from Later, 2026-12-15: the
+**10.2j Grazing-angle filtering for procedural patterns** · ✅ done (2026-12-15; promoted from Later: the
 shimmer noted in PR #85 — "at shallow angles the deck's fine plank grooves shimmer into stripes" — seen again by
 the user; PLAN Later's ramp-slope moiré item is the same defect)
 

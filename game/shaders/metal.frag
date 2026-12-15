@@ -78,10 +78,12 @@ void main()
     const float profile = p.y + length(p.xz);
     const float phase = hash01(seed, 1u) * 100.0;
     const float marks_coordinate = profile * kMarksPerMetre;
+    const float profile_rate = length(vec2(dFdx(profile), dFdy(profile))); // profile metres per pixel
     const float marks = value_noise(vec3(marks_coordinate, phase, 0.0)) *
-                        pattern_contrast(fwidth(marks_coordinate));
+                        pattern_contrast(profile_rate * kMarksPerMetre);
     const float bands_coordinate = profile * kBandsPerMetre;
-    const float bands = value_noise(vec3(bands_coordinate, phase, 7.3)) * pattern_contrast(fwidth(bands_coordinate));
+    const float bands =
+        value_noise(vec3(bands_coordinate, phase, 7.3)) * pattern_contrast(profile_rate * kBandsPerMetre);
 
     // Polishing takes the tool marks off with the grain: they show in full from anisotropy 0.4 (turned) and fade out
     // towards a polished, even finish (anisotropy 0).
