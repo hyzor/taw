@@ -270,7 +270,8 @@ void TawGame::load_audio()
         kiln::log::warn("{}; running without sound", clip.error());
         return;
     }
-    // The clip's loudest ticks are 10× its RMS and part of the sound: a limit above them leaves the clip untouched.
+    // The clip's loudest grains are part of the sound: at 12× RMS the soft clip touches at most 0.02% of its
+    // samples (measured on the clips tried), so the grain passes essentially untouched.
     kiln::LoopVoice& rolling = device->add_loop(kiln::prepare_loop(*clip, {.rms = 0.08f, .peak_limit = 12.0f}));
     // Without a knock the rolling still plays.
     const auto load_knock = [&](std::string_view file) -> std::optional<kiln::SoundId> {
@@ -298,17 +299,19 @@ void TawGame::load_audio()
 
 void TawGame::update_impact_sound(const glm::vec3& velocity_before, float dt)
 {
+    // The surface picks the threshold (sounds.hpp) as well as the clip, so it is decided before the detector runs.
+    const glm::vec3 position = physics().position(marble_body_);
+    const bool steel = impact_surface(position, kMarbleRadius, pegs_) == ImpactSurface::Steel;
     const glm::vec3 after = physics().linear_velocity(marble_body_);
     const std::optional<float> delta =
-        impact_detector_.update(velocity_before, after, kiln::physics::WorldConfig{}.gravity, dt);
+        impact_detector_.update(velocity_before, after, kiln::physics::WorldConfig{}.gravity, dt,
+                                steel ? kImpactSteelMinDelta : kImpactWoodMinDelta);
     if (!delta) {
         return;
     }
-    const glm::vec3 position = physics().position(marble_body_);
-    const bool steel = impact_surface(position, kMarbleRadius, pegs_) == ImpactSurface::Steel;
     const std::optional<kiln::SoundId> knock = steel ? impact_steel_sound_ : impact_wood_sound_;
     if (knock && audio_) {
-        audio_->play(*knock, impact_gain(*delta)); // a full queue drops the knock: nothing to do
+        audio_->play(*knock, impact_gain(*delta) * (steel ? 1.0f : kImpactWoodGainScale)); // a full queue drops it
     }
 }
 
@@ -318,7 +321,13 @@ void TawGame::update_rolling_sound()
         return;
     }
     const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
-    const float speed = glm::length(relative_velocity(physics(), marble_body_, ground));
+    // Both motions relative to the surface under the marble (a mover it rides doesn't count, and its spin is
+    // subtracted): how fast it travels over the surface and how fast it turns, either winning (rolling_speed).
+    const float speed =
+        ground ? rolling_speed(relative_velocity(physics(), marble_body_, ground),
+                               physics().angular_velocity(marble_body_) - ground->angular_velocity, ground->normal,
+                               kMarbleRadius)
+               : 0.0f;
     rolling_sound_->set_gain(rolling_gain(speed, ground.has_value()));
     rolling_sound_->set_rate(rolling_rate(speed));
 }

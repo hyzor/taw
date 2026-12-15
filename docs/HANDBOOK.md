@@ -2705,3 +2705,20 @@ just outside [min, max], so `max(min, mean − σ)` exceeded `min(max, mean + σ
 for lo > hi: each end of mean ± σ is now clamped into [min, max]. (3) The bilinear history fetch used implicit
 derivatives after non-uniform early returns, undefined in Vulkan: now `textureLod(..., 0)`. None was visible in
 the shots or tests; all three are spec-correctness, at no measurable cost.
+
+### G-052 · 2026-12-15 · Rolling/impact tuning after the third playtest (amends G-049, A-079)
+Condensed from the playtest rounds of 2026-12-15 (per user request; clip swaps between rounds are asset
+changes, not separate decisions):
+- **Loop speed input:** the faster of the marble's travel across the surface and its rotation's surface speed,
+  both relative to the surface under it (`rolling_speed`); tangential travel excludes a hop's normal velocity
+  and drilling spin about the normal.
+- **Final mapping** (after an intermediate 0.70–1.30× rate span proved too loud/fast/pitchy on the grain clip):
+  gain 0.4 × (v/7)^2.25 (0.06 at 3 m/s, 0.19 at 5 m/s), rate 0.80–1.10× (top pitch ≈ +1.6 semitones, clip's own
+  tempo near 4.7 m/s).
+- **Impact thresholds per surface:** wood 1.5 m/s, steel 0.8 m/s — at a shared 0.8 the wood knock fired on plain
+  rolling over ramp feet and bump crests.
+- **Clip:** the third user-supplied ElevenLabs loop (low/rough, centroid 330 Hz; steady 4–12 s of the 15 s
+  source, converted to mono 48 kHz). Its predecessors stay beside it unloaded as `rolling_backup.wav` (the
+  G-048 tonal clip: 82% of power in 400–800 Hz) and `rolling_backup_g053.wav` (broadband grain) — sample
+  character, not mapping, was the ceiling all along.
+**Pending:** the user's ear on the final combination.
