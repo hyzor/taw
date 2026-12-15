@@ -1055,11 +1055,14 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
 - **Fails soft:** with no audio device (CI, headless) the game logs one line and runs silent. The self test forces
   SDL's `dummy` backend with an override hint, so the device and the mixing callback run under sanitizers and on
   Windows CI without any CI change (amended in implementation: no `SDL_AUDIO_DRIVER` env var needed).
-- **Game:** gain = 0.5 × (speed / 7 m/s)² and rate from 0.85× at rest to 1.1× at 7 m/s (G-049, after two in-game
+- **Game:** gain = 0.5 × (speed / 7 m/s)² and rate from 0.70× at rest to 1.30× at 7 m/s (G-049 rate, widened after
+  the third playtest, G-052: 0.85–1.1× read as disconnected from the roll; before that two in-game
   playtests: first min(1.6, speed / 3 m/s) with no rate, then a steeper gain and 0.5–1.6× rate, G-048: "too soon,
   too loud, too much pitch, sounds faster than the marble"), the gain times a fade to silence below
   0.3 m/s; 0 while airborne
-  (`ground_contact()`), speed relative to the surface under the marble (a mover it rides doesn't count). The game has
+  (`ground_contact()`), speed relative to the surface under the marble (a mover it rides doesn't count) and the
+  faster of its travel across the surface and its rotation's surface speed (`rolling_speed`, G-052), so sliding
+  follows the travel and turning in place the rotation. The game has
   no pause yet; muting on pause comes with it. The clip is `game/assets/audio/rolling.wav` (48 kHz mono 16-bit,
   ≈ 0.9 MB), copied next to the executable by CMake the way level files are.
 - **Licence:** the clip is generated with ElevenLabs on the free plan: non-commercial, attribution required. A
@@ -1082,8 +1085,10 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
 - **Detecting impacts in the game, from the marble's velocity** (no Kiln physics change): each tick, the change of
   the marble's velocity over the step, less what gravity and the player's push account for. Rolling, flying and
   riding a mover change it by a few cm/s per tick; an impact changes it at once by (1 + restitution) × the closing
-  speed (a 2 m/s bump into a block ≈ 2.6 m/s, landing from a 0.3 m drop ≈ 3 m/s). Above kImpactMinDelta (≈ 0.8 m/s,
-  tuned by ear) it triggers, at most once per ≈ 80 ms (Jolt may spread one impact over two steps). It covers every
+  speed (a 2 m/s bump into a block ≈ 2.6 m/s, landing from a 0.3 m drop ≈ 3 m/s). Above a per-surface threshold
+  (wood 1.5 m/s, steel 0.8 m/s; G-052: at a shared 0.8 the wood knock fired on plain rolling over ramp feet and
+  bump crests, whose direction change alone reaches that) it triggers, at most once per ≈ 80 ms (Jolt may spread
+  one impact over two steps). It covers every
   surface and moving pieces alike. **Which surface:** at the impact the game checks whether the marble is against
   a peg (its centre within 5 cm of touching a peg's side, between its base and top): steel if so, else wood. The
   physics' deepest contact would often be the floor the marble rolls on as it hits a peg, so geometry decides; a

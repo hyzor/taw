@@ -298,14 +298,16 @@ void TawGame::load_audio()
 
 void TawGame::update_impact_sound(const glm::vec3& velocity_before, float dt)
 {
+    // The surface picks the threshold (sounds.hpp) as well as the clip, so it is decided before the detector runs.
+    const glm::vec3 position = physics().position(marble_body_);
+    const bool steel = impact_surface(position, kMarbleRadius, pegs_) == ImpactSurface::Steel;
     const glm::vec3 after = physics().linear_velocity(marble_body_);
     const std::optional<float> delta =
-        impact_detector_.update(velocity_before, after, kiln::physics::WorldConfig{}.gravity, dt);
+        impact_detector_.update(velocity_before, after, kiln::physics::WorldConfig{}.gravity, dt,
+                                steel ? kImpactSteelMinDelta : kImpactWoodMinDelta);
     if (!delta) {
         return;
     }
-    const glm::vec3 position = physics().position(marble_body_);
-    const bool steel = impact_surface(position, kMarbleRadius, pegs_) == ImpactSurface::Steel;
     const std::optional<kiln::SoundId> knock = steel ? impact_steel_sound_ : impact_wood_sound_;
     if (knock && audio_) {
         audio_->play(*knock, impact_gain(*delta)); // a full queue drops the knock: nothing to do
@@ -318,7 +320,13 @@ void TawGame::update_rolling_sound()
         return;
     }
     const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
-    const float speed = glm::length(relative_velocity(physics(), marble_body_, ground));
+    // Both motions relative to the surface under the marble (a mover it rides doesn't count, and its spin is
+    // subtracted): how fast it travels over the surface and how fast it turns, either winning (rolling_speed).
+    const float speed =
+        ground ? rolling_speed(relative_velocity(physics(), marble_body_, ground),
+                               physics().angular_velocity(marble_body_) - ground->angular_velocity, ground->normal,
+                               kMarbleRadius)
+               : 0.0f;
     rolling_sound_->set_gain(rolling_gain(speed, ground.has_value()));
     rolling_sound_->set_rate(rolling_rate(speed));
 }

@@ -2705,3 +2705,28 @@ just outside [min, max], so `max(min, mean − σ)` exceeded `min(max, mean + σ
 for lo > hi: each end of mean ± σ is now clamped into [min, max]. (3) The bilinear history fetch used implicit
 derivatives after non-uniform early returns, undefined in Vulkan: now `textureLod(..., 0)`. None was visible in
 the shots or tests; all three are spec-correctness, at no measurable cost.
+
+### G-052 · 2026-12-15 · Third rolling/impact playtest: rate and rotation follow the roll; wood threshold raised (amends G-049, A-079)
+**Finding (user, in game):** the rolling loop "is disconnected from the actual roll speed (rotation velocity, and
+marble speed)", and the wood bump "triggers too much, the threshold is too low".
+**Decision:**
+- **The loop follows both motions.** The speed it uses (`rolling_speed` in `sounds.hpp`) is now the faster of the
+  marble centre's travel across the surface and its rotation's surface speed (|ω| × r about a rolling axis), both
+  relative to the surface under it (a mover's point velocity and the surface's angular velocity subtracted, as the
+  travel already was). Rolling without slipping the two are equal, so ordinary rolling is unchanged; sliding
+  (travelling faster than it turns) follows the travel, turning without travelling (held against a wall) follows
+  the rotation. The old input, |relative velocity|, also counted a hop's velocity along the surface normal while
+  the marble still counted as grounded; the tangential travel excludes it, as does drilling spin about the normal.
+- **The rate span widens** from 0.85–1.1× (G-049) to 0.70–1.30× over 0–7 m/s (≈ −6 to +4.5 semitones; the clip at
+  its own tempo at 3.5 m/s): at cruising speeds the tempo now moves audibly with speed — about 0.96× at 3 m/s,
+  1.13× at 5 m/s — where G-049 moved by ≈ 2 semitones between them. Still far inside G-048's rejected 0.5–1.6×.
+  The gain curve is unchanged (G-049): only the input and the rate move, so the playtest judges one change.
+- **Impact thresholds are per surface.** Wood's minimum velocity change rises 0.8 → 1.5 m/s (≈ 1.15 m/s closing
+  into a block at e = 0.3, or a ≈ 7 cm drop): rolling over a ramp's foot or a bump's crest rotates the velocity
+  vector by ≈ 0.8–1.5 m/s at cruising speed without any knock, which is what fired the old threshold. Steel keeps
+  0.8 m/s (≈ 0.5 m/s closing at e = 0.7): a peg tap is a distinct event rolling rarely mimics, and the geometry
+  check that picks the surface now runs before the detector so it also picks the threshold. A soft wood touch
+  below its threshold starts no cooldown. The gain curve (full at 6 m/s) is unchanged, so a threshold wood knock
+  is ≈ 0.13 rather than ≈ 0.05.
+**Pending:** the user's ear on the new rate span and travel-or-rotation input, and on whether 1.5 m/s is the
+right wood threshold (both are playtest numbers, like G-048/G-049 before them).

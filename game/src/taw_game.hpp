@@ -132,7 +132,8 @@ private:
     void update_title();
     // Opens the audio device and the rolling loop. Without them (no device, a missing clip) the game runs silent.
     void load_audio();
-    // Sets the rolling loop's volume and playback rate from the marble's speed over the ground (after a step).
+    // Sets the rolling loop's volume and playback rate from the marble's rolling speed over the ground — its travel
+    // and its rotation, relative to the surface (after a step).
     void update_rolling_sound();
     // Knocks if the step from `velocity_before` changed the marble's velocity like an impact (after a step).
     void update_impact_sound(const glm::vec3& velocity_before, float dt);

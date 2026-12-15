@@ -1630,12 +1630,28 @@ void test_rolling_sound(Checker& c)
                 rolling_gain(100.0f, true) == kRollingMaxGain,
             "the maximum at the push's top speed, capped beyond");
     c.check(rolling_rate(0.0f) == kRollingMinRate && rolling_rate(kRollingFullSpeed) == kRollingMaxRate &&
-                rolling_rate(100.0f) == kRollingMaxRate && rolling_rate(4.0f) > rolling_rate(3.0f),
-            "the playback rate rises gently with speed, capped at top speed");
+                rolling_rate(100.0f) == kRollingMaxRate && rolling_rate(4.0f) > rolling_rate(3.0f) &&
+                std::abs(rolling_rate(0.5f * kRollingFullSpeed) - 1.0f) < 1e-6f,
+            "the playback rate rises with speed (the clip's own tempo mid-range), capped at top speed");
+    // The speed it follows: rolling without slipping, both motions agree; sliding, the travel wins; turning
+    // without travelling, the rotation wins; a hop's normal velocity and drilling spin don't count (G-052).
+    const glm::vec3 up{0.0f, 1.0f, 0.0f};
+    const auto near = [](float a, float b) { return std::abs(a - b) < 1e-3f; };
+    c.check(near(rolling_speed({3.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -6.0f}, up, kMarbleRadius), 3.0f) &&
+                near(rolling_speed({3.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, up, kMarbleRadius), 3.0f) &&
+                near(rolling_speed({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -6.0f}, up, kMarbleRadius), 3.0f) &&
+                near(rolling_speed({3.0f, 2.0f, 0.0f}, {0.0f, 0.0f, -6.0f}, up, kMarbleRadius), 3.0f) &&
+                rolling_speed({0.0f, 0.0f, 0.0f}, {0.0f, 8.0f, 0.0f}, up, kMarbleRadius) == 0.0f,
+            "rolling speed follows the travel or the rotation, whichever the marble does");
+    // On a 30° slope rolling down it: travel and rotation along the slope still agree.
+    const glm::vec3 slope_normal{0.0f, 0.8660254f, 0.5f};
+    c.check(near(rolling_speed({0.0f, -1.5f, 2.5980762f}, {6.0f, 0.0f, 0.0f}, slope_normal, kMarbleRadius), 3.0f),
+            "rolling speed on a slope, from travel and rotation along it");
 }
 
 // The impact knock: rolling, resting, flying and pushing don't knock; a bump and a landing do, louder when harder; one
-// impact spread over two steps knocks once; a second impact after the cooldown knocks again.
+// impact spread over two steps knocks once; a second impact after the cooldown knocks again; a gentle touch knocks
+// on steel but not on wood (per-surface thresholds, G-052).
 void test_impact_sound(Checker& c)
 {
     kiln::log::info("Taw self test: impact detection");
@@ -1660,6 +1676,15 @@ void test_impact_sound(Checker& c)
     }
     const auto landing = detector.update(glm::vec3{1.0f, -2.4f, 0.0f}, glm::vec3{1.0f, 0.7f, 0.0f}, gravity, kDt);
     c.check(landing.has_value(), "landing from a 0.3 m drop knocks, after the cooldown");
+    for (int i = 0; i < static_cast<int>(kImpactCooldown / kDt) + 1; ++i) {
+        static_cast<void>(detector.update(rolling, rolling, gravity, kDt));
+    }
+    // A 1 m/s touch (≈ 1.3 m/s change): too gentle for wood, a knock against a steel peg.
+    const bool soft_wood = !detector.update(glm::vec3{1.0f, 0.0f, 0.0f}, glm::vec3{-0.3f, 0.0f, 0.0f}, gravity, kDt);
+    const auto steel_tap = detector.update(glm::vec3{1.0f, 0.0f, 0.0f}, glm::vec3{-0.3f, 0.0f, 0.0f}, gravity, kDt,
+                                           kImpactSteelMinDelta);
+    c.check(soft_wood && steel_tap.has_value() && std::abs(*steel_tap - 1.3f) < 0.05f,
+            "a gentle touch knocks on steel but not on wood");
     // A peg on a platform top at y = 1: the marble against its side knocks in steel; on the floor beside it, in the
     // air above it, or a block's width away, in wood.
     const std::array pegs{Peg{.position = {2.0f, 1.0f, -3.0f}, .radius = 0.15f, .height = 0.6f}};
@@ -1675,10 +1700,11 @@ void test_impact_sound(Checker& c)
                 surface(2.0f, 1.0f + 0.6f + kMarbleRadius + 0.3f, -3.0f) == ImpactSurface::Wood &&
                 impact_surface(glm::vec3{2.0f + touching, resting, -3.0f}, kMarbleRadius, {}) == ImpactSurface::Wood,
             "beside or above a peg, or in a level without pegs, in wood");
-    c.check(impact_gain(kImpactMinDelta) < 0.1f && impact_gain(2.6f) > impact_gain(1.0f) &&
-                impact_gain(100.0f) == kImpactMaxGain,
-            std::format("quiet at the threshold ({:.3f}), louder when harder, capped",
-                        impact_gain(kImpactMinDelta)));
+    c.check(impact_gain(kImpactWoodMinDelta) < 0.15f &&
+                impact_gain(kImpactSteelMinDelta) < impact_gain(kImpactWoodMinDelta) &&
+                impact_gain(2.6f) > impact_gain(1.0f) && impact_gain(100.0f) == kImpactMaxGain,
+            std::format("quiet at the thresholds ({:.3f} wood), louder when harder, capped",
+                        impact_gain(kImpactWoodMinDelta)));
 }
 
 // The benchmark runner on synthetic frames (PLAN 10.2i): view order, the settle period left out, GPU samples
