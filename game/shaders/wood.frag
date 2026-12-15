@@ -108,13 +108,13 @@ void main()
     const vec3 fibre_dy = vec3(dp_dy[axis] * kFibreAlong, across_dy * kFibreAcross);
     const float fibre_contrast = pattern_contrast(footprint_major3(fibre_dx, fibre_dy));
     albedo *= 1.0 + 0.09 * value_noise(fibre_point) * fibre_contrast;
-    // Pores are 2.2x finer than the fibres across the grain, so they fade out sooner. The fade mixes toward the
-    // pore term's average (about 0.06 for this noise and threshold), so distance changes pore contrast without
-    // shifting average brightness.
+    // Pores are 2.2x finer than the fibres across the grain, so they fade out sooner. The contrast fades to zero,
+    // but the term itself settles at its measured mean (0.028 for this noise and threshold, sampled offline), so
+    // distance changes pore contrast without shifting average brightness — do not tune it as if the far term were 0.
     const vec3 kPoreScale = vec3(6.0, 2.2, 2.2);
     const float pore_contrast = pattern_contrast(footprint_major3(fibre_dx * kPoreScale, fibre_dy * kPoreScale));
     const float pore = smoothstep(0.55, 0.85, value_noise(fibre_point * kPoreScale + 71.3));
-    albedo *= 1.0 - 0.3 * mix(0.06, pore, pore_contrast);
+    albedo *= 1.0 - 0.3 * mix(0.028, pore, pore_contrast);
 
     // No two planks alike: brightness and a slight warm/cool shift per plank.
     const float brightness = mix(0.86, 1.12, hash01(seed, 7u));

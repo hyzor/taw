@@ -2598,7 +2598,8 @@ shared by wood and metal), and the two pattern kinds are treated differently:
   to zero): rates from the full 3D pattern-point Jacobian (`footprint_major3`, largest singular value) for
   fibres/pores — at grazing angles the footprint stretches along the grain and stretched noise aliases row-to-row
   even when its across-grain rate is small — and from the profile gradient magnitude for metal. The pore fade
-  mixes toward the pore term's mean (~0.06), so distance changes contrast without shifting brightness.
+  mixes toward the pore term's measured mean (0.028, sampled offline over the exact hash/noise), so distance
+  changes contrast without shifting brightness.
 - Two point-sample fade curves for everything (0.05–0.25, then 0.15–0.5 with a floor) were tried first and
   rejected in playtest: the first erased grain at follow-camera distances, the second still shimmered there.
 **Findings:** the stripes that survive in the near foreground are the ring grain itself, resolved (diagnostic:

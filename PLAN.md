@@ -1548,7 +1548,8 @@ marks still read; `tools/verify.sh` and CI green; cost recorded; the user has lo
 **Result (2026-12-15):** rings are footprint-averaged (8 profile taps along the ring normal + sinc envelope to the
 profile mean — the procedural equivalent of mip/anisotropic texture filtering; hardware AF itself does nothing
 without textures), while fibres/pores/metal marks fade to zero by ~3 m under `pattern_contrast(0.08–0.35)` with
-Jacobian rates. Two point-sample fade curves for everything were tried and rejected in playtest (grain erased at
+Jacobian rates (the pore *contrast* fades to zero, but the pore term itself settles at its measured mean, 0.028,
+preserving average brightness — future tuning must not treat the far pore contribution as zero). Two point-sample fade curves for everything were tried and rejected in playtest (grain erased at
 follow distance, then shimmering there). User playtest: shimmer acceptable at follow distance and beyond, ring
 lines persist; remaining jagged edges are geometric aliasing — MSAA/TAA stays a separate Later step. Scene pass
 on pegs-low 1.618 → 1.679 ms (clocks unpinned). HANDBOOK G-050.
