@@ -2755,3 +2755,17 @@ travel-or-rotation input are unchanged for the first playtest of the new clip: g
 without dragging a dominant tone, which is the variable under test.
 **Pending:** the user's ear — whether the grain reads as connected at the G-052 span, and whether the span
 should now move (wider, since noise grain tolerates resampling better than a tone).
+
+### G-054 · 2026-12-15 · New clip's first playtest: too loud, speeding up and pitching up too fast; gain and rate pulled back (amends G-052, G-053)
+**Finding (user, in game, G-053 clip):** connected better, but it "gets too loud and speeds up too fast", and the
+pitch must not increase so much either — make it more subtle. The grain clip makes speed changes far more salient
+than the tone did (its energy sits in the 800–3200 Hz band the ear is most sensitive to, at the same normalised
+RMS), so G-052's span, widened for a tone, overshoots on grain.
+**Decision:** constants only, mapping shape and travel-or-rotation input unchanged:
+- **Gain:** 0.5 × (speed/7)² → **0.4 × (speed/7)^2.5** — about 0.05 at 3 m/s (was 0.09), 0.17 at 5 m/s (was 0.26),
+  maximum still only at the push's top speed. The steeper exponent delays the rise; the lower maximum keeps even
+  top speed ≈ 2 dB under before.
+- **Rate:** 0.70–1.30× → **0.80–1.10×**: the top end back at G-049's 1.10× (≈ +1.6 semitones at top speed, so the
+  pitch climbs little), the bottom end at 0.80× (≈ −4 semitones) so a crawl still sounds slower; the clip's own
+  tempo falls near 4.7 m/s. Tempo still spans 0.80→1.10× across the speed range.
+**Pending:** the user's ear on whether subtle is now right, or still too much/too little either way.

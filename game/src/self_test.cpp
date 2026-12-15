@@ -1631,8 +1631,8 @@ void test_rolling_sound(Checker& c)
             "the maximum at the push's top speed, capped beyond");
     c.check(rolling_rate(0.0f) == kRollingMinRate && rolling_rate(kRollingFullSpeed) == kRollingMaxRate &&
                 rolling_rate(100.0f) == kRollingMaxRate && rolling_rate(4.0f) > rolling_rate(3.0f) &&
-                std::abs(rolling_rate(0.5f * kRollingFullSpeed) - 1.0f) < 1e-6f,
-            "the playback rate rises with speed (the clip's own tempo mid-range), capped at top speed");
+                std::abs(rolling_rate((2.0f / 3.0f) * kRollingFullSpeed) - 1.0f) < 1e-5f,
+            "the playback rate rises with speed (the clip's own tempo at two-thirds of top speed), capped");
     // The speed it follows: rolling without slipping, both motions agree; sliding, the travel wins; turning
     // without travelling, the rotation wins; a hop's normal velocity and drilling spin don't count (G-052).
     const glm::vec3 up{0.0f, 1.0f, 0.0f};

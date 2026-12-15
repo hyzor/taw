@@ -1055,8 +1055,10 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
 - **Fails soft:** with no audio device (CI, headless) the game logs one line and runs silent. The self test forces
   SDL's `dummy` backend with an override hint, so the device and the mixing callback run under sanitizers and on
   Windows CI without any CI change (amended in implementation: no `SDL_AUDIO_DRIVER` env var needed).
-- **Game:** gain = 0.5 × (speed / 7 m/s)² and rate from 0.70× at rest to 1.30× at 7 m/s (G-049 rate, widened after
-  the third playtest, G-052: 0.85–1.1× read as disconnected from the roll; before that two in-game
+- **Game:** gain = 0.4 × (speed / 7 m/s)^2.5 and rate from 0.80× at rest to 1.10× at 7 m/s (gain and rate pulled
+  back after the new clip's first playtest, G-054: at G-052's span it got too loud, sped up too fast and pitched
+  up too much; the span
+  itself widened after the third playtest, G-052: 0.85–1.1× read as disconnected from the roll; before that two in-game
   playtests: first min(1.6, speed / 3 m/s) with no rate, then a steeper gain and 0.5–1.6× rate, G-048: "too soon,
   too loud, too much pitch, sounds faster than the marble"), the gain times a fade to silence below
   0.3 m/s; 0 while airborne

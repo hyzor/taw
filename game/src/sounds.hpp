@@ -20,21 +20,23 @@ namespace taw {
 inline constexpr std::string_view kRollingSoundFile = "rolling.wav";
 
 // The loop follows the marble's rolling speed (relative to the surface under it); silent in the air. Playtested
-// (HANDBOOK G-048, G-049, G-052): volume and pitch must change late, or the marble sounds faster than it moves and
-// the pitch sounds synthetic (the push reaches 3 m/s in under a second) — but G-049's narrow rate span then read as
-// disconnected from the roll, so the rate now spans more (below).
+// (HANDBOOK G-048, G-049, G-052, G-054): volume and pitch must change late, or the marble sounds faster than it
+// moves and the pitch sounds synthetic (the push reaches 3 m/s in under a second) — but G-049's narrow rate span
+// then read as disconnected from the roll. With the G-053 grain clip both sat too far the other way (too loud,
+// speeding up too fast), so gain and rate are now pulled back partway.
 //
-// Volume: kRollingMaxGain × (speed / kRollingFullSpeed)^kRollingGainExponent: about 0.09 (−21 dB) at 3 m/s, 0.26 at
+// Volume: kRollingMaxGain × (speed / kRollingFullSpeed)^kRollingGainExponent: about 0.05 (−26 dB) at 3 m/s, 0.17 at
 // 5 m/s, its maximum only at the push's top speed; fading to silence below kRollingSilentBelow so a marble coming to
 // rest goes quiet smoothly.
 inline constexpr float kRollingFullSpeed = 7.0f;   // m/s: kPushTopSpeed
-inline constexpr float kRollingGainExponent = 2.0f;
-inline constexpr float kRollingMaxGain = 0.5f;
+inline constexpr float kRollingGainExponent = 2.5f;
+inline constexpr float kRollingMaxGain = 0.4f;
 inline constexpr float kRollingSilentBelow = 0.3f; // m/s
 // Playback rate (tempo and pitch together): from kRollingMinRate at rest to kRollingMaxRate at kRollingFullSpeed,
-// in proportion to speed (≈ −6 to +4.5 semitones; the clip at its own tempo at half the range, 3.5 m/s).
-inline constexpr float kRollingMinRate = 0.70f;
-inline constexpr float kRollingMaxRate = 1.30f;
+// in proportion to speed. The top is kept low (≈ +1.6 semitones, G-054: the pitch must not climb much), the bottom
+// lower (≈ −4 semitones) so a crawl still sounds slower; the clip plays at its own tempo near 4.7 m/s.
+inline constexpr float kRollingMinRate = 0.80f;
+inline constexpr float kRollingMaxRate = 1.10f;
 
 [[nodiscard]] inline float rolling_gain(float speed, bool grounded) noexcept
 {
