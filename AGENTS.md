@@ -47,6 +47,8 @@ piece catalogue, open questions) before proposing or tuning anything.
      2. Run the OS's verify wrapper. On Linux, for C++ changes, also build with GCC as CI does: its
         `-Wsign-conversion` flags code clang accepts (`cmake --preset release -B build/gcc-release
         -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++`, then `cmake --build build/gcc-release`).
+        Skip this step when the change is docs-only (only `*.md`/`docs/` changed): no code changed, and
+        CI skips the build/tidy/runtime jobs for those anyway (HANDBOOK A-060). Steps 1 and 3 still apply.
      3. Run `coderabbit review --base main --deep --agent -c AGENTS.md` (the full PR review policy, on the whole
         branch, committed and uncommitted; a few minutes, run it in the background) and fix or answer its findings.
         It skips untracked files, so `git add` new files first. Where the CLI isn't installed (e.g. a Windows
