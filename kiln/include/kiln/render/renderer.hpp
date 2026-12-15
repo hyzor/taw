@@ -15,7 +15,7 @@
 //       renderer.capture_scene_color(*frame);          // again: copies the scene for transparent materials
 //       renderer.draw_meshes(*frame, draws);           // after the second capture: the transparent draws
 //       renderer.end_scene(*frame);
-//       renderer.end_frame(*frame);                    // tonemaps HDR → swapchain (AgX), presents
+//       renderer.end_frame(*frame);                    // TAA resolve, tonemaps → swapchain (AgX), presents
 //   }
 //
 // begin_frame() waits for the frame-in-flight slot as late as possible (right before recording), and returns
@@ -27,6 +27,10 @@
 // The lighting environment (environment.hpp) is generated once at creation; the sun's shadow map (shadow.hpp) is
 // one map shared by all frames in flight, like the HDR and depth targets, and so are the scene color and depth
 // copies (scene_color.hpp) that reflective and transparent materials read.
+// Temporal anti-aliasing (PLAN 10.2k, temporal_resolve.hpp): with RendererDesc::taa_samples above 1, end_frame()
+// blends the HDR image into one of two ping-ponged history images (swapchain size, shared by the frames in flight)
+// and tonemaps that. The caller jitters the projection each frame (temporal_jitter() and apply_temporal_jitter()
+// in camera.hpp) and calls reset_temporal_history() on camera cuts.
 
 #include "kiln/platform/window.hpp"
 #include "kiln/render/camera.hpp"
@@ -40,6 +44,7 @@
 #include "kiln/render/shadow.hpp"
 #include "kiln/render/sky_draw.hpp"
 #include "kiln/render/swapchain.hpp"
+#include "kiln/render/temporal_resolve.hpp"
 #include "kiln/render/vulkan.hpp"
 
 #include <glm/mat4x4.hpp>
@@ -68,6 +73,9 @@ struct RendererDesc {
     EnvironmentDesc environment;
     ShadowMapDesc shadow_map;
     ReflectionProbeDesc reflection_probe;
+    // Temporal anti-aliasing: the number of frames accumulated per pixel, 1..kMaxTemporalSamples (clamped);
+    // the history keeps 1 - 1/taa_samples of each pixel. 1: off (no resolve pass, the HDR target is tonemapped).
+    std::uint32_t taa_samples = 4;
 };
 
 struct Frame {
@@ -160,6 +168,13 @@ public:
         return add_lit_material(gpu_, pipeline_cache_, lit_, desc);
     }
 
+    // RendererDesc::taa_samples after clamping; 1 when temporal anti-aliasing is off (don't jitter then).
+    [[nodiscard]] std::uint32_t taa_samples() const noexcept { return taa_samples_; }
+    // The next end_frame() resolves without history (its output is that frame alone): call on camera cuts
+    // (teleports, view changes, level loads), where reprojecting the old image would only ghost. Swapchain
+    // recreation resets the history too.
+    void reset_temporal_history() noexcept { history_valid_ = false; }
+
     // Linear multiplier applied to the HDR image before tonemapping.
     void set_exposure(float exposure) noexcept { exposure_ = exposure; }
 
@@ -211,7 +226,8 @@ private:
     [[nodiscard]] std::expected<void, std::string> create_lit_pipeline();
     [[nodiscard]] std::expected<void, std::string> create_targets();
     void write_timestamp(VkCommandBuffer cmd, std::uint32_t query) noexcept;
-    void record_tonemap(const Frame& frame) noexcept;
+    // Tonemaps `source` (COLOR_ATTACHMENT_OPTIMAL, written by the scene or the resolve) into the swapchain image.
+    void record_tonemap(const Frame& frame, const Image& source) noexcept;
     [[nodiscard]] std::expected<void, std::string> create_present_semaphores();
     void destroy_present_semaphores() noexcept;
     void read_timestamps(FrameSlot& slot) noexcept;
@@ -229,6 +245,7 @@ private:
     DescriptorSetLayout tonemap_inputs_; // binding 0: the HDR image (sampled, read with texelFetch)
     GraphicsPipeline tonemap_;           // created for tonemap_format_
     SkyPipeline sky_;
+    TemporalResolve temporal_; // created only when taa_samples_ > 1
     LitPipelines lit_;
     MeshPool meshes_;
     Environment environment_;
@@ -242,6 +259,12 @@ private:
     Image scene_color_; // copy of hdr_ for reflective and transparent materials (capture_scene_color())
     Image scene_depth_; // copy of depth_, likewise (reflective draws write depth_ while sampling this)
     SceneSamplers scene_samplers_;
+    // Temporal anti-aliasing history (taa_samples_ > 1): end_frame() resolves into history_[history_write_],
+    // reading the other one when history_valid_, then flips.
+    std::array<Image, 2> history_;
+    std::uint32_t history_write_ = 0;
+    bool history_valid_ = false;
+    std::uint32_t taa_samples_ = 1;
     float exposure_ = 1.0f;
     bool in_scene_ = false;
     // Which material pass draw_meshes() records: opaque, then reflective after one capture, then transparent.

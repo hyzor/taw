@@ -2625,3 +2625,59 @@ comments. Historical text is not rewritten: bare "PLAN Step X" comments and the 
 plan as it was when written, and `plan-history.md` is the verbatim record those names now resolve to.
 HANDBOOK.md itself is unsplit: its `G-`/`A-`/`F-` IDs are cited from code and data files, and the append-only
 log is cheaper to grep in one file than to route across three.
+
+### A-084 · 2026-12-15 · Anti-aliasing: TAA chosen (Step 10.2k, planned; supersedes the method half of G-050's leftover)
+**Decision (user, 2026-12-15):** the remaining geometric aliasing (G-050: "no MSAA on the HDR target — a
+separate anti-aliasing step") gets temporal anti-aliasing, planned as Step 10.2k in PLAN.md and handed off
+for implementation. Chosen over MSAA 4×, render-scale SSAA and an SMAA post pass.
+**Why:** MSAA in this renderer must resolve through the two mid-frame HDR+depth scene captures and would
+split the lit pipelines between the main view and the 1-sample reflection-probe faces; SSAA multiplies the
+wood shader's fragment cost (the dominant pass, G-006); SMAA softens the 1 px grain 10.2j preserved and
+does least for temporal crawl. TAA needs no multisample plumbing or new device support, filters
+specular/SSR sparkle as well as edges, and leaves captures and probe untouched. MSAA stays in Later as the
+fallback if TAA's ghosting loses the playtest.
+**Scope:** slice 1 is camera-motion velocity only (jittered projection + depth-reprojected history +
+3×3 neighborhood clipping in a resolve pass before the tonemapper; marble/mover object velocity is a
+contingent slice 3, decided by the slice-2 playtest). `--samples <1..16>` (default 4) is the temporal
+sample count (1 = off), following the `--probe-size` precedent. Diagnosis that prompted it: at follow
+distance the 15 mm plank bevels form a sub-pixel groove that renders as a dotted, crawling seam line
+(overview benchmark view, zoomed crop, 2026-12-15).
+
+### A-085 · 2026-12-15 · TAA slice 1 implemented: how the plan's starter changed (Step 10.2k; refines A-084)
+**Decision:** the resolve is `kiln/render/temporal_resolve.{hpp,cpp}` + `kiln/shaders/taa_resolve.frag`, recorded by
+`Renderer::end_frame()` between the scene and the tonemap (timed in the `tonemap` row). Where it departs from the
+PLAN 10.2k starter, and why:
+- *Jitter is a clip-space shear*, `J * P` with `J[3][0..1] = jitter` (clip.xy += jitter · w), not an offset added
+  to the projection's own `m[3][0..1]`: that column multiplies the point's w = 1, so it adds a constant to clip x and
+  the NDC shift would shrink with distance (1 / w). The CPU self test checks the shift at 0.2, 5 and 300 m.
+  `apply_temporal_jitter()` (camera.hpp) applies it after `make_frame_data()` and recomputes the inverse.
+- *`previous_view_projection` carries this frame's jitter* (`J_now · VP_prev,unjittered`): the history is a
+  converged, centred image, and reprojecting with the previous jittered matrix would sample it at the jitter
+  difference every frame (a sub-pixel wobble that blurs a still image). A camera at rest then maps every pixel
+  onto itself (self-tested).
+- *Sky reprojection* uses `inverse_view_projection · (ndc, 0, 1)`, whose w is 0 for reverse-Z infinite depth 0:
+  xyz is the view direction, projected as `(xyz, 0)` (the starter's `(ndc, 0, 0)` drops clip w). Self-tested with
+  depth 0 and a shifted history; dividing by w there fails the test (mutation run, 2026-12-15).
+- *Blend in compressed colour* c / (1 + max(c)) (Karis 2014) for the neighbourhood box and the mix, inverted after:
+  in linear HDR a sub-pixel highlight dominates the average and the edge stays stepped after tonemapping.
+- *No initialised history images:* on an invalid-history frame the HDR image itself (already shader-readable)
+  is bound as the history and the shader does not read it; the output is taken from UNDEFINED every frame. So
+  no one-shot clear at creation or resize, and nothing ever reads a history that was never written.
+- Halton (2, 3), 16-frame cycle starting at index 1 (index 0 is the pixel corner); resets also on the fly-camera
+  toggle (a cut back to the follow camera), besides the plan's sites. Bilinear history fetch and the
+  `[min − σ, max + σ]` clip box are kept as planned; Catmull-Rom history and a tighter box are slice-2 options.
+
+### F-049 · 2026-12-15 · TAA resolve cost and look, slice 1 (Step 10.2k)
+**Cost** (`--benchmark`, Debug, 1280×720, 780M, clocks not pinned; PERF.md rows "10.2k slice 1"): the resolve is
+timed in the `tonemap` row, which goes from 0.068–0.084 ms (`--samples 1`) to 0.234–0.288 ms (default 4): the
+resolve costs 0.17–0.20 ms at 0.92 MP, so ≈ 0.37–0.46 ms at 1080p by pixel count (an estimate, not measured:
+a fullscreen run would take over the user's work laptop). Inside the plan's 0.5 ms target, but not by much; the
+3×3 neighbourhood (9 fetches + depth + bilinear history) is the obvious place to save if needed.
+**Look:** overview crops at 4× (before/after, and a pose pair 2 cm apart with `--samples 1` vs 4): the dotted
+plank-bevel seams become continuous lines and stay identical between the two poses (no crawl), block and peg
+edges are smoothed, and the bright one-pixel specular dashes on seams are gone; the close-up grain in
+`marble-pegs` is unchanged (static shots converge to the same image at rest). Motion behaviour (ghosting on the
+marble, movers and spinner, which only the neighbourhood clip handles in slice 1) is slice 2's playtest.
+**GCC 16 finding:** a `constexpr VkExtent2D` used inside the self test's lambdas crashed GCC (internal compiler
+error in `make_decl_rtl`, after a bogus `-Wmaybe-uninitialized`); plain `constexpr std::uint32_t` width and height
+compile. clang accepted both.

@@ -85,6 +85,18 @@ marble seed 1, unless noted. Rows are comparable only while the benchmark level 
 | 2026-12-15 | 10.2j before | probe 256² every 1 | pegs-low | 185.3 | 5.40 | 4.569 | 0.163 | 1.323 | 1.618 | 1.321 | 0.144 |
 | 2026-12-15 | 10.2j after | probe 256² every 1 | pegs-low | 270.8 | 3.69 | 3.535 | 0.097 | 0.968 | 1.611 | 0.792 | 0.067 |
 | 2026-12-15 | 10.2j final | probe 256² every 1 | pegs-low | 252.0 | 3.97 | 3.684 | 0.099 | 1.002 | 1.679 | 0.826 | 0.078 |
+| 2026-12-15 | 10.2k slice 1 | probe 256² every 1, TAA off (--samples 1) | overview | 329.9 | 3.03 | 2.851 | 0.100 | 0.893 | 1.248 | 0.542 | 0.068 |
+| 2026-12-15 | 10.2k slice 1 | probe 256² every 1, TAA off (--samples 1) | pegs-low | 244.8 | 4.08 | 3.676 | 0.102 | 1.019 | 1.670 | 0.809 | 0.075 |
+| 2026-12-15 | 10.2k slice 1 | probe 256² every 1, TAA off (--samples 1) | marble-pegs | 177.5 | 5.63 | 4.766 | 0.113 | 1.100 | 2.232 | 1.238 | 0.084 |
+| 2026-12-15 | 10.2k slice 1 | probe 256² every 1, TAA off (--samples 1) | movers | 265.2 | 3.77 | 3.060 | 0.107 | 1.011 | 1.168 | 0.705 | 0.069 |
+| 2026-12-15 | 10.2k slice 1 | probe 256² every 1, TAA off (--samples 1) | spinner-ramp | 215.4 | 4.64 | 3.953 | 0.112 | 0.864 | 2.197 | 0.709 | 0.071 |
+| 2026-12-15 | 10.2k slice 1 | probe 256² every 1, TAA off (--samples 1) | horizon | 209.7 | 4.77 | 3.918 | 0.114 | 0.999 | 1.836 | 0.896 | 0.073 |
+| 2026-12-15 | 10.2k slice 1 | probe 256² every 1, TAA 4 samples (default) | overview | 280.1 | 3.57 | 3.087 | 0.104 | 0.926 | 1.280 | 0.543 | 0.234 |
+| 2026-12-15 | 10.2k slice 1 | probe 256² every 1, TAA 4 samples (default) | pegs-low | 207.7 | 4.81 | 4.004 | 0.112 | 1.093 | 1.728 | 0.810 | 0.261 |
+| 2026-12-15 | 10.2k slice 1 | probe 256² every 1, TAA 4 samples (default) | marble-pegs | 174.3 | 5.74 | 5.039 | 0.111 | 1.100 | 2.290 | 1.249 | 0.288 |
+| 2026-12-15 | 10.2k slice 1 | probe 256² every 1, TAA 4 samples (default) | movers | 245.8 | 4.07 | 3.247 | 0.112 | 1.029 | 1.161 | 0.708 | 0.237 |
+| 2026-12-15 | 10.2k slice 1 | probe 256² every 1, TAA 4 samples (default) | spinner-ramp | 204.8 | 4.88 | 4.145 | 0.114 | 0.866 | 2.214 | 0.711 | 0.241 |
+| 2026-12-15 | 10.2k slice 1 | probe 256² every 1, TAA 4 samples (default) | horizon | 208.8 | 4.79 | 4.145 | 0.114 | 1.000 | 1.871 | 0.901 | 0.258 |
 
 ## Startup / one-time costs
 

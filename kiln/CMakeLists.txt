@@ -37,6 +37,7 @@ add_library(kiln STATIC
     src/render/shadow.cpp
     src/render/sky_draw.cpp
     src/render/swapchain.cpp
+    src/render/temporal_resolve.cpp
     src/render/upload.cpp
     src/render/vma.cpp
     src/render/vulkan.cpp
@@ -101,4 +102,5 @@ kiln_add_shaders(kiln SOURCES
     shaders/specular.comp
     shaders/sun_mesh.vert
     shaders/sun_transmittance_test.frag
+    shaders/taa_resolve.frag
     shaders/tonemap.frag)

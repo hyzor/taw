@@ -37,6 +37,7 @@ struct Options {
     kiln::PresentMode present_mode = kiln::PresentMode::Mailbox;
     bool self_test = false; // run GPU self tests and exit
     kiln::ReflectionProbeDesc probe; // --probe-size / --probe-interval (PLAN 10.2i): compared without a rebuild
+    std::uint32_t taa_samples = kiln::RendererDesc{}.taa_samples; // --samples (PLAN 10.2k): 1 = TAA off
     taw::GameOptions game;
 };
 
@@ -75,8 +76,8 @@ std::optional<Options> parse_options(std::span<char*> args)
     constexpr std::string_view kUsage =
         "Usage: taw [--run-for <seconds>] [--max-fps <n, 0 = uncapped>] [--present-mode mailbox|fifo|immediate] "
         "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--fullscreen] [--self-test] "
-        "[--benchmark] [--probe-size <64..512, power of two>] [--probe-interval <frames>] [--screenshots] "
-        "[--view <name>] [--screenshot --camera <x,y,z> --target <x,y,z> [--marble <x,y,z>] [--at <seconds>]] "
+        "[--benchmark] [--probe-size <64..512, power of two>] [--probe-interval <frames>] [--samples <1..16>] "
+        "[--screenshots] [--view <name>] [--screenshot --camera <x,y,z> --target <x,y,z> [--marble <x,y,z>] [--at <seconds>]] "
         "[--shots <directory>]";
     Options options;
     // --screenshot's pose, checked once all arguments are read.
@@ -169,6 +170,14 @@ std::optional<Options> parse_options(std::span<char*> args)
                 return std::nullopt;
             }
             options.probe.capture_interval_frames = *interval;
+        } else if (arg == "--samples" && has_value) {
+            const auto samples = parse_number<std::uint32_t>(args[next++]);
+            if (!samples || *samples < 1 || *samples > kiln::kMaxTemporalSamples) {
+                kiln::log::error("Invalid --samples value (1 to {}, 1 = no temporal anti-aliasing). {}",
+                                 kiln::kMaxTemporalSamples, kUsage);
+                return std::nullopt;
+            }
+            options.taa_samples = *samples;
         } else if (arg == "--present-mode" && has_value) {
             const std::string_view mode = args[next++];
             if (mode == "mailbox") {
@@ -275,7 +284,8 @@ int main(int argc, char** argv) try
         **gpu, *window,
         {.present_mode = options->present_mode,
          .pipeline_cache_path = std::move(pipeline_cache_path),
-         .reflection_probe = options->probe});
+         .reflection_probe = options->probe,
+         .taa_samples = options->taa_samples});
     if (!renderer) {
         kiln::log::error("{}", renderer.error());
         return 1;

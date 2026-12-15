@@ -23,6 +23,7 @@
 #include "kiln/render/scene_color.hpp"
 #include "kiln/render/shadow.hpp"
 #include "kiln/render/sky_draw.hpp"
+#include "kiln/render/temporal_resolve.hpp"
 #include "kiln/render/test_support.hpp"
 #include "kiln/render/upload.hpp"
 #include "kiln/scene/scene.hpp"
@@ -1093,6 +1094,256 @@ void test_camera(Checker& c)
             "a point on the near plane straight ahead projects to the centre at depth 1");
     c.check(far_point.z > 0.0f && far_point.z < 1e-4f, "a distant point projects to depth near 0 (reverse-Z)");
     c.check(above.y < 0.0f && std::abs(above.x) < 1e-4f, "a point above the view axis is on the top half (+Y down)");
+}
+
+// Temporal anti-aliasing jitter (PLAN 10.2k): the jittered projection moves every point by the same NDC offset
+// whatever its depth, its inverse reconstructs world points exactly, and a static camera reprojects onto itself.
+void test_temporal_jitter(Checker& c)
+{
+    log::info("Self test: temporal anti-aliasing jitter");
+    const Camera camera{.position = {1.0f, 2.0f, 3.0f}, .orientation = yaw_pitch_orientation(0.5f, -0.2f)};
+    FrameData data = make_frame_data(camera, 16.0f / 9.0f, SunLight{}, 0.0f);
+    c.check(data.previous_view_projection == data.view_projection,
+            "make_frame_data's previous view-projection is the current one (no motion)");
+    const glm::mat4 unjittered = data.view_projection;
+    constexpr glm::vec2 kJitter{0.01f, -0.02f};
+    apply_temporal_jitter(data, kJitter, unjittered);
+    const auto project = [](const glm::mat4& m, glm::vec3 world) {
+        const glm::vec4 clip = m * glm::vec4{world, 1.0f};
+        return glm::vec3{clip} / clip.w;
+    };
+    const glm::vec3 forward = camera.orientation * glm::vec3{0.0f, 0.0f, -1.0f};
+    const glm::vec3 right = camera.orientation * glm::vec3{1.0f, 0.0f, 0.0f};
+    bool shifted = true;
+    bool reconstructed = true;
+    bool static_identity = true;
+    for (const float distance : {0.2f, 5.0f, 300.0f}) {
+        const glm::vec3 world = camera.position + forward * distance + right * (0.2f * distance);
+        const glm::vec3 a = project(unjittered, world);
+        const glm::vec3 b = project(data.view_projection, world);
+        shifted = shifted && glm::all(glm::lessThan(glm::abs(glm::vec2{b} - glm::vec2{a} - kJitter), glm::vec2{1e-5f})) &&
+                  std::abs(b.z - a.z) < 1e-7f;
+        const glm::vec4 h = data.inverse_view_projection * glm::vec4{b, 1.0f};
+        reconstructed = reconstructed && glm::length(glm::vec3{h} / h.w - world) < 1e-4f * distance;
+        const glm::vec3 previous = project(data.previous_view_projection, world);
+        static_identity = static_identity && glm::all(glm::lessThan(glm::abs(previous - b), glm::vec3{1e-5f}));
+    }
+    c.check(shifted, "the jittered projection moves points by the jitter at every depth, depth unchanged");
+    c.check(reconstructed, "the jittered inverse view-projection reconstructs world points");
+    c.check(static_identity, "with the camera at rest, the previous view-projection maps each point onto itself");
+
+    constexpr std::uint32_t kWidth = 1280;
+    constexpr std::uint32_t kHeight = 720;
+    bool within = true;
+    bool distinct = true;
+    bool repeats = true;
+    glm::vec2 mean{0.0f};
+    for (std::uint32_t i = 0; i < 16; ++i) {
+        const glm::vec2 j = temporal_jitter(i, kWidth, kHeight);
+        const glm::vec2 pixels = j * glm::vec2{kWidth, kHeight} * 0.5f;
+        within = within && std::abs(pixels.x) <= 0.5f && std::abs(pixels.y) <= 0.5f;
+        for (std::uint32_t k = 0; k < i; ++k) {
+            distinct = distinct && temporal_jitter(k, kWidth, kHeight) != j;
+        }
+        repeats = repeats && temporal_jitter(i + 16, kWidth, kHeight) == j;
+        mean += pixels / 16.0f;
+    }
+    c.check(within, "temporal jitter stays within half a pixel");
+    c.check(distinct && repeats, "temporal jitter cycles through 16 distinct offsets");
+    c.check(std::abs(mean.x) < 0.1f && std::abs(mean.y) < 0.1f, "temporal jitter is centred on the pixel");
+}
+
+// The resolve pass (taa_resolve.frag) through the production recording, on an 8×4 vertical edge: no history gives
+// the current frame exactly; a camera at rest blends the edge with the history; a history shifted by one texel and
+// reprojected by that shift (for depth and for the sky) leaves the current frame unchanged; a history far outside
+// the neighbourhood is clipped to it; a history behind the previous camera is ignored.
+void test_temporal_resolve(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: temporal anti-aliasing resolve");
+    // Plain integers rather than a constexpr VkExtent2D: GCC 16 crashed using one inside the lambdas (2026-12-15).
+    constexpr std::uint32_t kWidth = 8;
+    constexpr std::uint32_t kHeight = 4;
+    constexpr std::size_t kPixels = std::size_t{kWidth} * kHeight;
+    const VkExtent2D extent{.width = kWidth, .height = kHeight};
+    constexpr float kLeft = 0.2f;
+    constexpr float kRight = 0.6f;
+    constexpr std::uint32_t kEdge = 4;  // the current frame's first right column
+    const float weight = temporal_history_weight(4);
+
+    auto cache = PipelineCache::create(gpu, {});
+    if (!c.expect(cache, "pipeline cache created")) {
+        return;
+    }
+    auto resolve = TemporalResolve::create(gpu, *cache, VK_FORMAT_R16G16B16A16_SFLOAT);
+    const auto color_image = [&](std::string_view name, VkImageUsageFlags usage) {
+        return Image::create(gpu, {.format = VK_FORMAT_R16G16B16A16_SFLOAT,
+                                   .extent = extent,
+                                   .usage = usage,
+                                   .debug_name = name});
+    };
+    auto color = color_image("self-test TAA color", VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                                                        VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    auto shifted_history = color_image("self-test TAA shifted history",
+                                       kTemporalHistoryUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    auto bright_history = color_image("self-test TAA bright history",
+                                      kTemporalHistoryUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    auto output = color_image("self-test TAA output", kTemporalHistoryUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    auto depth = Image::create(gpu, {.format = VK_FORMAT_D32_SFLOAT,
+                                     .extent = extent,
+                                     .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | kTemporalDepthUsage |
+                                              VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                     .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
+                                     .debug_name = "self-test TAA depth"});
+    auto frame_data = Buffer::create(gpu, {.size = sizeof(FrameData),
+                                           .usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                           .memory = MemoryUsage::Dynamic,
+                                           .debug_name = "self-test TAA frame data"});
+    if (!c.expect(resolve, "temporal resolve created") || !c.expect(color, "color image created") ||
+        !c.expect(shifted_history, "history image created") || !c.expect(bright_history, "history image created") ||
+        !c.expect(output, "output image created") || !c.expect(depth, "depth image created") ||
+        !c.expect(frame_data, "frame data buffer created")) {
+        return;
+    }
+
+    // Grey RGBA16F texels: column x gets value(x).
+    const auto texels = [&](auto value) {
+        std::vector<std::uint16_t> out(kPixels * 4);
+        for (std::size_t i = 0; i < kPixels; ++i) {
+            const float v = value(static_cast<std::uint32_t>(i % kWidth));
+            for (std::size_t channel = 0; channel < 4; ++channel) {
+                out[i * 4 + channel] = glm::packHalf1x16(channel == 3 ? 1.0f : v);
+            }
+        }
+        return out;
+    };
+    const std::vector<std::uint16_t> current_texels = texels([](std::uint32_t x) { return x < kEdge ? kLeft : kRight; });
+    // The edge one column to the right: where the current frame's column x was, if the camera moved one texel.
+    const std::vector<std::uint16_t> shifted_texels =
+        texels([](std::uint32_t x) { return x < kEdge + 1 ? kLeft : kRight; });
+    const std::vector<std::uint16_t> bright_texels = texels([](std::uint32_t) { return 4.0f; });
+    UploadBatch upload{gpu};
+    upload.add_image(*color, std::as_bytes(std::span{current_texels}));
+    upload.add_image(*shifted_history, std::as_bytes(std::span{shifted_texels}));
+    upload.add_image(*bright_history, std::as_bytes(std::span{bright_texels}));
+    auto uploaded = upload.submit();
+    if (!c.expect(uploaded, "TAA inputs uploaded")) {
+        return;
+    }
+
+    const Camera camera{.position = {0.0f, 0.0f, 0.0f}};
+    const float aspect = static_cast<float>(kWidth) / static_cast<float>(kHeight);
+    // One texel to the right in NDC: the previous frame saw each point one column further right.
+    glm::mat4 one_texel{1.0f};
+    one_texel[3][0] = 2.0f / static_cast<float>(kWidth);
+    const FrameData still = make_frame_data(camera, aspect, SunLight{}, 0.0f);
+    FrameData moved = still;
+    moved.previous_view_projection = one_texel * still.view_projection;
+    FrameData behind = still;
+    behind.previous_view_projection =
+        make_frame_data(Camera{.orientation = yaw_pitch_orientation(std::numbers::pi_v<float>, 0.0f)}, aspect,
+                        SunLight{}, 0.0f)
+            .view_projection;
+
+    // Records one resolve: the color image back to an attachment (as the scene leaves it), depth cleared to
+    // `depth_value` and made an attachment, the resolve, then the output copied out.
+    const auto run = [&](const FrameData& data, const Image& history, float history_weight, float depth_value) {
+        std::array<float, kPixels> values{};
+        if (frame_data->write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+            c.check(false, "frame data written");
+            return values;
+        }
+        const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
+            testing::test_barrier(cmd, color->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
+                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE,
+                                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+            testing::test_barrier(cmd, depth->handle(), VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                  VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+            const VkClearDepthStencilValue clear{.depth = depth_value};
+            const VkImageSubresourceRange range{.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT, .levelCount = 1,
+                                                .layerCount = 1};
+            vkCmdClearDepthStencilImage(cmd, depth->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1, &range);
+            testing::test_barrier(cmd, depth->handle(), VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                  VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_CLEAR_BIT,
+                                  VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                                  VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                                      VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+            record_temporal_resolve(cmd, *resolve, *color, *depth, history, *output, frame_data->device_address(),
+                                    history_weight);
+            testing::test_barrier(cmd, output->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
+                                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT,
+                                  VK_ACCESS_2_TRANSFER_READ_BIT);
+            const VkBufferImageCopy region{
+                .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
+                .imageExtent = {.width = kWidth, .height = kHeight, .depth = 1},
+            };
+            vkCmdCopyImageToBuffer(cmd, output->handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, 1, &region);
+            // The output is a history image again for the next run: readable, as the tonemap would leave it.
+            testing::test_barrier(cmd, output->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
+                                  VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                  VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_NONE,
+                                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE);
+        };
+        const std::vector<std::byte> result = read_back(gpu, c, kPixels * 4 * sizeof(std::uint16_t), record);
+        if (result.size() != kPixels * 4 * sizeof(std::uint16_t)) {
+            return values;
+        }
+        std::array<std::uint16_t, kPixels * 4> halves{};
+        std::memcpy(halves.data(), result.data(), result.size());
+        for (std::size_t i = 0; i < kPixels; ++i) {
+            values[i] = glm::unpackHalf1x16(halves[i * 4]);
+        }
+        return values;
+    };
+    // Compares every pixel (red channel: inputs are grey) with its column's expected value; `columns` masks what's
+    // checked.
+    using Columns = std::array<float, kWidth>;
+    const auto matches = [&](const std::array<float, kPixels>& values, const Columns& expected,
+                             std::uint32_t columns = 0xFFu) {
+        for (std::size_t i = 0; i < kPixels; ++i) {
+            const std::size_t x = i % kWidth;
+            if ((columns & (1u << x)) == 0) {
+                continue;
+            }
+            const float e = expected[x];
+            if (!(std::abs(values[i] - e) <= 2e-3f * std::max(e, 1.0f))) { // NaN fails too
+                log::warn("TAA resolve: column {} is {}, expected {}", x, values[i], e);
+                return false;
+            }
+        }
+        return true;
+    };
+    Columns current{};
+    for (std::uint32_t x = 0; x < kWidth; ++x) {
+        current[x] = x < kEdge ? kLeft : kRight;
+    }
+    constexpr float kDepth = 0.5f;
+
+    c.check(matches(run(still, *bright_history, 0.0f, kDepth), current),
+            "TAA without valid history outputs the current frame");
+    // At rest, the edge column blends this frame's right value with the history's left one (in the compressed
+    // space c / (1 + c) the shader blends in); the left one is inside the column's neighbourhood, so unclipped.
+    const auto compress = [](float v) { return v / (1.0f + v); };
+    const float blended_c = glm::mix(compress(kRight), compress(kLeft), weight);
+    const float blended = blended_c / (1.0f - blended_c);
+    Columns at_rest = current;
+    at_rest[kEdge] = blended;
+    c.check(matches(run(still, *shifted_history, weight, kDepth), at_rest),
+            "TAA at rest blends the history into the current frame");
+    c.check(matches(run(moved, *shifted_history, weight, kDepth), current),
+            "TAA reprojects the history by camera motion (surfaces)");
+    c.check(matches(run(moved, *shifted_history, weight, 0.0f), current),
+            "TAA reprojects the history by camera motion (sky, depth 0)");
+    // Columns whose 3×3 neighbourhood is uniform clip the bright history to exactly their own value.
+    c.check(matches(run(still, *bright_history, weight, kDepth), current, 0b11100111u),
+            "TAA clips the history to the current neighbourhood");
+    c.check(matches(run(behind, *bright_history, weight, kDepth), current),
+            "TAA ignores history behind the previous camera");
 }
 
 // CPU copy of sky_radiance() in sky.glsl.
@@ -5061,6 +5312,8 @@ bool run_render_self_test(const GpuContext& gpu)
     test_shadows(gpu, checker);
     test_sun_occluders(gpu, checker);
     test_camera(checker);
+    test_temporal_jitter(checker);
+    test_temporal_resolve(gpu, checker);
     test_fly_camera(checker);
     test_follow_camera(checker);
     test_sky(gpu, checker);

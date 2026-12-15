@@ -83,7 +83,55 @@ FrameData make_frame_data(const Camera& camera, float aspect, const SunLight& su
         data.occluder_lens[i] = glm::vec4{glm::clamp(o.softness, 0.0f, 1.0f), glm::max(o.contents, 0.0f)};
     }
     data.shadow = glm::vec4{std::max(shadow.radius, 0.0f), static_cast<float>(count), 0.0f, 0.0f};
+    data.previous_view_projection = data.view_projection;
     return data;
+}
+
+namespace {
+
+// The radical inverse of `index` in `base`: the Halton sequence's value in [0, 1).
+float halton(std::uint32_t index, std::uint32_t base) noexcept
+{
+    float result = 0.0f;
+    float fraction = 1.0f;
+    while (index > 0) {
+        fraction /= static_cast<float>(base);
+        result += fraction * static_cast<float>(index % base);
+        index /= base;
+    }
+    return result;
+}
+
+// Clip-space shear: x += jitter.x * w, y += jitter.y * w, so NDC moves by `jitter` at every depth. (A shift of
+// the projection's translation column, m[3], would add a constant to clip x instead: shrinking with distance.)
+glm::mat4 clip_jitter(glm::vec2 jitter_ndc) noexcept
+{
+    glm::mat4 m{1.0f};
+    m[3][0] = jitter_ndc.x;
+    m[3][1] = jitter_ndc.y;
+    return m;
+}
+
+} // namespace
+
+glm::vec2 temporal_jitter(std::uint32_t index, std::uint32_t width, std::uint32_t height) noexcept
+{
+    constexpr std::uint32_t kCycle = 16;
+    // Index 0 of Halton is 0 on both axes, a corner: start at 1 so the cycle's points are spread around the centre.
+    const std::uint32_t i = (index % kCycle) + 1;
+    const glm::vec2 offset_pixels{halton(i, 2) - 0.5f, halton(i, 3) - 0.5f};
+    // One pixel spans 2 / size in NDC.
+    return offset_pixels * glm::vec2{2.0f / static_cast<float>(std::max(width, 1u)),
+                                     2.0f / static_cast<float>(std::max(height, 1u))};
+}
+
+void apply_temporal_jitter(FrameData& data, glm::vec2 jitter_ndc, const glm::mat4& previous_view_projection) noexcept
+{
+    const glm::mat4 jitter = clip_jitter(jitter_ndc);
+    data.projection = jitter * data.projection;
+    data.view_projection = jitter * data.view_projection;
+    data.inverse_view_projection = glm::inverse(data.view_projection);
+    data.previous_view_projection = jitter * previous_view_projection;
 }
 
 } // namespace kiln

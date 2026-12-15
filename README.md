@@ -99,7 +99,8 @@ Options: `--present-mode mailbox|fifo|immediate`, `--max-fps <n>` (0 = uncapped)
 `levels/level1.toml` next to the executable), `--playground` (the physics and handling playground, `levels/playground.toml`), `--test-scene` (the lighting test scene instead of a level), `--fullscreen` (start fullscreen; `F11`/`Alt+Enter`
 toggles it in game), `--self-test` (run Kiln's and Taw's GPU self tests and exit with 0 on success),
 `--benchmark` (see below), `--probe-size <64..512>` and `--probe-interval <frames>` (the metal reflection probe's
-face size and capture cadence; defaults 256 and every frame).
+face size and capture cadence; defaults 256 and every frame), `--samples <1..16>` (temporal anti-aliasing: how many
+jittered frames each pixel accumulates; default 4, 1 turns it off).
 
 **Benchmark:** `taw --benchmark` loads `levels/benchmark.toml` (every piece type in a compact space), shows each of
 its `[[view]]`s in turn for 4 s with the marble at rest and the movers restarted, and logs one table of fps and
