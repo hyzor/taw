@@ -1852,6 +1852,12 @@ void test_shots(Checker& c)
                           std::format("taw-shots-test-{}", std::chrono::steady_clock::now().time_since_epoch().count());
     const auto touch = [](const fs::path& path) { std::ofstream{path} << "x"; };
     std::error_code ignored;
+    // Claim the fixture directory exclusively: a name collision fails the test instead of recursively cleaning
+    // up a preexisting same-named directory at the end.
+    if (!fs::create_directory(root, ignored) || ignored) {
+        c.check(false, "shots test fixture directory claimed");
+        return;
+    }
     auto first = start_view_run_directory(root);
     c.check(first && *first == root / "latest" && fs::is_directory(*first) && fs::is_empty(*first),
             "a first view run gets an empty latest/");
@@ -1872,6 +1878,21 @@ void test_shots(Checker& c)
     auto recovered = start_view_run_directory(root);
     c.check(recovered && fs::exists(root / "previous" / "01-b.png") && fs::is_empty(root / "latest"),
             "a previous/ with no latest/ to replace it is kept");
+    // An atomic writer's leftover temp in latest/ (a save interrupted before its rename): it rotates into
+    // previous/ like a shot and is cleaned up with it, instead of refusing every run after. A look-alike refuses.
+    touch(root / "latest" / "01-b.png.0123456789abcdef.tmp");
+    auto with_temp = start_view_run_directory(root);
+    c.check(with_temp && fs::exists(root / "previous" / "01-b.png.0123456789abcdef.tmp"),
+            "a leftover atomic temp rotates into previous/ like a shot");
+    auto cleaned_temp = start_view_run_directory(root);
+    c.check(cleaned_temp && !fs::exists(root / "previous" / "01-b.png.0123456789abcdef.tmp"),
+            "a leftover atomic temp is cleaned up with previous/");
+    touch(root / "previous" / "01-b.png.bad.tmp");
+    auto bogus_temp = start_view_run_directory(root);
+    c.check(!bogus_temp && fs::exists(root / "previous" / "01-b.png.bad.tmp"),
+            "a look-alike temporary name still refuses the run");
+    fs::remove(root / "previous" / "01-b.png.bad.tmp", ignored);
+    touch(root / "previous" / "01-b.png"); // the state the foreign-entry checks below expect
     for (const std::string_view foreign : {"notes.txt", "photo.png"}) {
         touch(root / "previous" / foreign);
         auto refused = start_view_run_directory(root);
@@ -1913,11 +1934,13 @@ void test_shots(Checker& c)
     }
     touch(manual / "keep.txt");
     touch(manual / "00000000-photo.png");
+    touch(manual / "20261212-000000-000.png.0123456789abcdef.tmp");
     prune_shots(manual, 3);
     c.check(!fs::exists(manual / "20261210-000000-000.png") && !fs::exists(manual / "20261211-000000-000.png") &&
                 fs::exists(manual / "20261212-000000-000.png") && fs::exists(manual / "20261214-000000-000.png") &&
-                fs::exists(manual / "keep.txt") && fs::exists(manual / "00000000-photo.png"),
-            "prune_shots keeps the newest F12 shots and touches nothing else");
+                fs::exists(manual / "keep.txt") && fs::exists(manual / "00000000-photo.png") &&
+                !fs::exists(manual / "20261212-000000-000.png.0123456789abcdef.tmp"),
+            "prune_shots keeps the newest F12 shots, removes atomic leftovers, and touches nothing else");
     // A manual/ that is a link: pruning it would delete in its target. Checked where links can be created.
     const fs::path manual_elsewhere = root / "manual-elsewhere";
     fs::create_directories(manual_elsewhere, ignored);

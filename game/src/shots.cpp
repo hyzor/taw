@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <format>
+#include <optional>
 #include <ranges>
 #include <system_error>
 #include <vector>
@@ -59,6 +60,29 @@ struct Entry {
     return entries;
 }
 
+// The base name of an atomic writer's leftover temporary ("<base>.<16 hex>.tmp": kiln::write_file_atomic, a save
+// interrupted before its rename), or nothing when `name` is not shaped like one. Leftovers are the game's own
+// incomplete files, so rotation and pruning recognize (and remove) them instead of refusing to run forever.
+[[nodiscard]] std::optional<std::string_view> atomic_temp_base(std::string_view name) noexcept
+{
+    constexpr std::string_view kSuffix = ".tmp";
+    constexpr std::size_t kHexDigits = 16;
+    if (!name.ends_with(kSuffix)) {
+        return std::nullopt;
+    }
+    const std::string_view body = name.substr(0, name.size() - kSuffix.size());
+    if (body.size() < kHexDigits + 1 || body[body.size() - kHexDigits - 1] != '.') {
+        return std::nullopt;
+    }
+    const std::string_view hex = body.substr(body.size() - kHexDigits);
+    const bool hex_ok =
+        std::ranges::all_of(hex, [](char c) { return is_digit(c) || (c >= 'a' && c <= 'f'); });
+    if (!hex_ok) {
+        return std::nullopt;
+    }
+    return body.substr(0, body.size() - kHexDigits - 1);
+}
+
 } // namespace
 
 bool is_link(const fs::path& path)
@@ -94,7 +118,15 @@ std::expected<fs::path, std::string> start_view_run_directory(const fs::path& di
                 std::format("Reading '{}' failed: {}", kiln::to_utf8(previous), entries.error().message()));
         }
         const auto foreign = std::ranges::find_if(entries.value(), [](const Entry& entry) {
-            return !entry.regular_file || !is_view_shot_name(kiln::to_utf8(entry.path.filename()));
+            if (!entry.regular_file) {
+                return true;
+            }
+            const std::string name = kiln::to_utf8(entry.path.filename());
+            if (is_view_shot_name(name)) {
+                return false;
+            }
+            const auto base = atomic_temp_base(name);
+            return !(base && is_view_shot_name(*base));
         });
         if (foreign != entries->end()) {
             return std::unexpected(std::format("'{}' holds '{}', which isn't a screenshot of a view run; move it away",
@@ -140,6 +172,20 @@ void prune_shots(const fs::path& dir, std::size_t keep)
     if (!entries) {
         kiln::log::warn("Screenshots: reading '{}' failed: {}", kiln::to_utf8(dir), entries.error().message());
         return;
+    }
+    // Leftover atomic temps of manual shots (an interrupted save) are incomplete files of ours: remove them.
+    for (const Entry& entry : *entries) {
+        if (!entry.regular_file) {
+            continue;
+        }
+        const std::string name = kiln::to_utf8(entry.path.filename());
+        const auto base = atomic_temp_base(name);
+        if (base && is_manual_shot_name(*base)) {
+            std::error_code error;
+            if (!fs::remove(entry.path, error) || error) {
+                kiln::log::warn("Screenshots: deleting '{}' failed: {}", kiln::to_utf8(entry.path), error.message());
+            }
+        }
     }
     std::vector<fs::path> shots;
     for (const Entry& entry : *entries) {

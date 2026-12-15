@@ -2566,16 +2566,18 @@ drifted between views), and so AI agents can take and review screenshots themsel
   before, for before/after), `screenshots/<level>/shot.png` overwritten, `screenshots/manual/` the newest 20. Only
   files named as the game names them are deleted; a `previous/` holding anything else, or a file or link where a
   level, `latest/`, `previous/` or `manual/` directory is expected, stops a view run before anything is deleted
-  through it (an F12 save into a linked `manual/` is refused, so nothing is written or pruned there either, and a
-  shot file that is itself a link is never written through). Level
+  through it (a `--benchmark` warns and times without images; an F12 save into a linked `manual/` is refused, so
+  nothing is written or pruned there either, and a shot file that is itself a link is never written through). Level
   and view names become plain file names (letters, digits, `-`, `_`; at most 64 characters), so neither can point
   outside the root. One run per level and root at a time. A view may now look up or down as far as the fly camera
   goes (1.5 rad, 85.9°), superseding A-080's 85°, so every pose F12 logs can be replayed: the logged flags restore
   the level, marble seed (so its look), camera and marble place, the `[[view]]` block only the camera and marble
   place, in the file it is pasted into (the seed comes from the run), and neither restores moving pieces or the
   marble's spin; a level path containing an apostrophe logs a `--level <the level file below>` placeholder in the
-  flags, the path itself on the next log line to substitute, shell-quoted. PNGs are encoded in memory, written
-  with a checked stream: SDL's file writer doesn't report a short write.
+  flags, the path itself on the next log line to substitute, shell-quoted. PNGs are encoded in memory (SDL's file
+  writer doesn't report a short write, so the stream is checked) and published with `kiln::write_file_atomic`:
+  an exclusively-created temporary neighbour renamed over the output, so a failed write keeps the old file and a
+  hard-linked other name keeps its contents; rotation and pruning recognize and remove its leftover temporaries.
 - **Rejected:** capturing at a view's midpoint (inside the measured window); a pref-path default (outside the repo,
   harder for agents to find); driving a running game from outside (a command channel), left for later.
 - **Findings:** vk-bootstrap fails swapchain creation outright when a requested image usage isn't in the surface's

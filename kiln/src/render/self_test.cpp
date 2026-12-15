@@ -84,9 +84,17 @@ void test_png(Checker& c)
         const auto value = [&](std::uint32_t k) { return static_cast<std::byte>((i * 40U + k * 7U) & 0xffU); };
         bgra.insert(bgra.end(), {value(2), value(1), value(0), std::byte{0}}); // B, G, R, alpha 0 (dropped)
     }
-    const std::filesystem::path path =
+    // A private fixture directory, claimed exclusively: a name collision fails the test instead of working in
+    // (and cleaning up) somebody else's directory.
+    const std::filesystem::path fixture =
         std::filesystem::temp_directory_path() /
-        std::format("kiln-self-test-{}.png", std::chrono::steady_clock::now().time_since_epoch().count());
+        std::format("kiln-self-test-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+    std::error_code fixture_error;
+    if (!std::filesystem::create_directory(fixture, fixture_error) || fixture_error) {
+        c.check(false, "save_png test fixture directory claimed");
+        return;
+    }
+    const std::filesystem::path path = fixture / "image.png";
     const auto saved = save_png(path, {.width = kWidth, .height = kHeight, .bgra = true, .pixels = bgra});
     c.check(saved.has_value(), "save_png writes a 3x2 BGRA image");
     const auto loaded = load_png(path);
@@ -133,27 +141,7 @@ void test_png(Checker& c)
                 "save_png replaces the output entry; a hard-linked name keeps the old image");
         std::filesystem::remove(hard_path, ignored);
     }
-    // The temporary neighbour: a link there is refused; an existing regular file (even a hard link to the output)
-    // is unlinked first, never truncated through.
-    std::filesystem::path temp_path = path;
-    temp_path += ".tmp";
-    std::error_code temp_error;
-    std::filesystem::create_symlink(path, temp_path, temp_error);
-    if (!temp_error) {
-        c.check(!save_png(path, pixels) && std::filesystem::is_symlink(temp_path),
-                "save_png refuses a linked temporary neighbour");
-        std::filesystem::remove(temp_path, ignored);
-    }
-    temp_error.clear();
-    std::filesystem::create_hard_link(path, temp_path, temp_error);
-    if (!temp_error) {
-        const auto saved_over_temp = save_png(path, pixels);
-        const auto at_path = load_png(path);
-        c.check(saved_over_temp && at_path && at_path->width == kWidth && !std::filesystem::exists(temp_path),
-                "save_png unlinks an existing temporary neighbour instead of truncating through it");
-    }
-    std::filesystem::remove(temp_path, ignored);
-    std::filesystem::remove(path, ignored);
+    std::filesystem::remove_all(fixture, ignored);
 }
 
 void test_gpu_memory(const GpuContext& gpu, Checker& c)

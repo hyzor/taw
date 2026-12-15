@@ -371,15 +371,22 @@ std::expected<void, std::string> TawGame::start_view_run()
         view_shots_dir_ = level_dir;
     } else {
         auto dir = start_view_run_directory(level_dir);
-        if (!dir) {
+        if (!dir && options_.screenshots) {
             return std::unexpected("screenshots: " + dir.error());
         }
-        view_shots_dir_ = std::move(*dir);
+        if (!dir) { // a benchmark times its views whether or not images can be published (PLAN 10.2i)
+            kiln::log::warn("Benchmark: screenshots unavailable ({}); timings only", dir.error());
+        } else {
+            view_shots_dir_ = std::move(*dir);
+        }
     }
     benchmark_.emplace(views_.size(), times);
     if (options_.benchmark) {
-        kiln::log::info("Benchmark: {} views, {:.0f} s each ({:.0f} s settling), screenshots to '{}'", views_.size(),
-                        times.hold, times.settle, view_shots_dir_.string());
+        kiln::log::info("Benchmark: {} views, {:.0f} s each ({:.0f} s settling){}", views_.size(), times.hold,
+                        times.settle,
+                        view_shots_dir_.empty()
+                            ? std::string{" (no screenshots)"}
+                            : std::format(", screenshots to '{}'", kiln::to_utf8(view_shots_dir_)));
     } else {
         kiln::log::info("Screenshots: {} view(s) to '{}'", views_.size(), view_shots_dir_.string());
     }
@@ -984,7 +991,7 @@ void TawGame::handle_captures(const kiln::Camera& camera)
         std::filesystem::path path;
         if (what == CaptureFor::Manual) {
             path = options_.shots_root / "manual" / manual_shot_name(std::chrono::system_clock::now());
-        } else if (benchmark_) { // a view capture comes only from a view run
+        } else if (benchmark_ && !view_shots_dir_.empty()) { // a view capture comes only from a view run (empty: timing only)
             const std::size_t view = benchmark_->view();
             path = view_shots_dir_ / (options_.shot ? std::string{"shot.png"} : view_shot_name(view, views_[view].name));
         }
@@ -1126,8 +1133,11 @@ void TawGame::step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx
     }
     case Benchmark::Step::Finished: {
         ctx.control.request_quit();
-        const std::string images = std::format("{} screenshot(s) in '{}'{}", shots_written_, view_shots_dir_.string(),
-                                               shots_missing_ > 0 ? std::format(", {} missing", shots_missing_) : "");
+        const std::string images =
+            std::format("{} screenshot(s){}{}", shots_written_,
+                        view_shots_dir_.empty() ? std::string{}
+                                                : std::format(" in '{}'", kiln::to_utf8(view_shots_dir_)),
+                        shots_missing_ > 0 ? std::format(", {} missing", shots_missing_) : "");
         if (options_.screenshots) {
             if (shots_missing_ > 0) {
                 kiln::log::error("Screenshots: {}", images);

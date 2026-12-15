@@ -1,5 +1,6 @@
 #include "kiln/platform/image.hpp"
 
+#include "kiln/core/file.hpp"
 #include "kiln/platform/platform.hpp"
 
 #include <SDL3/SDL_error.h>
@@ -9,8 +10,6 @@
 
 #include <cstring>
 #include <format>
-#include <fstream>
-#include <ios>
 #include <memory>
 #include <system_error>
 
@@ -38,32 +37,11 @@ std::expected<void, std::string> save_png(const std::filesystem::path& path, con
     }
     // Never write through a link (or into anything that isn't a regular file): truncating the output would
     // truncate its target instead. A missing path and an existing regular file are both fine.
-    const auto existing_non_regular = [](const std::filesystem::path& candidate) {
-        std::error_code entry_error;
-        const std::filesystem::file_status status = std::filesystem::symlink_status(candidate, entry_error);
-        return std::filesystem::exists(status) && !std::filesystem::is_regular_file(status);
-    };
-    if (existing_non_regular(path)) {
+    std::error_code entry_error;
+    const std::filesystem::file_status entry = std::filesystem::symlink_status(path, entry_error);
+    if (std::filesystem::exists(entry) && !std::filesystem::is_regular_file(entry)) {
         return std::unexpected(
             std::format("'{}' is not a regular file (a link or something else); move it away", to_utf8(path)));
-    }
-    std::filesystem::path temporary = path;
-    temporary += ".tmp"; // same directory, so the rename below stays on one filesystem
-    if (existing_non_regular(temporary)) {
-        return std::unexpected(
-            std::format("'{}' is not a regular file (a link or something else); move it away", to_utf8(temporary)));
-    }
-    // An existing regular temporary is removed first (unlinking its name only, so a hard-linked `path` keeps its
-    // contents): opening it with truncation would truncate the shared inode instead.
-    {
-        std::error_code temp_error;
-        if (std::filesystem::exists(std::filesystem::symlink_status(temporary, temp_error))) {
-            std::filesystem::remove(temporary, temp_error);
-            if (temp_error) {
-                return std::unexpected(
-                    std::format("Removing '{}' failed: {}", to_utf8(temporary), temp_error.message()));
-            }
-        }
     }
     // SDL only reads the pixels here (the surface wraps them, then is converted into a copy).
     const SurfacePtr wrapped{
@@ -91,27 +69,10 @@ std::expected<void, std::string> save_png(const std::filesystem::path& path, con
     if (size <= 0 || bytes == nullptr) {
         return std::unexpected(std::format("Encoding '{}' produced no data", to_utf8(path)));
     }
-    // Written to the temporary neighbour, then renamed over `path`: a failed write leaves any existing file
-    // untouched, and replacing the entry (rather than truncating in place) leaves a hard-linked other name alone.
-    std::ofstream file{temporary, std::ios::binary | std::ios::trunc};
-    if (!file) { // not opened: nothing was written, and whatever is there stays
-        return std::unexpected(std::format("Opening '{}' for writing failed", to_utf8(temporary)));
-    }
-    file.write(bytes, static_cast<std::streamsize>(size));
-    file.close();
-    std::error_code ignored;
-    if (!file) {
-        std::filesystem::remove(temporary, ignored); // no truncated image left behind
-        return std::unexpected(std::format("Writing '{}' failed", to_utf8(path)));
-    }
-    std::error_code rename_error;
-    std::filesystem::rename(temporary, path, rename_error);
-    if (rename_error) {
-        std::filesystem::remove(temporary, ignored);
-        return std::unexpected(std::format("Renaming '{}' to '{}' failed: {}", to_utf8(temporary), to_utf8(path),
-                                           rename_error.message()));
-    }
-    return {};
+    // Published with the shared atomic writer (its own exclusively created temporary neighbour, renamed over
+    // `path`): a failed write leaves any existing file untouched, and replacing the entry (rather than truncating
+    // in place) leaves a hard-linked other name alone.
+    return write_file_atomic(path, {reinterpret_cast<const std::byte*>(bytes), static_cast<std::size_t>(size)});
 }
 
 std::expected<LoadedImage, std::string> load_png(const std::filesystem::path& path)

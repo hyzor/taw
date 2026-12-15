@@ -1468,8 +1468,10 @@ implemented 2026-12-15, F12 checked by the user; A-080, A-082)
     the old `previous/`), so at most two sets per level exist: the current one and the one before, which is what a
     before/after comparison needs. Only files named as the game names them are ever deleted (`NN-<view>.png` in `previous/`,
     `<date-time>.png` in `manual/`); anything else in `previous/`, or a file or a link where a level, `latest/`,
-    `previous/` or `manual/` directory is expected, stops a view run before anything is deleted through it (an F12
-    save into a linked `manual/` is refused outright, and a shot file that is a link is never written through).
+    `previous/` or `manual/` directory is expected, stops a `--screenshots` run before anything is deleted through
+    it (an F12
+    save into a linked `manual/` is refused outright, and a shot file that is a link is never written through; a
+    `--benchmark` whose screenshot directory is refused warns and times without images instead of exiting).
     `--shots <directory>`
     overrides the root (the CTest test writes into the build tree). 0.3-0.7 MB per image at 1280×720 (measured).
     `manual/` keeps the newest 20 images (older ones the game wrote are deleted on the next F12); `shot.png` is

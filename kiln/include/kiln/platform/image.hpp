@@ -23,7 +23,7 @@ struct PixelsView {
 
 // Writes `image` as an opaque PNG (RGB, the alpha channel dropped: swapchain alpha means nothing on screen),
 // creating missing parent directories. An existing `path` that is a link or not a regular file is refused, so an
-// output never writes through a link; the file is replaced (via a temporary neighbour), not truncated in place.
+// output never writes through a link; the file is replaced atomically (kiln::write_file_atomic), not truncated.
 [[nodiscard]] std::expected<void, std::string> save_png(const std::filesystem::path& path, const PixelsView& image);
 
 // Reads a PNG as R, G, B, A bytes (for checks such as the self test's round trip).

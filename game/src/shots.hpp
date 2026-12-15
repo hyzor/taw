@@ -26,7 +26,7 @@ constexpr std::size_t kMaxShotNameChars = 64;
 
 // Prepares a view run's directory: <dir>/latest becomes <dir>/previous (replacing the old previous/, whose view shots
 // are deleted) and an empty <dir>/latest is returned. Fails before deleting anything if <dir> or either of them is
-// a link or not a directory, or if previous/ holds anything but view shots.
+// a link or not a directory, or if previous/ holds anything but view shots and their atomic-writer leftovers.
 [[nodiscard]] std::expected<std::filesystem::path, std::string> start_view_run_directory(
     const std::filesystem::path& dir);
 
