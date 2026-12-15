@@ -2573,8 +2573,9 @@ drifted between views), and so AI agents can take and review screenshots themsel
   goes (1.5 rad, 85.9°), superseding A-080's 85°, so every pose F12 logs can be replayed: the logged flags restore
   the level, marble seed (so its look), camera and marble place, the `[[view]]` block only the camera and marble
   place, in the file it is pasted into (the seed comes from the run), and neither restores moving pieces or the
-  marble's spin. PNGs are encoded in memory and written with a checked stream: SDL's file writer
-  doesn't report a short write.
+  marble's spin; a level path containing an apostrophe logs a `--level <the level file below>` placeholder in the
+  flags, the path itself on the next log line to substitute, shell-quoted. PNGs are encoded in memory, written
+  with a checked stream: SDL's file writer doesn't report a short write.
 - **Rejected:** capturing at a view's midpoint (inside the measured window); a pref-path default (outside the repo,
   harder for agents to find); driving a running game from outside (a command channel), left for later.
 - **Findings:** vk-bootstrap fails swapchain creation outright when a requested image usage isn't in the surface's

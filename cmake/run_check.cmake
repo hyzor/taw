@@ -6,10 +6,14 @@
 # allocations over some frames when REQUIRE_ZERO_HEAP). These are the same greps tools/verify.sh used to make.
 # A `cmake -P` script, so the checks are identical on every OS.
 #
-# REQUIRE_FILE, when set, is a file the run must write (deleted first, so one left by an earlier run doesn't pass).
+# REQUIRE_FILE, when set, is a file the run must write. It must sit inside REQUIRE_FRESH_DIR, a test-owned output
+# directory wiped and recreated empty before the run, so one left by an earlier run doesn't pass. Wiping the whole
+# directory (CMake's REMOVE_RECURSE removes links themselves, it does not follow them) is safer than deleting the
+# file through whatever may sit at its path in a reused build tree.
 #
 #   cmake -DTAW_EXE=<path to taw> -DTAW_ARGS="--run-for;5" \
-#         -DREQUIRE_VALIDATION_CLEAN=ON -DREQUIRE_ZERO_HEAP=OFF [-DREQUIRE_FILE=<path>] -P cmake/run_check.cmake
+#         -DREQUIRE_VALIDATION_CLEAN=ON -DREQUIRE_ZERO_HEAP=OFF \
+#         [-DREQUIRE_FILE=<path> -DREQUIRE_FRESH_DIR=<dir>] -P cmake/run_check.cmake
 
 cmake_minimum_required(VERSION 4.0)
 
@@ -20,8 +24,18 @@ if(NOT DEFINED TAW_ARGS)
     set(TAW_ARGS "--self-test")
 endif()
 
-if(DEFINED REQUIRE_FILE AND NOT REQUIRE_FILE STREQUAL "")
-    file(REMOVE "${REQUIRE_FILE}")
+if(DEFINED REQUIRE_FILE AND NOT REQUIRE_FILE STREQUAL "" AND
+   (NOT DEFINED REQUIRE_FRESH_DIR OR REQUIRE_FRESH_DIR STREQUAL ""))
+    message(FATAL_ERROR "run_check: REQUIRE_FILE needs REQUIRE_FRESH_DIR (the fresh directory it must sit in)")
+endif()
+if(DEFINED REQUIRE_FRESH_DIR AND NOT REQUIRE_FRESH_DIR STREQUAL "")
+    file(REMOVE_RECURSE "${REQUIRE_FRESH_DIR}")
+    # REMOVE_RECURSE discards removal failures (a file still open on Windows, say): anything left behind would
+    # make REQUIRE_FILE's freshness a lie, so fail here instead of recreating over the top of it.
+    if(EXISTS "${REQUIRE_FRESH_DIR}" OR IS_SYMLINK "${REQUIRE_FRESH_DIR}")
+        message(FATAL_ERROR "run_check: removing '${REQUIRE_FRESH_DIR}' failed; close whatever holds it and retry")
+    endif()
+    file(MAKE_DIRECTORY "${REQUIRE_FRESH_DIR}")
 endif()
 
 execute_process(

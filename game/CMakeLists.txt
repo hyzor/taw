@@ -84,10 +84,10 @@ elseif(CMAKE_BUILD_TYPE STREQUAL "Release")
     set(taw_zero_heap ON)
 endif()
 
-# add_taw_verification_test(<name> <zero heap ON/OFF> [REQUIRE_FILE <path>] <taw arguments>...): REQUIRE_FILE is a
-# file the run must write (run_check deletes it first).
+# add_taw_verification_test(<name> <zero heap ON/OFF> [REQUIRE_FILE <path>] [FRESH_DIR <dir>] <taw arguments>...):
+# REQUIRE_FILE is a file the run must write, inside FRESH_DIR, a test-owned directory run_check wipes before the run.
 function(add_taw_verification_test test_name zero_heap)
-    cmake_parse_arguments(PARSE_ARGV 2 arg "" "REQUIRE_FILE" "")
+    cmake_parse_arguments(PARSE_ARGV 2 arg "" "REQUIRE_FILE;FRESH_DIR" "")
     add_test(NAME ${test_name}
         COMMAND ${CMAKE_COMMAND}
             -DTAW_EXE=$<TARGET_FILE:taw>
@@ -95,6 +95,7 @@ function(add_taw_verification_test test_name zero_heap)
             -DREQUIRE_VALIDATION_CLEAN=${taw_validation_clean}
             -DREQUIRE_ZERO_HEAP=${zero_heap}
             "-DREQUIRE_FILE=${arg_REQUIRE_FILE}"
+            "-DREQUIRE_FRESH_DIR=${arg_FRESH_DIR}"
             -P ${PROJECT_SOURCE_DIR}/cmake/run_check.cmake)
     # Startup (IBL generation, shader compile on a cold pipeline cache) plus the run itself.
     math(EXPR taw_timeout "${KILN_VERIFY_RUN_SECONDS} + 600")
@@ -109,4 +110,5 @@ add_taw_verification_test(playground-run ${taw_zero_heap} --playground --run-for
 # Not zero-heap: a capture allocates its readback by design. Written into the build tree, not the repo's screenshots/.
 set(taw_test_shots ${CMAKE_CURRENT_BINARY_DIR}/test-shots)
 add_taw_verification_test(screenshot OFF REQUIRE_FILE ${taw_test_shots}/benchmark/latest/01-overview.png
+    FRESH_DIR ${taw_test_shots}
     --screenshots --view overview --shots ${taw_test_shots})

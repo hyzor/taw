@@ -1454,7 +1454,8 @@ implemented 2026-12-15, F12 checked by the user; A-080, A-082)
       fixed one: the flags (level and marble seed included) restore the level, the seed (so the look), the camera
       and the marble's place, while the block restores only the camera and the marble's place, in the level file it
       is pasted into; neither restores moving pieces or the marble's spin, so the PNG stays the reference for what
-      the user saw.
+      the user saw (a level path containing an apostrophe logs a `--level <the level file below>` placeholder in the
+      flags, the path itself on the next log line: substitute it, shell-quoted).
     - *An agent:* `taw --screenshot --camera x,y,z --target x,y,z [--marble x,y,z] [--level ...] [--at <s>]` places the
       fly camera there (the marble too, else at the start), lets the scene run `--at` seconds (default 1: probe
       settled; movers at that time), saves one image to `screenshots/<level>/shot.png`, prints its path and exits:

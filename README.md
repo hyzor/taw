@@ -115,7 +115,9 @@ with the run before kept as `previous/` for comparison. `taw --screenshot --came
 `screenshots/<level>/shot.png` (default level `level1.toml`; `--at`, default 1 s, is how long the scene runs first).
 `F12` in play logs its pose as exactly these flags (level and marble seed included, so they restore the level, the
 marble's look, the camera and its place) and as a `[[view]]` block (camera and marble place only, in the level file
-it is pasted into). `--shots <directory>` writes somewhere else. Agents use these to review visuals
+it is pasted into). A level path containing an apostrophe logs a `--level <the level file below>` placeholder in the
+flags instead, the path itself on the next log line: substitute it, shell-quoted. `--shots <directory>` writes
+somewhere else. Agents use these to review visuals
 (AGENTS.md, "Looking at the game").
 
 Levels are data: `game/levels/*.toml` lists a level's platforms, ramps and blocks, its start and goal (the format is

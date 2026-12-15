@@ -120,6 +120,39 @@ void test_png(Checker& c)
                 "save_png refuses a link as its output, its target untouched");
         std::filesystem::remove(link_path, ignored);
     }
+    // A hard link to the output: replacing the entry leaves the other name's contents alone.
+    const std::filesystem::path hard_path = path.parent_path() / (path.filename().string() + "-hard.png");
+    std::error_code hard_error;
+    std::filesystem::create_hard_link(path, hard_path, hard_error);
+    if (!hard_error) {
+        const PixelsView smaller{.width = 2, .height = 1, .bgra = true, .pixels = std::span{bgra}.first(8)};
+        const auto replaced = save_png(path, smaller);
+        const auto through_hard = load_png(hard_path);
+        const auto at_path = load_png(path);
+        c.check(replaced && through_hard && through_hard->width == kWidth && at_path && at_path->width == 2,
+                "save_png replaces the output entry; a hard-linked name keeps the old image");
+        std::filesystem::remove(hard_path, ignored);
+    }
+    // The temporary neighbour: a link there is refused; an existing regular file (even a hard link to the output)
+    // is unlinked first, never truncated through.
+    std::filesystem::path temp_path = path;
+    temp_path += ".tmp";
+    std::error_code temp_error;
+    std::filesystem::create_symlink(path, temp_path, temp_error);
+    if (!temp_error) {
+        c.check(!save_png(path, pixels) && std::filesystem::is_symlink(temp_path),
+                "save_png refuses a linked temporary neighbour");
+        std::filesystem::remove(temp_path, ignored);
+    }
+    temp_error.clear();
+    std::filesystem::create_hard_link(path, temp_path, temp_error);
+    if (!temp_error) {
+        const auto saved_over_temp = save_png(path, pixels);
+        const auto at_path = load_png(path);
+        c.check(saved_over_temp && at_path && at_path->width == kWidth && !std::filesystem::exists(temp_path),
+                "save_png unlinks an existing temporary neighbour instead of truncating through it");
+    }
+    std::filesystem::remove(temp_path, ignored);
     std::filesystem::remove(path, ignored);
 }
 
