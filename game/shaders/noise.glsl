@@ -22,9 +22,27 @@ float value_noise(vec3 p)
     return mix(mix(x00, x10, u.y), mix(x01, x11, u.y), u.z);
 }
 
-// Contrast left for a pattern whose phase changes by `rate` per pixel: 1 while features span several pixels, 0 once
-// they are finer than about two pixels (then only their average color shows).
+// Contrast left for a noise pattern whose point moves by `rate` cells per pixel along the footprint's major axis:
+// 1 while features span several pixels, 0 once they are finer than about three pixels. This is for fibre/pore
+// speckle and metal tool marks: at follow-camera distances and beyond they are sub-pixel noise, and any residual
+// contrast shimmers — so they fade out fully (by ~3 m). The wood rings are different (visible lines that must
+// persist): wood.frag averages their profile over the footprint extent along the ring normal instead — the
+// procedural equivalent of mip/anisotropic filtering a texture — so they compress into averaged bands rather
+// than fading a point sample to nothing or crawling.
 float pattern_contrast(float rate)
 {
-    return 1.0 - smoothstep(0.25, 0.6, rate);
+    return 1.0 - smoothstep(0.08, 0.35, rate);
+}
+
+// The largest singular value of a 3D pattern point's 3x2 Jacobian (columns `dx` and `dy`), from the
+// larger eigenvalue of its 2x2 Gram matrix. This is the rate at which the sampled noise itself moves per pixel
+// along the footprint's major axis — at grazing angles that axis runs along the surface, so a pattern that is
+// stretched along the grain still aliases row-to-row even when its across-grain rate is small.
+float footprint_major3(vec3 dx, vec3 dy)
+{
+    const float g00 = dot(dx, dx);
+    const float g11 = dot(dy, dy);
+    const float g01 = dot(dx, dy);
+    const float disc = sqrt(max((g00 - g11) * (g00 - g11) + 4.0 * g01 * g01, 0.0));
+    return sqrt(0.5 * (g00 + g11 + disc));
 }

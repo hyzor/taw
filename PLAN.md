@@ -1493,6 +1493,67 @@ implemented 2026-12-15, F12 checked by the user; A-080, A-082)
   and HANDBOOK with the face size and cadence chosen; `tools/verify.sh` and CI are green; the user has looked at
   each view.
 
+**10.2j Grazing-angle filtering for procedural patterns** · ✅ done (2026-12-15; promoted from Later: the
+shimmer noted in PR #85 — "at shallow angles the deck's fine plank grooves shimmer into stripes" — seen again by
+the user; PLAN Later's ramp-slope moiré item is the same defect)
+
+Goal: at shallow angles the wood fibre/ring pattern and the metal tool marks stop striping and crawling in motion,
+without visibly softening close-up grain. One PR; the stages below are screenshot-checked in order.
+
+**Diagnosis (2026-12-15, from `--screenshots` pegs-low / spinner-ramp):** the patterns already fade by
+`pattern_contrast(fwidth(...))` (G-006; full contrast below 0.25 cycles/px, gone above 0.6, `noise.glsl`), yet at
+grazing angles the deck shows fine corduroy striping and the ramp's side face stripes. Residual causes, in likely
+order:
+1. The 0.25–0.6 transition band is the moiré band itself: features of 2–4 px, point-sampled, beat against the pixel
+   grid and crawl as the camera moves. The fade also modulates with a noisy derivative (`fwidth(rings)` includes the
+   fbm distortion term), so contrast itself flickers per pixel.
+2. The rate is isotropic (`fwidth` is an L1 sum; fibres use `length(fwidth(across))`). At grazing angles the pixel
+   footprint is a long ellipse: the pattern's variation along its major axis is what aliases, and the across-grain
+   rate mixes both screen axes instead of measuring that major axis.
+3. The pore fade is not mean-preserving: `smoothstep(0.55, 0.85, noise)` has a nonzero mean, so fading its amplitude
+   shifts the average albedo with distance — visible as banding/popping where the fade engages. (The fibre term
+   multiplies zero-mean noise and the ring term mixes to a constant, so those two are mean-safe.)
+Out of scope: MSAA/TAA (Later) — bevel-edge aliasing is a separate defect and the screenshots show pattern
+striping, not edge crawl; the environment/probe samplers already mip and anisotropically filter (probe 8×, G-047).
+
+**Approach:**
+1. *Baseline shots:* before-poses first — pegs-low and spinner-ramp views plus a `--screenshot` pair ~2 cm apart
+   over the deck and beside the ramp (the pair is the crawl check a still cannot show); record the scene-pass times
+   from a `--benchmark` run for the cost comparison.
+2. *Fade curve:* widen and start earlier in `pattern_contrast` (shared by wood and metal), tuned on the baseline
+   poses at the window sizes available. The rate is cycles/pixel, so one curve serves all resolutions; the risk is
+   near grain washing out sooner — the poses at several distances are the gate.
+3. *Anisotropic rate:* measure the footprint's major axis from the 2×2 Jacobian of the pattern coordinates
+   (`dFdx`/`dFdy` of `across` in wood; of the profile point in metal) via its largest singular value (closed form
+   for 2×2), and feed that rate to the fade for fibres, pores and rings alike.
+4. *Mean-preserving pores:* fade the pore term around its mean so distance changes contrast, not brightness.
+5. *Re-shoot and measure:* same poses plus the close-up views (overview, marble-pegs) to confirm near grain is
+   intact, the pose pair to confirm no crawl, pegs close for the metal marks; a PERF.md row for the scene pass.
+
+**Files:** `game/shaders/noise.glsl` (`pattern_contrast`), `game/shaders/wood.frag`, `game/shaders/metal.frag`,
+possibly a permanent deck-grazing `[[view]]` in `game/levels/benchmark.toml` (decision below), HANDBOOK entry,
+PERF.md row. No CPU mirror exists for the pattern fade today — the screenshots are the check, as with other
+material work.
+
+**Done when:** the grazing poses show no striping and the pose pair shows no crawling; close-up grain and peg tool
+marks still read; `tools/verify.sh` and CI green; cost recorded; the user has looked at the before/after images.
+
+**Open decisions (for the user at plan review):**
+- A permanent `deck-grazing` benchmark view makes the before/after repeatable but breaks PERF comparability with
+  earlier rows (the views must stay fixed; saying so in PERF.md is the accepted cost) — or keep to ad-hoc
+  `--screenshot` poses and no benchmark change.
+- How much near-field softness is acceptable if the wider fade needs it: stripes gone at every angle, even if grain
+  gives up a little sooner with distance.
+
+**Result (2026-12-15):** rings are footprint-averaged (8 profile taps along the ring normal + sinc envelope to the
+profile mean — the procedural equivalent of mip/anisotropic texture filtering; hardware AF itself does nothing
+without textures), while fibres/pores/metal marks fade to zero by ~3 m under `pattern_contrast(0.08–0.35)` with
+Jacobian rates (the pore *contrast* fades to zero, but the pore term itself settles at its measured mean, 0.028,
+preserving average brightness — future tuning must not treat the far pore contribution as zero). Two point-sample fade curves for everything were tried and rejected in playtest (grain erased at
+follow distance, then shimmering there). User playtest: shimmer acceptable at follow distance and beyond, ring
+lines persist; remaining jagged edges are geometric aliasing — MSAA/TAA stays a separate Later step. Scene pass
+on pegs-low 1.618 → 1.679 ms (clocks unpinned). HANDBOOK G-050.
+
 **10.2e Rail and banked platform** · ⏳ planned (split from 10.2d)
 - **Rail** `[[rail]]` (`position`, `length`, `height` (default 0.15 m), `direction`): a low walnut lip,
   bevelled box mesh + box collision; catches a slow marble, a fast one can hop it.
@@ -1780,8 +1841,8 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
 - Per-occluder sun transmittance (array layers, one per SunOccluder): the shared map lets glass spheres that overlap as
   seen from the sun filter each other's light (HANDBOOK A-044). Only matters with several marbles.
 - On-screen HUD (timer), Dear ImGui debug panel (physics params, seeds, lighting params).
-- Wood grain aliasing at grazing angles: the ramp's slope shows moiré ripples seen from the side (fly camera,
-  2026-12-11). Filter the fibre/ring pattern by its screen-space derivative (fade detail finer than a pixel).
+- Wood grain aliasing at grazing angles: promoted to Step 10.2j (2026-12-15). The `fwidth` fade exists (G-006)
+  but residual moiré remains at shallow angles.
 - Cheaper wood grain (HANDBOOK G-006): the procedural pattern roughly doubles the scene pass at 720p. Options: fewer
   noise octaves where the pattern is faded anyway, a baked 3D grain texture, or deriving the fibres from the rings'
   noise. Measure with a pinned GPU clock first.

@@ -82,6 +82,9 @@ marble seed 1, unless noted. Rows are comparable only while the benchmark level 
 | 2026-12-14 | 10.2i slice 1 | probe 128² every 2 | movers | 315.6 | 3.17 | 2.334 | 0.114 | 0.257 | 1.194 | 0.702 | 0.065 |
 | 2026-12-14 | 10.2i slice 1 | probe 128² every 2 | spinner-ramp | 232.5 | 4.30 | 3.330 | 0.119 | 0.262 | 2.189 | 0.695 | 0.065 |
 | 2026-12-14 | 10.2i slice 1 | probe 128² every 2 | horizon | 237.7 | 4.21 | 3.237 | 0.119 | 0.274 | 1.871 | 0.901 | 0.072 |
+| 2026-12-15 | 10.2j before | probe 256² every 1 | pegs-low | 185.3 | 5.40 | 4.569 | 0.163 | 1.323 | 1.618 | 1.321 | 0.144 |
+| 2026-12-15 | 10.2j after | probe 256² every 1 | pegs-low | 270.8 | 3.69 | 3.535 | 0.097 | 0.968 | 1.611 | 0.792 | 0.067 |
+| 2026-12-15 | 10.2j final | probe 256² every 1 | pegs-low | 252.0 | 3.97 | 3.684 | 0.099 | 1.002 | 1.679 | 0.826 | 0.078 |
 
 ## Startup / one-time costs
 

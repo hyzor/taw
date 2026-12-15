@@ -2585,3 +2585,28 @@ drifted between views), and so AI agents can take and review screenshots themsel
 - **Findings:** vk-bootstrap fails swapchain creation outright when a requested image usage isn't in the surface's
   `supportedUsageFlags`, so `TRANSFER_SRC` is requested only where offered (`Swapchain::readable()`). The PNGs are
   0.3 to 0.7 MB each at 1280×720 (benchmark views); a Debug `--screenshots` run takes about 1.15 s per view.
+
+### G-050 · 2026-12-15 · Grazing-angle filtering: footprint-averaged rings, fading fibre speckle (Step 10.2j; supersedes the fade half of G-006)
+**Decision:** rates come from the pattern Jacobian analytically instead of `fwidth` (`game/shaders/noise.glsl`,
+shared by wood and metal), and the two pattern kinds are treated differently:
+- Wood rings are *averaged*, not faded: 8 taps of the ring profile across the footprint extent along the ring
+  normal (cycles per footprint from the Jacobian of the undistorted plank `across` coordinates, tilt included),
+  settled to the profile mean by a sinc envelope as the extent spans whole cycles. This is the procedural
+  equivalent of mip/anisotropic filtering a texture — there are no textures here, so hardware AF does nothing;
+  averaging over the footprint is what keeps lines compressing into bands instead of crawling or vanishing.
+- Wood fibres/pores and metal marks/bands keep a point-sample fade (`pattern_contrast`, `smoothstep(0.08, 0.35)`
+  to zero): rates from the full 3D pattern-point Jacobian (`footprint_major3`, largest singular value) for
+  fibres/pores — at grazing angles the footprint stretches along the grain and stretched noise aliases row-to-row
+  even when its across-grain rate is small — and from the profile gradient magnitude for metal. The pore fade
+  mixes toward the pore term's measured mean (0.028, sampled offline over the exact hash/noise), so distance
+  changes contrast without shifting brightness.
+- Two point-sample fade curves for everything (0.05–0.25, then 0.15–0.5 with a floor) were tried first and
+  rejected in playtest: the first erased grain at follow-camera distances, the second still shimmered there.
+**Findings:** the stripes that survive in the near foreground are the ring grain itself, resolved (diagnostic:
+flattening `late` removes them; ~15 px period in the close-up's bottom scanline) — filtering correctly leaves
+resolved pattern alone, and the G-006 close-up character is unchanged (an along-grain fibre-frequency experiment
+was tried and reverted as out of scope). Deck and ramp-side moiré in the pegs-low/spinner-ramp poses is gone
+after; user playtest at follow distance and beyond: shimmer acceptable, ring lines persist. Remaining jagged
+edges are geometric/specular aliasing (no MSAA on the HDR target) — a separate anti-aliasing step (Later), not
+this one. Scene pass on pegs-low 1.618 → 1.679 ms (780M, Debug, clocks unpinned; PERF.md final row supersedes
+the earlier 10.2j after row).

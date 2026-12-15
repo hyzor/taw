@@ -284,8 +284,8 @@ with wood texture applied.
   and the goal; slate/sky for background and UI. Colour means something, consistently.
 - **Wood:** procedural grain in object space, species by vertex colour, varnish clear coat (G-006).
   Grain direction should follow the direction of travel on track pieces where that helps reading speed.
-  Cheaper grain and grazing-angle aliasing are known costs (PLAN Later) — aesthetics work must measure,
-  not just add.
+  Cheaper grain and grazing-angle aliasing are known costs (PLAN Later; grazing aliasing is Step 10.2j) —
+  aesthetics work must measure, not just add.
 - **Glass:** analytic sphere, refracted scene, seeded swirl vanes, tint (G-007). The marble is the
   hero object; lighting and background exist partly to make it read. Marble palettes are curated, not
   random RGB.
