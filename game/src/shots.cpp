@@ -1,6 +1,7 @@
 #include "shots.hpp"
 
 #include <kiln/core/log.hpp>
+#include <kiln/platform/platform.hpp>
 
 #include <algorithm>
 #include <format>
@@ -60,63 +61,89 @@ struct Entry {
 
 } // namespace
 
+bool is_link(const fs::path& path)
+{
+    std::error_code error;
+    return fs::is_symlink(fs::symlink_status(path, error));
+}
+
 std::expected<fs::path, std::string> start_view_run_directory(const fs::path& dir)
 {
     fs::path latest = dir / "latest"; // not const: returned, so moved
     const fs::path previous = dir / "previous";
     std::error_code error;
-    // Only real directories are rotated: a file or a link by either name is the user's (a link's target might hold
-    // anything), left alone.
+    // Only real directories are rotated, the level directory included: a file or a link where one is expected is
+    // the user's (a link's target might hold anything), left alone.
+    const fs::file_status dir_status = fs::symlink_status(dir, error);
+    if (fs::exists(dir_status) && !fs::is_directory(dir_status)) {
+        return std::unexpected(
+            std::format("'{}' is not a directory (a file or a link); move it away", kiln::to_utf8(dir)));
+    }
     for (const fs::path& entry : {latest, previous}) {
         const fs::file_status status = fs::symlink_status(entry, error);
         if (fs::exists(status) && !fs::is_directory(status)) {
-            return std::unexpected(std::format("'{}' is not a directory (a file or a link); move it away", entry.string()));
+            return std::unexpected(
+                std::format("'{}' is not a directory (a file or a link); move it away", kiln::to_utf8(entry)));
         }
     }
     if (fs::exists(previous, error)) {
         // Decide before deleting anything: previous/ goes only when it holds nothing but this game's view shots.
         auto entries = list_directory(previous);
         if (!entries) {
-            return std::unexpected(std::format("Reading '{}' failed: {}", previous.string(), entries.error().message()));
+            return std::unexpected(
+                std::format("Reading '{}' failed: {}", kiln::to_utf8(previous), entries.error().message()));
         }
         const auto foreign = std::ranges::find_if(entries.value(), [](const Entry& entry) {
-            return !entry.regular_file || !is_view_shot_name(entry.path.filename().string());
+            return !entry.regular_file || !is_view_shot_name(kiln::to_utf8(entry.path.filename()));
         });
         if (foreign != entries->end()) {
             return std::unexpected(std::format("'{}' holds '{}', which isn't a screenshot of a view run; move it away",
-                                               previous.string(), foreign->path.filename().string()));
+                                               kiln::to_utf8(previous), kiln::to_utf8(foreign->path.filename())));
         }
-        for (const Entry& entry : *entries) {
-            fs::remove(entry.path, error);
-        }
-        if (!fs::remove(previous, error) || error) {
-            return std::unexpected(std::format("Replacing '{}' failed: {}", previous.string(), error.message()));
+        // Only when a latest/ exists to take previous/'s place: a rotation that failed after renaming latest/ to
+        // previous/ left no latest/, and deleting previous/ now would lose that run one rotation early.
+        if (fs::exists(latest, error)) {
+            for (const Entry& entry : *entries) {
+                fs::remove(entry.path, error);
+                if (error) {
+                    return std::unexpected(
+                        std::format("Deleting '{}' failed: {}", kiln::to_utf8(entry.path), error.message()));
+                }
+            }
+            if (!fs::remove(previous, error) || error) {
+                return std::unexpected(
+                    std::format("Replacing '{}' failed: {}", kiln::to_utf8(previous), error.message()));
+            }
         }
     }
     if (fs::exists(latest, error)) {
         fs::rename(latest, previous, error);
         if (error) {
-            return std::unexpected(std::format("Moving '{}' to '{}' failed: {}", latest.string(), previous.string(),
-                                               error.message()));
+            return std::unexpected(std::format("Moving '{}' to '{}' failed: {}", kiln::to_utf8(latest),
+                                               kiln::to_utf8(previous), error.message()));
         }
     }
     fs::create_directories(latest, error);
     if (error) {
-        return std::unexpected(std::format("Creating '{}' failed: {}", latest.string(), error.message()));
+        return std::unexpected(std::format("Creating '{}' failed: {}", kiln::to_utf8(latest), error.message()));
     }
     return latest;
 }
 
 void prune_shots(const fs::path& dir, std::size_t keep)
 {
+    if (is_link(dir)) { // pruning through a link would delete in its target, which may not be ours to tidy
+        kiln::log::warn("Screenshots: '{}' is a link; move it away", kiln::to_utf8(dir));
+        return;
+    }
     auto entries = list_directory(dir);
     if (!entries) {
-        kiln::log::warn("Screenshots: reading '{}' failed: {}", dir.string(), entries.error().message());
+        kiln::log::warn("Screenshots: reading '{}' failed: {}", kiln::to_utf8(dir), entries.error().message());
         return;
     }
     std::vector<fs::path> shots;
     for (const Entry& entry : *entries) {
-        if (entry.regular_file && is_manual_shot_name(entry.path.filename().string())) {
+        if (entry.regular_file && is_manual_shot_name(kiln::to_utf8(entry.path.filename()))) {
             shots.push_back(entry.path);
         }
     }
@@ -126,7 +153,7 @@ void prune_shots(const fs::path& dir, std::size_t keep)
     for (const fs::path& file : shots | std::views::take(shots.size() - keep)) {
         std::error_code error;
         if (!fs::remove(file, error) || error) {
-            kiln::log::warn("Screenshots: deleting '{}' failed: {}", file.string(), error.message());
+            kiln::log::warn("Screenshots: deleting '{}' failed: {}", kiln::to_utf8(file), error.message());
         }
     }
 }

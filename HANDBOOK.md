@@ -2565,11 +2565,15 @@ drifted between views), and so AI agents can take and review screenshots themsel
 - **Bounded, in the repo, gitignored** (user direction): `screenshots/<level>/latest/` plus `previous/` (the run
   before, for before/after), `screenshots/<level>/shot.png` overwritten, `screenshots/manual/` the newest 20. Only
   files named as the game names them are deleted; a `previous/` holding anything else, or a file or link where a
-  directory is expected, stops the run before anything is deleted. Level and view names become plain file names
-  (letters, digits, `-`, `_`; at most 64 characters), so neither can point outside the root. One run per level and
-  root at a time. A view may now look up or down as far as the fly camera goes (1.5 rad, 85.9°), superseding A-080's
-  85°, so every pose F12 logs can be replayed; the replay restores level, camera, marble place and look, not moving
-  pieces or the marble's spin. PNGs are encoded in memory and written with a checked stream: SDL's file writer
+  level, `latest/`, `previous/` or `manual/` directory is expected, stops a view run before anything is deleted
+  through it (an F12 save into a linked `manual/` is refused, so nothing is written or pruned there either, and a
+  shot file that is itself a link is never written through). Level
+  and view names become plain file names (letters, digits, `-`, `_`; at most 64 characters), so neither can point
+  outside the root. One run per level and root at a time. A view may now look up or down as far as the fly camera
+  goes (1.5 rad, 85.9°), superseding A-080's 85°, so every pose F12 logs can be replayed: the logged flags restore
+  the level, marble seed (so its look), camera and marble place, the `[[view]]` block only the camera and marble
+  place, in the file it is pasted into (the seed comes from the run), and neither restores moving pieces or the
+  marble's spin. PNGs are encoded in memory and written with a checked stream: SDL's file writer
   doesn't report a short write.
 - **Rejected:** capturing at a view's midpoint (inside the measured window); a pref-path default (outside the repo,
   harder for agents to find); driving a running game from outside (a command channel), left for later.

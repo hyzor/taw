@@ -288,8 +288,10 @@ focus or key presses (README, "Screenshots"). Run from the repository root, so i
   before a change and once after to compare the same views.
 - To look somewhere else, change `--camera`/`--target` and run again (about 2 s a shot); for views worth keeping, add a
   `[[view]]` to the level. When the user presses F12, the log line gives the pose as `--screenshot` flags and as a
-  `[[view]]` block: either restores the level, the camera, the marble's place and look; the moving pieces and the
-  marble's spin are not restored, so their PNG stays the reference for what they saw.
+  `[[view]]` block: the logged flags restore the level, the marble seed (so its look), the camera and the marble's
+  place; the block restores the camera and the marble's place only, in the level file it is pasted into (pass
+  `--marble-seed` separately to match the look). Neither restores the moving pieces or the marble's spin, so their
+  PNG stays the reference for what they saw.
 - One view run per level and `--shots` root at a time: two at once rotate each other's `latest/` and `previous/`.
 - Say which images you looked at and what you saw in the PR. The screenshots are not committed; the game keeps them
   bounded (two runs per level, the newest 20 F12 shots).

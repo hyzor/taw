@@ -36,6 +36,14 @@ std::expected<void, std::string> save_png(const std::filesystem::path& path, con
             return std::unexpected(std::format("Creating '{}' failed: {}", to_utf8(parent), error.message()));
         }
     }
+    // Never write through a link (or into anything that isn't a regular file): truncating the output would
+    // truncate its target instead. A missing path and an existing regular file are both fine.
+    std::error_code entry_error;
+    const std::filesystem::file_status entry = std::filesystem::symlink_status(path, entry_error);
+    if (std::filesystem::exists(entry) && !std::filesystem::is_regular_file(entry)) {
+        return std::unexpected(
+            std::format("'{}' is not a regular file (a link or something else); move it away", to_utf8(path)));
+    }
     // SDL only reads the pixels here (the surface wraps them, then is converted into a copy).
     const SurfacePtr wrapped{
         SDL_CreateSurfaceFrom(static_cast<int>(image.width), static_cast<int>(image.height),

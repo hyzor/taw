@@ -111,9 +111,11 @@ and to look at the same views every time. After each view it also saves a screen
 never pile up. `taw --screenshots` saves one PNG per `[[view]]` of a level (default `benchmark.toml`, `--level` for
 another, `--view <name>` for one) without timing anything, a little over 1 s per view: `screenshots/<level>/latest/`,
 with the run before kept as `previous/` for comparison. `taw --screenshot --camera x,y,z --target x,y,z [--marble x,y,z]
-[--at <seconds>] [--level <file>]` saves one image from any pose to `screenshots/<level>/shot.png` (default level
-`level1.toml`; `--at`, default 1 s, is how long the scene runs first). `F12` in play logs its pose as exactly these
-flags and as a `[[view]]` block. `--shots <directory>` writes somewhere else. Agents use these to review visuals
+[--at <seconds>] [--level <file>] [--marble-seed <n>]` saves one image from any pose to
+`screenshots/<level>/shot.png` (default level `level1.toml`; `--at`, default 1 s, is how long the scene runs first).
+`F12` in play logs its pose as exactly these flags (level and marble seed included, so they restore the level, the
+marble's look, the camera and its place) and as a `[[view]]` block (camera and marble place only, in the level file
+it is pasted into). `--shots <directory>` writes somewhere else. Agents use these to review visuals
 (AGENTS.md, "Looking at the game").
 
 Levels are data: `game/levels/*.toml` lists a level's platforms, ramps and blocks, its start and goal (the format is

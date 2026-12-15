@@ -102,6 +102,25 @@ void test_png(Checker& c)
     const auto short_pixels =
         save_png(path, {.width = kWidth, .height = kHeight, .pixels = std::span{bgra}.first(4)});
     c.check(!short_pixels && !std::filesystem::exists(path), "save_png rejects too few pixels and writes nothing");
+    const PixelsView pixels{.width = kWidth, .height = kHeight, .bgra = true, .pixels = bgra};
+    c.check(save_png(path, pixels) && save_png(path, pixels), "save_png creates a file and overwrites a regular file");
+    const std::filesystem::path dir_path = path.parent_path() / (path.filename().string() + "-dir");
+    std::filesystem::create_directories(dir_path, ignored);
+    c.check(!save_png(dir_path, pixels) && std::filesystem::is_directory(dir_path),
+            "save_png refuses a directory as its output");
+    std::filesystem::remove_all(dir_path, ignored);
+    // A link as the output: opening it would truncate its target. Checked where links can be created.
+    const std::filesystem::path link_path = path.parent_path() / (path.filename().string() + "-link.png");
+    std::error_code link_error;
+    std::filesystem::create_symlink(path, link_path, link_error);
+    if (!link_error) {
+        const auto size_before = std::filesystem::file_size(path, ignored);
+        c.check(!save_png(link_path, pixels) && std::filesystem::file_size(path, ignored) == size_before &&
+                    std::filesystem::is_symlink(link_path),
+                "save_png refuses a link as its output, its target untouched");
+        std::filesystem::remove(link_path, ignored);
+    }
+    std::filesystem::remove(path, ignored);
 }
 
 void test_gpu_memory(const GpuContext& gpu, Checker& c)

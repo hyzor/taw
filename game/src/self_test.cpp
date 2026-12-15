@@ -1867,6 +1867,11 @@ void test_shots(Checker& c)
     auto third = start_view_run_directory(root);
     c.check(third && fs::exists(root / "previous" / "01-b.png") && !fs::exists(root / "previous" / "01-a.png"),
             "previous/ holds only the run before (older images deleted)");
+    // No latest/ to replace it (a rotation that failed after the rename): previous/ is kept, not deleted early.
+    fs::remove_all(root / "latest", ignored);
+    auto recovered = start_view_run_directory(root);
+    c.check(recovered && fs::exists(root / "previous" / "01-b.png") && fs::is_empty(root / "latest"),
+            "a previous/ with no latest/ to replace it is kept");
     for (const std::string_view foreign : {"notes.txt", "photo.png"}) {
         touch(root / "previous" / foreign);
         auto refused = start_view_run_directory(root);
@@ -1892,6 +1897,13 @@ void test_shots(Checker& c)
         c.check(!through_link && fs::exists(elsewhere / "01-x.png"),
                 "a previous/ that is a link is refused, its target untouched");
         fs::remove(root / "previous", ignored);
+        std::error_code level_linked;
+        fs::create_directory_symlink(elsewhere, root / "linked-level", level_linked);
+        if (!level_linked) {
+            auto through_level_link = start_view_run_directory(root / "linked-level");
+            c.check(!through_level_link && fs::exists(elsewhere / "01-x.png") && !fs::exists(elsewhere / "latest"),
+                    "a level directory that is a link is refused, its target untouched");
+        }
     }
 
     const fs::path manual = root / "manual";
@@ -1906,6 +1918,18 @@ void test_shots(Checker& c)
                 fs::exists(manual / "20261212-000000-000.png") && fs::exists(manual / "20261214-000000-000.png") &&
                 fs::exists(manual / "keep.txt") && fs::exists(manual / "00000000-photo.png"),
             "prune_shots keeps the newest F12 shots and touches nothing else");
+    // A manual/ that is a link: pruning it would delete in its target. Checked where links can be created.
+    const fs::path manual_elsewhere = root / "manual-elsewhere";
+    fs::create_directories(manual_elsewhere, ignored);
+    touch(manual_elsewhere / "20261210-000000-000.png");
+    std::error_code manual_linked;
+    fs::create_directory_symlink(manual_elsewhere, root / "manual-link", manual_linked);
+    if (!manual_linked) {
+        prune_shots(root / "manual-link", 0);
+        c.check(fs::exists(manual_elsewhere / "20261210-000000-000.png") && is_link(root / "manual-link") &&
+                    !is_link(manual_elsewhere) && !is_link(root / "does-not-exist"),
+                "prune_shots through a linked manual/ deletes nothing; is_link sees the link itself");
+    }
     c.check(view_shot_name(4, "spinner ramp") == "05-spinner_ramp.png" &&
                 view_shot_name(0, "../a/b:c.d") == "01-___a_b_c_d.png" &&
                 view_shot_name(0, std::string(300, 'v')) == "01-" + std::string(kMaxShotNameChars, 'v') + ".png",

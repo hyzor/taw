@@ -360,10 +360,13 @@ std::expected<void, std::string> TawGame::start_view_run()
     }
     const std::filesystem::path level_dir = options_.shots_root / level_id_;
     if (options_.shot) {
+        if (is_link(level_dir)) { // shot.png would be overwritten in its target
+            return std::unexpected(std::format("screenshots: '{}' is a link; move it away", kiln::to_utf8(level_dir)));
+        }
         std::error_code error;
         std::filesystem::create_directories(level_dir, error);
         if (error) {
-            return std::unexpected(std::format("Creating '{}' failed: {}", level_dir.string(), error.message()));
+            return std::unexpected(std::format("Creating '{}' failed: {}", kiln::to_utf8(level_dir), error.message()));
         }
         view_shots_dir_ = level_dir;
     } else {
@@ -989,7 +992,10 @@ void TawGame::handle_captures(const kiln::Camera& camera)
         if (image && !path.empty()) {
             const kiln::PixelsView pixels{
                 .width = image->width, .height = image->height, .bgra = image->bgra, .pixels = image->pixels};
-            if (auto written = kiln::save_png(path, pixels); written) {
+            if (what == CaptureFor::Manual && is_link(path.parent_path())) {
+                // saving (and then pruning) would happen in the link's target, which may hold the user's own shots
+                kiln::log::warn("Screenshot: '{}' is a link; move it away", kiln::to_utf8(path.parent_path()));
+            } else if (auto written = kiln::save_png(path, pixels); written) {
                 saved = true;
                 kiln::log::info("Screenshot: '{}' ({}x{})", path.string(), image->width, image->height);
                 if (what == CaptureFor::Manual) {
