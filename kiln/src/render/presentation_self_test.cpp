@@ -122,10 +122,10 @@ bool run_presentation_self_test(GpuContext& gpu, Window& window)
                         drawn));
 
     // An image frame_ready() acquired early, then a rebuild before any frame uses it: the held image's acquire
-    // semaphore must be consumed, or the next acquire on it is invalid (validation reports it at exit). Under FIFO
-    // with nothing else pending, a true answer means an image is held (the other true answers need a failure, a
-    // minimized or resized window, or a rebuild already due).
-    const bool held = wait_until_ready(renderer, window, keyboard, kLimit, stats);
+    // semaphore must be consumed, or the next acquire on it is invalid (validation reports it at exit). A true answer
+    // can also mean a resize or a rebuild is due, with nothing held, so the hold itself is checked.
+    const bool held = wait_until_ready(renderer, window, keyboard, kLimit, stats) && renderer.holds_early_image();
+    c.check(held, "frame_ready() holds an image before the rebuild");
     renderer.request_swapchain_rebuild();
     c.check(held && draw_empty_frame(renderer, begin_took) && draw_empty_frame(renderer, begin_took),
             "frames render after a swapchain rebuild with an early-acquired image");
@@ -133,9 +133,10 @@ bool run_presentation_self_test(GpuContext& gpu, Window& window)
     // Shutdown while holding one: the destructor gives it back (drop_held_images()) before waiting for the device.
     // Called here first so its result is checked; the destructor then finds nothing held. The semaphore's state at
     // destruction is checked by the run's validation summary (required clean in Debug, cmake/run_check.cmake).
-    c.check(wait_until_ready(renderer, window, keyboard, kLimit, stats), "frame_ready() before shutdown");
+    c.check(wait_until_ready(renderer, window, keyboard, kLimit, stats) && renderer.holds_early_image(),
+            "frame_ready() holds an image before shutdown");
     renderer.drop_held_images();
-    c.check(!renderer.failed(), "an early-acquired image is given back at shutdown");
+    c.check(!renderer.failed() && !renderer.holds_early_image(), "an early-acquired image is given back at shutdown");
     created = std::unexpected(std::string{"destroyed"});
 
     if (c.failures() == 0) {

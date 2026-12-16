@@ -220,6 +220,8 @@ public:
     // vkDeviceWaitIdle; public so the presentation self test can check its result (failed() stays false). A slot
     // whose submit fails keeps its image (failed() is then true and no frame acquires on it again).
     void drop_held_images() noexcept;
+    // Whether the next frame's slot holds an image frame_ready() acquired early (for the presentation self test).
+    [[nodiscard]] bool holds_early_image() const noexcept { return slots_[slot_index_].image_held; }
 
     // Makes the next begin_frame() rebuild the swapchain, as a resize would (with any image frame_ready() holds given
     // back first). For changes the surface doesn't report itself; the presentation self test uses it.

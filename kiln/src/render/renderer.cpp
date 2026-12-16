@@ -501,8 +501,11 @@ bool Renderer::frame_ready() noexcept
     }
     if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
         swapchain_dirty_ = true; // nothing was acquired; begin_frame() rebuilds
+        return true;
     }
-    return true; // other errors: begin_frame()'s own acquire reports them
+    // Any other result is fatal, as in begin_frame() (A-018): failing here keeps a later retry from hiding it.
+    fail("vkAcquireNextImageKHR", acquired);
+    return true; // begin_frame() sees failed() and draws nothing
 }
 
 void Renderer::fail(std::string_view what, VkResult result) noexcept
