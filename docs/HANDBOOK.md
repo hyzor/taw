@@ -2766,3 +2766,10 @@ identity 0 meaning "no object" (identities start at 1), cut it to ≈ 0.05 ms (0
 the baseline), within the slice's ~0.1 ms target, so the scissored-clear fallback in the plan isn't needed.
 **Rule:** clear render targets that are sampled afterwards to 0 (or 1) where the format allows, and encode
 "empty" as 0. Debug build, clocks not pinned (the user's work laptop in use); the three runs were back to back.
+
+### G-053 · 2026-12-16 · TAA object motion vectors playtested: accepted at the default 4 samples (Step 10.2k slice 3)
+The user playtested slice 3 (PR #91) at the default `--samples 4` (RendererDesc::taa_samples) and found it looks
+good; no `--samples` change or tuning needed. The motion threshold stays at `kMovingPixels = 0.75`. This closes
+slice 3's "done when" (the cost was measured before, F-051) and with it Step 10.2k. Still open: the run on the
+Windows machine's real GPU that AGENTS.md asks for rendering changes (CI ran Windows on lavapipe only).
+
