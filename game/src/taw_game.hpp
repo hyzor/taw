@@ -16,6 +16,7 @@
 #include <kiln/render/fly_camera.hpp>
 #include <kiln/render/follow_camera.hpp>
 #include <kiln/render/renderer.hpp>
+#include <kiln/render/scene_draws.hpp>
 #include <kiln/scene/scene.hpp>
 
 #include <glm/vec2.hpp>
@@ -186,6 +187,10 @@ private:
     // probe_force_capture_ on camera cuts and applied by the next rendered frame.
     std::uint32_t taa_frame_ = 0;
     std::optional<glm::mat4> previous_view_projection_;
+    std::optional<glm::vec2> previous_jitter_; // the last rendered frame's jitter (its motion vectors')
+    // Each mesh renderer's model as last rendered, for the dynamic draws' motion vectors (slice 3); reset with
+    // the history, committed only after a submitted frame.
+    kiln::MotionHistory motion_history_;
     bool taa_reset_ = true;
     float kill_height_ = 0.0f; // below it the marble has fallen off: respawn
     std::string level_name_;

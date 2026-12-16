@@ -64,7 +64,17 @@ struct MeshDraw {
     std::uint32_t material = kDefaultMaterial;
     glm::vec4 params{0.0f};
     bool casts_shadow = true; // drawn into the sun shadow map (glass: false, it shades as a SunOccluder instead)
+    // Temporal anti-aliasing motion (PLAN 10.2k slice 3, motion_vectors.hpp): a dynamic draw is one the game moves.
+    // It is drawn again into the motion-vector image with `previous_model`, its model as last rendered (an affine
+    // transform), so the resolve reprojects its pixels by its own motion; static draws use camera reprojection.
+    bool dynamic = false;
+    glm::mat4 previous_model{1.0f};
+    std::uint32_t renderer_index = 0; // the source MeshRenderer (append_mesh_draws()): identifies the object
 };
+
+// Determinant of the model's 3×3 part, or 0 for draws every pass skips (singular or NaN): a collapsed model
+// covers no area and has no normal matrix. Its sign picks the normal or the mirrored pipeline.
+[[nodiscard]] float mesh_draw_determinant(const glm::mat4& model) noexcept;
 
 enum class MaterialPass : std::uint8_t {
     Opaque,      // depth test and write; drawn before the scene color copy

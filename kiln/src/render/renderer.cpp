@@ -91,6 +91,11 @@ std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create(GpuContex
             return std::unexpected(std::move(temporal.error()));
         }
         renderer->temporal_ = std::move(*temporal);
+        auto motion = MotionVectorPipelines::create(gpu, renderer->pipeline_cache_, kDepthFormat);
+        if (!motion) {
+            return std::unexpected(std::move(motion.error()));
+        }
+        renderer->motion_ = std::move(*motion);
         log::info("Temporal anti-aliasing: {} samples", renderer->taa_samples_);
     } else {
         log::info("Temporal anti-aliasing: off");
@@ -323,6 +328,7 @@ std::expected<void, std::string> Renderer::create_targets()
         return std::unexpected(std::move(scene_depth.error()));
     }
     std::array<Image, 2> history;
+    std::array<Image, 2> motion;
     if (taa_samples_ > 1) {
         for (std::size_t i = 0; i < history.size(); ++i) {
             auto image = Image::create(gpu_, {.format = kHdrFormat,
@@ -333,6 +339,14 @@ std::expected<void, std::string> Renderer::create_targets()
                 return std::unexpected(std::move(image.error()));
             }
             history[i] = std::move(*image);
+            auto motion_image = Image::create(gpu_, {.format = kMotionVectorFormat,
+                                                     .extent = extent,
+                                                     .usage = kMotionVectorUsage,
+                                                     .debug_name = i == 0 ? "TAA motion 0" : "TAA motion 1"});
+            if (!motion_image) {
+                return std::unexpected(std::move(motion_image.error()));
+            }
+            motion[i] = std::move(*motion_image);
         }
     }
     hdr_ = std::move(*hdr);
@@ -340,9 +354,11 @@ std::expected<void, std::string> Renderer::create_targets()
     scene_color_ = std::move(*scene_color);
     scene_depth_ = std::move(*scene_depth);
     history_ = std::move(history);
+    motion_images_ = std::move(motion);
     // New images hold nothing: the first resolve writes one without reading the other.
     history_write_ = 0;
     history_valid_ = false;
+    previous_motion_drawn_ = false;
     log::debug("Render targets: {}x{} HDR RGBA16F + D32 + scene color and depth copies", extent.width, extent.height);
     return {};
 }
@@ -643,6 +659,8 @@ std::optional<Frame> Renderer::begin_frame(std::uint64_t tag)
     shadows_recorded_ = false;
     probe_recorded_ = false;
     frame_data_written_ = false;
+    motion_drawn_ = false;
+    motion_recorded_ = false;
     return Frame{.cmd = slot.cmd,
                  .extent = swapchain_.extent(),
                  .image_index = image_index,
@@ -831,6 +849,21 @@ void Renderer::capture_scene_color(const Frame& frame) noexcept
     scene_pass_ = MaterialPass::Transparent;
 }
 
+void Renderer::draw_motion_vectors(const Frame& frame, std::span<const MeshDraw> draws) noexcept
+{
+    KILN_ASSERT(scene_recorded_ && !in_scene_ && !motion_recorded_,
+                "draw_motion_vectors: once per frame, between end_scene and end_frame");
+    if (!scene_recorded_ || in_scene_ || motion_recorded_) {
+        return;
+    }
+    motion_recorded_ = true;
+    if (taa_samples_ <= 1 || !frame_data_written_) {
+        return; // no resolve to use it, or no frame data to project with (the renderer has stopped)
+    }
+    motion_drawn_ = record_motion_vectors(frame.cmd, motion_, meshes_, motion_images_[history_write_], depth_,
+                                          frame.frame_data, draws);
+}
+
 void Renderer::record_tonemap(const Frame& frame, const Image& source) noexcept
 {
     const VkImage image = swapchain_.images()[frame.image_index];
@@ -906,10 +939,13 @@ void Renderer::end_frame(const Frame& frame)
         // Without this frame's data (its write failed: the renderer has stopped) the reprojection would be stale.
         const bool reproject = history_valid_ && frame_data_written_;
         record_temporal_resolve(frame.cmd, temporal_, hdr_, depth_, history, output, frame.frame_data,
-                                reproject ? temporal_history_weight(taa_samples_) : 0.0f);
+                                reproject ? temporal_history_weight(taa_samples_) : 0.0f,
+                                motion_drawn_ ? &motion_images_[history_write_] : nullptr,
+                                previous_motion_drawn_ ? &motion_images_[history_write_ ^ 1u] : nullptr);
         record_tonemap(frame, output);
         history_write_ ^= 1u;
         history_valid_ = true;
+        previous_motion_drawn_ = motion_drawn_;
     } else {
         record_tonemap(frame, hdr_);
     }

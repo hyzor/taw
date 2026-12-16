@@ -28,6 +28,7 @@ add_library(kiln STATIC
     src/render/gpu_memory.cpp
     src/render/mesh.cpp
     src/render/mesh_draw.cpp
+    src/render/motion_vectors.cpp
     src/render/pipeline.cpp
     src/render/reflection_probe.cpp
     src/render/renderer.cpp
@@ -90,6 +91,8 @@ kiln_add_shaders(kiln SOURCES
     shaders/lit_coated.frag
     shaders/lit_conductor.frag
     shaders/mesh.vert
+    shaders/motion.frag
+    shaders/motion.vert
     shaders/probe_bottom_exit_test.frag
     shaders/probe_capture_test.frag
     shaders/probe_footprint_test.frag

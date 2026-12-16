@@ -64,8 +64,11 @@ struct FrameData {
     // holds that point. The previous frame's unjittered view_projection with this frame's jitter applied
     // (apply_temporal_jitter()); make_frame_data() sets it to view_projection, i.e. no camera motion.
     glm::mat4 previous_view_projection{1.0f};
+    // The projection's sub-pixel jitter in NDC (PLAN 10.2k): xy this frame's, zw the previous frame's (what the
+    // previous frame's motion vectors were rasterized with). Both 0 without TAA (make_frame_data()).
+    glm::vec4 jitter{0.0f};
 };
-static_assert(sizeof(FrameData) == (6 * 64) + (9 * 16) + (3 * kMaxSunOccluders * 16),
+static_assert(sizeof(FrameData) == (6 * 64) + (10 * 16) + (3 * kMaxSunOccluders * 16),
               "FrameData must match frame_data.glsl");
 
 // probe_position.w flags (PLAN 10.2g). They combine: a reflective draw inside a capture whose previous cube is
@@ -122,7 +125,9 @@ struct SunOccluder {
 // divide, whatever its depth) and recomputes the inverse view-projection from the jittered matrix, so depth
 // reconstruction stays exact. `previous_view_projection` is the previous frame's *unjittered* view_projection
 // (the one make_frame_data() returned before this call), or this frame's to mean "no history motion"; it gets
-// this frame's jitter too, so a static camera reprojects every pixel onto itself.
-void apply_temporal_jitter(FrameData& data, glm::vec2 jitter_ndc, const glm::mat4& previous_view_projection) noexcept;
+// this frame's jitter too, so a static camera reprojects every pixel onto itself. `previous_jitter_ndc` is the
+// jitter the previous frame was rendered with (this frame's after a reset); both are stored in `data.jitter`.
+void apply_temporal_jitter(FrameData& data, glm::vec2 jitter_ndc, const glm::mat4& previous_view_projection,
+                           glm::vec2 previous_jitter_ndc) noexcept;
 
 } // namespace kiln

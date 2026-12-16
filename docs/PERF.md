@@ -97,6 +97,24 @@ marble seed 1, unless noted. Rows are comparable only while the benchmark level 
 | 2026-12-15 | 10.2k slice 1 | probe 256² every 1, TAA 4 samples (default) | movers | 245.8 | 4.07 | 3.247 | 0.112 | 1.029 | 1.161 | 0.708 | 0.237 |
 | 2026-12-15 | 10.2k slice 1 | probe 256² every 1, TAA 4 samples (default) | spinner-ramp | 204.8 | 4.88 | 4.145 | 0.114 | 0.866 | 2.214 | 0.711 | 0.241 |
 | 2026-12-15 | 10.2k slice 1 | probe 256² every 1, TAA 4 samples (default) | horizon | 208.8 | 4.79 | 4.145 | 0.114 | 1.000 | 1.871 | 0.901 | 0.258 |
+| 2026-12-16 | 10.2k slice 3 baseline (motion pass call disabled: slice-1 resolve) | probe 256² every 1, TAA 4 samples (default) | overview | 306.6 | 3.26 | 3.007 | 0.100 | 0.888 | 1.247 | 0.534 | 0.237 |
+| 2026-12-16 | 10.2k slice 3 baseline (motion pass call disabled: slice-1 resolve) | probe 256² every 1, TAA 4 samples (default) | pegs-low | 239.0 | 4.18 | 3.805 | 0.100 | 0.984 | 1.659 | 0.798 | 0.264 |
+| 2026-12-16 | 10.2k slice 3 baseline (motion pass call disabled: slice-1 resolve) | probe 256² every 1, TAA 4 samples (default) | marble-pegs | 183.0 | 5.47 | 4.938 | 0.105 | 1.040 | 2.272 | 1.234 | 0.288 |
+| 2026-12-16 | 10.2k slice 3 baseline (motion pass call disabled: slice-1 resolve) | probe 256² every 1, TAA 4 samples (default) | movers | 258.8 | 3.86 | 3.210 | 0.108 | 1.002 | 1.159 | 0.701 | 0.241 |
+| 2026-12-16 | 10.2k slice 3 baseline (motion pass call disabled: slice-1 resolve) | probe 256² every 1, TAA 4 samples (default) | spinner-ramp | 207.3 | 4.82 | 4.166 | 0.111 | 0.856 | 2.257 | 0.697 | 0.245 |
+| 2026-12-16 | 10.2k slice 3 baseline (motion pass call disabled: slice-1 resolve) | probe 256² every 1, TAA 4 samples (default) | horizon | 190.6 | 5.25 | 4.222 | 0.127 | 1.046 | 1.848 | 0.931 | 0.271 |
+| 2026-12-16 | 10.2k slice 3, first (motion image cleared to (0, 0, -1, 0)) | probe 256² every 1, TAA 4 samples (default) | overview | 296.8 | 3.37 | 3.166 | 0.101 | 0.892 | 1.249 | 0.536 | 0.389 |
+| 2026-12-16 | 10.2k slice 3, first (motion image cleared to (0, 0, -1, 0)) | probe 256² every 1, TAA 4 samples (default) | pegs-low | 226.7 | 4.41 | 4.012 | 0.102 | 1.003 | 1.685 | 0.804 | 0.417 |
+| 2026-12-16 | 10.2k slice 3, first (motion image cleared to (0, 0, -1, 0)) | probe 256² every 1, TAA 4 samples (default) | marble-pegs | 172.5 | 5.80 | 5.085 | 0.111 | 1.066 | 2.234 | 1.227 | 0.447 |
+| 2026-12-16 | 10.2k slice 3, first (motion image cleared to (0, 0, -1, 0)) | probe 256² every 1, TAA 4 samples (default) | movers | 249.5 | 4.01 | 3.364 | 0.109 | 1.003 | 1.156 | 0.698 | 0.397 |
+| 2026-12-16 | 10.2k slice 3, first (motion image cleared to (0, 0, -1, 0)) | probe 256² every 1, TAA 4 samples (default) | spinner-ramp | 200.3 | 4.99 | 4.261 | 0.111 | 0.850 | 2.198 | 0.700 | 0.401 |
+| 2026-12-16 | 10.2k slice 3, first (motion image cleared to (0, 0, -1, 0)) | probe 256² every 1, TAA 4 samples (default) | horizon | 200.6 | 4.99 | 4.266 | 0.115 | 0.989 | 1.848 | 0.891 | 0.423 |
+| 2026-12-16 | 10.2k slice 3 (motion image cleared to 0) | probe 256² every 1, TAA 4 samples (default) | overview | 301.8 | 3.31 | 3.083 | 0.100 | 0.902 | 1.263 | 0.536 | 0.283 |
+| 2026-12-16 | 10.2k slice 3 (motion image cleared to 0) | probe 256² every 1, TAA 4 samples (default) | pegs-low | 228.6 | 4.37 | 3.928 | 0.104 | 1.019 | 1.691 | 0.803 | 0.311 |
+| 2026-12-16 | 10.2k slice 3 (motion image cleared to 0) | probe 256² every 1, TAA 4 samples (default) | marble-pegs | 175.4 | 5.70 | 4.969 | 0.110 | 1.065 | 2.234 | 1.221 | 0.340 |
+| 2026-12-16 | 10.2k slice 3 (motion image cleared to 0) | probe 256² every 1, TAA 4 samples (default) | movers | 249.4 | 4.01 | 3.292 | 0.110 | 1.020 | 1.170 | 0.700 | 0.293 |
+| 2026-12-16 | 10.2k slice 3 (motion image cleared to 0) | probe 256² every 1, TAA 4 samples (default) | spinner-ramp | 208.0 | 4.81 | 4.162 | 0.111 | 0.848 | 2.209 | 0.696 | 0.298 |
+| 2026-12-16 | 10.2k slice 3 (motion image cleared to 0) | probe 256² every 1, TAA 4 samples (default) | horizon | 203.9 | 4.91 | 4.175 | 0.115 | 1.000 | 1.851 | 0.892 | 0.318 |
 
 ## Startup / one-time costs
 

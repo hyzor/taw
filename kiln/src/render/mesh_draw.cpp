@@ -38,11 +38,9 @@ constexpr std::uint32_t kProbeBinding = 7;
 // Below this |determinant| the model collapses (at least) one axis: nothing visible, and no normal matrix.
 constexpr float kMinDeterminant = 1e-12f;
 
-// Determinant of the model's 3×3 part, or 0 for draws to skip (singular or NaN).
 float draw_determinant(const MeshDraw& draw) noexcept
 {
-    const float determinant = glm::determinant(glm::mat3{draw.model});
-    return std::abs(determinant) >= kMinDeterminant ? determinant : 0.0f; // also catches NaN
+    return mesh_draw_determinant(draw.model);
 }
 
 void push_draw_constants(VkCommandBuffer cmd, VkPipelineLayout layout, const MeshDraw& draw,
@@ -137,6 +135,12 @@ std::expected<MaterialPipelines, std::string> create_material_pipelines(const Gp
 }
 
 } // namespace
+
+float mesh_draw_determinant(const glm::mat4& model) noexcept
+{
+    const float determinant = glm::determinant(glm::mat3{model});
+    return std::abs(determinant) >= kMinDeterminant ? determinant : 0.0f; // also catches NaN
+}
 
 std::expected<LitPipelines, std::string> create_lit_pipelines(const GpuContext& gpu, PipelineCache& cache,
                                                                VkFormat color_format, VkFormat depth_format,

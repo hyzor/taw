@@ -16,6 +16,10 @@ layout(location = 1) out vec3 out_world_normal;
 layout(location = 2) out vec4 out_color;
 layout(location = 3) out vec3 out_object_position;
 
+// Invariant, as in motion.vert: the TAA motion pass redraws dynamic meshes with the same expression and must get
+// the same depth (kiln/render/motion_vectors.hpp).
+invariant gl_Position;
+
 void mesh_vertex(mat4 view_projection)
 {
     const vec4 world = pc.model * vec4(in_position, 1.0);

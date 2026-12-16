@@ -25,8 +25,8 @@ against the 0.5 ms budget -- 10.2g is not done until then. It carries the remain
 with its swirl in reflections, rays that leave the screen), before 10.2e; 10.2h (sky and clouds) is
 implemented as a cloud sea (G-042), merged (#79). Track X done (X.1–X.5). Track A (audio): A.1, the rolling sound, in progress.
 Step 10.2k (temporal anti-aliasing, pulled ahead of 10.2e by user request 2026-12-15) is in progress: slice 1
-(TAA core) implemented on `step-10.2k-temporal-aa`, first slice-2 playtest done (G-051); slice 3 (object
-motion vectors) planned, awaiting review.
+(TAA core) merged (#88), first slice-2 playtest done (G-051); slice 3 (object motion vectors, plan #89)
+implemented on `step-10.2k-slice3-motion-vectors` (A-086), pending the user's playtest.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -824,7 +824,8 @@ lines persist; remaining jagged edges are geometric aliasing — MSAA/TAA stays 
 on pegs-low 1.618 → 1.679 ms (clocks unpinned). HANDBOOK G-050.
 
 **10.2k Temporal anti-aliasing (TAA)** · 🚧 in progress (user request 2026-12-15, pulled ahead of 10.2e; promoted
-from Later's "MSAA or TAA"). Slice 1 implemented 2026-12-15 (result below); slice 2 playtest next.
+from Later's "MSAA or TAA"). Slice 1 merged 2026-12-15 (#88, result below); first slice-2 playtest done (G-051);
+slice 3 implemented 2026-12-16, playtest next.
 
 Goal: the jagged, crawling edges — above all the dotted seam lines between planks — stop crawling in motion
 and read as continuous edges, without softening the resolved wood grain 10.2j just fixed, and at a measured
@@ -888,8 +889,16 @@ is its only defence). Tune the weight curve and clip expansion against ghosting 
 `--samples 1/2/4/8/16` is the comparison set. A tuning-only change is a small follow-up PR; recorded in
 HANDBOOK either way.
 
-**Slice 3, object motion vectors** · ⏳ planned (user decision 2026-12-15 after G-051: per-object motion vectors,
-not marble-only; "the problem is fast-moving objects, so optimize for that").
+**Slice 3, object motion vectors** · 🚧 implemented 2026-12-16, pending playtest (plan reviewed in #89; user
+decision 2026-12-15 after G-051: per-object motion vectors, not marble-only; "the problem is fast-moving objects,
+so optimize for that"). *As built* (HANDBOOK A-086): the current model is pushed as a full `mat4` (not `mat3x4`
+rows) so the pass's depth equals the scene's (`invariant gl_Position` in both vertex shaders, plus a 1-unit
+bias); the (b)/(c) footprint counts only texels the bilinear fetch weights; the pass is skipped whenever *this*
+frame has no dynamic draw (each image is read only under its own frame's flag); the motion images are passed
+to the resolve as pointers, null for a frame that drew none; and the image is cleared to all zeros with identity
+0 meaning "no object" instead of a b < 0 sentinel (F-051: the −1 clear cost three times as much). *Cost
+(780M, 2026-12-16, PERF.md):* +0.046–0.053 ms per benchmark view over a same-build baseline (the `tonemap`
+column), within the ~0.1 ms target; the marble rolling in play is not measured yet.
 
 *Why slice 1 ghosts:* the follow camera moves with the marble, so camera-only reprojection fetches, for each
 marble pixel, the wood that was behind it; behind the marble (the trailing edge) it fetches the marble that
