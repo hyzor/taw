@@ -125,7 +125,8 @@ glm::vec2 temporal_jitter(std::uint32_t index, std::uint32_t width, std::uint32_
                                      2.0f / static_cast<float>(std::max(height, 1u))};
 }
 
-void apply_temporal_jitter(FrameData& data, glm::vec2 jitter_ndc, const glm::mat4& previous_view_projection) noexcept
+void apply_temporal_jitter(FrameData& data, glm::vec2 jitter_ndc, const glm::mat4& previous_view_projection,
+                           glm::vec2 previous_jitter_ndc) noexcept
 {
     const glm::mat4 previous = previous_view_projection; // may alias data.view_projection
     const glm::mat4 jitter = clip_jitter(jitter_ndc);
@@ -133,6 +134,7 @@ void apply_temporal_jitter(FrameData& data, glm::vec2 jitter_ndc, const glm::mat
     data.view_projection = jitter * data.view_projection;
     data.inverse_view_projection = glm::inverse(data.view_projection);
     data.previous_view_projection = jitter * previous;
+    data.jitter = glm::vec4{jitter_ndc, previous_jitter_ndc};
 }
 
 } // namespace kiln

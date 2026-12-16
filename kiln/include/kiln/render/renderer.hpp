@@ -15,6 +15,7 @@
 //       renderer.capture_scene_color(*frame);          // again: copies the scene for transparent materials
 //       renderer.draw_meshes(*frame, draws);           // after the second capture: the transparent draws
 //       renderer.end_scene(*frame);
+//       renderer.draw_motion_vectors(*frame, draws);   // TAA: the dynamic draws' own motion (optional)
 //       renderer.end_frame(*frame);                    // TAA resolve, tonemaps → swapchain (AgX), presents
 //   }
 //
@@ -30,7 +31,9 @@
 // Temporal anti-aliasing (PLAN 10.2k, temporal_resolve.hpp): with RendererDesc::taa_samples above 1, end_frame()
 // blends the HDR image into one of two ping-ponged history images (swapchain size, shared by the frames in flight)
 // and tonemaps that. The caller jitters the projection each frame (temporal_jitter() and apply_temporal_jitter()
-// in camera.hpp) and calls reset_temporal_history() on camera cuts.
+// in camera.hpp) and calls reset_temporal_history() on camera cuts. Moving objects (MeshDraw::dynamic) reproject by
+// their own motion when draw_motion_vectors() draws them (motion_vectors.hpp; two motion images, ping-ponged with the
+// history).
 
 #include "kiln/platform/window.hpp"
 #include "kiln/render/camera.hpp"
@@ -38,6 +41,7 @@
 #include "kiln/render/gpu_memory.hpp"
 #include "kiln/render/mesh.hpp"
 #include "kiln/render/mesh_draw.hpp"
+#include "kiln/render/motion_vectors.hpp"
 #include "kiln/render/pipeline.hpp"
 #include "kiln/render/reflection_probe.hpp"
 #include "kiln/render/scene_color.hpp"
@@ -157,6 +161,12 @@ public:
     // current), so calling it unconditionally costs nothing without reflective materials. At most twice per frame,
     // between begin_scene() and end_scene(); skip both when nothing reflective or transparent is drawn.
     void capture_scene_color(const Frame& frame) noexcept;
+    // Temporal anti-aliasing (PLAN 10.2k slice 3): draws the dynamic draws of `draws` (MeshDraw::dynamic, with
+    // previous_model) into this frame's motion-vector image, so end_frame()'s resolve reprojects their pixels by
+    // their own motion. Call after end_scene() and before end_frame(), at most once per frame, every frame the game
+    // moves things (a frame without it resolves dynamic pixels by camera motion, as before slice 3). Records
+    // nothing with TAA off or without dynamic draws. Timed with the "tonemap" pass (kGpuPassNames keeps its shape).
+    void draw_motion_vectors(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
     // Tonemaps the HDR target into the swapchain image, submits and presents.
     void end_frame(const Frame& frame);
 
@@ -246,6 +256,7 @@ private:
     GraphicsPipeline tonemap_;           // created for tonemap_format_
     SkyPipeline sky_;
     TemporalResolve temporal_; // created only when taa_samples_ > 1
+    MotionVectorPipelines motion_; // likewise
     LitPipelines lit_;
     MeshPool meshes_;
     Environment environment_;
@@ -264,6 +275,13 @@ private:
     std::array<Image, 2> history_;
     std::uint32_t history_write_ = 0;
     bool history_valid_ = false;
+    // Motion vectors (draw_motion_vectors()): motion_images_[history_write_] is this frame's, the other the
+    // previous frame's. Each flag says whether that frame drew any: an image is only read under its own flag, so a
+    // stale one (from two or more frames ago, when the frames between drew none) is never consulted.
+    std::array<Image, 2> motion_images_;
+    bool motion_drawn_ = false;          // this frame
+    bool previous_motion_drawn_ = false; // the frame the history was resolved in
+    bool motion_recorded_ = false;       // draw_motion_vectors() was called this frame
     std::uint32_t taa_samples_ = 1;
     float exposure_ = 1.0f;
     bool in_scene_ = false;

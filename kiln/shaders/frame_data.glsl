@@ -24,4 +24,5 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Fr
     vec4 probe_box_centre;       // xyz: fixed parallax-box centre; w: roughness LOD scale
     vec4 probe_box_half_extents; // xyz: per-axis half extents; w: capture travel (rim guard)
     mat4 previous_view_projection; // world → clip where the previous resolved frame holds the point (TAA)
+    vec4 jitter;                   // NDC sub-pixel jitter: xy this frame's, zw the previous frame's (TAA)
 };

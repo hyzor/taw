@@ -216,13 +216,16 @@ std::expected<void, std::string> TawGame::load()
     }
     const Materials materials{.wood = *wood, .metal = *metal};
     // Glass casts no shadow map shadow: it shades the sun as a SunOccluder (render()).
-    marble_renderer_ = kiln::MeshRenderer{.mesh = *marble, .material = *glass, .casts_shadow = false};
+    // Dynamic: it moves, so TAA reprojects it by its own motion (PLAN 10.2k slice 3).
+    marble_renderer_ =
+        kiln::MeshRenderer{.mesh = *marble, .material = *glass, .casts_shadow = false, .dynamic = true};
     apply_marble_seed();
 
     if (auto scene = options_.test_scene ? load_test_scene(upload, materials) : load_level_scene(upload, materials);
         !scene) {
         return scene;
     }
+    motion_history_.resize(scene_.mesh_renderers().size()); // every renderer exists now
     auto uploaded = upload.submit();
     if (!uploaded) {
         return std::unexpected("mesh upload: " + uploaded.error());
@@ -451,7 +454,8 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
         // Draw seeds after the level's (0), so movers sharing a mesh layout still look different.
         scene_.set_mesh_renderer(mover_entity,
                                  kiln::MeshRenderer{.mesh = *mover_mesh, .material = wood_material,
-                                                    .params = wood_params(static_cast<std::uint32_t>(i) + 1)});
+                                                    .params = wood_params(static_cast<std::uint32_t>(i) + 1),
+                                                    .dynamic = true});
         movers_.push_back({.mover = mover, .entity = mover_entity, .body = *body});
         const MoverPeaks peaks = mover_peaks(mover);
         kiln::log::info("  mover {}: travel {:.1f} m, period {:.1f} s, dwell {:.1f} s: peak {:.2f} m/s, {:.2f} m/s²",
@@ -474,7 +478,7 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
         // Draw seeds after the movers'.
         const auto seed = static_cast<std::uint32_t>(level->movers.size() + i) + 1;
         scene_.set_mesh_renderer(spinner_entity, kiln::MeshRenderer{.mesh = *spinner_mesh, .material = wood_material,
-                                                                    .params = wood_params(seed)});
+                                                                    .params = wood_params(seed), .dynamic = true});
         spinners_.push_back({.spinner = spinner, .entity = spinner_entity, .body = *body});
         const SpinnerPeaks peaks = spinner_peaks(spinner);
         kiln::log::info("  spinner {}: {} arm(s) of {:.1f} m at {:.0f} deg/s: tip {:.2f} m/s, a pass every {:.2f} s", i,
@@ -910,13 +914,16 @@ bool TawGame::render(const kiln::FrameContext& ctx)
     if (std::exchange(taa_reset_, false)) {
         renderer_.reset_temporal_history();
         previous_view_projection_.reset();
+        previous_jitter_.reset();
+        motion_history_.reset(); // teleports never streak: every object's previous model is its current one
         taa_frame_ = 0;
     }
     const glm::mat4 unjittered_view_projection = frame_data.view_projection;
     if (renderer_.taa_samples() > 1) {
-        kiln::apply_temporal_jitter(frame_data,
-                                    kiln::temporal_jitter(taa_frame_++, frame->extent.width, frame->extent.height),
-                                    previous_view_projection_.value_or(unjittered_view_projection));
+        const glm::vec2 jitter = kiln::temporal_jitter(taa_frame_++, frame->extent.width, frame->extent.height);
+        kiln::apply_temporal_jitter(frame_data, jitter, previous_view_projection_.value_or(unjittered_view_projection),
+                                    previous_jitter_.value_or(jitter));
+        previous_jitter_ = jitter;
     }
     previous_view_projection_ = unjittered_view_projection;
     const float lod_scale = static_cast<float>(std::max(probe.mip_levels(), 1u) - 1u);
@@ -940,7 +947,7 @@ bool TawGame::render(const kiln::FrameContext& ctx)
     // The draw list lives in the frame arena: no heap allocation once warmed up. The glass marble is left out of the
     // shadow map (it's the sun occluder above).
     std::pmr::vector<kiln::MeshDraw> draws{ctx.arena.resource()};
-    kiln::append_mesh_draws(scene_, ctx.alpha, draws);
+    kiln::append_mesh_draws(scene_, ctx.alpha, draws, &motion_history_);
     renderer_.draw_shadows(*frame, draws);
     // After the shadow map (the capture reuses it), before the scene: pegs mirror the planks, blocks,
     // other pegs and the marble's swirl from the anchor, one capture old for peg-in-peg.
@@ -971,8 +978,13 @@ bool TawGame::render(const kiln::FrameContext& ctx)
     renderer_.capture_scene_color(*frame); // again, so the marble refracts the pegs too (skipped without them)
     renderer_.draw_meshes(*frame, draws); // transparent: the glass marble, refracting the copy
     renderer_.end_scene(*frame);
+    renderer_.draw_motion_vectors(*frame, draws); // the marble, movers and spinners: TAA by their own motion
     renderer_.end_frame(*frame);
-    return !renderer_.failed(); // a failed submit drew nothing
+    if (renderer_.failed()) {
+        return false; // a failed submit drew nothing
+    }
+    motion_history_.commit(); // this frame was submitted: its models are the next frame's previous ones
+    return true;
 }
 
 void TawGame::show_view(const View& view)

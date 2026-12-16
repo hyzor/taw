@@ -18,9 +18,11 @@
 #include "kiln/render/gpu_memory.hpp"
 #include "kiln/render/mesh.hpp"
 #include "kiln/render/mesh_draw.hpp"
+#include "kiln/render/motion_vectors.hpp"
 #include "kiln/render/pipeline.hpp"
 #include "kiln/render/reflection_probe.hpp"
 #include "kiln/render/scene_color.hpp"
+#include "kiln/render/scene_draws.hpp"
 #include "kiln/render/shadow.hpp"
 #include "kiln/render/sky_draw.hpp"
 #include "kiln/render/temporal_resolve.hpp"
@@ -1107,7 +1109,7 @@ void test_temporal_jitter(Checker& c)
             "make_frame_data's previous view-projection is the current one (no motion)");
     const glm::mat4 unjittered = data.view_projection;
     constexpr glm::vec2 kJitter{0.01f, -0.02f};
-    apply_temporal_jitter(data, kJitter, unjittered);
+    apply_temporal_jitter(data, kJitter, unjittered, kJitter);
     const auto project = [](const glm::mat4& m, glm::vec3 world) {
         const glm::vec4 clip = m * glm::vec4{world, 1.0f};
         return glm::vec3{clip} / clip.w;
@@ -1132,7 +1134,7 @@ void test_temporal_jitter(Checker& c)
     c.check(reconstructed, "the jittered inverse view-projection reconstructs world points");
     c.check(static_identity, "with the camera at rest, the previous view-projection maps each point onto itself");
     FrameData aliased = make_frame_data(camera, 16.0f / 9.0f, SunLight{}, 0.0f);
-    apply_temporal_jitter(aliased, kJitter, aliased.view_projection);
+    apply_temporal_jitter(aliased, kJitter, aliased.view_projection, kJitter);
     c.check(aliased.previous_view_projection == aliased.view_projection,
             "apply_temporal_jitter with the frame's own matrix as the previous one means no motion");
 
@@ -1364,6 +1366,432 @@ void test_temporal_resolve(const GpuContext& gpu, Checker& c)
     very_bright_columns.fill(kVeryBright);
     c.check(matches(run(still, *very_bright, weight, kDepth, &*very_bright), very_bright_columns),
             "TAA keeps very bright HDR values through its colour compression");
+}
+
+// The resolve with object motion vectors (PLAN 10.2k slice 3), on a 16×4 image whose rows are all alike: each case
+// gives per column this frame's colour, the history, this frame's and the previous frame's motion texels, and
+// where the resolve must fetch each column's history (or that it must reject it). A CPU copy of the resolve
+// (neighbourhood variance clip, compressed blend, bilinear history) turns that into the expected image, and every
+// case also names the failure it guards against (a wrong mapping), which must give a clearly different image on its
+// key columns: so no case passes vacuously.
+void test_temporal_resolve_motion(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: temporal anti-aliasing resolve with object motion vectors");
+    constexpr std::uint32_t kWidth = 16;
+    constexpr std::uint32_t kHeight = 4;
+    constexpr std::size_t kPixels = std::size_t{kWidth} * kHeight;
+    const VkExtent2D extent{.width = kWidth, .height = kHeight};
+    const float weight = temporal_history_weight(4);
+    using Columns = std::array<float, kWidth>;
+    using MotionColumns = std::array<glm::vec4, kWidth>;
+    // Per column: the history texel (in texel units, centre x + 0.5) to fetch, or none: rejected.
+    using Mapping = std::array<std::optional<float>, kWidth>;
+
+    auto cache = PipelineCache::create(gpu, {});
+    if (!c.expect(cache, "pipeline cache created")) {
+        return;
+    }
+    auto resolve = TemporalResolve::create(gpu, *cache, VK_FORMAT_R16G16B16A16_SFLOAT);
+    const auto image = [&](std::string_view name, VkImageUsageFlags usage) {
+        return Image::create(gpu, {.format = VK_FORMAT_R16G16B16A16_SFLOAT,
+                                   .extent = extent,
+                                   .usage = usage,
+                                   .debug_name = name});
+    };
+    auto color = image("self-test TAA motion color", VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                                                         VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    auto history = image("self-test TAA motion history", kTemporalHistoryUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    auto motion = image("self-test TAA motion now", kMotionVectorUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    auto previous_motion =
+        image("self-test TAA motion previous", kMotionVectorUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    auto output = image("self-test TAA motion output", kTemporalHistoryUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    auto depth = Image::create(gpu, {.format = VK_FORMAT_D32_SFLOAT,
+                                     .extent = extent,
+                                     .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | kTemporalDepthUsage |
+                                              VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                     .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
+                                     .debug_name = "self-test TAA motion depth"});
+    auto frame_data = Buffer::create(gpu, {.size = sizeof(FrameData),
+                                           .usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                           .memory = MemoryUsage::Dynamic,
+                                           .debug_name = "self-test TAA motion frame data"});
+    if (!c.expect(resolve, "temporal resolve created") || !c.expect(color, "color image created") ||
+        !c.expect(history, "history image created") || !c.expect(motion, "motion image created") ||
+        !c.expect(previous_motion, "previous motion image created") || !c.expect(output, "output image created") ||
+        !c.expect(depth, "depth image created") || !c.expect(frame_data, "frame data buffer created")) {
+        return;
+    }
+
+    const auto half = [](float v) { return glm::unpackHalf1x16(glm::packHalf1x16(v)); };
+    const auto grey_texels = [&](const Columns& columns) {
+        std::vector<std::uint16_t> out(kPixels * 4);
+        for (std::size_t i = 0; i < kPixels; ++i) {
+            for (std::size_t channel = 0; channel < 4; ++channel) {
+                out[i * 4 + channel] = glm::packHalf1x16(channel == 3 ? 1.0f : columns[i % kWidth]);
+            }
+        }
+        return out;
+    };
+    const auto motion_texels = [&](const MotionColumns& columns) {
+        std::vector<std::uint16_t> out(kPixels * 4);
+        for (std::size_t i = 0; i < kPixels; ++i) {
+            for (glm::length_t channel = 0; channel < 4; ++channel) {
+                out[(i * 4) + static_cast<std::size_t>(channel)] = glm::packHalf1x16(columns[i % kWidth][channel]);
+            }
+        }
+        return out;
+    };
+
+    // This frame: alternating columns, so every neighbourhood has a spread and the clip box is not a point. The
+    // history: a ramp across it, so fetching from a different column gives a different (clipped) value.
+    Columns current{};
+    Columns ramp{};
+    for (std::uint32_t x = 0; x < kWidth; ++x) {
+        current[x] = half(x % 2 == 0 ? 0.3f : 0.5f);
+        ramp[x] = half(0.2f + (0.03f * static_cast<float>(x)));
+    }
+    const auto compress = [](float v) { return v / (1.0f + v); };
+    // The CPU resolve of one row (taa_resolve.frag's clip and blend).
+    const auto reference = [&](const Mapping& mapping) {
+        Columns out{};
+        for (std::uint32_t x = 0; x < kWidth; ++x) {
+            if (!mapping[x]) {
+                out[x] = current[x];
+                continue;
+            }
+            float lo = 1.0f;
+            float hi = 0.0f;
+            float sum = 0.0f;
+            float sum_squares = 0.0f;
+            for (int dx = -1; dx <= 1; ++dx) {
+                const float v = compress(current[static_cast<std::size_t>(
+                    std::clamp(static_cast<int>(x) + dx, 0, static_cast<int>(kWidth) - 1))]);
+                lo = std::min(lo, v);
+                hi = std::max(hi, v);
+                sum += 3.0f * v; // three rows alike
+                sum_squares += 3.0f * v * v;
+            }
+            const float mean = sum / 9.0f;
+            const float sigma = std::sqrt(std::max((sum_squares / 9.0f) - (mean * mean), 0.0f));
+            const float box_lo = std::clamp(mean - sigma, lo, hi);
+            const float box_hi = std::clamp(mean + sigma, lo, hi);
+            // Bilinear, clamped to the edge, at texel coordinate *mapping[x] (centre of texel i is i + 0.5).
+            const float t = *mapping[x] - 0.5f;
+            const float i0 = std::floor(t);
+            const float fraction = t - i0;
+            const auto texel = [&](float i) {
+                return ramp[static_cast<std::size_t>(std::clamp(static_cast<int>(i), 0, static_cast<int>(kWidth) - 1))];
+            };
+            const float fetched = glm::mix(texel(i0), texel(i0 + 1.0f), fraction);
+            const float previous = std::clamp(compress(fetched), box_lo, box_hi);
+            const float blended = glm::mix(compress(current[x]), previous, weight);
+            out[x] = blended / (1.0f - blended);
+        }
+        return out;
+    };
+
+    const Camera camera{};
+    const FrameData still = make_frame_data(camera, static_cast<float>(kWidth) / kHeight, SunLight{}, 0.0f);
+    // The previous camera saw every point half a texel further right: static pixels fetch at x + 0.5 + 0.5.
+    FrameData half_texel = still;
+    glm::mat4 shift{1.0f};
+    shift[3][0] = 1.0f / static_cast<float>(kWidth);
+    half_texel.previous_view_projection = shift * still.view_projection;
+    // Jitter: the previous frame's half a pixel right of this frame's, so its motion image is read one texel right.
+    FrameData jittered = still;
+    jittered.jitter = glm::vec4{-0.5f, 0.0f, 0.5f, 0.0f} * (2.0f / static_cast<float>(kWidth));
+
+    // The motion images always hold `now` and `before`; the resolve is given each only when that frame drew motion
+    // vectors (`now_drawn`, `before_drawn`), so an image it isn't given may hold anything (stale coverage).
+    const auto run = [&](const FrameData& data, const MotionColumns& now, bool now_drawn, const MotionColumns& before,
+                         bool before_drawn) {
+        Columns values{};
+        if (frame_data->write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+            c.check(false, "frame data written");
+            return values;
+        }
+        const std::vector<std::uint16_t> color_texels = grey_texels(current);
+        const std::vector<std::uint16_t> history_texels = grey_texels(ramp);
+        const std::vector<std::uint16_t> now_texels = motion_texels(now);
+        const std::vector<std::uint16_t> before_texels = motion_texels(before);
+        UploadBatch upload{gpu};
+        upload.add_image(*color, std::as_bytes(std::span{color_texels}));
+        upload.add_image(*history, std::as_bytes(std::span{history_texels}));
+        upload.add_image(*motion, std::as_bytes(std::span{now_texels}));
+        upload.add_image(*previous_motion, std::as_bytes(std::span{before_texels}));
+        if (auto uploaded = upload.submit(); !uploaded) {
+            c.check(false, "TAA motion inputs uploaded");
+            return values;
+        }
+        const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
+            testing::test_barrier(cmd, color->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
+                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE,
+                                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+            testing::test_barrier(cmd, depth->handle(), VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                  VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+            const VkClearDepthStencilValue clear{.depth = 0.5f};
+            const VkImageSubresourceRange range{.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT, .levelCount = 1,
+                                                .layerCount = 1};
+            vkCmdClearDepthStencilImage(cmd, depth->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1, &range);
+            testing::test_barrier(cmd, depth->handle(), VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                  VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_CLEAR_BIT,
+                                  VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                                  VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                                      VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+            record_temporal_resolve(cmd, *resolve, *color, *depth, *history, *output, frame_data->device_address(),
+                                    weight, now_drawn ? &*motion : nullptr,
+                                    before_drawn ? &*previous_motion : nullptr);
+            testing::test_barrier(cmd, output->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
+                                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT,
+                                  VK_ACCESS_2_TRANSFER_READ_BIT);
+            const VkBufferImageCopy region{
+                .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
+                .imageExtent = {.width = kWidth, .height = kHeight, .depth = 1},
+            };
+            vkCmdCopyImageToBuffer(cmd, output->handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, 1, &region);
+        };
+        const std::vector<std::byte> result = read_back(gpu, c, kPixels * 4 * sizeof(std::uint16_t), record);
+        if (result.size() != kPixels * 4 * sizeof(std::uint16_t)) {
+            values.fill(std::numeric_limits<float>::quiet_NaN());
+            return values;
+        }
+        std::array<std::uint16_t, kPixels * 4> halves{};
+        std::memcpy(halves.data(), result.data(), result.size());
+        bool rows_alike = true;
+        for (std::size_t i = 0; i < kPixels; ++i) {
+            if (i < kWidth) {
+                values[i] = glm::unpackHalf1x16(halves[i * 4]);
+            } else {
+                // Bit-identical, compared as the stored halves: alike inputs, so the very same output.
+                rows_alike = rows_alike && halves[i * 4] == halves[(i % kWidth) * 4];
+            }
+        }
+        if (!rows_alike) {
+            values.fill(std::numeric_limits<float>::quiet_NaN()); // the rows' inputs are alike: so are their outputs
+        }
+        return values;
+    };
+
+    // Motion texels: a dynamic object `id` with motion `rg` (pixels) and own motion `own` (pixels, or a sentinel).
+    const auto object = [](float rg, float own, float id) { return glm::vec4{rg, 0.0f, own, id}; };
+    const auto columns_of = [](std::initializer_list<std::pair<std::uint32_t, glm::vec4>> texels) {
+        MotionColumns out{};
+        out.fill(glm::vec4{0.0f});
+        for (const auto& [x, texel] : texels) {
+            out[x] = texel;
+        }
+        return out;
+    };
+    const auto span_of = [](MotionColumns& out, std::uint32_t first, std::uint32_t last, glm::vec4 texel) {
+        for (std::uint32_t x = first; x <= last; ++x) {
+            out[x] = texel;
+        }
+    };
+    MotionColumns empty{};
+    empty.fill(glm::vec4{0.0f});
+    // Every column fetching its own texel: the camera reprojection of a still camera.
+    Mapping identity{};
+    for (std::uint32_t x = 0; x < kWidth; ++x) {
+        identity[x] = static_cast<float>(x) + 0.5f;
+    }
+    const auto with = [&](Mapping base, std::initializer_list<std::pair<std::uint32_t, std::optional<float>>> changes) {
+        for (const auto& [x, fetch] : changes) {
+            base[x] = fetch;
+        }
+        return base;
+    };
+    const auto at = [](std::uint32_t texel) { return std::optional<float>{static_cast<float>(texel) + 0.5f}; };
+    constexpr std::optional<float> kReject;
+
+    struct Case {
+        std::string_view what;
+        const FrameData* data;
+        MotionColumns now{};
+        MotionColumns before{};
+        Mapping expected;
+        Mapping wrong;        // the failure the case guards against
+        std::uint32_t key;    // columns (bit mask) where `wrong` must differ clearly from `expected`
+        bool now_drawn = true;    // this frame drew motion vectors; else the resolve gets none and `now` is stale
+        bool before_drawn = true; // the previous frame did; else likewise for `before`
+    };
+    std::vector<Case> cases;
+
+    { // An object moving one texel right reads its history one texel left; the texel it left rejects; the one
+      // just ahead of it keeps its own (camera) history.
+        MotionColumns now = empty;
+        MotionColumns before = empty;
+        span_of(now, 6, 8, object(1.0f, 1.0f, 1.0f));
+        span_of(before, 5, 7, object(1.0f, 1.0f, 1.0f));
+        cases.push_back({.what = "TAA motion: a moving object accumulates from its previous place, the pixel it "
+                                 "uncovers rejects, the pixel ahead keeps its history",
+                         .data = &still, .now = now, .before = before,
+                         .expected = with(identity, {{5, kReject}, {6, at(5)}, {7, at(6)}, {8, at(7)}}),
+                         .wrong = identity, .key = 0b1'1110'0000u});
+        cases.push_back({.what = "TAA motion: dynamic pixels use the history (not rejected)",
+                         .data = &still, .now = now, .before = before,
+                         .expected = with(identity, {{5, kReject}, {6, at(5)}, {7, at(6)}, {8, at(7)}}),
+                         .wrong = with(identity, {{5, kReject}, {6, kReject}, {7, kReject}, {8, kReject}}),
+                         .key = 0b1'1100'0000u});
+    }
+    { // The first frame of a motion: its previous texels hold the still object (own motion 0), so the pixel it
+      // uncovers keeps its history (the accepted limit, left to the clip).
+        MotionColumns now = empty;
+        MotionColumns before = empty;
+        span_of(now, 6, 8, object(1.0f, 1.0f, 1.0f));
+        span_of(before, 5, 7, object(0.0f, 0.0f, 1.0f));
+        cases.push_back({.what = "TAA motion: on a motion's first frame the uncovered pixel keeps its history "
+                                 "(accepted limit)",
+                         .data = &still, .now = now, .before = before,
+                         .expected = with(identity, {{6, at(5)}, {7, at(6)}, {8, at(7)}}),
+                         .wrong = with(identity, {{5, kReject}, {6, at(5)}, {7, at(6)}, {8, at(7)}}),
+                         .key = 0b10'0000u});
+    }
+    { // A static occluder (column 7, never in the motion image) in front of the moving object keeps its history.
+        const MotionColumns now = columns_of({{6, object(1.0f, 1.0f, 1.0f)}, {8, object(1.0f, 1.0f, 1.0f)}});
+        const MotionColumns before = columns_of({{5, object(1.0f, 1.0f, 1.0f)}, {6, object(1.0f, 1.0f, 1.0f)}});
+        cases.push_back({.what = "TAA motion: a static occluder in front of a moving object keeps its history",
+                         .data = &still, .now = now, .before = before,
+                         .expected = with(identity, {{5, kReject}, {6, at(5)}, {8, at(7)}}),
+                         .wrong = with(identity, {{5, kReject}, {6, at(5)}, {7, kReject}, {8, at(7)}}),
+                         .key = 0b1000'0000u});
+    }
+    { // A still dynamic object (id 1) uncovered by a moving one (id 2) vacating its pixels rejects there, while the
+      // moving object's own pixels accumulate.
+        MotionColumns now = empty;
+        MotionColumns before = empty;
+        span_of(now, 2, 12, object(0.0f, 0.0f, 1.0f));
+        span_of(before, 2, 12, object(0.0f, 0.0f, 1.0f));
+        span_of(now, 6, 8, object(1.0f, 1.0f, 2.0f));
+        span_of(before, 5, 7, object(1.0f, 1.0f, 2.0f));
+        cases.push_back({.what = "TAA motion: a still dynamic object uncovered by a moving one rejects there",
+                         .data = &still, .now = now, .before = before,
+                         .expected = with(identity, {{5, kReject}, {6, at(5)}, {7, at(6)}, {8, at(7)}}),
+                         .wrong = with(identity, {{6, at(5)}, {7, at(6)}, {8, at(7)}}), .key = 0b10'0000u});
+    }
+    { // A moving object (id 2, moving left) emerging from behind a still dynamic one (id 1, columns 8-12).
+        MotionColumns now = empty;
+        MotionColumns before = empty;
+        span_of(now, 5, 7, object(-1.0f, 1.0f, 2.0f));
+        span_of(before, 6, 7, object(-1.0f, 1.0f, 2.0f));
+        span_of(now, 8, 12, object(0.0f, 0.0f, 1.0f));
+        span_of(before, 8, 12, object(0.0f, 0.0f, 1.0f));
+        cases.push_back({.what = "TAA motion: a moving object emerging from behind a still dynamic one rejects there",
+                         .data = &still, .now = now, .before = before,
+                         .expected = with(identity, {{5, at(6)}, {6, at(7)}, {7, kReject}}),
+                         .wrong = with(identity, {{5, at(6)}, {6, at(7)}, {7, at(8)}}), .key = 0b1000'0000u});
+    }
+    { // Equal speeds, opposite directions: a front object (id 2) moving left reveals one behind it (id 1) moving
+      // right. Their own motions are equal (1 pixel): only the identities tell the revealed pixels apart.
+        MotionColumns now = empty;
+        MotionColumns before = empty;
+        span_of(now, 4, 6, object(-1.0f, 1.0f, 2.0f));
+        span_of(before, 5, 7, object(-1.0f, 1.0f, 2.0f));
+        span_of(now, 7, 11, object(1.0f, 1.0f, 1.0f));
+        span_of(before, 8, 10, object(1.0f, 1.0f, 1.0f));
+        const Mapping expected = with(identity, {{4, at(5)}, {5, at(6)}, {6, at(7)}, {7, kReject}, {8, kReject},
+                                                 {9, at(8)}, {10, at(9)}, {11, at(10)}});
+        cases.push_back({.what = "TAA motion: objects crossing at equal speed reject the revealed pixels (identity)",
+                         .data = &still, .now = now, .before = before, .expected = expected,
+                         .wrong = with(expected, {{7, at(6)}, {8, at(7)}}), .key = 0b1'1000'0000u});
+    }
+    { // A dynamic pixel whose previous position wasn't drawn (behind the previous camera) rejects.
+        const MotionColumns now = columns_of({{6, object(0.0f, kMotionInvalid, 1.0f)}});
+        cases.push_back({.what = "TAA motion: a dynamic pixel with an invalid previous projection rejects",
+                         .data = &still, .now = now, .before = empty,
+                         .expected = with(identity, {{6, kReject}}), .wrong = identity, .key = 0b100'0000u});
+    }
+    { // The camera moved half a texel: static column 5 fetches between texels 5 and 6, and texel 6 held a moving
+      // object: rejected, though the texel it is centred on did not.
+        const MotionColumns before = columns_of({{6, object(1.0f, 1.0f, 1.0f)}});
+        Mapping expected{};
+        for (std::uint32_t x = 0; x < kWidth; ++x) {
+            expected[x] = static_cast<float>(x) + 1.0f; // halfway between texels x and x + 1
+        }
+        expected[5] = kReject;
+        expected[6] = kReject;
+        Mapping wrong = expected;
+        wrong[5] = 6.0f;
+        cases.push_back({.what = "TAA motion: a history footprint touching a moving object's texel only through "
+                                 "bilinear filtering rejects",
+                         .data = &half_texel, .now = empty, .before = before, .expected = expected, .wrong = wrong,
+                         .key = 0b10'0000u});
+    }
+    { // A still dynamic object under alternating jitter: its rim texels shift between frames, but it didn't move,
+      // so the background next to it keeps its history.
+        MotionColumns now = empty;
+        span_of(now, 6, 8, object(0.0f, 0.0f, 1.0f));
+        cases.push_back({.what = "TAA motion: around a still dynamic object under alternating jitter the "
+                                 "background keeps its history",
+                         .data = &jittered, .now = now, .before = now, .expected = identity,
+                         .wrong = with(identity, {{5, kReject}, {9, kReject}}), .key = 0b10'0010'0000u});
+    }
+    { // A still dynamic object under a translating camera (parallax against the distant background): it moved on
+      // screen (one pixel left), the background didn't. Column 9's history is where the object was, but the object
+      // itself didn't move (own motion 0): kept.
+        MotionColumns now = empty;
+        MotionColumns before = empty;
+        span_of(now, 6, 8, object(-1.0f, 0.0f, 1.0f));
+        span_of(before, 7, 9, object(-1.0f, 0.0f, 1.0f));
+        cases.push_back({.what = "TAA motion: under a translating camera the background next to a still dynamic "
+                                 "object keeps its history",
+                         .data = &still, .now = now, .before = before,
+                         .expected = with(identity, {{6, at(7)}, {7, at(8)}, {8, at(9)}}),
+                         .wrong = with(identity, {{6, at(7)}, {7, at(8)}, {8, at(9)}, {9, kReject}}),
+                         .key = 0b10'0000'0000u});
+    }
+    { // The previous motion image is read where the previous frame's jitter put it: one texel right here.
+        const MotionColumns before = columns_of({{5, object(1.0f, 1.0f, 1.0f)}});
+        cases.push_back({.what = "TAA motion: the previous coverage is read shifted by the jitter difference",
+                         .data = &jittered, .now = empty, .before = before,
+                         .expected = with(identity, {{4, kReject}}), .wrong = with(identity, {{5, kReject}}),
+                         .key = 0b11'0000u});
+    }
+    { // Only this frame drew motion vectors: the previous image holds stale moving coverage from an older frame
+      // (as a skipped pass leaves it), which neither test may consult.
+        const MotionColumns now = columns_of({{6, object(1.0f, 1.0f, 2.0f)}});
+        const MotionColumns stale = columns_of({{5, object(1.0f, 1.0f, 1.0f)}, {6, object(1.0f, 1.0f, 1.0f)}});
+        cases.push_back({.what = "TAA motion: without the previous frame's flag, stale coverage rejects nothing",
+                         .data = &still, .now = now, .before = stale,
+                         .expected = with(identity, {{6, at(5)}}),
+                         .wrong = with(identity, {{5, kReject}, {6, kReject}}), .key = 0b110'0000u,
+                         .before_drawn = false});
+        // Neither frame drew any: the slice-1 resolve, whatever both images hold.
+        cases.push_back({.what = "TAA motion: with neither flag set the resolve is the camera-only one",
+                         .data = &still, .now = now, .before = stale, .expected = identity,
+                         .wrong = with(identity, {{5, kReject}, {6, at(5)}}), .key = 0b110'0000u,
+                         .now_drawn = false, .before_drawn = false});
+    }
+
+    const auto close = [](float value, float expected) {
+        return std::abs(value - expected) <= 2e-3f * std::max(expected, 1.0f); // NaN fails too
+    };
+    for (const Case& test : cases) {
+        const Columns expected = reference(test.expected);
+        const Columns wrong = reference(test.wrong);
+        bool discriminating = true;
+        for (std::uint32_t x = 0; x < kWidth; ++x) {
+            if ((test.key & (1u << x)) != 0 && std::abs(expected[x] - wrong[x]) < 1e-2f) {
+                log::warn("TAA motion case: column {} expected {} but the wrong mapping gives {} too", x, expected[x],
+                          wrong[x]);
+                discriminating = false;
+            }
+        }
+        const Columns values = run(*test.data, test.now, test.now_drawn, test.before, test.before_drawn);
+        bool ok = discriminating;
+        for (std::uint32_t x = 0; x < kWidth; ++x) {
+            if (!close(values[x], expected[x])) {
+                log::warn("TAA motion: column {} is {}, expected {}", x, values[x], expected[x]);
+                ok = false;
+            }
+        }
+        c.check(ok, test.what);
+    }
 }
 
 // CPU copy of sky_radiance() in sky.glsl.
@@ -3003,6 +3431,324 @@ void test_lit_meshes(const GpuContext& gpu, Checker& c)
                 mirrored ? "mirrored near box: centre pixel is its lit front face"
                          : "centre pixel is the near box's lit front face (culling, depth and lighting match)");
         c.check(corner == glm::vec3{0.0f}, "pixels outside the boxes keep the clear color");
+    }
+}
+
+// Ray against the box of procgen::box(1) (half extents 1) under `model`: the entry distance along `direction` (world
+// units of `direction`'s length) and the entered face (axis 0-2, and whether it is the + side), or none (a miss, or
+// the origin inside).
+struct BoxHit {
+    float t = 0.0f;
+    int axis = 0;
+    bool positive = false;
+};
+std::optional<BoxHit> ray_box(const glm::mat4& model, glm::vec3 origin, glm::vec3 direction)
+{
+    const glm::mat4 inverse = glm::inverse(model);
+    const glm::vec3 o{inverse * glm::vec4{origin, 1.0f}};
+    const glm::vec3 d{inverse * glm::vec4{direction, 0.0f}};
+    BoxHit hit{.t = -std::numeric_limits<float>::infinity()};
+    float exit = std::numeric_limits<float>::infinity();
+    for (int axis = 0; axis < 3; ++axis) {
+        if (std::abs(d[axis]) < 1e-12f) {
+            if (std::abs(o[axis]) > 1.0f) {
+                return std::nullopt;
+            }
+            continue;
+        }
+        const float near = (-std::copysign(1.0f, d[axis]) - o[axis]) / d[axis];
+        const float far = (std::copysign(1.0f, d[axis]) - o[axis]) / d[axis];
+        if (near > hit.t) {
+            hit = {.t = near, .axis = axis, .positive = d[axis] < 0.0f};
+        }
+        exit = std::min(exit, far);
+    }
+    if (hit.t > exit || hit.t <= 0.0f) {
+        return std::nullopt;
+    }
+    return hit;
+}
+
+// The motion pass (motion_vectors.hpp) through its production recording, after the renderer's scene pass
+// (record_mesh_draws(), so it tests against the same depth), against a CPU reference: the ray through each pixel
+// centre, the nearest box it hits, and that box's point under the previous model and camera. Checked on every
+// pixel whose neighbourhood (±0.45 px) hits the same draw, so rasterization's edge rule doesn't matter.
+void test_motion_vectors(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: TAA motion vectors (dynamic draws, previous models, occlusion)");
+    constexpr std::uint32_t kSize = 48;
+    constexpr VkExtent2D kExtent{.width = kSize, .height = kSize};
+    constexpr std::size_t kPixels = std::size_t{kSize} * kSize;
+    auto resources = create_lit_test_resources(gpu, c, kExtent);
+    if (!resources) {
+        return;
+    }
+    LitTestResources& r = *resources;
+    auto pipelines = MotionVectorPipelines::create(gpu, r.cache, VK_FORMAT_D32_SFLOAT);
+    auto motion = Image::create(gpu, {.format = kMotionVectorFormat,
+                                      .extent = kExtent,
+                                      .usage = kMotionVectorUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                                      .debug_name = "self-test motion vectors"});
+    if (!c.expect(pipelines, "motion vector pipelines created") || !c.expect(motion, "motion image created")) {
+        return;
+    }
+
+    const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
+    const FrameData still = make_frame_data(camera, 1.0f, SunLight{}, 0.0f);
+
+    // Renders `draws` (the scene pass, then the motion pass) and reads the motion image back.
+    const auto render = [&](const FrameData& data, std::span<const MeshDraw> draws) {
+        std::vector<glm::vec4> texels;
+        if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+            c.check(false, "frame data written");
+            return texels;
+        }
+        bool recorded = false;
+        const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
+            testing::detail::begin_offscreen_rendering(cmd, r.output, &r.depth);
+            record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.shadow_map, r.frame_data.device_address(),
+                              draws);
+            vkCmdEndRendering(cmd);
+            recorded = record_motion_vectors(cmd, *pipelines, r.pool, *motion, r.depth,
+                                             r.frame_data.device_address(), draws);
+            if (!recorded) {
+                return;
+            }
+            testing::test_barrier(cmd, motion->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
+                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE,
+                                  VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+            const VkBufferImageCopy region{
+                .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
+                .imageExtent = {.width = kSize, .height = kSize, .depth = 1},
+            };
+            vkCmdCopyImageToBuffer(cmd, motion->handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, 1, &region);
+        };
+        const std::vector<std::byte> result = read_back(gpu, c, kPixels * 4 * sizeof(std::uint16_t), record);
+        if (!recorded || result.size() != kPixels * 4 * sizeof(std::uint16_t)) {
+            c.check(recorded, "the motion pass recorded the dynamic draws");
+            return texels;
+        }
+        std::vector<std::uint16_t> halves(kPixels * 4);
+        std::memcpy(halves.data(), result.data(), result.size());
+        texels.resize(kPixels);
+        for (std::size_t i = 0; i < kPixels; ++i) {
+            for (glm::length_t channel = 0; channel < 4; ++channel) {
+                texels[i][channel] = glm::unpackHalf1x16(halves[(i * 4) + static_cast<std::size_t>(channel)]);
+            }
+        }
+        return texels;
+    };
+
+    // The ray through a point of the image (pixels, y down as in the framebuffer).
+    const auto ray = [&](const FrameData& data, glm::vec2 pixel) {
+        const glm::vec2 ndc = (pixel / static_cast<float>(kSize)) * 2.0f - 1.0f;
+        glm::vec4 near = data.inverse_view_projection * glm::vec4{ndc, 1.0f, 1.0f};
+        near /= near.w;
+        return std::pair{camera.position, glm::vec3{near} - camera.position};
+    };
+    // The draw (index) the ray through `pixel` hits first, and where.
+    const auto nearest = [&](const FrameData& data, std::span<const MeshDraw> draws, glm::vec2 pixel) {
+        const auto [origin, direction] = ray(data, pixel);
+        std::optional<std::pair<std::size_t, BoxHit>> best;
+        for (std::size_t i = 0; i < draws.size(); ++i) {
+            const auto hit = ray_box(draws[i].model, origin, direction);
+            if (hit && (!best || hit->t < best->second.t)) {
+                best = std::pair{i, *hit};
+            }
+        }
+        return best;
+    };
+    const auto to_pixels = [](glm::vec4 clip) {
+        return ((glm::vec2{clip} / clip.w) * 0.5f + 0.5f) * static_cast<float>(kSize);
+    };
+    const auto drawn = [](glm::vec4 clip) { return clip.w > 0.0f && clip.z <= clip.w; };
+    // motion.frag's texel for the surface point `world` of `draw` seen at pixel centre `pixel`.
+    const auto expected_texel = [&](const FrameData& data, const MeshDraw& draw, glm::vec3 world, glm::vec2 pixel) {
+        const glm::vec4 object = glm::inverse(draw.model) * glm::vec4{world, 1.0f};
+        const glm::vec4 previous_clip = data.previous_view_projection * (draw.previous_model * object);
+        const auto identity = static_cast<float>(motion_identity(draw.renderer_index));
+        if (!drawn(previous_clip)) {
+            return glm::vec4{0.0f, 0.0f, kMotionInvalid, identity};
+        }
+        const glm::vec2 previous = to_pixels(previous_clip);
+        const glm::vec4 camera_clip = data.previous_view_projection * glm::vec4{world, 1.0f};
+        const float own = drawn(camera_clip) ? glm::length(to_pixels(camera_clip) - previous) : 60000.0f;
+        return glm::vec4{pixel - previous, own, identity};
+    };
+    // Compares every stable pixel with the reference; returns how many were checked (0 on failure).
+    const auto matches = [&](const FrameData& data, std::span<const MeshDraw> draws,
+                             const std::vector<glm::vec4>& texels, std::string_view what) {
+        if (texels.size() != kPixels) {
+            return std::size_t{0};
+        }
+        std::size_t checked = 0;
+        for (std::uint32_t y = 0; y < kSize; ++y) {
+            for (std::uint32_t x = 0; x < kSize; ++x) {
+                const glm::vec2 centre{static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f};
+                const auto hit = nearest(data, draws, centre);
+                const auto same = [&](glm::vec2 offset) {
+                    const auto other = nearest(data, draws, centre + offset);
+                    return hit.has_value() == other.has_value() && (!hit || hit->first == other->first);
+                };
+                if (!same({0.45f, 0.0f}) || !same({-0.45f, 0.0f}) || !same({0.0f, 0.45f}) ||
+                    !same({0.0f, -0.45f})) {
+                    continue; // on an edge: either side is right
+                }
+                glm::vec4 expected{0.0f}; // cleared: no dynamic object
+                if (hit && draws[hit->first].dynamic) {
+                    const auto [origin, direction] = ray(data, centre);
+                    expected = expected_texel(data, draws[hit->first], origin + hit->second.t * direction, centre);
+                }
+                const glm::vec4 actual = texels[(std::size_t{y} * kSize) + x];
+                const auto near_enough = [](float a, float e) { return std::abs(a - e) <= 0.02f + 2e-3f * std::abs(e); };
+                if (!near_enough(actual.r, expected.r) || !near_enough(actual.g, expected.g) ||
+                    !near_enough(actual.b, expected.b) || actual.a != expected.a) {
+                    log::warn("{}: pixel ({}, {}) is ({:.3f}, {:.3f}, {:.3f}, {}), expected ({:.3f}, {:.3f}, {:.3f}, {})",
+                              what, x, y, actual.r, actual.g, actual.b, actual.a, expected.r, expected.g, expected.b,
+                              expected.a);
+                    return std::size_t{0};
+                }
+                ++checked;
+            }
+        }
+        return checked;
+    };
+    const auto texel_at = [&](const std::vector<glm::vec4>& texels, std::uint32_t x, std::uint32_t y) {
+        return texels.size() == kPixels ? texels[(std::size_t{y} * kSize) + x]
+                                        : glm::vec4{std::numeric_limits<float>::quiet_NaN()};
+    };
+    const auto box = [&](glm::vec3 position, glm::vec3 scale, bool dynamic, glm::mat4 previous,
+                         std::uint32_t renderer_index) {
+        return MeshDraw{.model = glm::scale(glm::translate(glm::mat4{1.0f}, position), scale),
+                        .mesh = r.box,
+                        .dynamic = dynamic,
+                        .previous_model = previous,
+                        .renderer_index = renderer_index};
+    };
+    const auto translated = [](glm::vec3 position, glm::vec3 scale) {
+        return glm::scale(glm::translate(glm::mat4{1.0f}, position), scale);
+    };
+    constexpr std::uint32_t kCentre = kSize / 2;
+    // One pixel at the front face of a box at the origin with half extent 0.8: 4.2 m from the camera.
+    const float pixel_metres = 2.0f * 4.2f * std::tan(camera.vertical_fov * 0.5f) / static_cast<float>(kSize);
+
+    { // A dynamic box moved one pixel to the right since the previous frame.
+        const std::array draws{box({0.0f, 0.0f, 0.0f}, glm::vec3{0.8f}, true,
+                                   translated({-pixel_metres, 0.0f, 0.0f}, glm::vec3{0.8f}), 3)};
+        const auto texels = render(still, draws);
+        const std::size_t checked = matches(still, draws, texels, "translated box");
+        const glm::vec4 centre = texel_at(texels, kCentre, kCentre);
+        c.check(checked > 100 && std::abs(centre.r - 1.0f) < 0.02f && std::abs(centre.g) < 0.02f &&
+                    std::abs(centre.b - 1.0f) < 0.02f && centre.a == static_cast<float>(motion_identity(3)),
+                std::format("a dynamic box moved one texel writes that motion inside it ({} pixels checked)", checked));
+        c.check(texel_at(texels, 0, 0) == glm::vec4{0.0f},
+                "outside the dynamic box the motion image is cleared (identity 0: no object)");
+    }
+    { // At rest under a still camera.
+        const std::array draws{box({0.0f, 0.0f, 0.0f}, glm::vec3{0.8f}, true, translated({}, glm::vec3{0.8f}), 0)};
+        const auto texels = render(still, draws);
+        const glm::vec4 centre = texel_at(texels, kCentre, kCentre);
+        c.check(matches(still, draws, texels, "still box") > 100 && glm::length(glm::vec3{centre}) < 1e-3f,
+                "a still dynamic box under a still camera writes zero motion");
+    }
+    { // A still board receding from 2 m to 10 m, under a camera that moved sideways: per-fragment projection.
+        FrameData moved = still;
+        moved.previous_view_projection =
+            make_frame_data(Camera{.position = {0.5f, 0.0f, 5.0f}}, 1.0f, SunLight{}, 0.0f).view_projection;
+        const glm::mat4 board = translated({1.0f, 0.0f, -1.0f}, {0.3f, 0.5f, 4.0f});
+        const std::array draws{MeshDraw{.model = board, .mesh = r.box, .dynamic = true, .previous_model = board}};
+        const auto texels = render(moved, draws);
+        const std::size_t checked = matches(moved, draws, texels, "receding board");
+        // How far a vertex-interpolated motion would be off at the checked pixels: the board's -X face, split into
+        // either diagonal's triangles, interpolating its corners' motions with the fragment's barycentrics.
+        float worst_interpolated = 0.0f;
+        for (std::uint32_t y = 0; y < kSize; ++y) {
+            for (std::uint32_t x = 0; x < kSize; ++x) {
+                const glm::vec2 centre{static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f};
+                const auto hit = nearest(moved, draws, centre);
+                if (!hit || hit->second.axis != 0) {
+                    continue;
+                }
+                const auto [origin, direction] = ray(moved, centre);
+                const glm::vec3 world = origin + hit->second.t * direction;
+                const glm::vec3 object{glm::inverse(board) * glm::vec4{world, 1.0f}};
+                const auto vertex_motion = [&](float oy, float oz) {
+                    const glm::vec4 p = board * glm::vec4{object.x, oy, oz, 1.0f};
+                    return to_pixels(still.view_projection * p) - to_pixels(moved.previous_view_projection * p);
+                };
+                const glm::vec2 truth = centre - to_pixels(moved.previous_view_projection * glm::vec4{world, 1.0f});
+                // Barycentrics on the face (y, z in [-1, 1]); either diagonal.
+                const float u = (object.y + 1.0f) * 0.5f;
+                const float v = (object.z + 1.0f) * 0.5f;
+                const glm::vec2 m00 = vertex_motion(-1.0f, -1.0f);
+                const glm::vec2 m10 = vertex_motion(1.0f, -1.0f);
+                const glm::vec2 m01 = vertex_motion(-1.0f, 1.0f);
+                const glm::vec2 m11 = vertex_motion(1.0f, 1.0f);
+                const glm::vec2 diagonal_a = u >= v ? m00 + u * (m10 - m00) + v * (m11 - m10)
+                                                    : m00 + v * (m01 - m00) + u * (m11 - m01);
+                const glm::vec2 diagonal_b = u + v <= 1.0f ? m00 + u * (m10 - m00) + v * (m01 - m00)
+                                                           : m11 + (1.0f - u) * (m01 - m11) + (1.0f - v) * (m10 - m11);
+                worst_interpolated = std::max(worst_interpolated, std::min(glm::length(diagonal_a - truth),
+                                                                           glm::length(diagonal_b - truth)));
+            }
+        }
+        c.check(checked > 20 && worst_interpolated > 0.25f,
+                std::format("motion is projected per fragment across a face spanning depths ({} pixels checked; "
+                            "vertex interpolation would be off by up to {:.2f} px)",
+                            checked, worst_interpolated));
+    }
+    { // A dynamic box behind a static occluder (which writes no motion): written only where visible.
+        const std::array draws{box({0.0f, 0.0f, 2.0f}, glm::vec3{0.3f}, false, glm::mat4{1.0f}, 0),
+                               box({0.0f, 0.0f, 0.0f}, glm::vec3{1.0f}, true,
+                                   translated({0.0f, -pixel_metres, 0.0f}, glm::vec3{1.0f}), 1)};
+        const auto texels = render(still, draws);
+        const std::size_t checked = matches(still, draws, texels, "occluded box");
+        c.check(checked > 100 && texel_at(texels, kCentre, kCentre) == glm::vec4{0.0f} &&
+                    texel_at(texels, kCentre, kCentre - 8).a == static_cast<float>(motion_identity(1)),
+                "a dynamic box behind a static occluder is written only where it is visible");
+    }
+    { // Two dynamic boxes overlapping, moving differently: the nearer one's motion wins, whatever the draw order.
+        const std::array draws{box({0.0f, 0.0f, 0.0f}, glm::vec3{1.0f}, true,
+                                   translated({-pixel_metres, 0.0f, 0.0f}, glm::vec3{1.0f}), 5),
+                               box({0.0f, 0.0f, 1.5f}, glm::vec3{0.4f}, true,
+                                   translated({0.0f, 0.0f + pixel_metres, 1.5f}, glm::vec3{0.4f}), 7)};
+        const std::array reversed{draws[1], draws[0]};
+        const auto texels = render(still, draws);
+        const auto reversed_texels = render(still, reversed);
+        c.check(matches(still, draws, texels, "overlapping boxes") > 100 &&
+                    matches(still, reversed, reversed_texels, "overlapping boxes, reversed") > 100 &&
+                    texel_at(texels, kCentre, kCentre).a == static_cast<float>(motion_identity(7)),
+                "where two dynamic boxes overlap, the nearer one's motion is written");
+    }
+    { // A mirrored (negative determinant), rotated model goes through the clockwise pipeline: drawn, not culled.
+        const glm::mat4 mirrored = glm::rotate(glm::scale(glm::mat4{1.0f}, glm::vec3{-0.8f, 0.8f, 0.8f}), 0.4f,
+                                               glm::vec3{0.0f, 1.0f, 0.0f});
+        const std::array draws{MeshDraw{.model = mirrored, .mesh = r.box, .dynamic = true,
+                                        .previous_model = glm::translate(glm::mat4{1.0f}, {0.1f, 0.0f, 0.0f}) * mirrored,
+                                        .renderer_index = 2}};
+        const auto texels = render(still, draws);
+        c.check(matches(still, draws, texels, "mirrored box") > 100 &&
+                    texel_at(texels, kCentre, kCentre).a == static_cast<float>(motion_identity(2)),
+                "a rotated mirrored dynamic model is drawn into the motion image");
+    }
+    { // The previous position behind the previous camera: the invalid sentinel instead of a motion.
+        const std::array draws{box({0.0f, 0.0f, 0.0f}, glm::vec3{0.8f}, true,
+                                   translated({0.0f, 0.0f, 8.0f}, glm::vec3{0.8f}), 4)};
+        const auto texels = render(still, draws);
+        c.check(matches(still, draws, texels, "box from behind the camera") > 100 &&
+                    texel_at(texels, kCentre, kCentre).b == kMotionInvalid,
+                "a dynamic box whose previous position was behind the camera writes the invalid sentinel");
+    }
+    { // No dynamic draw: the recorder records nothing and says so.
+        const std::array draws{box({0.0f, 0.0f, 0.0f}, glm::vec3{0.8f}, false, glm::mat4{1.0f}, 0)};
+        auto one_shot = OneShotCommands::begin(gpu);
+        if (c.expect(one_shot, "one-shot command buffer begun")) {
+            const bool recorded = record_motion_vectors(one_shot->cmd(), *pipelines, r.pool, *motion, r.depth,
+                                                        r.frame_data.device_address(), draws);
+            c.expect(one_shot->submit_and_wait(), "empty command buffer submitted");
+            c.check(!recorded && !has_dynamic_draws(draws), "a list without dynamic draws records no motion pass");
+        }
     }
 }
 
@@ -5248,6 +5994,57 @@ void test_sun_occluders(const GpuContext& gpu, Checker& c)
     }
 }
 
+// MotionHistory (scene_draws.hpp): the previous model is the current one on the first frame and after a reset, the
+// last committed frame's after a move, and a frame that was never committed (not submitted) changes nothing.
+void test_motion_history(Checker& c)
+{
+    log::info("Self test: motion history (previous models for TAA motion vectors)");
+    Scene scene{4};
+    const Entity a = scene.create(Transform{.position = {0.0f, 0.0f, 0.0f}});
+    const Entity b = scene.create(Transform{.position = {5.0f, 0.0f, 0.0f}});
+    scene.set_mesh_renderer(a, MeshRenderer{.dynamic = true});
+    scene.set_mesh_renderer(b, MeshRenderer{});
+    MotionHistory history;
+    history.resize(scene.mesh_renderers().size());
+    std::pmr::monotonic_buffer_resource arena;
+    const auto frame = [&](glm::vec3 position, bool commit) {
+        scene.begin_tick();
+        scene.transform(a).position = position;
+        std::pmr::vector<MeshDraw> draws{&arena};
+        append_mesh_draws(scene, 1.0f, draws, &history);
+        if (commit) {
+            history.commit();
+        }
+        return draws;
+    };
+    const auto at = [](glm::vec3 position) { return glm::translate(glm::mat4{1.0f}, position); };
+    const auto first = frame({1.0f, 0.0f, 0.0f}, true);
+    c.check(first.size() == 2 && first[0].previous_model == first[0].model && first[0].dynamic && !first[1].dynamic &&
+                first[0].renderer_index == 0 && first[1].renderer_index == 1,
+            "the first frame's previous model is its current one, with each draw's renderer index and dynamic flag");
+    const auto moved = frame({2.0f, 0.0f, 0.0f}, true);
+    c.check(moved[0].previous_model == at({1.0f, 0.0f, 0.0f}) && moved[0].model == at({2.0f, 0.0f, 0.0f}) &&
+                moved[1].previous_model == moved[1].model,
+            "after a move the previous model is the last committed frame's");
+    (void)frame({3.0f, 0.0f, 0.0f}, false); // never submitted
+    const auto after_failed = frame({4.0f, 0.0f, 0.0f}, true);
+    c.check(after_failed[0].previous_model == at({2.0f, 0.0f, 0.0f}),
+            "an uncommitted frame leaves the previous models unchanged");
+    history.reset();
+    const auto after_reset = frame({9.0f, 0.0f, 0.0f}, true);
+    c.check(after_reset[0].previous_model == after_reset[0].model, "after reset() the previous model is the current one");
+    MotionHistory small;
+    small.resize(1);
+    std::pmr::vector<MeshDraw> draws{&arena};
+    append_mesh_draws(scene, 1.0f, draws, &small);
+    small.commit();
+    draws.clear();
+    scene.transform(b).position = {6.0f, 0.0f, 0.0f};
+    scene.begin_tick();
+    append_mesh_draws(scene, 1.0f, draws, &small);
+    c.check(draws[1].previous_model == draws[1].model, "a renderer beyond the history's capacity gets no motion");
+}
+
 // FrameArena: memory is reused after reset(), and allocations beyond the buffer are counted. Scene mesh renderers:
 // set_mesh_renderer() adds once per entity and replaces afterwards.
 void test_frame_arena_and_scene(Checker& c)
@@ -5319,6 +6116,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_mesh_merge(checker);
     test_mesh_pool(gpu, checker);
     test_lit_meshes(gpu, checker);
+    test_motion_vectors(gpu, checker);
     test_brdf(gpu, checker);
     test_clear_coat(gpu, checker);
     test_conductor(gpu, checker);
@@ -5334,6 +6132,8 @@ bool run_render_self_test(const GpuContext& gpu)
     test_camera(checker);
     test_temporal_jitter(checker);
     test_temporal_resolve(gpu, checker);
+    test_temporal_resolve_motion(gpu, checker);
+    test_motion_history(checker);
     test_fly_camera(checker);
     test_follow_camera(checker);
     test_sky(gpu, checker);

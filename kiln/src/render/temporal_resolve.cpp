@@ -12,8 +12,13 @@ namespace {
 struct ResolvePush {
     VkDeviceAddress frame_data = 0;
     float history_weight = 0.0f;
-    float padding = 0.0f;
+    std::uint32_t flags = 0; // kMotionNow | kMotionBefore
 };
+
+// taa_resolve.frag's flags: which motion bindings hold a frame's motion vectors.
+constexpr std::uint32_t kMotionNow = 1;
+constexpr std::uint32_t kMotionBefore = 2;
+constexpr std::uint32_t kResolveBindings = 5;
 static_assert(sizeof(ResolvePush) == 16, "ResolvePush must match taa_resolve.frag's push constants");
 
 VkImageMemoryBarrier2 image_barrier(VkImage image, VkImageAspectFlags aspect, VkImageLayout from, VkImageLayout to,
@@ -46,7 +51,7 @@ std::expected<TemporalResolve, std::string> TemporalResolve::create(const GpuCon
     if (!fragment) {
         return std::unexpected(std::move(fragment.error()));
     }
-    std::array<VkDescriptorSetLayoutBinding, 3> bindings{};
+    std::array<VkDescriptorSetLayoutBinding, kResolveBindings> bindings{};
     for (std::uint32_t i = 0; i < bindings.size(); ++i) {
         bindings[i] = {.binding = i,
                        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
@@ -80,13 +85,19 @@ std::expected<TemporalResolve, std::string> TemporalResolve::create(const GpuCon
 
 void record_temporal_resolve(VkCommandBuffer cmd, const TemporalResolve& resolve, const Image& color,
                              const Image& depth, const Image& history, const Image& output,
-                             VkDeviceAddress frame_data, float history_weight) noexcept
+                             VkDeviceAddress frame_data, float history_weight, const Image* motion,
+                             const Image* previous_motion) noexcept
 {
     const VkExtent2D extent = output.extent();
     KILN_ASSERT(color.extent().width == extent.width && color.extent().height == extent.height &&
                     depth.extent().width == extent.width && depth.extent().height == extent.height &&
                     history.extent().width == extent.width && history.extent().height == extent.height,
                 "the resolve's images must have the same extent");
+    KILN_ASSERT((motion == nullptr ||
+                 (motion->extent().width == extent.width && motion->extent().height == extent.height)) &&
+                    (previous_motion == nullptr || (previous_motion->extent().width == extent.width &&
+                                                    previous_motion->extent().height == extent.height)),
+                "the motion images must have the resolve's extent");
     // Color and depth: the scene's writes → this pass's fragment reads. Output: earlier fragment reads of it
     // (the tonemap two frames ago, the previous resolve's history input) → attachment writes; its contents are
     // discarded (the fullscreen triangle covers every pixel).
@@ -141,8 +152,16 @@ void record_temporal_resolve(VkCommandBuffer cmd, const TemporalResolve& resolve
         VkDescriptorImageInfo{.sampler = resolve.samplers.color.handle(),
                               .imageView = history_valid ? history.view() : color.view(),
                               .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+        // Unfiltered and clamped (texelFetch, and textureGather of the history footprint). A frame without motion
+        // vectors binds `color` instead (valid, readable, never read: its flag is clear).
+        VkDescriptorImageInfo{.sampler = resolve.samplers.depth.handle(),
+                              .imageView = motion != nullptr ? motion->view() : color.view(),
+                              .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+        VkDescriptorImageInfo{.sampler = resolve.samplers.depth.handle(),
+                              .imageView = previous_motion != nullptr ? previous_motion->view() : color.view(),
+                              .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
     };
-    std::array<VkWriteDescriptorSet, 3> writes{};
+    std::array<VkWriteDescriptorSet, kResolveBindings> writes{};
     for (std::uint32_t i = 0; i < writes.size(); ++i) {
         writes[i] = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                      .dstBinding = i,
@@ -152,7 +171,10 @@ void record_temporal_resolve(VkCommandBuffer cmd, const TemporalResolve& resolve
     }
     vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, resolve.pipeline.layout(), 0,
                               static_cast<std::uint32_t>(writes.size()), writes.data());
-    const ResolvePush push{.frame_data = frame_data, .history_weight = history_valid ? history_weight : 0.0f};
+    const ResolvePush push{.frame_data = frame_data,
+                           .history_weight = history_valid ? history_weight : 0.0f,
+                           .flags = (motion != nullptr ? kMotionNow : 0u) |
+                                    (previous_motion != nullptr ? kMotionBefore : 0u)};
     vkCmdPushConstants(cmd, resolve.pipeline.layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                        sizeof(push), &push);
     vkCmdDraw(cmd, 3, 1, 0, 0);

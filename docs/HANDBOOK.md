@@ -2722,3 +2722,54 @@ changes, not separate decisions):
   G-048 tonal clip: 82% of power in 400–800 Hz) and `rolling_backup_g053.wav` (broadband grain) — sample
   character, not mapping, was the ceiling all along.
 **Pending:** the user's ear on the final combination.
+
+### A-086 · 2026-12-16 · TAA object motion vectors: implementation details (Step 10.2k slice 3)
+Slice 3 is implemented as planned in PLAN 10.2k (velocity pass over the dynamic draws only, `MotionHistory`,
+identity in alpha, (b) disocclusion and (c) revealed-object rejection, per-frame flags). Where the build
+differs from the plan, or the plan left a choice:
+- *Push constants:* the current model is pushed as the full `mat4` (the plan had `mat3x4` rows for both), the
+  previous one as `mat3x4` rows; with the frame address, identity and the packed target size that is exactly
+  128 bytes. The full matrix lets `motion.vert` compute `gl_Position` with the same expression and inputs as
+  `mesh_vertex.glsl`, both declared `invariant`, so the pass's depth equals the scene's and GREATER_OR_EQUAL
+  keeps the visible part (a +1-unit constant depth bias stays as a guard against drivers rounding the two
+  passes differently). The target size is in the push because the motion is stored in pixels.
+- *Units and sentinels:* rg is the motion in pixels (this pixel's centre minus the previous position), b the
+  own motion in pixels or −2 for an invalid previous projection; an own motion whose camera-only position is
+  itself undrawn is written as 60000 (treated as moving). Identity = `renderer_index % 2047 + 1` (exact in
+  FP16; levels have a few hundred renderers). The image is cleared to all zeros and identity 0 means "no
+  dynamic object", not b = −1 as planned: F-051.
+- *Footprint:* the (b)/(c) gather counts only texels the bilinear history fetch actually weights (≥ 1/256, the
+  GPUs' sub-texel precision). At an exact texel centre — every pixel under a still camera — a plain 2×2 gather
+  also returns the right and lower neighbours at weight 0, which would reject a one-pixel band beside every
+  moving object for nothing.
+- *Skipping:* the pass is skipped when *this* frame has no dynamic draw (the plan said "this frame or the
+  last"): each image is only read under its own frame's flag, so a skipped frame needs neither a clear nor a
+  write. `record_temporal_resolve()` takes the two motion images as pointers, null for a frame that drew none,
+  and binds the HDR image in their place: a stale image can't be bound at all.
+- *Timing:* the pass runs between `end_scene()` and `end_frame()`, so it is timed inside the `tonemap` pass with
+  the resolve (kGpuPassNames keeps its shape). The measured delta, against the same build with the
+  `draw_motion_vectors()` call disabled, is the pass *plus* the motion-aware resolve (that baseline also clears
+  both motion flags, so the resolve skips its motion fetch and footprint gathers); the two weren't timed apart.
+- *Jitter:* `FrameData::jitter` (xy this frame's, zw the previous frame's NDC jitter) is filled by
+  `apply_temporal_jitter()`, which gains the previous jitter as a parameter (the game keeps it; a reset passes
+  this frame's, so no shift).
+
+### F-051 · 2026-12-16 · Motion-vector image: clear to 0, or pay a full-image clear (RADV, 780M; Step 10.2k slice 3)
+**Finding:** the first build cleared the motion image to (0, 0, −1, 0) (b = −1: no object) and cost ≈ 0.155 ms per
+frame at 1280×720 in every benchmark view, whatever was on screen (the `tonemap` column, which times the pass and the
+resolve: 0.389–0.447 ms against a same-build baseline of 0.237–0.288 ms with the pass call disabled; PERF.md,
+2026-12-16 rows). A cost that flat is memory traffic, not the one to ten draws. The likely mechanism (not
+profiled): RADV fast-clears a compressed (DCC) colour image only to a few values such as all zeros; any other value
+is a full write of the image (7.4 MB at 1280×720 RGBA16F), or needs a fast-clear eliminate before it is sampled.
+The timings don't measure the traffic itself. Clearing to all zeros, with
+identity 0 meaning "no object" (identities start at 1), cut it to ≈ 0.05 ms (0.283–0.340 ms, +0.046–0.053 over
+the baseline), within the slice's ~0.1 ms target, so the scissored-clear fallback in the plan isn't needed.
+**Rule:** clear render targets that are sampled afterwards to 0 (or 1) where the format allows, and encode
+"empty" as 0. Debug build, clocks not pinned (the user's work laptop in use); the three runs were back to back.
+
+### G-053 · 2026-12-16 · TAA object motion vectors playtested: accepted at the default 4 samples (Step 10.2k slice 3)
+The user playtested slice 3 (PR #91) at the default `--samples 4` (RendererDesc::taa_samples) and found it looks
+good; no `--samples` change or tuning needed. The motion threshold stays at `kMovingPixels = 0.75`. This closes
+slice 3's "done when" (the cost was measured before, F-051) and with it Step 10.2k. Still open: the run on the
+Windows machine's real GPU that AGENTS.md asks for rendering changes (CI ran Windows on lavapipe only).
+

@@ -44,6 +44,7 @@ struct MeshRenderer {
     std::uint32_t material = 0; // MeshDraw::material: kDefaultMaterial (lit.frag) or from Renderer::add_material()
     glm::vec4 params{0.0f};     // MeshDraw::params: material-specific values
     bool casts_shadow = true;   // MeshDraw::casts_shadow
+    bool dynamic = false;       // MeshDraw::dynamic: set on entities the game moves (TAA motion vectors)
 };
 
 class Scene {
