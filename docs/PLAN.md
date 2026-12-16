@@ -1189,6 +1189,41 @@ the user has playtested each PR's pieces. Level 4 (10.4) is then built from thes
   torque-driven kinematic piece), and surface types (felt that slows the marble, polished varnish
   that lets it slide).
 
+### Track C.5: Faster CI on review rounds · ✅ done (2026-12-16, #92; user request 2026-12-16)
+
+Track C is archived in plan-history.md; this follow-up removes two costs seen on PR #91.
+
+**1. Docs-only pushes skip the build jobs.** Today the `changes` job (ci.yml, codeql.yml; HANDBOOK A-060)
+compares the whole PR with `main`, so once a PR touches code, every later push runs everything, even one that
+only edits docs. New rule for `synchronize` events (a push to an open PR): skip when **all** of these hold, and
+otherwise run everything, as now:
+- the pushed commits (`event.before...event.after`) change only docs (`*.md`, `docs/`, renames checked on both
+  paths, under the 300-file compare limit);
+- the push is a fast-forward (the compare reports `ahead`) without merge commits, so a force-push, rebase or
+  merge of `main` always runs everything;
+- this workflow's run on the old head (`event.before`) concluded `success`. Skipped jobs count as passing, so
+  without this a docs commit on top of a failed run would turn the PR green. A skipped run succeeds too, so a
+  chain of docs pushes keeps skipping.
+- `main` hasn't changed code since that run: PR runs test the PR merged with `main`, so the `changes` job logs
+  its base commit and the next push compares it with the current one.
+`opened`/`reopened` keep the whole-PR comparison. API errors and missing runs count as code.
+
+**2. CodeQL uses every core.** `codeql database analyze` (283 s) and `database create`'s finalization
+(part of 272 s) run with the CLI default of one thread; add `--threads=0`. Diff-only analysis was rejected:
+C++ extraction needs a real compile, and the data-flow queries follow code the diff didn't touch.
+
+**3. If CodeQL is still the slowest path after 2:** cache the configured, built dependencies of the CodeQL build
+(key: `cmake/KilnDependencies.cmake`, toolchain, preset). Measured first; only done if worth it.
+*Measured (A-087): not done.* With 2, CodeQL takes about 7 min, level with the Windows debug build.
+
+**Files:** `.github/workflows/ci.yml`, `.github/workflows/codeql.yml`, AGENTS.md (CI paragraph),
+HANDBOOK (decision superseding the A-060 rule for pushes, timing finding), PERF.md (CodeQL timings).
+No job names change, so the ruleset stays.
+
+**Done when:** on this track's PR, (a) a push that only changes docs skips build, tidy, runtime and CodeQL jobs
+and the PR stays mergeable; (b) a docs-only push on top of a failed run does not skip; (c) CodeQL's analyze and
+database steps are measurably faster, with the times in HANDBOOK and PERF.md.
+
 ### Track A: Audio · 🚧 in progress
 
 Sound effects, starting with the marble rolling on wood (GAME_DESIGN §audio, open question 6). Prototyped offline

@@ -123,6 +123,17 @@ marble seed 1, unless noted. Rows are comparable only while the benchmark level 
 | 2026-12-10 | Step 5.2 | Environment cube generation 0.39 ms GPU (Debug), 0.17 ms GPU (Release) | 256², 9 mips; CPU 1.1 ms incl. pipeline creation (Release, cache hit) |
 | 2026-12-10 | Step 5.3 | IBL generation 5.5 ms GPU (Release and Debug alike) | 13 ms CPU for environment + IBL, incl. pipeline creation (Release) |
 
+## CI job times
+
+GitHub-hosted `ubuntu-latest` (4 cores), wall time of each step from the run's job data. Hosted runners vary
+from run to run; treat differences under ~25% as noise.
+
+| Date | Commit / step | Job | Step times | Notes |
+|---|---|---|---|---|
+| 2026-12-16 | PR #91 (b3eb7cb) | CodeQL | create database 272 s (build job 5 min 46 s), analyze job 8 min 7 s | one thread (CLI default) |
+| 2026-12-16 | PR #91 (c7cd2cb) | CodeQL | configure 59 s, deps 104 s, create database 272 s, analyze 283 s | one thread; build job 7 min 57 s, analyze job 5 min 5 s |
+| 2026-12-16 | PR #92, Track C.5 | CodeQL | configure 40 s, deps 51 s, create database 142 s, analyze 113 s | `--threads=0`; build job 4 min 33 s, analyze job 2 min 15 s (A-087) |
+
 ## How to add a measurement
 
 **Preferred (since PLAN 10.2i): `taw --benchmark`.** It shows `levels/benchmark.toml`'s fixed views in turn, averages
