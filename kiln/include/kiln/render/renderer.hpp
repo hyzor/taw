@@ -214,6 +214,13 @@ public:
         return std::exchange(last_gpu_times_, std::nullopt);
     }
 
+    // Gives back the images frame_ready() acquired but no frame used: waits on each held slot's acquire semaphore in
+    // an empty submit, so the semaphore is unsignalled again before the swapchain is rebuilt or destroyed (reusing
+    // or destroying it with a pending signal is invalid). The rebuild and the destructor call it before
+    // vkDeviceWaitIdle; public so the presentation self test can check its result (failed() stays false). A slot
+    // whose submit fails keeps its image (failed() is then true and no frame acquires on it again).
+    void drop_held_images() noexcept;
+
     // Makes the next begin_frame() rebuild the swapchain, as a resize would (with any image frame_ready() holds given
     // back first). For changes the surface doesn't report itself; the presentation self test uses it.
     void request_swapchain_rebuild() noexcept { swapchain_dirty_ = true; }
@@ -266,10 +273,6 @@ private:
     // capture buffer when one was requested (and the buffer could be created).
     void record_present_transition(const Frame& frame, FrameSlot& slot);
     void fail(std::string_view what, VkResult result) noexcept;
-    // Gives back the images frame_ready() acquired but no frame used: waits on each held slot's acquire semaphore in
-    // an empty submit, so the semaphore is unsignalled again before the swapchain is rebuilt or destroyed (reusing
-    // or destroying it with a pending signal is invalid). Call before vkDeviceWaitIdle.
-    void drop_held_images() noexcept;
     bool recreate_swapchain();
 
     GpuContext& gpu_;

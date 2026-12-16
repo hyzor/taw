@@ -441,7 +441,6 @@ void Renderer::drop_held_images() noexcept
         if (!slot.image_held) {
             continue;
         }
-        slot.image_held = false;
         const VkSemaphoreSubmitInfo wait_info{
             .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
             .semaphore = slot.image_acquired,
@@ -455,8 +454,12 @@ void Renderer::drop_held_images() noexcept
         // Only fails on device loss or out-of-memory, which end rendering anyway; the image itself goes back when the
         // swapchain is rebuilt or destroyed.
         if (const VkResult r = vkQueueSubmit2(gpu_.graphics_queue(), 1, &submit, VK_NULL_HANDLE); r != VK_SUCCESS) {
+            // The image stays held (its semaphore still signalled), so a rebuild stops on failed_ and nothing
+            // acquires on it again; at destruction only the device-idle wait and the semaphore's destroy remain.
             fail("vkQueueSubmit2 (dropping an early-acquired image)", r);
+            continue;
         }
+        slot.image_held = false;
     }
 }
 

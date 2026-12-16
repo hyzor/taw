@@ -25,10 +25,13 @@ namespace {
 using testing::Checker;
 using Clock = std::chrono::steady_clock;
 
-// The smallest complete frame: frame data, an empty scene pass, tonemap and present.
-bool draw_empty_frame(Renderer& renderer)
+// The smallest complete frame: frame data, an empty scene pass, tonemap and present. `begin_took` gets
+// begin_frame()'s duration: after frame_ready() said yes it must not block either.
+bool draw_empty_frame(Renderer& renderer, Clock::duration& begin_took)
 {
+    const Clock::time_point before = Clock::now();
     auto frame = renderer.begin_frame();
+    begin_took = Clock::now() - before;
     if (!frame) {
         return false;
     }
@@ -95,11 +98,13 @@ bool run_presentation_self_test(GpuContext& gpu, Window& window)
     constexpr auto kLimit = std::chrono::seconds{2}; // per frame; far beyond any refresh interval
     ReadyStats stats;
     std::uint32_t drawn = 0;
+    std::uint32_t slow_begins = 0; // begin_frame() over kSlowCall after frame_ready() said yes
+    Clock::duration begin_took{};
     for (std::uint32_t i = 0; i < kFrames; ++i) {
-        if (!wait_until_ready(renderer, window, keyboard, kLimit, stats) ||
-            !draw_empty_frame(renderer)) {
+        if (!wait_until_ready(renderer, window, keyboard, kLimit, stats) || !draw_empty_frame(renderer, begin_took)) {
             break;
         }
+        slow_begins += begin_took > kSlowCall ? 1u : 0u;
         ++drawn;
     }
     c.check(drawn == kFrames, std::format("{} of {} FIFO frames drawn after frame_ready()", drawn, kFrames));
@@ -111,6 +116,10 @@ bool run_presentation_self_test(GpuContext& gpu, Window& window)
             std::format("frame_ready() doesn't block: {} of {} calls over 1 ms (at most {}; slowest {:.2f} ms), {} "
                         "not-ready answers",
                         stats.slow_calls, stats.calls, allowed_slow, slowest_ms, stats.not_ready));
+    // If frame_ready() said yes without holding an image, begin_frame() would do the blocking acquire itself.
+    c.check(drawn == kFrames && slow_begins <= 3,
+            std::format("begin_frame() after frame_ready() doesn't block: {} of {} over 1 ms (at most 3)", slow_begins,
+                        drawn));
 
     // An image frame_ready() acquired early, then a rebuild before any frame uses it: the held image's acquire
     // semaphore must be consumed, or the next acquire on it is invalid (validation reports it at exit). Under FIFO
@@ -118,15 +127,16 @@ bool run_presentation_self_test(GpuContext& gpu, Window& window)
     // minimized or resized window, or a rebuild already due).
     const bool held = wait_until_ready(renderer, window, keyboard, kLimit, stats);
     renderer.request_swapchain_rebuild();
-    c.check(held && draw_empty_frame(renderer) && draw_empty_frame(renderer),
+    c.check(held && draw_empty_frame(renderer, begin_took) && draw_empty_frame(renderer, begin_took),
             "frames render after a swapchain rebuild with an early-acquired image");
 
-    // Shutdown while holding one: the destructor gives it back before waiting for the device.
-    c.check(wait_until_ready(renderer, window, keyboard, kLimit, stats),
-            "frame_ready() before shutdown");
+    // Shutdown while holding one: the destructor gives it back (drop_held_images()) before waiting for the device.
+    // Called here first so its result is checked; the destructor then finds nothing held. The semaphore's state at
+    // destruction is checked by the run's validation summary (required clean in Debug, cmake/run_check.cmake).
+    c.check(wait_until_ready(renderer, window, keyboard, kLimit, stats), "frame_ready() before shutdown");
+    renderer.drop_held_images();
+    c.check(!renderer.failed(), "an early-acquired image is given back at shutdown");
     created = std::unexpected(std::string{"destroyed"});
-    // Checked by the run's validation summary and GPU leak check at exit (cmake/run_check.cmake), not here.
-    log::info("  renderer destroyed while holding an early-acquired image (validation summary at exit)");
 
     if (c.failures() == 0) {
         log::info("Self test: presentation passed");

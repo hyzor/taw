@@ -128,6 +128,22 @@ marble seed 1, unless noted. Rows are comparable only while the benchmark level 
 | 2026-12-16 | 10.2g close (main 1246036), **Release** | probe 256² every 3, TAA 4 samples (new default, F-052) | spinner-ramp | 198.0 | 5.05 | 5.045 | 0.161 | 0.429 | 2.174 | 1.972 | 0.307 |
 | 2026-12-16 | 10.2g close (main 1246036), **Release** | probe 256² every 3, TAA 4 samples (new default, F-052) | horizon | 168.8 | 5.92 | 5.915 | 0.181 | 0.468 | 1.828 | 3.110 | 0.327 |
 
+## Frame loop input gap
+
+`input gap max` from the per-second `Frame stats:` line (PLAN 10.2l): the longest time between two input reads
+(`pump_events()` before a tick). Ideal: one 240 Hz tick, 4.17 ms. Radeon 780M (RADV), Wayland, `--playground`,
+1280×720, frame cap as the present mode sets it (FIFO: none; mailbox: 60 fps), clocks not pinned, a few stable
+seconds each. Frame work = the line's `work avg` (CPU per frame).
+
+| Date | Commit / step | Build | Present mode | input gap max (ms) | work avg (ms) | Notes |
+|---|---|---|---|---|---|---|
+| 2026-12-16 | 10.2l before (FIFO default, A-089) | Debug | fifo | 18.52–48.64 | — | blocked ≈ 16 ms per frame in `vkAcquireNextImageKHR` |
+| 2026-12-16 | 10.2l before | Debug | mailbox | 4.25–4.91 | — | |
+| 2026-12-16 | 10.2l (A-090) | Debug | fifo | 5.31–7.20 | 3.44–3.55 | a frame's CPU work can fall between two ticks |
+| 2026-12-16 | 10.2l | Debug | mailbox | 4.83–4.86 | 3.27 | |
+| 2026-12-16 | 10.2l | Release (profile preset) | fifo | 4.20–4.26 | 0.83–0.87 | 1 ms readiness polls while waiting |
+| 2026-12-16 | 10.2l | Release (profile preset) | mailbox | 4.24–4.29 | 0.38–0.42 | |
+
 ## Startup / one-time costs
 
 | Date | Commit / step | Cost | Notes |
