@@ -897,7 +897,8 @@ bias); the (b)/(c) footprint counts only texels the bilinear fetch weights; the 
 frame has no dynamic draw (each image is read only under its own frame's flag); the motion images are passed
 to the resolve as pointers, null for a frame that drew none; and the image is cleared to all zeros with identity
 0 meaning "no object" instead of a b < 0 sentinel (F-051: the −1 clear cost three times as much). *Cost
-(780M, 2026-12-16, PERF.md):* +0.046–0.053 ms per benchmark view over a same-build baseline (the `tonemap`
+(780M, 2026-12-16, PERF.md):* the pass plus the motion-aware resolve add +0.046–0.053 ms per benchmark view
+over a same-build baseline with the pass call disabled (the `tonemap`
 column), within the ~0.1 ms target; the marble rolling in play is not measured yet.
 
 *Why slice 1 ghosts:* the follow camera moves with the marble, so camera-only reprojection fetches, for each

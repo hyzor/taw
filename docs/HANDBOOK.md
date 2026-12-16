@@ -2747,7 +2747,9 @@ differs from the plan, or the plan left a choice:
   write. `record_temporal_resolve()` takes the two motion images as pointers, null for a frame that drew none,
   and binds the HDR image in their place: a stale image can't be bound at all.
 - *Timing:* the pass runs between `end_scene()` and `end_frame()`, so it is timed inside the `tonemap` pass with
-  the resolve (kGpuPassNames keeps its shape; the delta to slice 1's tonemap column is its cost).
+  the resolve (kGpuPassNames keeps its shape). The measured delta, against the same build with the
+  `draw_motion_vectors()` call disabled, is the pass *plus* the motion-aware resolve (that baseline also clears
+  both motion flags, so the resolve skips its motion fetch and footprint gathers); the two weren't timed apart.
 - *Jitter:* `FrameData::jitter` (xy this frame's, zw the previous frame's NDC jitter) is filled by
   `apply_temporal_jitter()`, which gains the previous jitter as a parameter (the game keeps it; a reset passes
   this frame's, so no shift).

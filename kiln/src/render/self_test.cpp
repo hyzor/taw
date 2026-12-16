@@ -1565,11 +1565,11 @@ void test_temporal_resolve_motion(const GpuContext& gpu, Checker& c)
         std::memcpy(halves.data(), result.data(), result.size());
         bool rows_alike = true;
         for (std::size_t i = 0; i < kPixels; ++i) {
-            const float v = glm::unpackHalf1x16(halves[i * 4]);
             if (i < kWidth) {
-                values[i] = v;
+                values[i] = glm::unpackHalf1x16(halves[i * 4]);
             } else {
-                rows_alike = rows_alike && v == values[i % kWidth];
+                // Bit-identical, compared as the stored halves: alike inputs, so the very same output.
+                rows_alike = rows_alike && halves[i * 4] == halves[(i % kWidth) * 4];
             }
         }
         if (!rows_alike) {
