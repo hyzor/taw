@@ -2797,6 +2797,9 @@ resting on the last real run. A run cancelled by the concurrency group (a push d
 Runs from before this change don't log their base, so the first push after it always runs everything.
 **CodeQL:** `database create` and `database analyze` now pass `--threads=0` (all cores; the CLI default is one
 thread). Before (PR #91, 4-core runner): database create 272 s, analyze 283 s (first run: 8 min 7 s job).
+After (PR #92): database create 142 s, analyze 113 s; the CodeQL path (build job then analyze job) fell from
+about 13 min to about 7 min, level with the slowest CI job (Windows debug build, 6 min 17 s on that run), so
+caching the dependency build (PLAN C.5 item 3) isn't worth it. Rows in PERF.md, "CI job times".
 Diff-only analysis was rejected: C++ extraction needs a real compile of each translation unit, and the
 data-flow queries follow code the diff didn't touch. Only GitHub's `init`/`analyze` actions offer
 diff-informed PR analysis, and we use the pinned CLI bundle (Track C.4).

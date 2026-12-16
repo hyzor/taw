@@ -1214,6 +1214,7 @@ C++ extraction needs a real compile, and the data-flow queries follow code the d
 
 **3. If CodeQL is still the slowest path after 2:** cache the configured, built dependencies of the CodeQL build
 (key: `cmake/KilnDependencies.cmake`, toolchain, preset). Measured first; only done if worth it.
+*Measured (A-087): not done.* With 2, CodeQL takes about 7 min, level with the Windows debug build.
 
 **Files:** `.github/workflows/ci.yml`, `.github/workflows/codeql.yml`, AGENTS.md (CI paragraph),
 HANDBOOK (decision superseding the A-060 rule for pushes, timing finding), PERF.md (CodeQL timings).
