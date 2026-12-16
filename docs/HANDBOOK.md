@@ -2785,7 +2785,9 @@ since that run. PR runs test the PR merged with `main`, so each `changes` job lo
 `gh api` refuses output with terminal escape sequences, as job logs have) and requires the same base, or a
 docs-only fast-forward of it. Only a whole log line counts (timestamp, then the marker, first match): the same
 log lists the changed filenames, which jq prints quoted with newlines escaped, so a PR can't forge the base
-by naming a file after the marker (found by the local CodeRabbit review). Otherwise, or on any API error, it falls back to A-060's whole-PR comparison.
+by naming a file after the marker (found by the local CodeRabbit review). A push holding a merge commit never
+qualifies (PR #92 review): `git merge -s ours main` plus a docs commit keeps the PR's files docs-only while
+dropping `main`'s changes from what the PR merges. Otherwise, or on any API error, it falls back to A-060's whole-PR comparison.
 **Why:** on PR #91 the final docs-only commit (playtest notes) reran the full ~13 min pipeline, because A-060
 compares the whole PR, which contained code. The previous run's conclusion is the essential part: skipped
 required checks count as passing, so without it a docs commit pushed onto a failing run would make the PR

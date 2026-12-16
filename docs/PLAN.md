@@ -1199,7 +1199,8 @@ only edits docs. New rule for `synchronize` events (a push to an open PR): skip 
 otherwise run everything, as now:
 - the pushed commits (`event.before...event.after`) change only docs (`*.md`, `docs/`, renames checked on both
   paths, under the 300-file compare limit);
-- the push is a fast-forward (the compare reports `ahead`), so a force-push or rebase always runs everything;
+- the push is a fast-forward (the compare reports `ahead`) without merge commits, so a force-push, rebase or
+  merge of `main` always runs everything;
 - this workflow's run on the old head (`event.before`) concluded `success`. Skipped jobs count as passing, so
   without this a docs commit on top of a failed run would turn the PR green. A skipped run succeeds too, so a
   chain of docs pushes keeps skipping.
