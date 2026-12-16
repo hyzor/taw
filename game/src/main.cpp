@@ -333,6 +333,9 @@ int main(int argc, char** argv) try
                          options->game.benchmark ? "Benchmark" : "Screenshots");
         return 1;
     }
+    // An image frame_ready() took for a frame that never came (the loop quit first) is given back here, not only in
+    // the destructor, so a failed release reaches the exit code (A-018).
+    (*renderer)->drop_held_images();
     return (*renderer)->failed() ? 1 : 0;
 } catch (...) {
     kiln::log::error("Unhandled exception; exiting");
