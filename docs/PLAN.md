@@ -17,13 +17,10 @@ metal) is ✅ done as the interim step (2026-12-13: merged PR #60/#64, tuning PR
 re-looked, G-040/F-043 — planks mirror on pegs and the look is accepted for now, but the marble's reflection
 stays a flat proxy and the peg views' `transparent` pass ran ≈ 0.50 ms (720p) / ≈ 0.85 ms (1920×1142) above
 the no-metal baseline at the same sizes — a pass difference, not an isolated march cost, F-043); 10.2g
-(dynamic reflection probe) slices 1-2 are merged (#75, #78); slice 3 (game integration) is implemented and
-playtested (G-043/G-044/G-045: pegs mirror the world, sky reflection good after the probe-LOD floor;
-peg-side band/wedge fixed by keeping SSR layered for downward rays and floor exits, A-076/A-077,
-re-playtest pending), GPU cost measurement on the 780M still
-against the 0.5 ms budget -- 10.2g is not done until then. It carries the remaining metal look (the marble
-with its swirl in reflections, rays that leave the screen), before 10.2e; 10.2h (sky and clouds) is
-implemented as a cloud sea (G-042), merged (#79). Track X done (X.1–X.5). Track A (audio): A.1, the rolling sound, in progress.
+(dynamic reflection probe) is ✅ done (2026-12-16): slices 1-3 merged (#75, #78, #81), look accepted by the user,
+256² every 3rd frame by default at 0.43–0.50 ms against the 0.5 ms budget (F-052); 10.2h (sky and clouds, a cloud
+sea, G-042, #79) and 10.2i (benchmark and screenshots, #83/#85) are ✅ done too. Next: 10.2e (rail and banked
+platform), its plan to be written and reviewed first. Track X done (X.1–X.5). Track A (audio): A.1, the rolling sound, in progress.
 Step 10.2k (temporal anti-aliasing, pulled ahead of 10.2e by user request 2026-12-15) is ✅ done (2026-12-16):
 slice 1 (TAA core) merged (#88), slice-2 playtest (G-051), slice 3 (object motion vectors, A-086) merged (#91)
 and playtested (G-053); a run on the Windows machine's real GPU is still to do.
@@ -318,11 +315,9 @@ G-030 to G-034, steel bounce playtested G-035; split from rail and bank, G-029)
   measured with the march and second capture off. Whole-frame GPU stayed small (2.59 ms avg in the
   720p fly view, 3.97 ms at 1920×1142).
 
-**10.2g Dynamic reflection probe for metal** · 🚧 in progress (slices 1-2 done, merged #75/#78; slice 3
-implemented and playtested (G-043 to G-048; LOD-floor re-playtest done in G-044), re-playtest of the
-A-076/A-077 downward-ray fixes, the G-046 glass-sky fix and the G-047 footprint sampling and the G-048 glass edge cross-fade, pending; GPU cost
-measured with `--benchmark` (F-047: 256² every frame misses the 0.5 ms budget, 256² every 3rd frame meets it), the
-face size/cadence choice pending the user's look; plan reviewed
+**10.2g Dynamic reflection probe for metal** · ✅ done (2026-12-16; slices 1-3 merged #75/#78/#81; playtested
+G-043 to G-048, the later fixes accepted with the look on 2026-12-16; default 256² every 3rd frame, 0.43–0.50 ms
+in Release against the 0.5 ms budget, F-052; the Windows real-GPU run is still to do, as for 10.2k; plan reviewed
 2026-12-13; user decision after the
 10.2f re-looks, G-037 to G-039; before 10.2e, see Order below)
 - **Goal:** polished steel mirrors an actual image of its surroundings at every camera angle: planks and grain
@@ -542,9 +537,10 @@ face size/cadence choice pending the user's look; plan reviewed
      validation is clean.
   2. Conductor sampling: ✅ done (2026-12-13, merged #78, A-071). Binding 7, frame data, `probe_reflection()`,
      metal.frag fallback order, probe-disabled path identical to today; self tests above.
-  3. Game integration and tuning: 🚧 implemented, pending playtest (A-075). Marble anchor + spring (16/8
+  3. Game integration and tuning: ✅ done (2026-12-16, merged #81, A-075, F-052). Marble anchor + spring (16/8
      stiffness, stiffer than the follow camera's 10/4 so the anchor-to-marble distance holds at speed),
-     cadence every frame at 256² (`ReflectionProbeDesc::capture_interval_frames`), forced recaptures on
+     cadence every 3rd frame at 256² (Taw's `ReflectionProbeDesc::capture_interval_frames`, F-052; every frame
+     until then), forced recaptures on
      level load/respawn/look change, frame data from the game (level-bounds parallax box, test-scene
      constants). Still owed: playground/test-scene screenshots from low and high cameras, swimming judged
      in motion, GPU cost measurement on the 780M. Done when the user has looked at it and the cost is
@@ -569,7 +565,7 @@ face size/cadence choice pending the user's look; plan reviewed
   off-screen rays have no image to sample); static probe baked per level at load (cheap, rejected: movers,
   spinner and marble would be absent or frozen in reflections, and the marble beside a peg is the reflection
   that matters most); per-peg probes (rejected: capture cost × pegs, no benefit at peg spacing ≥ 1.4 m).
-- **Open questions for the user:** face size/cadence default (256² every frame vs amortised) once measured;
+- **Open questions for the user:** face size/cadence default (decided 2026-12-16: 256² every 3rd frame, F-052);
   anchor spring stiffness; keep SSR layered on top (decided yes for downward rays, A-076/G-044: the probe's floor image is
   self-occluded by the reflecting peg, so dropping the march re-opens the pale band; the 0.3 ms SSR
   budget and second scene copy stand); merge order for PR #66 (plan: this plan
@@ -581,7 +577,7 @@ face size/cadence choice pending the user's look; plan reviewed
   bands; GPU cost recorded against the 0.5 ms budget with the face size/cadence that met it; `tools/verify.sh`
   passes; the user has looked at it.
 
-**10.2h Blue sky and clouds (visible sky)** · 🚧 in progress (implemented 2026-12-14, merged #79;
+**10.2h Blue sky and clouds (visible sky)** · ✅ done (2026-12-16: drift accepted in motion by the user; implemented 2026-12-14, merged #79;
 revised to a cloud sea by user decision, G-042; developed in parallel with 10.2g slice 2 and rebased onto it
 after #78 merged)
 - **Revision 2026-12-14 (user decision, G-042; supersedes the gradient-below and clouds-above bullets of the
@@ -601,7 +597,7 @@ after #78 merged)
   in both layers, the sun disk clear at 0 s and dimmed by its coverage under a cloud at 120 s; `test_environment_sampling`; 10.2g probe capture and sampling
   tests green on the combined code after rebasing onto #78). Scene pass at 1280×720, level 1 start view, Debug: 0.520 → 0.737 ms (+0.217; 4 octaves were
   +0.32); 1920×1142 not measured, ≈ 0.51 ms by pixel scaling — about at the 0.5 ms target (F-044, PERF.md). The
-  user accepted the look from low, side and up views; drift speed still to be checked in motion.
+  user accepted the look from low, side and up views; drift speed accepted in motion on 2026-12-16.
 - **Goal:** the visible background is a simple blue sky with slow drifting clouds. Today `sky.frag` samples the
   environment cubemap, so the sky shows the three bright workshop panels and the dark ground hemisphere that
   exist for reflections — floating rectangles in the sky and a dark void when looking down past the course.
@@ -658,10 +654,10 @@ after #78 merged)
   PERF.md against the target; the user has looked at low/high views and the sun through clouds and accepts
   coverage and drift speed; 10.2g probe self tests stay green on the combined code.
 
-**10.2i Benchmark scene and `--benchmark` mode** · 🚧 in progress (user request 2026-12-14, plan approved the same
+**10.2i Benchmark scene and `--benchmark` mode** · ✅ done (2026-12-16; user request 2026-12-14, plan approved the same
 day: "a foundation of consistent and comprehensive performance/visual tests"; programmable views make each run
-one-shot and consistent. Slice 1, the runner, merged; slice 2, screenshots (per view, any pose, F12),
-implemented 2026-12-15, F12 checked by the user; A-080, A-082)
+one-shot and consistent. Slice 1, the runner, merged #83; slice 2, screenshots (per view, any pose, F12),
+merged #85, F12 checked by the user; A-080, A-082; its screenshot writes counted as one-off allocations, A-088)
 - **Why:** the 10.2g cost measurement needs pegs in view and the probe near them, which the shipped levels only give
   after rolling the marble there by hand. First numbers (2026-12-14, 780M, Debug, 1280×720, clocks not pinned;
   probe pass, ms): 256² every frame 1.08 playground start / 0.60 level 3 start / 1.25 at the playground's peg field;

@@ -115,6 +115,18 @@ marble seed 1, unless noted. Rows are comparable only while the benchmark level 
 | 2026-12-16 | 10.2k slice 3 (motion image cleared to 0) | probe 256² every 1, TAA 4 samples (default) | movers | 249.4 | 4.01 | 3.292 | 0.110 | 1.020 | 1.170 | 0.700 | 0.293 |
 | 2026-12-16 | 10.2k slice 3 (motion image cleared to 0) | probe 256² every 1, TAA 4 samples (default) | spinner-ramp | 208.0 | 4.81 | 4.162 | 0.111 | 0.848 | 2.209 | 0.696 | 0.298 |
 | 2026-12-16 | 10.2k slice 3 (motion image cleared to 0) | probe 256² every 1, TAA 4 samples (default) | horizon | 203.9 | 4.91 | 4.175 | 0.115 | 1.000 | 1.851 | 0.892 | 0.318 |
+| 2026-12-16 | 10.2g close (main 1246036), **Release** | probe 256² every 1, TAA 4 samples | overview | 261.9 | 3.82 | 3.812 | 0.174 | 1.352 | 1.213 | 0.784 | 0.289 |
+| 2026-12-16 | 10.2g close (main 1246036), **Release** | probe 256² every 1, TAA 4 samples | pegs-low | 192.3 | 5.20 | 5.193 | 0.162 | 1.438 | 1.633 | 1.646 | 0.315 |
+| 2026-12-16 | 10.2g close (main 1246036), **Release** | probe 256² every 1, TAA 4 samples | marble-pegs | 145.7 | 6.86 | 6.857 | 0.164 | 1.459 | 2.173 | 2.712 | 0.348 |
+| 2026-12-16 | 10.2g close (main 1246036), **Release** | probe 256² every 1, TAA 4 samples | movers | 207.5 | 4.82 | 4.811 | 0.172 | 1.436 | 1.116 | 1.790 | 0.298 |
+| 2026-12-16 | 10.2g close (main 1246036), **Release** | probe 256² every 1, TAA 4 samples | spinner-ramp | 170.4 | 5.87 | 5.858 | 0.161 | 1.282 | 2.147 | 1.961 | 0.307 |
+| 2026-12-16 | 10.2g close (main 1246036), **Release** | probe 256² every 1, TAA 4 samples | horizon | 146.3 | 6.83 | 6.827 | 0.180 | 1.405 | 1.811 | 3.103 | 0.329 |
+| 2026-12-16 | 10.2g close (main 1246036), **Release** | probe 256² every 3, TAA 4 samples (new default, F-052) | overview | 341.2 | 2.93 | 2.920 | 0.173 | 0.450 | 1.229 | 0.781 | 0.287 |
+| 2026-12-16 | 10.2g close (main 1246036), **Release** | probe 256² every 3, TAA 4 samples (new default, F-052) | pegs-low | 234.9 | 4.26 | 4.250 | 0.163 | 0.479 | 1.646 | 1.647 | 0.314 |
+| 2026-12-16 | 10.2g close (main 1246036), **Release** | probe 256² every 3, TAA 4 samples (new default, F-052) | marble-pegs | 166.6 | 6.00 | 5.996 | 0.166 | 0.496 | 2.233 | 2.752 | 0.348 |
+| 2026-12-16 | 10.2g close (main 1246036), **Release** | probe 256² every 3, TAA 4 samples (new default, F-052) | movers | 256.6 | 3.90 | 3.889 | 0.172 | 0.481 | 1.137 | 1.800 | 0.299 |
+| 2026-12-16 | 10.2g close (main 1246036), **Release** | probe 256² every 3, TAA 4 samples (new default, F-052) | spinner-ramp | 198.0 | 5.05 | 5.045 | 0.161 | 0.429 | 2.174 | 1.972 | 0.307 |
+| 2026-12-16 | 10.2g close (main 1246036), **Release** | probe 256² every 3, TAA 4 samples (new default, F-052) | horizon | 168.8 | 5.92 | 5.915 | 0.181 | 0.468 | 1.828 | 3.110 | 0.327 |
 
 ## Startup / one-time costs
 

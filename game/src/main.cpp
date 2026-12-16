@@ -36,7 +36,9 @@ struct Options {
     std::optional<std::uint32_t> max_fps;                 // override the frame cap; 0 = uncapped
     kiln::PresentMode present_mode = kiln::PresentMode::Mailbox;
     bool self_test = false; // run GPU self tests and exit
-    kiln::ReflectionProbeDesc probe; // --probe-size / --probe-interval (PLAN 10.2i): compared without a rebuild
+    // --probe-size / --probe-interval (PLAN 10.2i): compared without a rebuild. Every 3rd frame by default: the
+    // benchmark puts it at 0.43-0.50 ms against 1.28-1.46 ms every frame, with no visible lag (PLAN 10.2g, F-052).
+    kiln::ReflectionProbeDesc probe{.capture_interval_frames = 3};
     std::uint32_t taa_samples = kiln::RendererDesc{}.taa_samples; // --samples (PLAN 10.2k): 1 = TAA off
     taw::GameOptions game;
 };

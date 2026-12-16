@@ -9,7 +9,9 @@
 //
 // The game is any type with tick() and render() members (see the Game concept): no virtual calls. render() may
 // return bool, false when it drew nothing (e.g. the swapchain was being recreated); only drawn frames count as
-// steady-state frames for the heap allocation summary.
+// steady-state frames for the heap allocation summary. A tick or render that does deliberate one-off work (writing
+// a file, printing a report) calls LoopControl::mark_one_off(): that iteration's allocations are reported as
+// one-off, not steady state, so the zero-allocation check stays about the per-frame work.
 
 #include "kiln/core/alloc_tracker.hpp"
 #include "kiln/core/frame_arena.hpp"
@@ -25,6 +27,7 @@
 #include <optional>
 #include <type_traits>
 #include <thread>
+#include <utility>
 
 namespace kiln {
 
@@ -42,9 +45,13 @@ class LoopControl {
 public:
     void request_quit() noexcept { quit_requested_ = true; }
     [[nodiscard]] bool quit_requested() const noexcept { return quit_requested_; }
+    // This loop iteration did one-off work (a screenshot write, a report): count its allocations apart.
+    void mark_one_off() noexcept { one_off_ = true; }
+    [[nodiscard]] bool take_one_off() noexcept { return std::exchange(one_off_, false); }
 
 private:
     bool quit_requested_ = false;
+    bool one_off_ = false;
 };
 
 struct TickContext {
@@ -164,9 +171,16 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
         // The iteration's allocations go into the interval that is about to be reported; the report's own
         // allocations (if any) count towards the next one.
         const std::uint64_t allocations_after_work = heap_allocation_count();
-        stats.record_allocations(allocations_after_work - allocations_before, steady);
+        // Taken every iteration, so a mark made during warm-up doesn't carry over to the first steady one.
+        const bool one_off = control.take_one_off();
+        AllocationPhase phase = AllocationPhase::WarmUp;
+        if (steady) {
+            phase = one_off ? AllocationPhase::OneOff : AllocationPhase::Steady;
+        }
+        stats.record_allocations(allocations_after_work - allocations_before, phase);
         stats.log_if_due(work_end);
-        stats.record_allocations(heap_allocation_count() - allocations_after_work, steady);
+        stats.record_allocations(heap_allocation_count() - allocations_after_work,
+                                 steady ? AllocationPhase::Steady : AllocationPhase::WarmUp);
 
         if (config.run_for && work_end - start >= *config.run_for) {
             break;

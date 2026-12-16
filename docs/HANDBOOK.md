@@ -2808,3 +2808,45 @@ Diff-only analysis was rejected: C++ extraction needs a real compile of each tra
 data-flow queries follow code the diff didn't touch. Only GitHub's `init`/`analyze` actions offer
 diff-informed PR analysis, and we use the pinned CLI bundle (Track C.4).
 
+
+### F-052 · 2026-12-16 · Reflection probe: every 3rd frame is the default; Step 10.2g done (amends F-047)
+The user played the playground at `--probe-interval 3` and found the look fine (the re-playtest F-047 left open
+for the A-076/A-077 downward-ray fixes and G-046 to G-048 is covered by the same verdict: "10.2g looks fine right
+now"). They then ran `--benchmark` in **Release** at both cadences (1280×720, 780M, clocks not pinned, laptop in
+use; rows in PERF.md):
+
+| Cadence (256² faces) | probe ms, six views | GPU frame ms, six views |
+|---|---|---|
+| every frame (old default) | 1.28–1.46 | 3.81–6.86 |
+| every 3rd frame (new default) | 0.43–0.50 | 2.92–6.00 |
+
+- Every 3rd frame meets the 0.5 ms budget in all six views (marble-pegs at 0.496, right at it) and saves
+  0.81–0.94 ms per frame; every frame misses it by about 2.8×. So Taw's default is now every 3rd frame
+  (`game/src/main.cpp`, Options::probe); Kiln's `ReflectionProbeDesc` keeps 1 as the engine default, since the
+  cadence is the game's trade-off. `--probe-interval 1` still gives the old behaviour.
+- The probe costs more than in F-047 (Debug, 2026-12-14: 0.32–0.46 ms every 3rd frame) even though this is
+  Release: GPU time barely depends on the C++ build, and the probe has since gained the A-076/A-077 and
+  G-046 to G-048 work. Not split further; the budget is met.
+- A Debug playground run at 1920×1200 fullscreen, every 3rd frame, averaged 0.72–0.88 ms probe and 7.6–8.4 ms
+  scene of an 11.6 ms GPU frame. Free roaming, so it doesn't compare with the benchmark rows, but it says where
+  the frame goes at that size: the scene pass (the wood grain, G-006, PLAN Later), not the probe.
+- With the look accepted and the cost recorded, 10.2g's "done when" holds. Still open, as for 10.2k: a run on the
+  Windows machine's real GPU.
+
+### A-088 · 2026-12-16 · Heap allocations in one-off work are counted apart from steady state (Kiln game loop)
+**Finding:** every `--benchmark` / `--screenshots` run since screenshots landed (#85) reported about 111 heap
+allocations in steady state ("Frame loop: N heap allocation(s) ..." once per view). Traced with temporary
+counters: 13–16 per view from saving its screenshot (path, `save_png`, the log line), 1 per view from the capture
+request (end_frame() creates the readback buffer, `Buffer::create`), and 15 from the final results table. Placing
+the marble and the camera for the next view (show_view(), the respawn path) allocates nothing, and a plain game
+run stays at 0. A Release run with `--run-for` never takes a screenshot, so `tools/verify.sh` didn't see it.
+**Decision:** `kiln::LoopControl::mark_one_off()` lets a tick or render say that the iteration did deliberate
+one-off work; the loop reports its allocations under a new `AllocationPhase::OneOff` ("N in steady state over F
+frames (W during warm-up, O in one-off work)"), and only Steady fails `cmake/run_check.cmake` and triggers the
+per-second warning. Taw marks the frames that write or request a screenshot (view or F12) and the benchmark's
+report frame. A benchmark run now reports 0 in steady state and 111 in one-off work.
+**Why:** making a PNG write allocation-free would mean reimplementing the encoder and the file path handling for
+frames that happen once per view or per key press; that is not the per-frame work the rule protects. Counting
+them apart, rather than not counting them, keeps them visible: a regression that adds allocations to every
+frame still shows as steady state, and one-off work that grows shows in its own number. Mark only frames that do
+file or report work; marking anything per-frame would hide exactly what the check is for.

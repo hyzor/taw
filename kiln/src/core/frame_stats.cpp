@@ -45,14 +45,20 @@ void FrameStats::record_gpu_pass_times(std::span<const double> seconds) noexcept
     }
 }
 
-void FrameStats::record_allocations(std::uint64_t count, bool steady) noexcept
+void FrameStats::record_allocations(std::uint64_t count, AllocationPhase phase) noexcept
 {
     allocations_ += count;
-    if (steady) {
+    switch (phase) {
+    case AllocationPhase::Steady:
         steady_allocations_ += count;
         total_steady_allocations_ += count;
-    } else {
+        break;
+    case AllocationPhase::WarmUp:
         total_warmup_allocations_ += count;
+        break;
+    case AllocationPhase::OneOff:
+        total_one_off_allocations_ += count;
+        break;
     }
 }
 
@@ -62,8 +68,10 @@ void FrameStats::log_summary() const noexcept
         log::info("Heap allocations: not tracked in this build");
         return;
     }
-    log::info("Heap allocations in the frame loop: {} in steady state over {} frames ({} during warm-up)",
-              total_steady_allocations_, total_steady_frames_, total_warmup_allocations_);
+    // tools/verify and cmake/run_check.cmake read the "{} in steady state over {} frames" part.
+    log::info("Heap allocations in the frame loop: {} in steady state over {} frames ({} during warm-up, {} in "
+              "one-off work)",
+              total_steady_allocations_, total_steady_frames_, total_warmup_allocations_, total_one_off_allocations_);
 }
 
 void FrameStats::log_if_due(Clock::time_point now) noexcept
