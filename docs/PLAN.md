@@ -1189,7 +1189,7 @@ the user has playtested each PR's pieces. Level 4 (10.4) is then built from thes
   torque-driven kinematic piece), and surface types (felt that slows the marble, polished varnish
   that lets it slide).
 
-### Track C.5: Faster CI on review rounds · 🚧 in progress (user request 2026-12-16)
+### Track C.5: Faster CI on review rounds · ✅ done (2026-12-16, #92; user request 2026-12-16)
 
 Track C is archived in plan-history.md; this follow-up removes two costs seen on PR #91.
 

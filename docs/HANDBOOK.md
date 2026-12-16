@@ -2802,6 +2802,8 @@ about 13 min to about 7 min, level with the slowest CI job (Windows debug build,
 caching the dependency build (PLAN C.5 item 3) isn't worth it. Rows in PERF.md, "CI job times".
 **Verified on PR #92:** a docs-only push (bee9e36) on a passing run skipped tidy, runtime and CodeQL, and the
 build jobs passed in 5–15 s with their steps gated off; the log named the run and base commit it relied on.
+A docs-only push (d4ba761) onto a head whose runs were cancelled ran everything ("the previous head's run did
+not succeed").
 Diff-only analysis was rejected: C++ extraction needs a real compile of each translation unit, and the
 data-flow queries follow code the diff didn't touch. Only GitHub's `init`/`analyze` actions offer
 diff-informed PR analysis, and we use the pinned CLI bundle (Track C.4).
