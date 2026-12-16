@@ -34,7 +34,8 @@ namespace {
 struct Options {
     std::optional<std::chrono::duration<double>> run_for; // quit automatically; for agents and CI
     std::optional<std::uint32_t> max_fps;                 // override the frame cap; 0 = uncapped
-    kiln::PresentMode present_mode = kiln::PresentMode::Mailbox;
+    // --present-mode; unset: FIFO (vsync, even frame pacing; HANDBOOK A-089), mailbox for --benchmark (uncapped).
+    std::optional<kiln::PresentMode> present_mode;
     bool self_test = false; // run GPU self tests and exit
     // --probe-size / --probe-interval (PLAN 10.2i): compared without a rebuild. Every 3rd frame by default: the
     // benchmark puts it at 0.43-0.50 ms against 1.28-1.46 ms every frame, with no visible lag (PLAN 10.2g, F-052).
@@ -272,7 +273,8 @@ int main(int argc, char** argv) try
         const bool physics_passed = kiln::physics::run_physics_self_test();
         const bool audio_passed = kiln::run_audio_self_test();
         const bool taw_passed = taw::run_game_self_test(**gpu);
-        return kiln_passed && physics_passed && audio_passed && taw_passed ? 0 : 1;
+        const bool presentation_passed = kiln::run_presentation_self_test(**gpu, *window);
+        return kiln_passed && physics_passed && audio_passed && taw_passed && presentation_passed ? 0 : 1;
     }
 
     // Without a writable preference directory the game still runs; pipelines are just compiled every time.
@@ -282,9 +284,12 @@ int main(int argc, char** argv) try
     } else {
         kiln::log::warn("{}; the pipeline cache won't be saved", prefs.error());
     }
+    // A benchmark measures how fast frames render, which FIFO would hold to the refresh rate.
+    const kiln::PresentMode present_mode =
+        options->present_mode.value_or(options->game.benchmark ? kiln::PresentMode::Mailbox : kiln::PresentMode::Fifo);
     auto renderer = kiln::Renderer::create(
         **gpu, *window,
-        {.present_mode = options->present_mode,
+        {.present_mode = present_mode,
          .pipeline_cache_path = std::move(pipeline_cache_path),
          .reflection_probe = options->probe,
          .taa_samples = options->taa_samples});
@@ -295,12 +300,16 @@ int main(int argc, char** argv) try
 
     (*gpu)->log_memory_usage();
 
-    // Mailbox and immediate presentation don't throttle rendering, so cap it at the display refresh rate by
-    // default (--max-fps 0 to measure uncapped). Ticks keep their own 240 Hz schedule either way.
+    // FIFO throttles rendering to the display itself, so it runs without a frame cap: a sleep-timed cap at the
+    // refresh rate drifts against vblank and judders (A-089). Mailbox and immediate don't throttle, so they are
+    // capped at the display refresh rate by default (--max-fps 0 to measure uncapped). The cap follows the mode
+    // the swapchain actually got (mailbox falls back to FIFO where unsupported). Ticks keep their own 240 Hz
+    // schedule either way.
     const float refresh = window->display_refresh_rate();
     const auto default_fps = static_cast<std::uint32_t>(refresh > 0.0f ? std::lround(refresh) : 60);
+    const bool vsynced = (*renderer)->swapchain().present_mode() == kiln::PresentMode::Fifo;
     // A benchmark measures uncapped unless --max-fps says otherwise.
-    const std::uint32_t fps_cap = options->game.benchmark ? 0 : default_fps;
+    const std::uint32_t fps_cap = options->game.benchmark || vsynced ? 0 : default_fps;
     const kiln::LoopConfig loop_config{
         .tick_rate = 240,
         .max_frame_rate = options->max_fps.value_or(fps_cap),

@@ -94,7 +94,8 @@ cmake --build --preset release
 ./build/release/taw
 ```
 
-Options: `--present-mode mailbox|fifo|immediate`, `--max-fps <n>` (0 = uncapped), `--run-for <seconds>`,
+Options: `--present-mode mailbox|fifo|immediate` (default fifo: vsync, uncapped since it paces itself; mailbox for
+`--benchmark`), `--max-fps <n>` (0 = uncapped; mailbox and immediate default to the display refresh rate), `--run-for <seconds>`,
 `--marble-seed <n>` (the marble's look, 0 to 16777215; default 1), `--level <file.toml>` (load a level file; default
 `levels/level1.toml` next to the executable), `--playground` (the physics and handling playground, `levels/playground.toml`), `--test-scene` (the lighting test scene instead of a level), `--fullscreen` (start fullscreen; `F11`/`Alt+Enter`
 toggles it in game), `--self-test` (run Kiln's and Taw's GPU self tests and exit with 0 on success),

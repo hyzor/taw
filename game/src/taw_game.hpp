@@ -92,6 +92,8 @@ public:
 
     void tick(const kiln::TickContext& ctx);
     bool render(const kiln::FrameContext& ctx); // false when no frame was drawn
+    // The loop asks before each due frame (PLAN 10.2l): false while a FIFO swapchain has no free image yet.
+    [[nodiscard]] bool frame_ready() noexcept { return renderer_.frame_ready(); }
 
     // A --benchmark or --screenshots run that stopped (Quit, window closed, --run-for, a renderer failure) before the
     // end, or a --screenshots run that ended with an image missing: the process should exit 1.

@@ -9,7 +9,9 @@
 //
 // The game is any type with tick() and render() members (see the Game concept): no virtual calls. render() may
 // return bool, false when it drew nothing (e.g. the swapchain was being recreated); only drawn frames count as
-// steady-state frames for the heap allocation summary. A tick or render that does deliberate one-off work (writing
+// steady-state frames for the heap allocation summary. A game may also have frame_ready() (bool): when a frame is
+// due but frame_ready() says it can't start without blocking (a FIFO swapchain with no free image, PLAN 10.2l), the
+// loop doesn't render, keeps ticking and reading input on schedule, and asks again after a short poll. A tick or render that does deliberate one-off work (writing
 // a file, printing a report) calls LoopControl::mark_one_off(): that iteration's allocations are reported as
 // one-off, not steady state, so the zero-allocation check stays about the per-frame work.
 
@@ -22,6 +24,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -77,6 +80,17 @@ concept Game = requires(G& game, const TickContext& tick, const FrameContext& fr
     game.render(frame);
 };
 
+// Without a frame_ready(), every due frame is rendered (render() may then block in presentation).
+template <class G>
+[[nodiscard]] bool game_frame_ready(G& game)
+{
+    if constexpr (requires { { game.frame_ready() } -> std::convertible_to<bool>; }) {
+        return game.frame_ready();
+    } else {
+        return true;
+    }
+}
+
 template <Game G>
 void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig& config)
 {
@@ -89,6 +103,9 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
     const nanoseconds frame_period =
         config.max_frame_rate > 0 ? nanoseconds{std::chrono::seconds{1}} / config.max_frame_rate : nanoseconds{0};
     const double tick_seconds = std::chrono::duration<double>{tick_step}.count();
+    // How soon a frame that wasn't ready is asked about again: well under a frame, so the image a vblank frees is
+    // used promptly, without spinning.
+    constexpr nanoseconds kReadyPoll = std::chrono::milliseconds{1};
 
     LoopControl control;
     FrameStats stats;
@@ -120,6 +137,7 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
 
         while (accumulator >= tick_step && !control.quit_requested()) {
             pump_events(window, keyboard);
+            stats.record_input_read(Clock::now());
             game.tick(TickContext{.keyboard = keyboard, .dt = tick_seconds, .tick = tick, .control = control});
             accumulator -= tick_step;
             ++tick;
@@ -127,7 +145,10 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
         }
 
         const bool capped = frame_period.count() > 0;
-        const bool render = !window.minimized() && (!capped || iteration_start >= next_render);
+        const bool due = !window.minimized() && (!capped || iteration_start >= next_render);
+        // A due frame that can't start yet stays due (next_render unchanged) and is asked about again after the poll.
+        const bool ready = !due || game_frame_ready(game);
+        const bool render = due && ready;
         nanoseconds frame_interval{0};
         bool drawn = false;
         if (render) {
@@ -186,12 +207,15 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
             break;
         }
 
-        // Uncapped and visible: go straight to the next frame. Otherwise sleep until the next deadline.
-        if (!window.minimized() && !capped) {
+        // Uncapped, visible and not waiting for a frame: go straight to the next frame. Otherwise sleep until the
+        // next tick, frame deadline or readiness poll, whichever comes first.
+        if (!window.minimized() && !capped && ready) {
             continue;
         }
         Clock::time_point wake = iteration_start + (tick_step - accumulator);
-        if (!window.minimized()) {
+        if (!ready) {
+            wake = std::min(wake, work_end + kReadyPoll);
+        } else if (!window.minimized()) {
             wake = std::min(wake, next_render);
         }
         std::this_thread::sleep_until(wake);

@@ -145,6 +145,7 @@ Renderer::Renderer(GpuContext& gpu, Window& window, Swapchain swapchain) noexcep
 Renderer::~Renderer()
 {
     const VkDevice device = gpu_.device();
+    drop_held_images();
     vkDeviceWaitIdle(device);
     // The cache save is best-effort persistence: contain its failures (including allocation failure in
     // PipelineCache::save) so cleanup below still runs and nothing throws out of this destructor.
@@ -397,6 +398,10 @@ bool Renderer::recreate_swapchain()
     swapchain_dirty_ = true;
 
     // Resizes are rare: a full wait keeps this simple and guarantees no image or semaphore is in use.
+    drop_held_images();
+    if (failed_) {
+        return false; // a held image's semaphore is still signalled: acquiring on it again would be invalid
+    }
     vkDeviceWaitIdle(gpu_.device());
     // The targets have the old size and are idle: free them before the swapchain, so its allocation can use
     // their memory. Until create_targets() succeeds the swapchain stays dirty and no frame is rendered.
@@ -428,6 +433,73 @@ bool Renderer::recreate_swapchain()
     }
     swapchain_dirty_ = false;
     return true;
+}
+
+void Renderer::drop_held_images() noexcept
+{
+    for (FrameSlot& slot : slots_) {
+        if (!slot.image_held) {
+            continue;
+        }
+        slot.image_held = false;
+        const VkSemaphoreSubmitInfo wait_info{
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+            .semaphore = slot.image_acquired,
+            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        };
+        const VkSubmitInfo2 submit{
+            .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+            .waitSemaphoreInfoCount = 1,
+            .pWaitSemaphoreInfos = &wait_info,
+        };
+        // Only fails on device loss or out-of-memory, which end rendering anyway; the image itself goes back when the
+        // swapchain is rebuilt or destroyed.
+        if (const VkResult r = vkQueueSubmit2(gpu_.graphics_queue(), 1, &submit, VK_NULL_HANDLE); r != VK_SUCCESS) {
+            fail("vkQueueSubmit2 (dropping an early-acquired image)", r);
+        }
+    }
+}
+
+bool Renderer::frame_ready() noexcept
+{
+    if (swapchain_.present_mode() != PresentMode::Fifo || failed_ || swapchain_dirty_ || window_.minimized()) {
+        return true;
+    }
+    const Extent2D window_size = window_.pixel_size();
+    const VkExtent2D extent = swapchain_.extent();
+    if (window_size.width != extent.width || window_size.height != extent.height) {
+        return true; // begin_frame() rebuilds first (or skips a zero-sized window)
+    }
+    FrameSlot& slot = slots_[slot_index_];
+    if (slot.image_held) {
+        return true;
+    }
+    const VkDevice device = gpu_.device();
+    // The fence first: once it has signalled, the slot's last submit (the one that waited on image_acquired) is done,
+    // so the semaphore can be handed to a new acquire.
+    const VkResult fence = vkGetFenceStatus(device, slot.in_flight);
+    if (fence == VK_NOT_READY) {
+        return false;
+    }
+    if (fence != VK_SUCCESS) {
+        return true; // device lost: begin_frame()'s wait reports it
+    }
+    std::uint32_t image_index = 0;
+    const VkResult acquired =
+        vkAcquireNextImageKHR(device, swapchain_.handle(), 0, slot.image_acquired, VK_NULL_HANDLE, &image_index);
+    if (acquired == VK_NOT_READY || acquired == VK_TIMEOUT) {
+        return false;
+    }
+    if (acquired == VK_SUCCESS || acquired == VK_SUBOPTIMAL_KHR) {
+        slot.image_held = true;
+        slot.held_suboptimal = acquired == VK_SUBOPTIMAL_KHR;
+        slot.held_image = image_index;
+        return true;
+    }
+    if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
+        swapchain_dirty_ = true; // nothing was acquired; begin_frame() rebuilds
+    }
+    return true; // other errors: begin_frame()'s own acquire reports them
 }
 
 void Renderer::fail(std::string_view what, VkResult result) noexcept
@@ -598,9 +670,15 @@ std::optional<Frame> Renderer::begin_frame(std::uint64_t tag)
     read_capture(slot);
 
     std::uint32_t image_index = 0;
-    const VkResult acquired = vkAcquireNextImageKHR(device, swapchain_.handle(),
-                                                    std::numeric_limits<std::uint64_t>::max(), slot.image_acquired,
-                                                    VK_NULL_HANDLE, &image_index);
+    VkResult acquired = VK_SUCCESS;
+    if (slot.image_held) { // frame_ready() acquired it without blocking
+        slot.image_held = false;
+        image_index = slot.held_image;
+        acquired = slot.held_suboptimal ? VK_SUBOPTIMAL_KHR : VK_SUCCESS;
+    } else {
+        acquired = vkAcquireNextImageKHR(device, swapchain_.handle(), std::numeric_limits<std::uint64_t>::max(),
+                                         slot.image_acquired, VK_NULL_HANDLE, &image_index);
+    }
     if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
         swapchain_dirty_ = true;
         return std::nullopt;

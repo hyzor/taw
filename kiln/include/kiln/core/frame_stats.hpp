@@ -27,6 +27,9 @@ public:
     void record_frame(std::chrono::duration<double> interval, std::chrono::duration<double> work) noexcept;
     void record_ticks(std::uint32_t ticks) noexcept { ticks_ += ticks; }
     void record_dropped_time(std::chrono::duration<double> dropped) noexcept { dropped_ += dropped; }
+    // When the loop read input (pump_events() before a tick): the longest gap between two reads in the interval is
+    // logged as "input gap max", the input-latency number pacing must not grow (PLAN 10.2l).
+    void record_input_read(Clock::time_point when) noexcept;
     void record_gpu_time(std::chrono::duration<double> gpu) noexcept;
 
     // Per-pass GPU times, logged as "(scene x, tonemap y ms)". Names must outlive the stats (string literals);
@@ -63,6 +66,9 @@ private:
     std::uint32_t pass_samples_ = 0;
     std::array<double, kMaxGpuPasses> pass_sums_{};
     std::chrono::duration<double> dropped_{};
+    Clock::time_point last_input_read_;
+    bool input_read_ = false; // last_input_read_ is set (the first read has no gap)
+    double input_gap_max_ = 0.0;
     std::uint64_t allocations_ = 0;        // this interval
     std::uint64_t steady_allocations_ = 0; // this interval, after warm-up
     std::uint64_t total_steady_allocations_ = 0;
