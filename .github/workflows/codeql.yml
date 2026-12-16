@@ -41,7 +41,7 @@ env:
 jobs:
   # Classifies PRs for the jobs below. Runs no repository code (no checkout): it only asks the API which
   # files changed, and for a push to a PR, how the previous head's run of this workflow ended. `code=false`
-  # when every changed file of the PR, or of a qualifying push, is documentation (*.md or docs/). Same
+  # when every changed file of the PR, or of a qualifying push (A-087), is documentation (*.md or docs/). Same
   # pattern as ci.yml's `changes` job; keep the two in step.
   changes:
     name: changes
