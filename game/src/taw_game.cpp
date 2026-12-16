@@ -858,6 +858,17 @@ void TawGame::update_title()
 
 bool TawGame::render(const kiln::FrameContext& ctx)
 {
+    const bool drawn = render_frame(ctx);
+    // Wherever render_frame() returned: the renderer's capture work (readback buffer, pixel copy) may have run in
+    // begin_frame() of a frame that then drew nothing, so it is read here, once per call.
+    if (renderer_.take_capture_work()) {
+        ctx.control.mark_one_off();
+    }
+    return drawn;
+}
+
+bool TawGame::render_frame(const kiln::FrameContext& ctx)
+{
     if (renderer_.failed()) {
         ctx.control.request_quit();
         return false;
@@ -1022,8 +1033,7 @@ bool TawGame::handle_captures(const kiln::Camera& camera, glm::vec3 marble_centr
     // failed (logged by the renderer) and won't come.
     constexpr std::uint32_t kCaptureWaitFrames = 2 * kiln::Renderer::kFramesInFlight + 4;
     std::optional<kiln::CapturedImage> image = renderer_.take_capture(); // taken even unawaited: frees it
-    // Any arrived image counts, awaited or not: reading it back (Renderer::read_capture) copied its pixels.
-    bool one_off = image.has_value();
+    bool one_off = false; // the renderer's own capture work is reported by render() (take_capture_work())
     if (image && capture_for_ == CaptureFor::View && image->tag != capture_tag_) {
         image.reset(); // begun before a restart: not this view's image
     }
@@ -1164,7 +1174,6 @@ void TawGame::step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx
     case Benchmark::Step::Capture:
         // This frame is the view's image: requested before begin_frame(), copied by its end_frame().
         if (renderer_.request_capture()) {
-            ctx.control.mark_one_off(); // end_frame() creates the capture's readback buffer
             capture_for_ = CaptureFor::View;
             capture_wait_frames_ = 0;
             capture_tag_ = benchmark.frame_tag(); // this frame's: an image from before a restart doesn't match

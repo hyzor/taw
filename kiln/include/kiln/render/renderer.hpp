@@ -195,6 +195,10 @@ public:
     // The requested capture once the GPU has finished that frame (read in a later begin_frame(), like the GPU
     // times), then empty again. Empty also when the capture failed (logged).
     [[nodiscard]] std::optional<CapturedImage> take_capture() noexcept { return std::exchange(capture_, std::nullopt); }
+    // True once after a begin_frame()/end_frame() did capture work that allocates (creating the readback buffer,
+    // copying its pixels out), whether or not the frame went on to render: the caller reports that iteration's
+    // heap allocations as one-off (LoopControl::mark_one_off(), HANDBOOK A-088). Read it every iteration.
+    [[nodiscard]] bool take_capture_work() noexcept { return std::exchange(capture_work_, false); }
 
     // GPU times of the most recently completed frame (from timestamp queries). Each measurement is returned once;
     // empty if there is no new one since the last call.
@@ -300,6 +304,7 @@ private:
     bool failed_ = false;
     std::optional<GpuFrameTimes> last_gpu_times_;
     bool capture_requested_ = false;
+    bool capture_work_ = false; // take_capture_work()
     std::optional<CapturedImage> capture_;
     double timestamp_period_ns_ = 0.0;
     std::uint64_t timestamp_mask_ = 0;

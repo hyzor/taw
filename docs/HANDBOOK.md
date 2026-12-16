@@ -2843,8 +2843,12 @@ run stays at 0. A Release run with `--run-for` never takes a screenshot, so `too
 **Decision:** `kiln::LoopControl::mark_one_off()` lets a tick or render say that the iteration did deliberate
 one-off work; the loop reports its allocations under a new `AllocationPhase::OneOff` ("N in steady state over F
 frames (W during warm-up, O in one-off work)"), and only Steady fails `cmake/run_check.cmake` and triggers the
-per-second warning. Taw marks the frames that write or request a screenshot (view or F12) and the benchmark's
-report frame. A benchmark run now reports 0 in steady state and 111 in one-off work.
+per-second warning. The renderer reports its own capture work where it happens
+(`Renderer::take_capture_work()`: the readback buffer in end_frame(), the pixel copy in begin_frame(), even in a
+frame that then draws nothing), and Taw's render() reads it on every return path; Taw itself marks only its own
+work: the PNG write and its log line, an F12 pose log, the benchmark's report (PR #93 review: marking at Taw's
+capture request or image receipt missed a request that outlived a refused frame, and a readback whose frame was
+then refused). A benchmark run now reports 0 in steady state and 111 in one-off work.
 **Why:** making a PNG write allocation-free would mean reimplementing the encoder and the file path handling for
 frames that happen once per view or per key press; that is not the per-frame work the rule protects. Counting
 them apart, rather than not counting them, keeps them visible: a regression that adds allocations to every

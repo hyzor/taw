@@ -469,6 +469,7 @@ void Renderer::read_capture(FrameSlot& slot)
         return;
     }
     // The slot's fence has signalled: the copy is complete (end_frame()'s host barrier made it available).
+    capture_work_ = true; // the pixel copy below allocates
     Buffer buffer = std::move(slot.capture); // freed at the end of this function, whatever happens
     if (const VkResult r = buffer.invalidate(); r != VK_SUCCESS) {
         log::warn("Screenshot: reading the capture failed: {}", to_string(r));
@@ -496,6 +497,7 @@ void Renderer::record_present_transition(const Frame& frame, FrameSlot& slot)
     const VkImage image = swapchain_.images()[frame.image_index];
     const bool capture = std::exchange(capture_requested_, false) && swapchain_.readable();
     if (capture) {
+        capture_work_ = true; // creating the readback buffer allocates
         const VkDeviceSize size = VkDeviceSize{frame.extent.width} * frame.extent.height * 4;
         if (auto buffer = Buffer::create(gpu_, {.size = size,
                                                 .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT,

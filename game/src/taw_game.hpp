@@ -151,6 +151,8 @@ private:
     // doesn't come; asks for an F12 shot of `camera`'s frame. True when it did that one-off work (a file written,
     // a pose logged), whose allocations the loop then reports apart from steady state.
     [[nodiscard]] bool handle_captures(const kiln::Camera& camera, glm::vec3 marble_centre);
+    // render()'s body; render() then reports the renderer's capture work, on every return path.
+    [[nodiscard]] bool render_frame(const kiln::FrameContext& ctx);
     // A restarted view run no longer awaits its view's capture (one still in flight is dropped when it arrives) and
     // counts its images from zero (each view's image is written again, over the old one).
     void drop_view_capture() noexcept;
