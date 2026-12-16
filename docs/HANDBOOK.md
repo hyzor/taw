@@ -2800,6 +2800,8 @@ thread). Before (PR #91, 4-core runner): database create 272 s, analyze 283 s (f
 After (PR #92): database create 142 s, analyze 113 s; the CodeQL path (build job then analyze job) fell from
 about 13 min to about 7 min, level with the slowest CI job (Windows debug build, 6 min 17 s on that run), so
 caching the dependency build (PLAN C.5 item 3) isn't worth it. Rows in PERF.md, "CI job times".
+**Verified on PR #92:** a docs-only push (bee9e36) on a passing run skipped tidy, runtime and CodeQL, and the
+build jobs passed in 5–15 s with their steps gated off; the log named the run and base commit it relied on.
 Diff-only analysis was rejected: C++ extraction needs a real compile of each translation unit, and the
 data-flow queries follow code the diff didn't touch. Only GitHub's `init`/`analyze` actions offer
 diff-informed PR analysis, and we use the pinned CLI bundle (Track C.4).
