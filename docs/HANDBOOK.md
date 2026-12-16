@@ -2773,3 +2773,29 @@ good; no `--samples` change or tuning needed. The motion threshold stays at `kMo
 slice 3's "done when" (the cost was measured before, F-051) and with it Step 10.2k. Still open: the run on the
 Windows machine's real GPU that AGENTS.md asks for rendering changes (CI ran Windows on lavapipe only).
 
+### A-087 · 2026-12-16 · Docs-only pushes to a PR skip CI; CodeQL on every core (Track C.5)
+**Decision (supersedes A-060 for pushes to an open PR; A-060 still holds for new PRs):** the `changes` job of
+`ci.yml` and `codeql.yml` now also classifies a `synchronize` event (a push to an open PR) by its own commits
+(`event.before...event.after`). It returns `code=false`, so the build, tidy, runtime and CodeQL jobs skip, only
+when all three hold: those commits change only docs (same jq test as A-060: `*.md` or `docs/`, both rename
+paths, 300-file limit); the compare reports `ahead` (a fast-forward, so a force-push or rebase never skips);
+this workflow's newest `pull_request` run on the old head concluded `success`; and `main` hasn't changed code
+since that run. PR runs test the PR merged with `main`, so each `changes` job logs the base commit it saw
+(`changes: base commit <sha>`); a later push reads that line from the previous run's `changes` job log (curl:
+`gh api` refuses output with terminal escape sequences, as job logs have) and requires the same base, or a
+docs-only fast-forward of it. Only a whole log line counts (timestamp, then the marker, first match): the same
+log lists the changed filenames, which jq prints quoted with newlines escaped, so a PR can't forge the base
+by naming a file after the marker (found by the local CodeRabbit review). Otherwise, or on any API error, it falls back to A-060's whole-PR comparison.
+**Why:** on PR #91 the final docs-only commit (playtest notes) reran the full ~13 min pipeline, because A-060
+compares the whole PR, which contained code. The previous run's conclusion is the essential part: skipped
+required checks count as passing, so without it a docs commit pushed onto a failing run would make the PR
+mergeable. A skipped run itself concludes `success`, so a chain of docs pushes keeps skipping, each one
+resting on the last real run. A run cancelled by the concurrency group (a push during a run) is not
+`success`, so the next push runs everything.
+Runs from before this change don't log their base, so the first push after it always runs everything.
+**CodeQL:** `database create` and `database analyze` now pass `--threads=0` (all cores; the CLI default is one
+thread). Before (PR #91, 4-core runner): database create 272 s, analyze 283 s (first run: 8 min 7 s job).
+Diff-only analysis was rejected: C++ extraction needs a real compile of each translation unit, and the
+data-flow queries follow code the diff didn't touch. Only GitHub's `init`/`analyze` actions offer
+diff-informed PR analysis, and we use the pinned CLI bundle (Track C.4).
+

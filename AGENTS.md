@@ -251,7 +251,9 @@ tools\tidy.ps1                        # clang-tidy: no findings (-Changed: only 
   `.clang-tidy` needs a one-line reason in that file.
 - **CI** runs on every PR: builds (clang Debug/Release, GCC Release), clang-tidy, runtime checks (lavapipe) and
   CodeQL — except docs-only PRs (only `*.md`/`docs/` changed), whose build/tidy/runtime/CodeQL jobs are
-  skipped by the workflows' `changes` job (HANDBOOK A-060; skipped required checks pass). All must be green
+  skipped by the workflows' `changes` job (HANDBOOK A-060; skipped required checks pass). A push to a PR whose
+  own commits only change docs skips them too, when it fast-forwards a head whose run of that workflow
+  succeeded (A-087); a force-push, or a docs push on top of a failed or cancelled run, runs everything. All must be green
   before asking the user to merge; `main`'s ruleset blocks merging otherwise. Required
   checks: `build (clang debug)`, `build (clang release)`, `build (gcc release)`,
   `build (windows debug)`, `build (windows release)`, `clang-tidy`,
