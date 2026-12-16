@@ -148,8 +148,11 @@ private:
     // capture and quits after the last one.
     void step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx, const kiln::GpuFrameTimes* gpu);
     // After begin_frame(): saves a capture that has arrived (a view's or an F12 shot), or gives up on one that
-    // doesn't come; asks for an F12 shot of `camera`'s frame.
-    void handle_captures(const kiln::Camera& camera, glm::vec3 marble_centre);
+    // doesn't come; asks for an F12 shot of `camera`'s frame. True when it did that one-off work (a file written,
+    // a pose logged), whose allocations the loop then reports apart from steady state.
+    [[nodiscard]] bool handle_captures(const kiln::Camera& camera, glm::vec3 marble_centre);
+    // render()'s body; render() then reports the renderer's capture work, on every return path.
+    [[nodiscard]] bool render_frame(const kiln::FrameContext& ctx);
     // A restarted view run no longer awaits its view's capture (one still in flight is dropped when it arrives) and
     // counts its images from zero (each view's image is written again, over the old one).
     void drop_view_capture() noexcept;
@@ -177,7 +180,7 @@ private:
     glm::vec3 probe_box_centre_{0.0f};
     glm::vec3 probe_box_half_extents_{0.0f};
     // The probe capture anchor (probe_anchor.hpp): spring-smoothed, snapped on respawn. Captures run at
-    // the probe desc's cadence (every frame by default); probe_force_capture_ makes the next rendered
+    // the probe desc's cadence (every 3rd frame by default, main.cpp); probe_force_capture_ makes the next rendered
     // frame capture regardless (level load, respawn/teleport, marble look change).
     ProbeAnchor probe_anchor_;
     std::uint32_t frames_since_probe_capture_ = 0;

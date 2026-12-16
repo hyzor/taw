@@ -8,10 +8,10 @@
 //
 // This type owns the cubes and records the six face renders; conductors sample the result through binding 7
 // (lighting.glsl's probe_reflection(), slice 2). The game captures from a spring-smoothed anchor offset from
-// the marble, every frame by default (slice 3, game/src/probe_anchor.hpp). Two cubes ping-pong per capture, so reflective draws inside a
-// capture sample the previous capture (peg-in-peg, one capture old) without a feedback loop. Both cubes start
-// cleared to black in SHADER_READ_ONLY_OPTIMAL layout, and a capture leaves the newly written cube in that
-// layout too, mips built.
+// the marble, at the desc's cadence (slice 3, game/src/probe_anchor.hpp). Two cubes ping-pong per capture, so
+// reflective draws inside a capture sample the previous capture (peg-in-peg, one capture old) without a feedback
+// loop. Both cubes start cleared to black in SHADER_READ_ONLY_OPTIMAL layout, and a capture leaves the newly
+// written cube in that layout too, mips built.
 //
 // Face views follow the Vulkan cube convention (cube.glsl): layer 0..5 = +X, -X, +Y, -Y, +Z, -Z. Rasterising
 // into a face needs a mirrored view basis (the cube's texel axes are left-handed seen from the centre), which
@@ -42,10 +42,10 @@ struct SkyPipeline;
 
 struct ReflectionProbeDesc {
     std::uint32_t face_size = 256; // texels per face side; a power of two (mips are exact 2x2 averages)
-    // Capture cadence in rendered frames (PLAN 10.2g): 1 captures every frame (the default, measured
-    // against the 0.5 ms budget in slice 3); a larger interval amortises the capture over frames, with
-    // forced recaptures (level load, respawn, look change) ignoring it. 0 is treated as 1. It lives here,
-    // not in a shader constant, so the playtest can compare cadences without recompiling shaders.
+    // Capture cadence in rendered frames (PLAN 10.2g): 1 captures every frame (Kiln's default; Taw uses 3, which
+    // meets the 0.5 ms budget where every frame does not, F-052); a larger interval amortises the capture over
+    // frames, with forced recaptures (level load, respawn, look change) ignoring it. 0 is treated as 1. It lives
+    // here, not in a shader constant, so the playtest can compare cadences without recompiling shaders.
     std::uint32_t capture_interval_frames = 1;
 };
 

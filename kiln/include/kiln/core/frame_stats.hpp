@@ -13,6 +13,10 @@
 
 namespace kiln {
 
+// When a loop iteration's heap allocations happened: before the warm-up ended, in steady state, or in steady state
+// during one-off work the game marked (LoopControl::mark_one_off()). Only Steady fails the zero-allocation check.
+enum class AllocationPhase : std::uint8_t { WarmUp, Steady, OneOff };
+
 class FrameStats {
 public:
     using Clock = std::chrono::steady_clock;
@@ -31,8 +35,8 @@ public:
     void set_gpu_pass_names(std::span<const std::string_view> names) noexcept;
     void record_gpu_pass_times(std::span<const double> seconds) noexcept;
 
-    // Heap allocations made during one loop iteration; `steady` once warm-up is over.
-    void record_allocations(std::uint64_t count, bool steady) noexcept;
+    // Heap allocations made during one loop iteration.
+    void record_allocations(std::uint64_t count, AllocationPhase phase) noexcept;
     void record_steady_frame() noexcept { ++total_steady_frames_; }
 
     // Logs and resets the summary if the interval has elapsed.
@@ -63,6 +67,7 @@ private:
     std::uint64_t steady_allocations_ = 0; // this interval, after warm-up
     std::uint64_t total_steady_allocations_ = 0;
     std::uint64_t total_warmup_allocations_ = 0;
+    std::uint64_t total_one_off_allocations_ = 0;
     std::uint64_t total_steady_frames_ = 0;
 };
 

@@ -858,6 +858,17 @@ void TawGame::update_title()
 
 bool TawGame::render(const kiln::FrameContext& ctx)
 {
+    const bool drawn = render_frame(ctx);
+    // Wherever render_frame() returned: the renderer's capture work (readback buffer, pixel copy) may have run in
+    // begin_frame() of a frame that then drew nothing, so it is read here, once per call.
+    if (renderer_.take_capture_work()) {
+        ctx.control.mark_one_off();
+    }
+    return drawn;
+}
+
+bool TawGame::render_frame(const kiln::FrameContext& ctx)
+{
     if (renderer_.failed()) {
         ctx.control.request_quit();
         return false;
@@ -886,7 +897,9 @@ bool TawGame::render(const kiln::FrameContext& ctx)
 
     const glm::vec3 marble = scene_.interpolated(marble_, ctx.alpha).position;
     const kiln::Camera camera = flying_ ? fly_camera_.interpolated(ctx.alpha) : follow_camera_.interpolated(ctx.alpha);
-    handle_captures(camera, marble);
+    if (handle_captures(camera, marble)) {
+        ctx.control.mark_one_off(); // the PNG write, its path and log line allocate; a frame now and then, not each one
+    }
     const float aspect = static_cast<float>(frame->extent.width) / static_cast<float>(frame->extent.height);
     last_width_ = frame->extent.width;
     last_height_ = frame->extent.height;
@@ -896,7 +909,7 @@ bool TawGame::render(const kiln::FrameContext& ctx)
                                                  .ior = kGlassIor,
                                                  .softness = kMarbleShadowSoftness,
                                                  .contents = marble_contents_}};
-    // The reflection probe (PLAN 10.2g slice 3): capture at the desc's cadence (every frame by default),
+    // The reflection probe (PLAN 10.2g slice 3): capture at the desc's cadence (every 3rd frame by default, main.cpp),
     // forced on level load, respawn/teleport and marble look change. The frame data carries the fixed
     // parallax box and LOD scale every frame; the anchor and marble metadata describe the cube the main
     // view samples -- on a capture frame that is the capture being recorded (the renderer rewrites the
@@ -1014,12 +1027,13 @@ void TawGame::drop_view_capture() noexcept
     shots_missing_ = 0;
 }
 
-void TawGame::handle_captures(const kiln::Camera& camera, glm::vec3 marble_centre)
+bool TawGame::handle_captures(const kiln::Camera& camera, glm::vec3 marble_centre)
 {
     // A capture arrives kFramesInFlight frames after the frame it copies; this many frames without one means it
     // failed (logged by the renderer) and won't come.
     constexpr std::uint32_t kCaptureWaitFrames = 2 * kiln::Renderer::kFramesInFlight + 4;
     std::optional<kiln::CapturedImage> image = renderer_.take_capture(); // taken even unawaited: frees it
+    bool one_off = false; // the renderer's own capture work is reported by render() (take_capture_work())
     if (image && capture_for_ == CaptureFor::View && image->tag != capture_tag_) {
         image.reset(); // begun before a restart: not this view's image
     }
@@ -1028,6 +1042,7 @@ void TawGame::handle_captures(const kiln::Camera& camera, glm::vec3 marble_centr
         kiln::log::warn("Screenshot: the capture never arrived");
     }
     if (capture_for_ != CaptureFor::None && (image || gave_up)) {
+        one_off = true;
         const CaptureFor what = std::exchange(capture_for_, CaptureFor::None);
         std::filesystem::path path;
         if (what == CaptureFor::Manual) {
@@ -1060,6 +1075,7 @@ void TawGame::handle_captures(const kiln::Camera& camera, glm::vec3 marble_centr
     }
     if (manual_shot_wanted_ && capture_for_ == CaptureFor::None) {
         manual_shot_wanted_ = false;
+        one_off = true;
         if (renderer_.request_capture()) {
             capture_for_ = CaptureFor::Manual;
             capture_wait_frames_ = 0;
@@ -1068,6 +1084,7 @@ void TawGame::handle_captures(const kiln::Camera& camera, glm::vec3 marble_centr
             kiln::log::warn("Screenshot skipped: this display's swapchain images can't be copied");
         }
     }
+    return one_off;
 }
 
 void TawGame::log_shot_pose(const kiln::Camera& camera, glm::vec3 marble_centre) const
@@ -1175,6 +1192,7 @@ void TawGame::step_benchmark(Benchmark& benchmark, const kiln::FrameContext& ctx
     }
     case Benchmark::Step::Finished: {
         ctx.control.request_quit();
+        ctx.control.mark_one_off(); // the report's strings and table
         const std::string images =
             std::format("{} screenshot(s){}{}", shots_written_,
                         view_shots_dir_.empty() ? std::string{}
