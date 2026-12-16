@@ -112,9 +112,15 @@ std::expected<void, std::string> Swapchain::build(Extent2D size)
     const bool readable = (capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
     const VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                                     (readable ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
-    auto result = vkb::SwapchainBuilder{gpu_->physical_device(), gpu_->device(), gpu_->surface(),
-                                        gpu_->graphics_family(), gpu_->present_family()}
-                      .set_desired_format({.format = VK_FORMAT_B8G8R8A8_SRGB,
+    vkb::SwapchainBuilder builder{gpu_->physical_device(), gpu_->device(), gpu_->surface(), gpu_->graphics_family(),
+                                  gpu_->present_family()};
+    // FIFO queues every presented image until its vblank, so each image beyond what's needed is a frame of input
+    // latency: ask for 3 (raised to the surface minimum). Mailbox replaces queued images, so vk-bootstrap's default
+    // (minimum + 1) costs it nothing. HANDBOOK A-089.
+    if (preferred_ == PresentMode::Fifo) {
+        builder.set_desired_min_image_count(3);
+    }
+    auto result = builder.set_desired_format({.format = VK_FORMAT_B8G8R8A8_SRGB,
                                            .colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
                       .add_fallback_format({.format = VK_FORMAT_R8G8B8A8_SRGB,
                                             .colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})

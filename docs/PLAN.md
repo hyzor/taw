@@ -19,8 +19,9 @@ stays a flat proxy and the peg views' `transparent` pass ran ≈ 0.50 ms (720p) 
 the no-metal baseline at the same sizes — a pass difference, not an isolated march cost, F-043); 10.2g
 (dynamic reflection probe) is ✅ done (2026-12-16): slices 1-3 merged (#75, #78, #81), look accepted by the user,
 256² every 3rd frame by default at 0.43–0.50 ms against the 0.5 ms budget (F-052); 10.2h (sky and clouds, a cloud
-sea, G-042, #79) and 10.2i (benchmark and screenshots, #83/#85) are ✅ done too. Next: 10.2e (rail and banked
-platform), its plan to be written and reviewed first. Track X done (X.1–X.5). Track A (audio): A.1, the rolling sound, in progress.
+sea, G-042, #79) and 10.2i (benchmark and screenshots, #83/#85) are ✅ done too. Next: 10.2l (FIFO presentation
+without blocking input, implemented, A-090; A-089 made FIFO the default), then 10.2e (rail and banked platform), its
+plan to be written and reviewed first. Track X done (X.1–X.5). Track A (audio): A.1, the rolling sound, in progress.
 Step 10.2k (temporal anti-aliasing, pulled ahead of 10.2e by user request 2026-12-15) is ✅ done (2026-12-16):
 slice 1 (TAA core) merged (#88), slice-2 playtest (G-051), slice 3 (object motion vectors, A-086) merged (#91)
 and playtested (G-053); a run on the Windows machine's real GPU is still to do.
@@ -86,7 +87,8 @@ These rules apply from Step 0 and are not left for a polish pass at the end.
 **Input latency**
 - Input is polled right before each simulation tick; simulation runs at a fixed **240 Hz** (~4 ms per tick).
 - Rendering interpolates between the last two ticks, which adds at most one tick (~4 ms) of visual delay.
-- Present mode **MAILBOX** if available, else **FIFO**; **IMMEDIATE** behind a flag for latency testing.
+- Present mode **FIFO** (vsync, 3 swapchain images, no frame cap) for play since 2026-12-16 (HANDBOOK A-089: mailbox
+  with a sleep-timed cap juddered); **MAILBOX** for `--benchmark` and behind a flag; **IMMEDIATE** behind a flag for latency testing.
 - **2 frames in flight**; the CPU waits on the frame fence as late as possible. `VK_KHR_present_wait` pacing later if measurably better.
 - Control feel: torque plus a small assist force for immediate response, stronger braking when reversing.
 
@@ -1150,6 +1152,61 @@ sideways to the camera. The clip box was tightened to the variance clip (mean ±
 accepts the result for now. Slice 3 (marble motion) is now wanted, scope to be planned: analytic sphere motion
 for the marble (exact, cheap, no new target) or per-object motion vectors (also movers and the spinner).
 
+**10.2l FIFO presentation without blocking input** · 🚧 implemented (2026-12-16, A-090; plan approved the same day,
+user decision; FIFO default, A-089): input gap under FIFO 4.20–4.26 ms in Release, as mailbox; pending the user's
+playtest and CI
+- **Why:** A-089 makes FIFO the default to fix mailbox judder. Under FIFO, `Renderer::begin_frame()` blocks the loop
+  thread: `vkWaitForFences` when the slot's last frame is still on the GPU, `vkAcquireNextImageKHR` (infinite
+  timeout) when every swapchain image is queued for a vblank. The loop pumps events only before each tick, so during
+  that block (up to ≈ 16.7 ms) no input is read and no tick runs; afterwards the due ticks run in a burst on the
+  same input. That breaks the input rule (input sampled right before each 240 Hz tick, never delayed by pacing), and
+  the frame is recorded from state ticked before the wait (found by the local CodeRabbit review of the FIFO branch).
+- **Approach:** the industry pattern is "wait until the swapchain can take a frame, then read input, simulate and
+  render" (DXGI's waitable swapchain, `VK_KHR_present_wait`). The portable form here: under FIFO, never block; ask
+  whether a frame can start, and keep ticking until it can.
+  1. **Measure first.** A new frame-stats field, the longest gap between two `pump_events()` calls in the interval
+     (`input gap max N ms`), shows the problem as a number: expected ≈ 16 ms under FIFO today, ≈ 4.2 ms (one tick)
+     under mailbox with cap. The same run records where the loop blocks (fence, acquire, or `vkQueuePresentKHR`, which
+     Mesa's Wayland FIFO can also block in) with Tracy zones or timers around each.
+  2. **Kiln renderer:** `[[nodiscard]] bool Renderer::frame_ready() noexcept`. Under FIFO only: true when the next
+     slot's fence has signalled (`vkGetFenceStatus`) and an image could be acquired with a timeout of 0
+     (`VK_NOT_READY`/`VK_TIMEOUT` → false). A successful acquire is kept in the slot (image index, acquire semaphore
+     signalled) and `begin_frame()` uses it instead of acquiring again. Mailbox and immediate return true without
+     touching anything, so their path is today's. Always true when the window is minimized, zero-sized, failed or the
+     swapchain needs rebuilding, so `begin_frame()` keeps handling those as now. **Edge:** an image acquired early
+     whose frame then doesn't happen (resize → rebuild, out of date, quit): the acquire semaphore is signalled with
+     nothing waiting on it, which validation rejects on reuse; the slot's semaphore is recreated (or waited by an
+     empty submit) before the swapchain rebuild, and the held image is released by the rebuild itself.
+     If step 1 shows `vkQueuePresentKHR` blocking too, the present moves behind the same check (present only when the
+     WSI won't block) or the finding goes back to the user before going further.
+  3. **Kiln game loop:** the `Game` concept gains an optional `frame_ready()` (detected like render()'s bool
+     return). When a frame is due but not ready, the iteration doesn't render: no `frame_interval`, no frame count, no
+     `previous_render` update, so frame stats, alpha and `FrameContext::frame_dt` describe real frames only, and the
+     game's `time_` and the benchmark's per-view frames aren't touched. The loop then sleeps until the next tick or a
+     short poll (1 ms), whichever is first, and checks again. While waiting it keeps ticking and pumping input on the
+     240 Hz schedule.
+  4. **Taw:** `TawGame::frame_ready()` forwards to the renderer. `--benchmark` stays on mailbox (A-089), so its
+     timing path doesn't change.
+- **Tests:** a Kiln render self test drives a FIFO swapchain on its window: `frame_ready()` never blocks (each
+  call under 1 ms), a frame started after `frame_ready()` returned true uses the pre-acquired image, a swapchain
+  rebuild with an image held early leaves validation clean; the existing runs (`--run-for`, playground, screenshots)
+  under FIFO in Debug with validation and sanitizers. Manual (user): F11, minimize/restore while rolling, drag-resize,
+  pegs in fullscreen still smooth.
+- **Files:** `kiln/include/kiln/render/renderer.hpp`, `kiln/src/render/renderer.cpp`, `kiln/include/kiln/core/game_loop.hpp`,
+  `kiln/include/kiln/core/frame_stats.hpp`, `kiln/src/core/frame_stats.cpp`, `kiln/src/render/self_test.cpp`,
+  `game/src/taw_game.{hpp,cpp}`, HANDBOOK (decision + the measured gaps), PERF.md if the frame stats show a cost.
+- **Done when:** under FIFO the frame stats show `input gap max` at about one tick (≤ 5.5 ms: a tick plus the
+  poll) instead of a frame, at 60 fps, with the pegs still smooth for the user; mailbox and the benchmark behave as
+  before (same gap, same numbers); self tests, `tools/verify.sh` and CI green; resize, fullscreen toggle and
+  minimize/restore exercised.
+- **Not in this step (PLAN Later):** `VK_KHR_present_wait` (times the frame start to the actual presentation;
+  driver support varies, so the non-blocking path stays as its fallback) and a render thread (main thread: events
+  and ticks; render thread: recording and presenting; parallelises CPU frame work with the simulation, but needs a
+  lock-free snapshot of all render state and main-thread window queries; only worth it once CPU frame work competes
+  with the ticks).
+- **Branch:** `fifo-present-default`, on top of A-089's FIFO default (not pushed yet): FIFO shouldn't become the
+  default without this.
+
 **10.2e Rail and banked platform** · ⏳ planned (split from 10.2d)
 - **Rail** `[[rail]]` (`position`, `length`, `height` (default 0.15 m), `direction`): a low walnut lip,
   bevelled box mesh + box collision; catches a slow marble, a fast one can hop it.
@@ -1310,6 +1367,12 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   noise. Measure with a pinned GPU clock first.
 - Seeded level generation (a generator producing level pieces) and level hot reload. (Multiple levels,
   checkpoints and rails moved to Step 10.)
+- Fullscreen toggle hitch (user report 2026-12-16, both FIFO and mailbox, slightly longer under FIFO): going
+  fullscreen rebuilds the swapchain twice within ≈ 150 ms at the same size (`vkDeviceWaitIdle`, all screen-sized
+  targets reallocated, TAA history and probe restarted each time). Measure each rebuild and its trigger (resize,
+  out of date, suboptimal); if the second is a same-size rebuild after a suboptimal result, skip or defer it.
+- Render thread and `VK_KHR_present_wait` frame pacing (see 10.2l's "not in this step"): only once a measurement
+  asks for them.
 - Gamepad, mouse camera (audio moved to Track A); a follow camera that turns with the course
   (auto-yaw, Step 9 keeps the yaw fixed per level).
 - macOS via MoltenVK (Windows is Track X).

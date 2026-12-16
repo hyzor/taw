@@ -24,6 +24,15 @@ void FrameStats::record_frame(std::chrono::duration<double> interval, std::chron
     work_max_ = std::max(work_max_, work.count());
 }
 
+void FrameStats::record_input_read(Clock::time_point when) noexcept
+{
+    if (input_read_) {
+        input_gap_max_ = std::max(input_gap_max_, std::chrono::duration<double>{when - last_input_read_}.count());
+    }
+    last_input_read_ = when;
+    input_read_ = true;
+}
+
 void FrameStats::record_gpu_time(std::chrono::duration<double> gpu) noexcept
 {
     ++gpu_samples_;
@@ -125,10 +134,10 @@ void FrameStats::log_if_due(Clock::time_point now) noexcept
     }
 
     log::debug("Frame stats: {:.1f} fps | frame avg {:.2f} ms, max {:.2f} ms | work avg {:.3f} ms, max {:.3f} ms | "
-               "gpu avg {:.3f} ms{}, max {:.3f} ms | {:.0f} ticks/s | heap allocs {}{}",
+               "gpu avg {:.3f} ms{}, max {:.3f} ms | {:.0f} ticks/s, input gap max {:.2f} ms | heap allocs {}{}",
                frames_ / seconds, frame_sum_ / frames * 1e3, frame_max_ * 1e3, work_sum_ / frames * 1e3,
                work_max_ * 1e3, gpu_sum_ / gpu_samples * 1e3, pass_text, gpu_max_ * 1e3, ticks_ / seconds,
-               allocation_text, dropped_.count() > 0.0 ? " | simulation fell behind" : "");
+               input_gap_max_ * 1e3, allocation_text, dropped_.count() > 0.0 ? " | simulation fell behind" : "");
     if (steady_allocations_ > 0) {
         // Expected only on rare events (resize recreating the swapchain); anything else is a regression.
         log::warn("Frame loop: {} heap allocation(s) in steady-state frames in the last {:.1f} s",
@@ -157,6 +166,7 @@ void FrameStats::reset(Clock::time_point now) noexcept
     steady_allocations_ = 0;
     pass_sums_.fill(0.0);
     dropped_ = {};
+    input_gap_max_ = 0.0; // the gap spanning the boundary counts in the interval it ends in
 }
 
 } // namespace kiln

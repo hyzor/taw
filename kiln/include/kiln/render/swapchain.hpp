@@ -19,7 +19,7 @@ class GpuContext;
 
 enum class PresentMode : std::uint8_t {
     Mailbox,   // low latency, no tearing; GPU may render faster than the display (pace with a frame cap)
-    Fifo,      // vsync; always supported; can add a frame of queueing latency
+    Fifo,      // vsync, even pacing; always supported; 3 images, so at most about a frame more latency than mailbox
     Immediate, // lowest latency, tears; for latency testing
 };
 

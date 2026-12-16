@@ -2854,3 +2854,51 @@ frames that happen once per view or per key press; that is not the per-frame wor
 them apart, rather than not counting them, keeps them visible: a regression that adds allocations to every
 frame still shows as steady state, and one-off work that grows shows in its own number. Mark only frames that do
 file or report work; marking anything per-frame would hide exactly what the check is for.
+
+### A-089 · 2026-12-16 · FIFO presentation by default, uncapped, 3 images (supersedes A-017's present-mode default)
+**Finding:** fullscreen on the laptop panel (1920×1200 at 60.00 Hz), the game sometimes ran choppy and sometimes
+smooth with steel pegs in view, while the frame stats said 60 fps. Mailbox presentation with A-017's frame cap
+(a sleep timer at the refresh rate) is not tied to vblank: the timer's phase drifts against the display, and
+while frame times sit near the 16.7 ms boundary some refreshes get two new frames (mailbox drops one) and the
+next gets none (a repeat). The per-second average and max can't show it. Peg views widen the frame-time spread
+(metal, glass, the probe), so they cross the boundary more often. The user ran `--present-mode fifo` at the same
+pegs: smooth.
+**Decision:** the game presents with FIFO by default, without a frame cap when the swapchain got FIFO (it waits
+for vblank itself), and asks for 3 swapchain images under FIFO (raised to the surface minimum; RADV's is 3)
+instead of vk-bootstrap's minimum + 1 (4 here). `--benchmark` keeps mailbox and runs uncapped, since FIFO would
+hold every view to the refresh rate. Mailbox (with the refresh-rate cap) and immediate stay available through
+`--present-mode`; Kiln's `RendererDesc` default is unchanged.
+**Why:** of the options weighed with the user (FIFO with 3 images; FIFO with 4; mailbox uncapped; today's
+mailbox with cap), FIFO with 3 images gives even pacing at the cost of at most about one frame (≈17 ms) of extra
+queueing compared with mailbox, where 4 images could queue 2–3 frames when the CPU runs ahead; uncapped mailbox
+would be smooth and lowest-latency but keeps the laptop GPU at full load. The user plays with FIFO and notices
+no input lag. Ticks still sample input at 240 Hz; only the rendered frame's time to the screen grows.
+Release, level 1: 3 images, frame cap off, 60 fps, 0 steady-state allocations; Debug playground run: validation
+clean. Later, if latency needs it: `VK_KHR_present_wait` pacing (PLAN Performance strategy).
+
+### A-090 · 2026-12-16 · FIFO frames start without blocking; input gap in the frame stats (PLAN 10.2l, amends A-089)
+**Finding:** with A-089's FIFO default, timers around begin_frame()/end_frame() (Release, playground, 1280×720,
+780M) put the whole wait in `vkAcquireNextImageKHR`: 15.6–16.3 ms per frame, with the slot fence 0.01–0.47 ms
+and `vkQueuePresentKHR` 0.04 ms (Mesa's Wayland FIFO doesn't block in present here). Mailbox: acquire 0.07 ms.
+During that wait the loop read no input: the new `input gap max` field (the longest time between two
+`pump_events()` calls per second) was 18.5–48.6 ms under FIFO against 4.3–4.9 ms under mailbox (Debug).
+**Decision:** `Renderer::frame_ready()` asks, without blocking, whether a frame can start: under FIFO it checks the
+next slot's fence with `vkGetFenceStatus` and acquires with a zero timeout, keeping a successful image for the next
+begin_frame(); mailbox and immediate answer true without touching anything. The loop asks before each due frame
+(an optional `frame_ready()` on the game, like render()'s bool): when the answer is no, it doesn't render, keeps
+ticking and reading input on the 240 Hz schedule, and asks again after a 1 ms poll or at the next tick. A frame not
+started isn't counted as one, so frame stats, alpha, `frame_dt`, the game's clock and the benchmark only see real
+frames. An image held early whose frame never comes (a rebuild, shutdown) is given back by an empty submit that
+waits on its acquire semaphore before `vkDeviceWaitIdle` (`drop_held_images()`): without it the next acquire reuses
+a signalled semaphore, which validation reports (checked: removing the call from the rebuild path gives 2
+validation errors in the new self test).
+**Result:** `input gap max` under FIFO 5.3–7.2 ms in Debug (a frame's ≈ 3.5 ms of CPU work can now fall between two
+ticks) and **4.20–4.26 ms in Release (the profile build), the same as mailbox's 4.24–4.29 ms**, at 60 fps. The
+CPU cost of waiting by polling: Release frame work 0.83–0.87 ms under FIFO against 0.38–0.42 ms under mailbox.
+New self test `run_presentation_self_test()` (part of `--self-test`): 30 FIFO frames, each after frame_ready()
+said yes, the slowest call 0.26 ms with 377 "not yet" answers; then a swapchain rebuild and a shutdown while an
+image is held, validation clean. `Renderer::request_swapchain_rebuild()` added for that test and for surface
+changes the swapchain doesn't report itself.
+**Why this, not a render thread or `VK_KHR_present_wait`:** both stay in PLAN Later (10.2l). The thread would
+need a snapshot of all render state for the same input result; present_wait isn't on every driver we target and
+would need this path as its fallback anyway.

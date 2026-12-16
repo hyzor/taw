@@ -169,6 +169,13 @@ public:
     void draw_motion_vectors(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
     // Tonemaps the HDR target into the swapchain image, submits and presents.
     void end_frame(const Frame& frame);
+    // Whether begin_frame() can start a frame without blocking (PLAN 10.2l). Under FIFO, begin_frame() would
+    // otherwise wait in vkAcquireNextImageKHR until a vblank frees an image (≈ a whole frame at 60 Hz), and the loop
+    // could read no input meanwhile. Checks the next slot's fence and tries to acquire an image with a zero timeout;
+    // an image it gets is kept for the next begin_frame(). Mailbox and immediate never block there: always true.
+    // Also true whenever begin_frame() has other work to do first (minimized, a rebuild due, failed), so it handles
+    // those as before. Never blocks.
+    [[nodiscard]] bool frame_ready() noexcept;
 
     // Adds a material (a fragment shader lit through lighting.glsl, see MaterialDesc in mesh_draw.hpp) for
     // draw_meshes(), and returns its index for MeshDraw::material / MeshRenderer::material. Call at load time: it
@@ -207,6 +214,19 @@ public:
         return std::exchange(last_gpu_times_, std::nullopt);
     }
 
+    // Gives back the images frame_ready() acquired but no frame used: waits on each held slot's acquire semaphore in
+    // an empty submit, so the semaphore is unsignalled again before the swapchain is rebuilt or destroyed (reusing
+    // or destroying it with a pending signal is invalid). The rebuild and the destructor call it before
+    // vkDeviceWaitIdle; public so the presentation self test can check its result (failed() stays false). A slot
+    // whose submit fails keeps its image (failed() is then true and no frame acquires on it again).
+    void drop_held_images() noexcept;
+    // Whether the next frame's slot holds an image frame_ready() acquired early (for the presentation self test).
+    [[nodiscard]] bool holds_early_image() const noexcept { return slots_[slot_index_].image_held; }
+
+    // Makes the next begin_frame() rebuild the swapchain, as a resize would (with any image frame_ready() holds given
+    // back first). For changes the surface doesn't report itself; the presentation self test uses it.
+    void request_swapchain_rebuild() noexcept { swapchain_dirty_ = true; }
+
     // True after an unrecoverable Vulkan error (device lost, out of memory); no further frames are rendered.
     [[nodiscard]] bool failed() const noexcept { return failed_; }
 
@@ -230,6 +250,11 @@ private:
         Buffer capture;                               // request_capture()'s copy of this slot's frame, if any
         VkExtent2D capture_extent{};
         bool capture_bgra = true;
+        // frame_ready()'s early acquire: image_acquired is signalled (or pending) for held_image, which the slot's
+        // next begin_frame() uses instead of acquiring.
+        bool image_held = false;
+        bool held_suboptimal = false; // the early acquire returned VK_SUBOPTIMAL_KHR: rebuild after this frame
+        std::uint32_t held_image = 0;
     };
 
     Renderer(GpuContext& gpu, Window& window, Swapchain swapchain) noexcept;
