@@ -1280,11 +1280,11 @@ database steps are measurably faster, with the times in HANDBOOK and PERF.md.
 ### Track A: Audio · 🚧 in progress
 
 Sound effects, starting with the marble rolling on wood (GAME_DESIGN §audio, open question 6). Prototyped offline
-on 2026-12-14 and judged by ear by the user (HANDBOOK G-047): physical modal synthesis sounded
+on 2026-12-14 and judged by ear by the user (HANDBOOK G-049): physical modal synthesis sounded
 metallic ("laser"), a noise-and-grain model fitted to a reference recording sounded like a firecracker even with
 its spectrum within 2 dB, and a loop with pitch, brightness and random read-head jumps sounded worse than the plain
 clip. The chosen design is the simplest one: **a recorded/generated clip as a seamless loop, its volume and
-playback rate following the marble's speed** (rate added after the first in-game playtest, G-048). Later sounds (peg and block impacts, goal chime, mover creaks) follow the same
+playback rate following the marble's speed** (rate added after the first in-game playtest, G-049). Later sounds (peg and block impacts, goal chime, mover creaks) follow the same
 pattern: a clip with minimal live manipulation, compared as 2–3 rendered variants by ear before coding.
 
 #### A.1 Audio module and the rolling sound · 🚧 in progress (plan approved 2026-12-14; A-078)
@@ -1296,7 +1296,7 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   - `kiln::Sound`: a mono float clip, loaded with `SDL_LoadWAV` and converted with `SDL_ConvertAudioSamples`;
     loading returns `std::expected`.
   - `kiln::LoopVoice`: plays a `Sound` as a seamless loop. At load the clip's last 200 ms is blended (equal power)
-    into its start; samples beyond a limit (5× the clip's RMS by default; the game's clip uses 12×, G-048) are
+    into its start; samples beyond a limit (5× the clip's RMS by default; the game's clip uses 12×, G-049) are
     soft-clipped. Its gain and playback rate targets are `std::atomic<float>`s the game writes once per tick; the
     callback smooths them per sample (≈ 15 ms), so 240 Hz updates don't zipper.
 - **Fails soft:** with no audio device (CI, headless) the game logs one line and runs silent. The self test forces
@@ -1306,7 +1306,7 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   back after the grain clip's first playtest, G-052: at the wider span it got too loud, sped up too fast and pitched
   up too much; the span
   itself widened after the third playtest, G-052: 0.85–1.1× read as disconnected from the roll; before that two in-game
-  playtests: first min(1.6, speed / 3 m/s) with no rate, then a steeper gain and 0.5–1.6× rate, G-048: "too soon,
+  playtests: first min(1.6, speed / 3 m/s) with no rate, then a steeper gain and 0.5–1.6× rate, G-049: "too soon,
   too loud, too much pitch, sounds faster than the marble"), the gain times a fade to silence below
   0.3 m/s; 0 while airborne
   (`ground_contact()`), speed relative to the surface under the marble (a mover it rides doesn't count) and the
