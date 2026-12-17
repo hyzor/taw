@@ -1328,8 +1328,8 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
 #### A.2 Impact sounds · 🚧 in progress (plan approved 2026-12-14; A-079)
 - **Goal:** a knock when the marble hits something hard enough: a block, a peg, a spinner, or the floor after a
   jump. Above a minimum impact speed it plays, louder for harder impacts. Three takes per surface from the user
-  (ElevenLabs free plan; 2026-12-17, replacing the first single wood and steel clips, which stay unloaded
-  as `impact_wood.wav`/`impact_steel.wav`): walnut (blocks and spinner hubs, 0.3 s; pitched by thickness, pegs by radius), steel pegs (0.8 s) and floor
+  (ElevenLabs free plan; 2026-12-17, replacing the first single wood and steel clips; source takes
+  and retired clips are kept locally in the gitignored `game/assets/audio/sources/`): walnut (blocks and spinner hubs, 0.3 s; pitched by thickness, pegs by radius), steel pegs (0.8 s) and floor
   planks (platforms, ramps, movers; 0.6 s). Converted to 48 kHz mono, trimmed, leveled to the same peak so the impact
   speed alone sets the volume, and picked per knock without repeating the last take. Steel and walnut are damped at
   load (`kiln::damp()`: τ 0.3 s and 0.1 s) so they ring shorter.
