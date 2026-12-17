@@ -1298,7 +1298,7 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   - `kiln::LoopVoice`: plays a `Sound` as a seamless loop. At load the clip's last 200 ms is blended (equal power)
     into its start; samples beyond a limit (5× the clip's RMS by default; the game's clip uses 12×, G-048) are
     soft-clipped. Its gain and playback rate targets are `std::atomic<float>`s the game writes once per tick; the
-    callback smooths them per sample (≈ 15 ms), so 240 Hz updates don't zipper.
+    callback smooths them per sample (≈ 8 ms), so 240 Hz updates don't zipper.
 - **Fails soft:** with no audio device (CI, headless) the game logs one line and runs silent. The self test forces
   SDL's `dummy` backend with an override hint, so the device and the mixing callback run under sanitizers and on
   Windows CI without any CI change (amended in implementation: no `SDL_AUDIO_DRIVER` env var needed).
@@ -1313,7 +1313,7 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   faster of its travel across the surface and its rotation's surface speed (`rolling_speed`, G-052), so sliding
   follows the travel and turning in place the rotation. The game has
   no pause yet; muting on pause comes with it. The clip is `game/assets/audio/rolling.wav` (48 kHz mono 16-bit,
-  ≈ 0.9 MB), copied next to the executable by CMake the way level files are.
+  9.455 s, ≈ 0.9 MB; take of 2026-12-17), copied next to the executable by CMake the way level files are.
 - **Licence:** the clip is generated with ElevenLabs on the free plan: non-commercial, attribution required. A
   placeholder: credit it in README.md, record it in HANDBOOK.md, and replace it (paid-plan regeneration or our own
   recording) before any release.
@@ -1327,24 +1327,30 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
 
 #### A.2 Impact sounds · 🚧 in progress (plan approved 2026-12-14; A-079)
 - **Goal:** a knock when the marble hits something hard enough: a block, a peg, a spinner, or the floor after a
-  jump. Above a minimum impact speed it plays, louder for harder impacts. Two clips from the user (ElevenLabs free
-  plan): "Deep heavy wood" for wood (1.0 s) and "Short dry heavy..." for the steel pegs (0.4 s; added during the
-  step), their leading silence (0.19 s and 0.07 s) trimmed in the assets so the knock starts at once, and leveled to
-  the same peak so the impact speed alone sets the volume.
+  jump. Above a minimum impact speed it plays, louder for harder impacts. Three takes per surface from the user
+  (ElevenLabs free plan; 2026-12-17, replacing the first single wood and steel clips, which stay unloaded
+  as `impact_wood.wav`/`impact_steel.wav`): walnut (blocks and spinner hubs, 0.3 s; pitched by thickness, pegs by radius), steel pegs (0.8 s) and floor
+  planks (platforms, ramps, movers; 0.6 s). Converted to 48 kHz mono, trimmed, leveled to the same peak so the impact
+  speed alone sets the volume, and picked per knock without repeating the last take. Steel and walnut are damped at
+  load (`kiln::damp()`: τ 0.3 s and 0.1 s) so they ring shorter.
 - **Detecting impacts in the game, from the marble's velocity** (no Kiln physics change): each tick, the change of
   the marble's velocity over the step, less what gravity and the player's push account for. Rolling, flying and
   riding a mover change it by a few cm/s per tick; an impact changes it at once by (1 + restitution) × the closing
   speed (a 2 m/s bump into a block ≈ 2.6 m/s, landing from a 0.3 m drop ≈ 3 m/s). Above a per-surface threshold
-  (wood 1.8 m/s at 0.8× volume, steel 0.8 m/s; G-052: at a shared 0.8 the wood knock fired on plain rolling over ramp feet and
+  (wood 2.5 m/s at 0.8× volume, steel 1.2 m/s at 0.5×, raised in a 2026-12-17 playtest; G-049: at a shared 0.8 the wood knock fired on plain rolling over ramp feet and
   bump crests, whose direction change alone reaches that) it triggers, at most once per ≈ 80 ms (Jolt may spread
   one impact over two steps). It covers every
   surface and moving pieces alike. **Which surface:** at the impact the game checks whether the marble is against
-  a peg (its centre within 5 cm of touching a peg's side, between its base and top): steel if so, else wood. The
+  a peg (its centre within 5 cm of touching a peg's side, between its base and top): steel if so; else within 5 cm of
+  a walnut box (a block, or a spinner's hub posed by its body that tick; its cherry arm knocks as plain wood): walnut; else floor. The
   physics' deepest contact would often be the floor the marble rolls on as it hits a peg, so geometry decides; a
   contact listener in Kiln (material per contact) waits until more materials need it. Rolling fast over a ramp's edge also changes the velocity at once; if that
   knocks too often, the threshold or a check against the ground normal handles it.
-- **Volume** rises with the impact speed from the threshold to a maximum at a hard hit (≈ 6 m/s); the pitch stays
-  as recorded (pitch changes sounded synthetic, G-049).
+- **Volume** rises with the impact speed from the threshold to a maximum at a hard hit (≈ 6 m/s); the pitch doesn't
+  follow the speed (pitch sweeps sounded synthetic, G-049). It follows the size of what was hit instead, fixed per
+  knock (`knock_rate()`, `AudioDevice::play(sound, gain, rate)`; 2026-12-18 playtest): pegs by radius (the 0.15 m peg
+  as recorded, never higher, down to −7 semitones for the 0.5 m one), walnut by thickness (0.4 m as recorded,
+  ±4 semitones); the floor plays as recorded.
 - **Engine:** `AudioDevice::add_sound()` registers a clip before start(); `play(id, gain)` from the game thread
   pushes a trigger into a fixed-size lock-free single-producer queue the callback drains into a small pool of
   one-shot voices (4; the oldest is cut short, with a 5 ms fade, when all are busy). No locks or allocations on

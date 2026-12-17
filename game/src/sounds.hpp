@@ -2,12 +2,17 @@
 
 // The game's sounds (PLAN Track A): which clips play, and how the marble drives them.
 
+#include "hash.hpp"
 #include "level.hpp"
 
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -20,22 +25,21 @@ namespace taw {
 inline constexpr std::string_view kRollingSoundFile = "rolling.wav";
 
 // The loop follows the marble's rolling speed (relative to the surface under it); silent in the air. Playtested
-// (HANDBOOK G-048, G-049, G-052): volume and pitch must change late, or the marble sounds faster than it
-// moves and the pitch sounds synthetic (the push reaches 3 m/s in under a second) — but G-049's narrow rate span
-// then read as disconnected from the roll. With the grain clip both sat too far the other way (too loud,
-// speeding up too fast), so gain and rate are now pulled back partway.
+// (HANDBOOK G-049): the pitch must not climb much, or it sounds synthetic and faster than the marble moves. With
+// the low/rough take the volume rose too late to feel in sync with the roll, so it now ramps up earlier.
 //
-// Volume: kRollingMaxGain × (speed / kRollingFullSpeed)^kRollingGainExponent: about 0.06 (−24 dB) at 3 m/s, 0.19 at
-// 5 m/s, its maximum only at the push's top speed; fading to silence below kRollingSilentBelow so a marble coming to
-// rest goes quiet smoothly.
+// Volume: kRollingMaxGain × (speed / kRollingFullSpeed)^kRollingGainExponent: about 0.04 (−28 dB) at 2 m/s, 0.08 at
+// 3 m/s, 0.18 at 5 m/s, its maximum only at the push's top speed; fading to silence below kRollingSilentBelow so a
+// marble coming to rest goes quiet smoothly.
 inline constexpr float kRollingFullSpeed = 7.0f;   // m/s: kPushTopSpeed
-inline constexpr float kRollingGainExponent = 2.25f;
-inline constexpr float kRollingMaxGain = 0.4f;
+inline constexpr float kRollingGainExponent = 1.6f;
+inline constexpr float kRollingMaxGain = 0.3f;
 inline constexpr float kRollingSilentBelow = 0.3f; // m/s
 // Playback rate (tempo and pitch together): from kRollingMinRate at rest to kRollingMaxRate at kRollingFullSpeed,
 // in proportion to speed. The top is kept low (≈ +1.6 semitones: the pitch must not climb much), the bottom
-// lower (≈ −4 semitones) so a crawl still sounds slower; the clip plays at its own tempo near 4.7 m/s.
-inline constexpr float kRollingMinRate = 0.80f;
+// lower (≈ −6 semitones, where the loop is quiet) so the tempo spans more of the speed range; the clip plays at its
+// own tempo near 5.25 m/s.
+inline constexpr float kRollingMinRate = 0.70f;
 inline constexpr float kRollingMaxRate = 1.10f;
 
 [[nodiscard]] inline float rolling_gain(float speed, bool grounded) noexcept
@@ -68,10 +72,21 @@ inline constexpr float kRollingMaxRate = 1.10f;
     return std::max(glm::length(travel), glm::length(rolling) * radius);
 }
 
-// The impact knocks (A.2): one clip per surface, played once per impact. Both peak at the same level, so the impact
+// The impact knocks (A.2), played once per impact, three takes per surface: walnut (the blocks and the spinners), the
+// steel pegs, and the rest of the wood (the planks of platforms, ramps and movers: landing on them, or hitting a
+// ramp's side). A take is picked per knock so repeated hits don't sound identical. All peak at the same level, so the impact
 // speed alone sets their volume.
-inline constexpr std::string_view kImpactWoodSoundFile = "impact_wood.wav";
-inline constexpr std::string_view kImpactSteelSoundFile = "impact_steel.wav";
+inline constexpr std::array<std::string_view, 3> kImpactBlockSoundFiles{"impact_block_1.wav", "impact_block_2.wav",
+                                                                        "impact_block_3.wav"};
+inline constexpr std::array<std::string_view, 3> kImpactSteelSoundFiles{"impact_steel_1.wav", "impact_steel_2.wav",
+                                                                        "impact_steel_3.wav"};
+inline constexpr std::array<std::string_view, 3> kImpactFloorSoundFiles{"impact_floor_1.wav", "impact_floor_2.wav",
+                                                                        "impact_floor_3.wav"};
+// The steel takes ring for a long time; at load they are damped by exp(-t / kImpactSteelDamping) on top of their own
+// decay (about -6 dB at 0.2 s, -14 dB at 0.5 s), so a peg hit stays a tap.
+inline constexpr float kImpactSteelDamping = 0.3f; // s
+// The walnut takes are damped too, more gently against their short decay (about −4 dB at 50 ms, −9 dB at 0.1 s).
+inline constexpr float kImpactWalnutDamping = 0.1f; // s
 
 // An impact is a sudden change of the marble's velocity over one physics step, beyond what gravity accounts for:
 // rolling, flying or riding a mover change it by a few cm/s per tick, a hit by (1 + restitution) × the closing
@@ -81,12 +96,14 @@ inline constexpr std::string_view kImpactSteelSoundFile = "impact_steel.wav";
 //
 // The threshold is per surface (G-052): wood's was 0.8 m/s for both, but merely rolling over a ramp's foot or a
 // speed bump's crest rotates the velocity vector by that much at cruising speed, so the wood knock fired on plain
-// rolling. Wood now needs 1.8 m/s (≈ 1.4 m/s into a block, or a ≈ 10 cm drop); a steel peg keeps 0.8 (≈ 0.5 m/s
-// closing at e = 0.7), since a peg tap is a distinct event rolling rarely mimics. Wood also sits a little under
+// rolling. Raised again after a playtest (knocks on too many small impacts): wood needs 2.5 m/s (≈ 1.9 m/s into a
+// block, or a ≈ 20 cm drop); a steel peg 1.2 (≈ 0.7 m/s closing at e = 0.7), lower since a peg tap is a distinct
+// event rolling rarely mimics. Wood also sits a little under
 // steel in volume at the same impact (kImpactWoodGainScale, applied where the knock is played).
-inline constexpr float kImpactWoodMinDelta = 1.8f;   // m/s: gentler touches make no sound
-inline constexpr float kImpactSteelMinDelta = 0.8f;  // m/s
+inline constexpr float kImpactWoodMinDelta = 2.5f;   // m/s: gentler touches make no sound
+inline constexpr float kImpactSteelMinDelta = 1.2f;  // m/s
 inline constexpr float kImpactWoodGainScale = 0.8f;  // × impact_gain(): wood knocks play slightly quieter
+inline constexpr float kImpactSteelGainScale = 0.5f; // × impact_gain(): the steel takes are bright; half (−6 dB)
 inline constexpr float kImpactFullDelta = 6.0f;     // m/s: the loudest knock
 inline constexpr float kImpactGainExponent = 1.5f;
 inline constexpr float kImpactMaxGain = 1.0f;
@@ -113,29 +130,126 @@ private:
     float cooldown_ = 0.0f;
 };
 
-enum class ImpactSurface : std::uint8_t { Wood, Steel };
+enum class ImpactSurface : std::uint8_t { Floor, Walnut, Steel };
 
-// What the marble (centre `marble`, radius `marble_radius`) hit, just after an impact: a steel peg if it is against
-// one (its centre within kPegContactSlack of touching the peg's side, between its base and top), else wood (planks,
-// blocks, movers and spinners are all wood). The velocity can't tell, and the physics' deepest contact would often
-// be the floor the marble rolls on as it hits a peg.
-inline constexpr float kPegContactSlack = 0.05f; // m: the marble has started bouncing off by the time we look
+// What an impact hit: the surface and the size of the piece, which sets the knock's pitch (knock_rate()): a peg's
+// radius, a walnut box's thickness (its smallest dimension); 0 for the floor.
+struct ImpactHit {
+    ImpactSurface surface = ImpactSurface::Floor;
+    float size = 0.0f; // m
+};
 
-[[nodiscard]] inline ImpactSurface impact_surface(const glm::vec3& marble, float marble_radius,
-                                                  std::span<const Peg> pegs) noexcept
+// A box of walnut where it is now: a block, or a spinner's arm or hub posed by its body this tick.
+struct WalnutBox {
+    glm::vec3 centre{0.0f};
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    glm::vec3 half_extents{0.0f};
+};
+
+// A block's box (`position` is the centre of its bottom face).
+[[nodiscard]] inline WalnutBox walnut_box(const Block& block) noexcept
 {
-    for (const Peg& peg : pegs) {
-        const glm::vec3 offset = marble - peg.position;
-        const float reach = peg.radius + marble_radius + kPegContactSlack;
-        if ((offset.x * offset.x) + (offset.z * offset.z) <= reach * reach && offset.y >= -marble_radius &&
-            offset.y <= peg.height + marble_radius) {
-            return ImpactSurface::Steel;
-        }
-    }
-    return ImpactSurface::Wood;
+    return {.centre = block.position + glm::vec3{0.0f, 0.5f * block.size.y, 0.0f}, .half_extents = 0.5f * block.size};
 }
 
-// The knock's volume before the wood scale: quiet at a threshold (≈ 0.16 wood, ≈ 0.05 steel), rising to
+// A body-space collision box of a body at `position`, `rotation`, in the world.
+[[nodiscard]] inline WalnutBox walnut_box(const CollisionShape& shape, const glm::vec3& position,
+                                          const glm::quat& rotation) noexcept
+{
+    return {.centre = position + (rotation * shape.centre),
+            .rotation = rotation * shape.rotation,
+            .half_extents = shape.half_extents};
+}
+
+// What the marble (centre `marble`, radius `marble_radius`) hit, from where it is just after an impact and the
+// impact's push (`impulse`, the sudden change of its velocity): a steel peg or a walnut box (a block, or a spinner's
+// arm or hub) if the marble is against it (within kPegContactSlack of touching) *and* the push came from it, pointing
+// from the piece towards the marble within kImpactFacing; else the floor planks. Being against a piece isn't enough:
+// a marble falling off a block lands on the floor right beside it, pushed up, not away from the block's side. The
+// physics' deepest contact can't decide either: it is often the floor the marble rolls on as it hits a peg or a block.
+// Without a push (no impact this tick) it is the floor. The facing test is tight: a real hit pushes along the line
+// from the piece's nearest point to the marble's centre (the contact normal), tilted by friction at most
+// atan(0.5) ≈ 27°, while a marble rolling off a speed bump lands on the floor within the slack of the bump's top edge,
+// ≈ 50° from straight up.
+inline constexpr float kPegContactSlack = 0.05f; // m: the marble has started bouncing off by the time we look
+inline constexpr float kImpactFacing = 0.85f;    // cos 32°: the push's direction against the direction off the piece
+
+[[nodiscard]] inline ImpactHit impact_surface(const glm::vec3& marble, float marble_radius, const glm::vec3& impulse,
+                                              std::span<const Peg> pegs, std::span<const WalnutBox> walnut) noexcept
+{
+    const float push = glm::length(impulse);
+    if (push < 1e-4f) {
+        return {};
+    }
+    const float reach = marble_radius + kPegContactSlack;
+    // `offset` runs from the piece's nearest point to the marble's centre.
+    const auto hit_from = [&](const glm::vec3& offset) {
+        const float distance = glm::length(offset);
+        return distance <= reach && glm::dot(offset, impulse) >= kImpactFacing * distance * push;
+    };
+    for (const Peg& peg : pegs) {
+        const glm::vec3 local = marble - peg.position;
+        glm::vec2 across{local.x, local.z};
+        if (const float out = glm::length(across); out > peg.radius) {
+            across *= peg.radius / out;
+        }
+        const glm::vec3 nearest{across.x, std::clamp(local.y, 0.0f, peg.height), across.y};
+        if (hit_from(local - nearest)) {
+            return {.surface = ImpactSurface::Steel, .size = peg.radius};
+        }
+    }
+    for (const WalnutBox& box : walnut) {
+        const glm::vec3 local = glm::conjugate(box.rotation) * (marble - box.centre);
+        const glm::vec3 offset = local - glm::clamp(local, -box.half_extents, box.half_extents);
+        if (hit_from(box.rotation * offset)) {
+            const glm::vec3& h = box.half_extents;
+            return {.surface = ImpactSurface::Walnut, .size = 2.0f * std::min({h.x, h.y, h.z})};
+        }
+    }
+    return {};
+}
+
+// The knock's playback rate from the size of what was hit: a bigger piece rings lower and longer, as real ones do,
+// so the take plays slower (pitch and length together). Physically the pitch goes about as 1 / size; that swings too
+// far across the pieces, so it is softened to (reference / size)^exponent and clamped.
+// Steel: the takes sound like a thin peg already, so the thinnest peg (0.15 m) plays as recorded and nothing plays
+// higher; bigger pegs drop steeply, so the sizes stay apart: 0.2 m ≈ 3 semitones lower, the 0.5 m peg at the 7
+// semitone floor (a playtest: 0.15 and 0.2 m sounded alike, and pitching the thin one up sounded shrill).
+// Walnut: 0.4 m plays as recorded, within ±4 semitones: a 0.8 m block ≈ 4 lower, a 0.6 m block 2.4 lower, the
+// spinner's 0.48 m hub 1 lower and a 0.18 m speed bump 4 higher. The floor plays as recorded.
+inline constexpr float kPegReferenceRadius = 0.15f;        // m
+inline constexpr float kPegSizeExponent = 0.6f;
+inline constexpr float kPegMinRate = 0.6674f;              // 2^(-7/12): 7 semitones down
+inline constexpr float kWalnutReferenceThickness = 0.4f;   // m
+inline constexpr float kWalnutSizeExponent = 0.35f;
+inline constexpr float kWalnutMinRate = 0.7937f;           // 2^(-4/12): 4 semitones down
+inline constexpr float kWalnutMaxRate = 1.2599f;           // 2^(4/12): 4 semitones up
+
+[[nodiscard]] inline float knock_rate(const ImpactHit& hit) noexcept
+{
+    if (hit.surface == ImpactSurface::Floor || hit.size <= 0.0f) {
+        return 1.0f;
+    }
+    if (hit.surface == ImpactSurface::Steel) {
+        return std::clamp(std::pow(kPegReferenceRadius / hit.size, kPegSizeExponent), kPegMinRate, 1.0f);
+    }
+    return std::clamp(std::pow(kWalnutReferenceThickness / hit.size, kWalnutSizeExponent), kWalnutMinRate,
+                      kWalnutMaxRate);
+}
+
+// Which of `count` takes the `knock`th knock on a surface plays: a hashed pick that never repeats the previous take,
+// so back-to-back hits always differ.
+[[nodiscard]] constexpr std::uint32_t next_take(std::uint32_t knock, std::uint32_t previous,
+                                                 std::uint32_t count) noexcept
+{
+    if (count < 2) {
+        return 0;
+    }
+    const std::uint32_t step = 1 + (hash32(knock) % (count - 1)); // 1..count-1: anything but the previous take
+    return (previous + step) % count;
+}
+
+// The knock's volume before the wood scale: quiet at a threshold (≈ 0.27 wood, ≈ 0.09 steel), rising to
 // kImpactMaxGain at kImpactFullDelta.
 [[nodiscard]] inline float impact_gain(float delta) noexcept
 {

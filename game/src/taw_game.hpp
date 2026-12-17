@@ -219,6 +219,7 @@ private:
         Spinner spinner;
         kiln::Entity entity;
         kiln::physics::BodyId body;
+        std::vector<CollisionShape> shapes; // body space: the arm(s) and the hub, for impact sounds
     };
     std::vector<ActiveSpinner> spinners_;
     std::uint64_t mover_ticks_ = 0; // ticks of mover and spinner time: reset by R, not by a fall
@@ -233,10 +234,23 @@ private:
     // Sound (PLAN Track A): none if the device or a clip is missing. The voice lives as long as the device.
     std::optional<kiln::AudioDevice> audio_;
     kiln::LoopVoice* rolling_sound_ = nullptr;
-    std::optional<kiln::SoundId> impact_wood_sound_;
-    std::optional<kiln::SoundId> impact_steel_sound_; // falls back to the wood knock when missing
+    // A surface's knock takes (those found), picked per knock by next_take(). Steel and floor without any fall back to
+    // the block takes.
+    struct KnockTakes {
+        std::vector<kiln::SoundId> sounds;
+        std::uint32_t knocks = 0; // knocks played, to pick each one's take
+        std::uint32_t last = 0;   // the take the last knock played
+        [[nodiscard]] std::optional<kiln::SoundId> next() noexcept;
+    };
+    KnockTakes impact_block_sounds_;
+    KnockTakes impact_steel_sounds_;
+    KnockTakes impact_floor_sounds_;
     ImpactDetector impact_detector_;
     std::vector<Peg> pegs_; // the level's (or test scene's) steel pegs: an impact against one knocks in steel
+    // Walnut an impact knocks on, not floor: the level's blocks, then each spinner's boxes posed every tick (the
+    // capacity is reserved at load, so the per-tick refill doesn't allocate).
+    std::vector<WalnutBox> walnut_;
+    std::size_t walnut_blocks_ = 0; // the first walnut_blocks_ boxes are the blocks
     std::vector<View> views_;            // the level's benchmark views
     std::optional<Benchmark> benchmark_; // benchmark mode (GameOptions::benchmark), created at load
     std::optional<glm::vec3> held_marble_; // benchmark mode: the marble's centre, put back there every tick

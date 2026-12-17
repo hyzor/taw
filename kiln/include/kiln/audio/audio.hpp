@@ -47,12 +47,16 @@ struct LoopPreparation {
 // A clip shorter than twice the seam is only normalised and clipped.
 [[nodiscard]] Sound prepare_loop(const Sound& clip, const LoopPreparation& prep);
 
+// `clip` damped: multiplied by exp(-t / time_constant), so a ringing one-shot (a struck bar) dies away sooner while
+// its attack, at t ≈ 0, keeps its level. `time_constant` is in seconds, > 0.
+[[nodiscard]] Sound damp(const Sound& clip, float time_constant);
+
 // A sound played as an endless loop at a gain and playback rate set from any thread (rate 2 plays it twice as fast,
 // an octave up; linear interpolation between samples). The mix smooths both per sample (one pole,
 // kGainSmoothingSeconds), so the game's 240 Hz updates don't zipper and a jump to 0 fades out.
 class LoopVoice {
 public:
-    static constexpr float kGainSmoothingSeconds = 0.015f;
+    static constexpr float kGainSmoothingSeconds = 0.008f;
 
     explicit LoopVoice(Sound loop) noexcept;
 
@@ -73,16 +77,20 @@ private:
     static_assert(std::atomic<float>::is_always_lock_free);
 };
 
-// Sounds played once each (impacts): up to kMaxPlaying at a time. Starting one more when all play fades out the oldest
-// in kStealFadeSeconds (a cut would click); a start with no free voice at all is dropped. Audio thread only (or a
-// test with no device): the device starts them from its trigger queue.
+// Sounds played once each (impacts): up to kMaxPlaying at a time, each at its own gain and playback rate (rate 2 plays
+// it twice as fast, an octave up and half as long; linear interpolation between samples, clamped to
+// kMinRate..kMaxRate). Starting one more when all play fades out the oldest in kStealFadeSeconds (a cut would click);
+// a start with no free voice at all is dropped. Audio thread only (or a test with no device): the device starts them
+// from its trigger queue.
 class OneShotPlayer {
 public:
     static constexpr std::size_t kMaxPlaying = 4;
     static constexpr float kStealFadeSeconds = 0.005f;
+    static constexpr float kMinRate = 0.25f;
+    static constexpr float kMaxRate = 4.0f;
 
     // `sound` must outlive its playing (the device keeps its sounds for its whole life).
-    void start(const Sound& sound, float gain) noexcept;
+    void start(const Sound& sound, float gain, float rate = 1.0f) noexcept;
     // Adds the playing sounds' next `out.size()` samples to `out`.
     void mix(std::span<float> out) noexcept;
     // Sounds playing and not fading out.
@@ -91,7 +99,8 @@ public:
 private:
     struct Voice {
         const Sound* sound = nullptr; // none: the voice is free
-        std::size_t position = 0;
+        double position = 0.0; // in samples, fractional
+        float rate = 1.0f;     // samples advanced per output sample
         float gain = 0.0f;
         float fade = 1.0f;      // stealing fades this to 0
         float fade_step = 0.0f; // per sample; 0 while not fading
@@ -124,9 +133,10 @@ public:
     LoopVoice& add_loop(Sound loop);
     // A sound to play() once at a time (any number of times). Only before start().
     [[nodiscard]] SoundId add_sound(Sound sound);
-    // Plays `sound` once at `gain`, from the next mixed chunk on (≤ 21 ms). From one thread only (the game's): the
-    // trigger goes through a lock-free single-producer queue. False when kMaxPendingPlays are already waiting.
-    bool play(SoundId sound, float gain) noexcept;
+    // Plays `sound` once at `gain` and playback `rate` (OneShotPlayer), from the next mixed chunk on (≤ 21 ms). From
+    // one thread only (the game's): the trigger goes through a lock-free single-producer queue. False when
+    // kMaxPendingPlays are already waiting.
+    bool play(SoundId sound, float gain, float rate = 1.0f) noexcept;
     static constexpr std::size_t kMaxPendingPlays = 16;
     // Starts playback; the voices are fixed from here on.
     [[nodiscard]] std::expected<void, std::string> start();

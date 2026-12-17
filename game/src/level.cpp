@@ -712,7 +712,7 @@ void build_block(Builder& b, const Block& block)
     const glm::vec3 half = block.size * 0.5f;
     const glm::vec3 centre = block.position + glm::vec3{0.0f, half.y, 0.0f};
     b.begin_shape({.kind = CollisionShape::Kind::Box, .centre = centre, .half_extents = half,
-                   .convex_radius = kBlockBevel});
+                   .convex_radius = kBlockBevel, .walnut = true});
     b.add(kiln::procgen::bevelled_box(half, kBlockBevel), WoodSpecies::Walnut, GrainAxis::X,
           glm::translate(glm::mat4{1.0f}, centre));
 }
@@ -734,7 +734,7 @@ void build_spinner(Builder& b, const Spinner& spinner)
     const glm::vec3 hub_half{hub_half_width, (spinner.height + kHubRise) * 0.5f, hub_half_width};
     const glm::vec3 hub_centre{0.0f, kSpinnerClearance + hub_half.y, 0.0f};
     b.begin_shape({.kind = CollisionShape::Kind::Box, .centre = hub_centre, .half_extents = hub_half,
-                   .convex_radius = kBlockBevel});
+                   .convex_radius = kBlockBevel, .walnut = true});
     b.add(kiln::procgen::bevelled_box(hub_half, kBlockBevel), WoodSpecies::Walnut, GrainAxis::Y,
           glm::translate(glm::mat4{1.0f}, hub_centre));
 }
