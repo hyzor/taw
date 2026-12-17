@@ -180,10 +180,3 @@ game/           Taw itself: marble, levels, gameplay
 ```
 
 Kiln does not depend on the game; Taw depends on Kiln.
-
-## Credits
-
-- Rolling and impact sounds (`game/assets/audio/`: `rolling.wav`, `impact_block_*.wav`, `impact_steel_*.wav`,
-  `impact_floor_*.wav`):
-  generated with [ElevenLabs](https://elevenlabs.io) sound effects (free plan, attribution required,
-  non-commercial). Placeholders, to be replaced before any release.
