@@ -164,7 +164,7 @@ rolling speed relative to the surface; silent in the air. Physical modal synthes
 model fitted to a recording ("firecracker") were rejected by ear, as was random read-head variation; spectral metrics
 didn't predict the verdicts, so sounds are judged in the game, not offline. Playtests pushed the mapping late and
 narrow: the gain rises steeply (∝ v^2.25) and the rate spans only about 0.8–1.1×, or the marble sounds faster than it
-is. The clip character, not the mapping, was the ceiling. Impact knocks: wood 1.5 m/s, steel 0.8 m/s thresholds.
+is. The clip character, not the mapping, was the ceiling. Values are in `game/src/sounds.hpp`.
 **Licence:** the clips come from ElevenLabs' free plan (non-commercial, attribution): placeholders to replace before
 any release (README credits them).
 
