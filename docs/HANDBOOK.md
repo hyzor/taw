@@ -473,8 +473,9 @@ default 4 samples (G-053). Resolve cost about 0.2 ms at 720p.
 **Decision (supersedes A-060 for pushes to an open PR):** a push whose own commits change only docs skips the jobs
 only if it fast-forwards, the previous head's run of that workflow succeeded, holds no merge commit, and `main`
 hasn't changed code since (the base commit is read back from the previous run's log, matching whole lines only, so a
-file name can't forge it). Otherwise everything runs: skipped checks count as passing, so a docs push onto a failing
-run must never skip. CodeQL with `--threads=0` halved its path (13 → 7 min).
+file name can't forge it). Otherwise the whole PR's diff against `main` decides, as before (A-060): a PR that changes
+code runs everything, so a docs push onto its failing run never skips (skipped checks count as passing); a PR that
+changes only docs still skips. CodeQL uses the same rule. `--threads=0` halved its path (13 → 7 min).
 
 ### A-088 · 2026-12-16 · Allocations in one-off work are counted apart from steady state
 **Decision:** `LoopControl::mark_one_off()` lets an iteration that did deliberate one-off work (a screenshot write,
