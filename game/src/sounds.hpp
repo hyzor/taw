@@ -25,8 +25,8 @@ namespace taw {
 inline constexpr std::string_view kRollingSoundFile = "rolling.wav";
 
 // The loop follows the marble's rolling speed (relative to the surface under it); silent in the air. Playtested
-// (HANDBOOK G-049): the pitch must not climb much, or it sounds synthetic and faster than the marble moves. With
-// the low/rough take the volume rose too late to feel in sync with the roll, so it now ramps up earlier.
+// (HANDBOOK G-049, G-054): the pitch must not climb much, or it sounds synthetic and faster than the marble moves.
+// With the low/rough take the volume rose too late to feel in sync with the roll, so it now ramps up earlier.
 //
 // Volume: kRollingMaxGain × (speed / kRollingFullSpeed)^kRollingGainExponent: about 0.04 (−28 dB) at 2 m/s, 0.08 at
 // 3 m/s, 0.18 at 5 m/s, its maximum only at the push's top speed; fading to silence below kRollingSilentBelow so a
@@ -72,10 +72,10 @@ inline constexpr float kRollingMaxRate = 1.10f;
     return std::max(glm::length(travel), glm::length(rolling) * radius);
 }
 
-// The impact knocks (A.2), played once per impact, three takes per surface: walnut (the blocks and the spinners), the
-// steel pegs, and the rest of the wood (the planks of platforms, ramps and movers: landing on them, or hitting a
-// ramp's side). A take is picked per knock so repeated hits don't sound identical. All peak at the same level, so the impact
-// speed alone sets their volume.
+// The impact knocks (A.2, HANDBOOK G-054), played once per impact, three takes per surface: walnut (the blocks and
+// the spinners' hubs), the steel pegs, and the rest of the wood (the planks of platforms, ramps, movers and spinner
+// arms: landing on them, or hitting a ramp's side). A take is picked per knock so repeated hits don't sound identical.
+// All peak at the same level, so the impact speed alone sets their volume.
 inline constexpr std::array<std::string_view, 3> kImpactBlockSoundFiles{"impact_block_1.wav", "impact_block_2.wav",
                                                                         "impact_block_3.wav"};
 inline constexpr std::array<std::string_view, 3> kImpactSteelSoundFiles{"impact_steel_1.wav", "impact_steel_2.wav",
@@ -162,9 +162,10 @@ struct WalnutBox {
 }
 
 // What the marble (centre `marble`, radius `marble_radius`) hit, from where it is just after an impact and the
-// impact's push (`impulse`, the sudden change of its velocity): a steel peg or a walnut box (a block, or a spinner's
-// arm or hub) if the marble is against it (within kPegContactSlack of touching) *and* the push came from it, pointing
-// from the piece towards the marble within kImpactFacing; else the floor planks. Being against a piece isn't enough:
+// impact's push (`impulse`, the sudden change of its velocity; HANDBOOK G-054): a steel peg or a walnut box (a block,
+// or a spinner's hub; its cherry arm knocks as floor planks) if the marble is against it (within kPegContactSlack of
+// touching) *and* the push came from it, pointing from the piece towards the marble within kImpactFacing; else the
+// floor planks. Being against a piece isn't enough:
 // a marble falling off a block lands on the floor right beside it, pushed up, not away from the block's side. The
 // physics' deepest contact can't decide either: it is often the floor the marble rolls on as it hits a peg or a block.
 // Without a push (no impact this tick) it is the floor. The facing test is tight: a real hit pushes along the line
