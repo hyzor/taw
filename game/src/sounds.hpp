@@ -20,7 +20,7 @@ namespace taw {
 inline constexpr std::string_view kRollingSoundFile = "rolling.wav";
 
 // The loop follows the marble's rolling speed (relative to the surface under it); silent in the air. Playtested
-// (HANDBOOK G-048, G-049, G-052): volume and pitch must change late, or the marble sounds faster than it
+// (HANDBOOK G-049): volume and pitch must change late, or the marble sounds faster than it
 // moves and the pitch sounds synthetic (the push reaches 3 m/s in under a second) — but G-049's narrow rate span
 // then read as disconnected from the roll. With the grain clip both sat too far the other way (too loud,
 // speeding up too fast), so gain and rate are now pulled back partway.

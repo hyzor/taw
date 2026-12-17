@@ -10,7 +10,7 @@ This project is largely LLM-driven: these rules keep it coherent, fast and maint
 | [docs/PLAN.md](docs/PLAN.md) | Roadmap: decisions, strategy, steps with status | **Live document.** Update it whenever scope, order or status changes. |
 | [docs/plan-history.md](docs/plan-history.md) | Completed steps and tracks, archived out of PLAN.md | **Archive.** Verbatim history; correct it only to fix errors. |
 | [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md) | Game design, level design, aesthetics: pillars, difficulty, piece catalogue, course roster | **Live document.** Update it when a playtest changes difficulty, a piece or course is added, or a design decision is made. |
-| [docs/HANDBOOK.md](docs/HANDBOOK.md) | Timestamped log of decisions and findings | **Append-only.** Record every design/architecture decision and every non-obvious finding. |
+| [docs/HANDBOOK.md](docs/HANDBOOK.md) | Timestamped log of decisions and findings | **Append-only, selective.** Only decisions and findings that matter later (see Workflow step 4). |
 | [README.md](README.md) | Public overview, build instructions | Keep in sync with what actually works. |
 
 At the start of a session, read `docs/PLAN.md` (current step and status) and skim the recent `docs/HANDBOOK.md` entries.
@@ -26,8 +26,13 @@ piece catalogue, open questions) before proposing or tuning anything.
 2. **Work in small, verifiable steps.** Each step builds, runs and shows a clear result before the next starts.
 3. **Keep `docs/PLAN.md` live.** Mark steps `✅ done (YYYY-MM-DD)`, `🚧 in progress` or `⏳ planned`, adjust later steps
    when reality differs from the plan, and move ideas between "Later" and the main steps as priorities change.
-4. **Log to `docs/HANDBOOK.md`.** For every decision (game design, architecture, dependency, tooling) and every finding
-   (a library quirk, a driver issue, a measured performance result), add a timestamped entry.
+4. **Log to `docs/HANDBOOK.md` only what matters later.** An entry is for a decision someone would otherwise
+   re-litigate or a finding that would cost time to rediscover: an architecture or design choice and why, a new
+   dependency, a library/driver quirk, a significant measured result. Keep entries short (a few lines: decision, why,
+   and what it supersedes). Not handbook material: implementation details (code comments), tuning values and
+   asset swaps (the code, PLAN or GAME_DESIGN), review fixes and step bookkeeping (commits and PRs).
+   **Trials wait for a verdict:** when the user is trying something out (a new clip, a tuning value, a look),
+   log nothing until they have tested it and decided; then log the outcome once, if it is worth logging at all.
    Never rewrite history: if a decision is reversed, add a new entry that supersedes the old one and links to it.
 5. **Verify before claiming done** (see [Verification](#verification)). Report failures honestly, with the output.
 6. **Branch and open a pull request; never commit directly to `main`.**
