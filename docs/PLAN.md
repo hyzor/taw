@@ -1207,8 +1207,8 @@ playtest and CI
 - **Branch:** `fifo-present-default`, on top of A-089's FIFO default (not pushed yet): FIFO shouldn't become the
   default without this.
 
-**10.2e Rail and banked platform** · 🚧 implemented (2026-12-18; plan approved the same day, user decisions: rails
-at any yaw, the brass strip to Later), pending the user's playtest
+**10.2e Rail and banked platform** · 🚧 implemented and playtested (2026-12-18, Linux: the user likes the rails and
+banks as tuned; plan approved the same day, user decisions: rails at any yaw, the brass strip to Later), PR #97
 - **Rail** `[[rail]]` (`position` = centre of its bottom face, `length`, `height` 0.05–1.0 m (default 0.15), `width`
   0.05–1.0 m (default 0.08), `yaw` degrees (default 0: along Z; positive turns its -Z end towards -X)): one bevelled
   walnut board, box mesh + rotated box collision from the same numbers; knocks as walnut (impact sounds take every
