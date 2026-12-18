@@ -1302,13 +1302,13 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
 - **Fails soft:** with no audio device (CI, headless) the game logs one line and runs silent. The self test forces
   SDL's `dummy` backend with an override hint, so the device and the mixing callback run under sanitizers and on
   Windows CI without any CI change (amended in implementation: no `SDL_AUDIO_DRIVER` env var needed).
-- **Game:** gain = 0.4 × (speed / 7 m/s)^2.25 and rate from 0.80× at rest to 1.10× at 7 m/s (gain and rate pulled
-  back after the grain clip's first playtest, G-052: at the wider span it got too loud, sped up too fast and pitched
-  up too much; the span
-  itself widened after the third playtest, G-052: 0.85–1.1× read as disconnected from the roll; before that two in-game
-  playtests: first min(1.6, speed / 3 m/s) with no rate, then a steeper gain and 0.5–1.6× rate, G-048: "too soon,
-  too loud, too much pitch, sounds faster than the marble"), the gain times a fade to silence below
-  0.3 m/s; 0 while airborne
+- **Game:** gain = 0.3 × (speed / 7 m/s)^1.6 and rate from 0.70× at rest to 1.10× at 7 m/s (since the 2026-12-17
+  take, G-054: the volume rose too late to feel in sync, so it ramps earlier, at a lower maximum). History: before
+  that 0.4 × (speed / 7)^2.25 and 0.80–1.10× (gain and rate pulled back after the grain clip's first playtest, G-052:
+  at the wider span it got too loud, sped up too fast and pitched up too much; the span itself widened after the
+  third playtest, G-052: 0.85–1.1× read as disconnected from the roll; before that two in-game playtests: first
+  min(1.6, speed / 3 m/s) with no rate, then a steeper gain and 0.5–1.6× rate, G-048: "too soon, too loud, too much
+  pitch, sounds faster than the marble"). The gain is multiplied by a fade to silence below 0.3 m/s; 0 while airborne
   (`ground_contact()`), speed relative to the surface under the marble (a mover it rides doesn't count) and the
   faster of its travel across the surface and its rotation's surface speed (`rolling_speed`, G-052), so sliding
   follows the travel and turning in place the rotation. The game has
