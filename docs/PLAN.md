@@ -1255,7 +1255,12 @@ this step makes it work.
   their own, not merged into the level mesh, so their look can change. Flags face the level's fixed camera heading
   and sway slightly in a wind (a few degrees about the pole only, so the flag's edge stays on it; a slow swing plus a
   flutter, each flag at its own phase; `flag_sway()`, user request). Step 11's look pass may restyle them.
-- **Reached:** the goal's test (`on_pad()`, now round, for both). Reaching checkpoint *i* makes it the
+- **Reached** (trigger refined 2026-12-18 on user direction): the goal's test (`on_pad()`, now a sphere–cylinder
+  intersection, for both). The trigger volume is the closed vertical cylinder enclosing the pad's circle and the
+  flag up to the pole's top: radius kPadRadius (1.5 m diameter), height kFlagPoleHeight (1.8 m), base at the pad's
+  surface. The marble triggers whenever any part of its sphere intersects that cylinder — resting on or hopping over
+  the pad, touching its rim from beside it, passing through above it, touching the top cap, or hitting the pole
+  anywhere (the pole lies inside the cylinder). Reaching checkpoint *i* makes it the
   respawn point only if *i* is later than the current one, so rolling back over an earlier pad doesn't move the
   respawn backwards. A `Run` holds the index; `fell()` keeps it, `restart()` clears it.
 - **Respawn:** a fall puts the marble at rest on the last checkpoint reached (or the start), counts a fall, and the
@@ -1266,9 +1271,10 @@ this step makes it work.
 - **Log:** "Checkpoint 2 of 3" when one is taken.
 - **Playground:** a checkpoint station past the jump lanes, so a fall there shows the respawn.
 - **Self tests:** parsing and errors; a marble set on a pad takes it; later-only ordering; a fall after a checkpoint
-  respawns there with falls +1 and the clock unchanged; `R` clears it; pad discs match `on_pad()`'s circle and are
-  not in the level mesh or its collision; poles in the pads' middle, only the goal's colliding; flag meshes; the
-  sway's bounds; the finish glow.
+  respawns there with falls +1 and the clock unchanged; `R` clears it; pad discs match the trigger cylinder's radius
+  and are not in the level mesh or its collision; `on_pad()` is a sphere–cylinder intersection (inside, side, rim,
+  above, top cap and pole contact all trigger; beyond the cylinder doesn't); poles in the pads' middle, only the
+  goal's colliding; flag meshes; the sway's bounds; the finish glow.
 - **Files:** `game/src/level.{hpp,cpp}`, `game/src/run.{hpp,cpp}`, `game/src/taw_game.{hpp,cpp}`,
   `game/shaders/wood.frag`, `game/src/self_test.cpp`, `game/levels/playground.toml`, README, GAME_DESIGN §6/§8.
 - Every level's goal gains a pole and flag, the benchmark scene's too: one more steel draw, so benchmark views that
