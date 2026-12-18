@@ -366,7 +366,7 @@ Mapping to PLAN.md steps; engine work only where a design need pulls it:
 | Step | Design goal | Engine work it pulls |
 |---|---|---|
 | 10.1 ✅ | Levels 1–3: easy introduction, then commitment and speed with existing pieces | None (data, CMake list, self test) |
-| 10.2 🚧 | Timing: movers, spinner, steel pegs done; rails and banked platforms done and playtested (10.2e) | Kinematic bodies, mover entities, cylinder mesh/shape, conductor material, SSR, dynamic reflection probe |
+| 10.2 ✅ | Timing: movers, spinner, steel pegs, rails and banked platforms | Kinematic bodies, mover entities, cylinder mesh/shape, conductor material, SSR, dynamic reflection probe |
 | 10.3 ⏳ | Checkpoints, progression, course select basics | Run state, persistence, menu/HUD groundwork |
 | 10.4 ⏳ | Level 4 that cannot be crawled, built from movers, spinner, pegs, rails and banked turns (10.2) | None beyond 10.2/10.3; level data and tuning |
 | 11 ⏳ | Aesthetics pass: colour coding, supports, environment, HUD, finish moment | Materials, background, UI rendering |

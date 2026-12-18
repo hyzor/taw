@@ -12,19 +12,11 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 10.2 in progress (moving platforms and obstacles). 10.2f (screen-space reflections for
-metal) is ✅ done as the interim step (2026-12-13: merged PR #60/#64, tuning PR #66, cost measured and
-re-looked, G-040/F-043 — planks mirror on pegs and the look is accepted for now, but the marble's reflection
-stays a flat proxy and the peg views' `transparent` pass ran ≈ 0.50 ms (720p) / ≈ 0.85 ms (1920×1142) above
-the no-metal baseline at the same sizes — a pass difference, not an isolated march cost, F-043); 10.2g
-(dynamic reflection probe) is ✅ done (2026-12-16): slices 1-3 merged (#75, #78, #81), look accepted by the user,
-256² every 3rd frame by default at 0.43–0.50 ms against the 0.5 ms budget (F-052); 10.2h (sky and clouds, a cloud
-sea, G-042, #79) and 10.2i (benchmark and screenshots, #83/#85) are ✅ done too. Next: 10.2l (FIFO presentation
-without blocking input, implemented, A-090; A-089 made FIFO the default), then 10.2e (rail and banked platform), its
-plan to be written and reviewed first. Track X done (X.1–X.5). Track A (audio): A.1, the rolling sound, in progress.
-Step 10.2k (temporal anti-aliasing, pulled ahead of 10.2e by user request 2026-12-15) is ✅ done (2026-12-16):
-slice 1 (TAA core) merged (#88), slice-2 playtest (G-051), slice 3 (object motion vectors, A-086) merged (#91)
-and playtested (G-053); a run on the Windows machine's real GPU is still to do.
+**Current step:** Step 10.3 (checkpoints and level progression), plan written 2026-12-18 and awaiting the user's
+review. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
+merged as PR #97. Still open from 10.2: the user's playtest of 10.2l (FIFO without blocking input, merged #94) and
+a run of 10.2k (TAA) on the Windows machine's real GPU. Track C.7 (faster Windows CI) is ✅ done (#99). Track A
+(audio): A.1 (rolling) and A.2 (impacts) in progress.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -176,7 +168,7 @@ it on (`kCamera*` in `taw_game.cpp`).
 - Later, only if a course needs it: heading snaps (Q/E or level triggers) or a free orbit with a gamepad
   (GAME_DESIGN §12, question 3).
 
-#### 10.2 Moving platforms and obstacles · 🚧 in progress (plan reviewed 2026-12-12, PR #48)
+#### 10.2 Moving platforms and obstacles · ✅ done (2026-12-18; plan reviewed 2026-12-12, PR #48; last piece 10.2e, PR #97)
 Static geometry alone is not interesting difficulty (G-017): the marble can crawl it. This step adds timing
 pieces (GAME_DESIGN.md §6) and the cheap static pieces that make a wooden track read as one. Six PRs (10.2d was
 split in two, G-029), each building, running and showing a result:
@@ -1207,8 +1199,8 @@ playtest and CI
 - **Branch:** `fifo-present-default`, on top of A-089's FIFO default (not pushed yet): FIFO shouldn't become the
   default without this.
 
-**10.2e Rail and banked platform** · 🚧 implemented and playtested (2026-12-18, Linux: the user likes the rails and
-banks as tuned; plan approved the same day, user decisions: rails at any yaw, the brass strip to Later), PR #97
+**10.2e Rail and banked platform** · ✅ done (2026-12-18, PR #97; playtested on Linux: the user likes the rails and
+banks as tuned; plan approved the same day, user decisions: rails at any yaw, the brass strip to Later)
 - **Rail** `[[rail]]` (`position` = centre of its bottom face, `length`, `height` 0.05–1.0 m (default 0.15), `width`
   0.05–1.0 m (default 0.08), `yaw` degrees (default 0: along Z; positive turns its -Z end towards -X)): one bevelled
   walnut board, box mesh + rotated box collision from the same numbers; knocks as walnut (impact sounds take every
@@ -1236,16 +1228,84 @@ playable start to finish; a marble rides a mover without slipping or jitter; mov
 frame rates (tick-time driven); every piece's mesh and collision agree (self tests); `tools/verify.sh` passes;
 the user has playtested each PR's pieces. Level 4 (10.4) is then built from these pieces.
 
-#### 10.3 Checkpoints and level progression · ⏳ planned
-- A checkpoint pad in the level file: falling respawns at the last checkpoint reached, falls still counted,
-  the clock still running. Without this, longer and harder levels punish a late fall with a full restart.
-- Progression: finishing a level offers the next shipped level (no command-line flag needed for levels 2
-  and 3), with the level list in one place in game code.
-- Persistence and course select basics: unlocked levels and the best time/falls per level are saved
-  locally and shown when choosing a course (GAME_DESIGN.md §9).
-- **Done when:** a fall after a checkpoint respawns there, finishing level 1 leads to level 2, a best
-  time/falls survives a restart and is shown in course select, and the run state machine's self tests
-  cover the checkpoint and progression behaviour.
+#### 10.3 Checkpoints and level progression · 🚧 plan written (2026-12-18), awaiting review
+Goal: longer, harder courses (10.4) don't punish a late fall with a full restart, and the shipped courses play as
+a sequence with saved bests, without command-line flags. Three PRs, each building, running and playtested.
+
+The game has no text rendering yet; the HUD and a real menu are Step 11 (GAME_DESIGN §8). So in this step the
+**title bar stays the only UI**, and course select is keys plus the title. Step 11 replaces the title with the
+HUD and a menu over the same data (course list, progress file), so nothing here is throwaway.
+
+**10.3a Checkpoint pads**
+- **Level data:** `[[checkpoint]]` with `position` (centre of the pad's top surface, on the track like `[start]`),
+  zero or more per level, in course order. Parsed with the same strictness as other pieces.
+- **Look:** a thin square pad like the goal (6 mm, no collision, 1.5 m), in a different wood (cherry, so start,
+  checkpoint and goal read apart; GAME_DESIGN §8 readability). Step 11's look pass may replace it.
+- **Reached:** the goal's test (`reached_goal()`, generalised to any pad). Reaching checkpoint *i* makes it the
+  respawn point only if *i* is later than the current one, so rolling back over an earlier pad doesn't move the
+  respawn backwards. A `Run` holds the index; `fell()` keeps it, `restart()` clears it.
+- **Respawn:** a fall puts the marble at rest on the last checkpoint reached (or the start), counts a fall, and the
+  clock keeps running (as now). Movers and spinners keep their run-time motion (they run on the clock, not the
+  respawn). `R` is a full restart: start pad, checkpoints cleared, clock and movers reset. The camera cuts and the
+  probe/TAA reset as on any respawn.
+- **Log:** "Checkpoint 2 of 3" when one is taken.
+- **Playground:** a checkpoint station past the jump lanes, so a fall there shows the respawn.
+- **Self tests:** parsing and errors; a marble set on a pad takes it; later-only ordering; a fall after a checkpoint
+  respawns there with falls +1 and the clock unchanged; `R` clears it; the pad mesh matches `reached_goal`'s area.
+- **Files:** `game/src/level.{hpp,cpp}`, `game/src/run.{hpp,cpp}`, `game/src/taw_game.{hpp,cpp}`,
+  `game/src/self_test.cpp`, `game/levels/playground.toml`, README (level format).
+- No shipped level gets checkpoints yet: levels 1–3 are 48–63 m, and 10.4's level 4 is the first that wants them.
+
+**10.3b Course list and switching courses in-process**
+- **Course list** in one place, `game/src/courses.hpp`: the shipped courses in order (`level1.toml`,
+  `level2.toml`, `level3.toml`); names come from the level files. Playground and benchmark are not courses.
+- **Switching** without restarting the process: `TawGame::change_course(i)` waits for the GPU
+  (`vkDeviceWaitIdle`), forgets the level's meshes (`MeshPool::reset()` exists for this, then the marble's mesh is
+  re-added), clears the scene's entities, recreates the physics world (`physics_` is already an optional), clears
+  movers, spinners and pegs, and loads the new level through the same `load_level_scene()` as start-up. Materials,
+  pipelines, environment and audio device stay. The probe recaptures and TAA history resets as on a cut; one-shot
+  sounds stop. A level that fails to load logs the error and keeps the current one (it is loaded into a fresh state
+  only once parsing succeeded, so a bad file doesn't leave a half-built scene).
+- **Keys:** after finishing, `Enter` goes to the next course (the title says so: "finished in 41.23 s · 1 fall ·
+  Enter: next course · R: retry"); `1`–`9` jump to a course; `R` retries as now. The last course's `Enter` goes back
+  to course 1. Not in benchmark, screenshot or `--test-scene` runs; with `--level <file>` (a file outside the list)
+  or `--playground`, number keys still switch to shipped courses.
+- **Title** gains the course number: "Taw · 2/3 Switchbacks · 12.3 s · 0 falls".
+- **Self tests:** loading every course in turn in one process twice (validation and VMA leak check clean: this is
+  the resource path the AGENTS.md rule says must be exercised); a failing level keeps the current one.
+- **Files:** `game/src/courses.hpp` (new), `game/src/taw_game.{hpp,cpp}`, `game/src/run.{hpp,cpp}` (title),
+  `game/src/main.cpp` (start course), `game/src/self_test.cpp`, Kiln only if the scene or physics world lacks a
+  clear/recreate path (checked first; then a small engine addition with its own self test), README (keys).
+
+**10.3c Saved progress: bests and unlocks**
+- **File:** `progress.toml` in the preference directory (`kiln::pref_path("Taw")`, beside the pipeline cache),
+  written with toml++ (already a dependency, A-045): per course id (the level file's stem) `finished`, `best_seconds`
+  and `best_falls`, plus the last course played. Human-readable on purpose.
+- **Best** is time, then falls (GAME_DESIGN §9): a finish replaces the best when its time is lower, or equal and
+  with fewer falls. Falls are already in the time (the clock runs through them).
+- **Unlocks:** course 1 always; course *n* once course *n−1* is finished. Locked number keys log "finish course N
+  first" and do nothing. The game starts on the last course played (course 1 the first time); `--level` and
+  `--playground` still start where they say.
+- **Title** shows the best: "Taw · 2/3 Switchbacks · 12.3 s · 0 falls · best 41.2 s"; on a new best, "new best".
+- **Writing:** once per finish, on the tick that finishes (a few hundred bytes; not in the steady-state loop). Write
+  a temporary file and rename it over the old, so a crash mid-write never loses progress. A file that fails to
+  parse is renamed `progress.toml.bad` with one warning, and the game starts fresh. No preference directory: the
+  game plays as now and saves nothing. Runs from a `--level` file outside the list, the playground, benchmarks and
+  screenshot runs never save.
+- **Self tests:** round trip; best-comparison cases (faster, equal time fewer falls, slower); unlock rules; a corrupt
+  file; a missing directory; no save from non-course runs. All on a temporary directory, never the user's.
+- **Files:** `game/src/progress.{hpp,cpp}` (new: pure data + load/save), `game/src/taw_game.{hpp,cpp}`,
+  `game/src/run.{hpp,cpp}`, `game/src/main.cpp`, `game/CMakeLists.txt`, `game/src/self_test.cpp`, README (where
+  progress is saved).
+
+**Done when** (whole step): a fall after a checkpoint respawns there in the playground; finishing level 1 and
+pressing Enter plays level 2 without a restart; a best time and falls survive quitting and are shown in the title
+when the course is chosen again; locked courses can't be picked; self tests cover checkpoints, course switching and
+progress; `tools/verify.sh` and CI green; the user has playtested each PR. Run on Linux; course switching
+(the new resource path) also on the Windows machine's real GPU before 10.3b is called done.
+
+**Not in this step:** a menu or HUD (Step 11), medals and par times (set from playtests once courses are stable,
+GAME_DESIGN §9), checkpoints in levels 1–3, saving the marble seed or settings (with the menu that changes them).
 
 #### 10.4 Banked platforms and a level that uses movers and obstacles · ⏳ planned
 - The banked platform moved to 10.2e (cheap, and the playground wants it); this step is level 4.
@@ -1257,7 +1317,7 @@ the user has playtested each PR's pieces. Level 4 (10.4) is then built from thes
   torque-driven kinematic piece), and surface types (felt that slows the marble, polished varnish
   that lets it slide).
 
-### Track C.7: Faster Windows CI · 🚧 implemented and measured (2026-12-18; user decision the same day), PR #99
+### Track C.7: Faster Windows CI · ✅ done (2026-12-18, PR #99; user decision the same day)
 The three Windows jobs were each round's slowest (PR #98: release build 7.6 min, runtime 5.6, debug build 4.9;
 Linux jobs 1–2.6 min).
 1. **The compiler cache was never used:** sccache logged 0 compile requests on both build jobs, and no sccache
