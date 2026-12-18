@@ -28,10 +28,10 @@ inline constexpr std::string_view kRollingSoundFile = "rolling.wav";
 // (HANDBOOK G-049, G-054): the pitch must not climb much, or it sounds synthetic and faster than the marble moves.
 // With the low/rough take the volume rose too late to feel in sync with the roll, so it now ramps up earlier.
 //
-// Volume: kRollingMaxGain × (speed / kRollingFullSpeed)^kRollingGainExponent: about 0.04 (−28 dB) at 2 m/s, 0.08 at
-// 3 m/s, 0.18 at 5 m/s, its maximum only at the push's top speed; fading to silence below kRollingSilentBelow so a
+// Volume: kRollingMaxGain × (speed / kRollingFullSpeed)^kRollingGainExponent: about 0.03 (−30 dB) at 2 m/s, 0.06 at
+// 3 m/s, 0.14 at 5 m/s, its maximum only at the push's top speed; fading to silence below kRollingSilentBelow so a
 // marble coming to rest goes quiet smoothly.
-inline constexpr float kRollingFullSpeed = 7.0f;   // m/s: kPushTopSpeed
+inline constexpr float kRollingFullSpeed = 8.0f;   // m/s: kPushTopSpeed
 inline constexpr float kRollingGainExponent = 1.6f;
 inline constexpr float kRollingMaxGain = 0.3f;
 inline constexpr float kRollingSilentBelow = 0.3f; // m/s
@@ -90,7 +90,7 @@ inline constexpr float kImpactWalnutDamping = 0.1f; // s
 
 // An impact is a sudden change of the marble's velocity over one physics step, beyond what gravity accounts for:
 // rolling, flying or riding a mover change it by a few cm/s per tick, a hit by (1 + restitution) × the closing
-// speed at once (a 2 m/s bump into a block ≈ 2.6 m/s, landing from a 0.3 m drop ≈ 3 m/s). The push (4 m/s², under
+// speed at once (a 2 m/s bump into a block ≈ 2.6 m/s, landing from a 0.3 m drop ≈ 3 m/s). The push (4.25 m/s², under
 // 0.02 m/s per tick) is too small to matter. Jolt can spread one impact over two steps, so after a knock the next
 // kImpactCooldown seconds don't knock again.
 //

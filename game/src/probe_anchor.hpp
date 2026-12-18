@@ -9,7 +9,7 @@
 // reflections don't swim as the marble rolls; on respawn/teleport it snaps, like the follow camera. Updated
 // once per simulation tick and interpolated between ticks for rendering, like the follow camera. The spring
 // is stiffer than the camera's (16/8 against 10/4): the anchor's lag is 2 v / stiffness, and at the marble's
-// ~6 m/s top speed the camera's 10 would leave it 1.2 m behind its target, shrinking or stretching the
+// ~7 m/s top speed the camera's 10 would leave it ~1.4 m behind its target, shrinking or stretching the
 // anchor-to-marble distance by most of the 1.6 m offset depending on the roll direction. Stiffness is an
 // open tuning question (PLAN 10.2g): judge swimming against lag in motion, from the playtest.
 
@@ -28,7 +28,7 @@ namespace taw {
 
 inline constexpr float kProbeAnchorBack = 1.6f; // metres horizontally towards the camera from the marble centre
 inline constexpr float kProbeAnchorUp = 0.8f;   // metres above the marble centre
-inline constexpr float kProbeAnchorHorizontalStiffness = 16.0f; // 1/s; lag at 6 m/s is 0.75 m
+inline constexpr float kProbeAnchorHorizontalStiffness = 16.0f; // 1/s; lag at 7 m/s is 0.875 m
 inline constexpr float kProbeAnchorVerticalStiffness = 8.0f;    // 1/s
 
 // The anchor's target for a marble at `marble_centre` in a level whose camera heading is `camera_yaw`

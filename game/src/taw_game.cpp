@@ -43,11 +43,11 @@ namespace {
 
 // The follow camera (HANDBOOK A-050): a fixed heading (the level's camera_yaw), behind and above the marble. The
 // offset is in camera space (rotated by the camera's orientation): the marble sits 9° below the view centre, well
-// inside the 60° view, and in world space the camera is ~4 m up, ~5.5 m behind. The focus trails the marble by
-// 2 v / stiffness: 1.2 m at 6 m/s horizontally; vertically it follows slopes and hops more slowly, so they don't bob
+// inside the 60° view, and in world space the camera is ~4.2 m up, ~5.9 m behind. The focus trails the marble by
+// 2 v / stiffness: 1.4 m at 7 m/s horizontally; vertically it follows slopes and hops more slowly, so they don't bob
 // the view.
 constexpr float kCameraPitch = -0.47f;               // radians, looking down
-constexpr glm::vec3 kCameraOffset{0.0f, 1.1f, 6.7f}; // from the marble, in camera space (the camera looks along -Z)
+constexpr glm::vec3 kCameraOffset{0.0f, 1.1f, 7.2f}; // from the marble, in camera space (the camera looks along -Z)
 constexpr float kCameraHorizontalStiffness = 10.0f;  // 1/s
 constexpr float kCameraVerticalStiffness = 4.0f;     // 1/s
 // Framing from the marble's velocity (HANDBOOK A-052, G-024, G-025): while it rolls towards the camera, the view looks
@@ -60,7 +60,7 @@ constexpr float kCameraMaxLead = 1.0f;                      // m
 constexpr float kCameraVelocitySmoothing = 4.0f;            // 1/s
 constexpr float kCameraBackSpeed = 1.5f;                    // m/s towards the camera for the full backing-up framing
 constexpr float kCameraBackPitch = -0.63f;                  // radians (36° down, from 27°)
-constexpr glm::vec3 kCameraBackOffset{0.0f, 1.1f, 8.6f};    // camera space: 1.9 m further back than kCameraOffset
+constexpr glm::vec3 kCameraBackOffset{0.0f, 1.1f, 9.1f};    // camera space: 1.9 m further back than kCameraOffset
 constexpr float kCameraBackStiffness = 2.0f;                // 1/s
 // Fixed in the world: high, behind the camera and to its right, so the faces turning towards the camera are lit.
 // Color = irradiance on a surface facing the sun.
