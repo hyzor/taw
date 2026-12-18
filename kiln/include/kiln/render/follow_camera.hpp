@@ -74,6 +74,8 @@ public:
     // The pitch the camera looks down at now: between settings().pitch and back_pitch, by the framing.
     [[nodiscard]] float pitch() const noexcept;
     [[nodiscard]] const FollowSettings& settings() const noexcept { return settings_; }
+    // For tuning while running (a debug panel): the next update() and interpolated() use what is set.
+    [[nodiscard]] FollowSettings& settings() noexcept { return settings_; }
 
 private:
     [[nodiscard]] Camera compose(const glm::vec3& focus, float framing, const Camera& base) const noexcept;

@@ -5,6 +5,7 @@
 
 #include <kiln/audio/self_test.hpp>
 #include <kiln/core/build_info.hpp>
+#include <kiln/debug_ui/self_test.hpp>
 #include <kiln/core/game_loop.hpp>
 #include <kiln/core/log.hpp>
 #include <kiln/physics/physics.hpp>
@@ -78,7 +79,7 @@ std::optional<Options> parse_options(std::span<char*> args)
 {
     constexpr std::string_view kUsage =
         "Usage: taw [--run-for <seconds>] [--max-fps <n, 0 = uncapped>] [--present-mode mailbox|fifo|immediate] "
-        "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--fullscreen] [--self-test] "
+        "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--fullscreen] [--debug-menu] [--self-test] "
         "[--benchmark] [--probe-size <64..512, power of two>] [--probe-interval <frames>] [--samples <1..16>] "
         "[--screenshots] [--view <name>] [--screenshot --camera <x,y,z> --target <x,y,z> [--marble <x,y,z>] [--at <seconds>]] "
         "[--shots <directory>]";
@@ -129,6 +130,8 @@ std::optional<Options> parse_options(std::span<char*> args)
             options.game.test_scene = true;
         } else if (arg == "--fullscreen") {
             options.game.fullscreen = true;
+        } else if (arg == "--debug-menu") {
+            options.game.debug_menu = true;
         } else if (arg == "--self-test") {
             options.self_test = true;
         } else if (arg == "--benchmark") {
@@ -274,7 +277,10 @@ int main(int argc, char** argv) try
         const bool audio_passed = kiln::run_audio_self_test();
         const bool taw_passed = taw::run_game_self_test(**gpu);
         const bool presentation_passed = kiln::run_presentation_self_test(**gpu, *window);
-        return kiln_passed && physics_passed && audio_passed && taw_passed && presentation_passed ? 0 : 1;
+        const bool debug_ui_passed = kiln::run_debug_ui_self_test(**gpu, *window);
+        return kiln_passed && physics_passed && audio_passed && taw_passed && presentation_passed && debug_ui_passed
+                   ? 0
+                   : 1;
     }
 
     // Without a writable preference directory the game still runs; pipelines are just compiled every time.

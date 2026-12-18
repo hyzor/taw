@@ -13,7 +13,7 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Current step:** Step 10.3 (checkpoints, a debug menu, a rudimentary game UI, and level progression; plan reviewed
-2026-12-18, PR #100): 10.3a (checkpoint pads) implemented, pending the user's playtest. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
+2026-12-18, PR #100): 10.3a (checkpoint pads) and 10.3b (debug menu) implemented, pending the user's playtest. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
 merged as PR #97. Still open from 10.2: the user's playtest of 10.2l (FIFO without blocking input, merged #94) and
 a run of 10.2k (TAA) on the Windows machine's real GPU. Track C.7 (faster Windows CI) is ✅ done (#99). Track A
 (audio): A.1 (rolling) and A.2 (impacts) in progress.
@@ -1275,7 +1275,12 @@ this step makes it work.
   see the goal may measure slightly differently from before this change.
 - No shipped level gets checkpoints yet: levels 1–3 are 48–63 m, and 10.4's level 4 is the first that wants them.
 
-**10.3b Debug menu (Dear ImGui) and the UI pass**
+**10.3b Debug menu (Dear ImGui) and the UI pass** · 🚧 implemented (2026-12-18), pending the user's playtest
+- **Result:** Dear ImGui v1.93.1 (`kiln_imgui`, A-094); `kiln::DebugUi` and `Renderer::end_frame()` overlays; `F1`
+  and `--debug-menu` toggle/build `game/src/debug_panel.{hpp,cpp}` (frame stats, marble state, seed, checkpoint,
+  live marble/camera/sound tuning, not saved). Self tests cover create/destroy, open/closed overlays and a swapchain
+  rebuild with the panel open; the steady-state loop stays allocation-free closed. Overlay GPU time 0.022 ms at
+  1280×720 Debug in `PERF.md`.
 - **Dependency:** Dear ImGui, pinned release tag, `SYSTEM`, only its core plus the SDL3 and Vulkan backends, built
   with volk (`IMGUI_IMPL_VULKAN_USE_VOLK`) and dynamic rendering. HANDBOOK entry (why, and that it is debug UI only).
 - **UI pass in the renderer:** `end_frame()` gains an overlay stage drawn into the swapchain image after tonemapping

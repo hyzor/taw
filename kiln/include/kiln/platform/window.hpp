@@ -3,6 +3,8 @@
 // A desktop window that Vulkan can render into. Owns the underlying SDL window.
 // Window state (size, minimized, close requested) is updated by pump_events().
 
+#include "kiln/platform/events.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -75,6 +77,10 @@ public:
     void set_title(std::string_view title) noexcept;
     static constexpr std::size_t kMaxTitleLength = 255;
 
+    // The listener pump_events() passes each event to first (EventListener); an empty one removes it. Whoever sets
+    // one removes it before it goes away.
+    void set_event_listener(const EventListener& listener) noexcept { event_listener_ = listener; }
+
     [[nodiscard]] SDL_Window* native() const noexcept { return window_; }
     [[nodiscard]] std::uint32_t id() const noexcept { return id_; }
 
@@ -98,6 +104,7 @@ private:
     bool hidden_ = false; // minimized or occluded since the last consume_hidden()
     bool fullscreen_pending_ = false; // a set_fullscreen() request SDL has not confirmed yet
     bool fullscreen_target_ = false;  // the state that request asked for
+    EventListener event_listener_;
 };
 
 } // namespace kiln

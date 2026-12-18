@@ -8,6 +8,8 @@ add_library(kiln STATIC
     src/core/frame_arena.cpp
     src/core/frame_stats.cpp
     src/core/log.cpp
+    src/debug_ui/debug_ui.cpp
+    src/debug_ui/self_test.cpp
     src/platform/events.cpp
     src/platform/image.cpp
     src/platform/keyboard.cpp
@@ -61,6 +63,7 @@ target_link_libraries(kiln
         glm::glm
         Jolt
         $<$<BOOL:${KILN_PROFILE}>:Tracy::TracyClient>
+        kiln_imgui # public: the game builds its debug panels with ImGui calls (debug_ui.hpp)
     PRIVATE
         vk-bootstrap::vk-bootstrap)
 

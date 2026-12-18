@@ -109,6 +109,14 @@ inline constexpr float kImpactGainExponent = 1.5f;
 inline constexpr float kImpactMaxGain = 1.0f;
 inline constexpr float kImpactCooldown = 0.08f; // s
 
+// The gains the debug panel (F1, PLAN 10.3b) tunes while playing: the rolling loop's loudest (kRollingMaxGain) and
+// the knocks' scales (kImpactWoodGainScale, kImpactSteelGainScale). Defaults are the constants; nothing is saved.
+struct SoundTuning {
+    float rolling_max_gain = kRollingMaxGain;
+    float wood_knock_gain = kImpactWoodGainScale;
+    float steel_knock_gain = kImpactSteelGainScale;
+};
+
 class ImpactDetector {
 public:
     // The marble's velocity before and after a step of `dt` seconds under `gravity`: the impact's strength (the

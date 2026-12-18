@@ -102,7 +102,16 @@ FetchContent_Declare(tomlplusplus
     GIT_SHALLOW    TRUE
     SYSTEM)
 
-set(KILN_DEPENDENCIES VulkanHeaders volk vk_bootstrap VulkanMemoryAllocator SDL3 glm JoltPhysics tomlplusplus)
+# --- Dear ImGui: the debug menu (kiln/src/debug_ui, HANDBOOK A-094) -------------------
+# It has no CMake build of its own: only fetched here, then built below as kiln_imgui from its core and the two
+# backends Kiln uses (SDL3, Vulkan through volk).
+FetchContent_Declare(imgui
+    GIT_REPOSITORY https://github.com/ocornut/imgui.git
+    GIT_TAG        v1.93.1
+    GIT_SHALLOW    TRUE
+    SYSTEM)
+
+set(KILN_DEPENDENCIES VulkanHeaders volk vk_bootstrap VulkanMemoryAllocator SDL3 glm JoltPhysics tomlplusplus imgui)
 
 # --- Tracy (profile builds only) ---------------------------------------------------
 if(KILN_PROFILE)
@@ -117,3 +126,19 @@ if(KILN_PROFILE)
 endif()
 
 FetchContent_MakeAvailable(${KILN_DEPENDENCIES})
+
+# Dear ImGui's core (no demo windows) and its SDL3 and Vulkan backends. The Vulkan backend calls Vulkan through volk's
+# function pointers (IMGUI_IMPL_VULKAN_USE_VOLK), as Kiln does. Clipboard and IME go through SDL, not Win32.
+add_library(kiln_imgui STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp)
+target_include_directories(kiln_imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+target_compile_definitions(kiln_imgui PUBLIC
+    IMGUI_IMPL_VULKAN_USE_VOLK
+    IMGUI_DISABLE_OBSOLETE_FUNCTIONS
+    IMGUI_DISABLE_WIN32_FUNCTIONS)
+target_link_libraries(kiln_imgui PUBLIC SDL3::SDL3 volk::volk)

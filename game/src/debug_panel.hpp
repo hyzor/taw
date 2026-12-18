@@ -1,0 +1,48 @@
+#pragma once
+
+// The debug panel (F1, PLAN 10.3b): frame stats, the marble's state, and live tuning of the push, rolling, camera and
+// sound numbers, drawn with Dear ImGui through kiln::DebugUi. In Debug and Release builds; tuning isn't saved (a value
+// worth keeping goes into its constant by hand).
+
+#include "marble.hpp"
+#include "sounds.hpp"
+
+#include <kiln/core/frame_stats.hpp>
+#include <kiln/render/follow_camera.hpp>
+
+#include <glm/vec3.hpp>
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+
+namespace taw {
+
+// What the panel shows this frame.
+struct DebugReadout {
+    kiln::FrameStats::Summary frame;               // the last second's frame stats
+    std::span<const std::string_view> gpu_passes; // names of frame.gpu_pass_ms
+    std::string_view level;
+    glm::vec3 marble_position{0.0f};
+    glm::vec3 marble_velocity{0.0f};
+    bool grounded = false;
+    std::uint32_t marble_seed = 0;
+    double run_seconds = 0.0;
+    std::uint32_t falls = 0;
+    std::optional<std::uint32_t> checkpoint; // the respawn checkpoint's index, if one was reached
+    bool flying = false;
+};
+
+// What the panel tunes, changed in place; `camera_defaults` is what its reset button puts back.
+struct DebugTunables {
+    MarbleTuning* marble = nullptr;
+    SoundTuning* sound = nullptr;
+    kiln::FollowSettings* camera = nullptr;
+    kiln::FollowSettings camera_defaults;
+};
+
+// Builds the panel's window: call between kiln::DebugUi::begin_frame() and end_frame().
+void draw_debug_panel(const DebugReadout& readout, const DebugTunables& tunables);
+
+} // namespace taw

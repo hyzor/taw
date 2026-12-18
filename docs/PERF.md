@@ -15,7 +15,7 @@ interpretation); this file keeps the numbers themselves.
   (skip warm-up/ramp-up samples). GPU clocks are **not pinned** unless a row says so — treat differences
   under ~10% as noise.
 - Passes are the renderer's GPU timestamps: `shadow`, `scene`, `transparent`, `tonemap` (PLAN 10.2g adds
-  `probe`). Release-build numbers belong in a row too, labelled as such; the Debug/Release delta is itself
+  `probe`; PLAN 10.3b adds `overlay`). Release-build numbers belong in a row too, labelled as such; the Debug/Release delta is itself
   worth tracking.
 - Summaries and targets live in PLAN/HANDBOOK; this file only records what was measured, with a pointer to
   the entry that interpreted it.
@@ -43,6 +43,16 @@ Historical rows are transcribed from the step Results in PLAN.md (each cites its
 | 2026-12-14 | Step 10.2h (F-044) | 1280×720, level 1 start view, Debug, before (cube-sampling sky) | 0.062 | 0.520 | 0.296 | 0.057 | Baseline for the cloud sky, same session |
 | 2026-12-14 | Step 10.2h (F-044) | 1280×720, level 1 start view, Debug, cloud sea 4 octaves | 0.063 | 0.843 | 0.306 | 0.061 | +0.323 ms scene; not shipped |
 | 2026-12-14 | Step 10.2h (F-044) | 1280×720, level 1 start view, Debug, cloud sea 3 octaves | — | 0.737 | — | — | +0.217 ms scene; shipped |
+
+## Debug UI overlay (PLAN 10.3b)
+
+Radeon 780M (RADV, Mesa 26.3), Debug, 1280×720, level 1 start view, FIFO (60 fps), clocks not pinned.
+The `overlay` pass is the ImGui frame draw over the tonemapped swapchain image (its timestamp also covers the
+empty no-overlay path, measured 0.000 ms closed).
+
+| Date | Step | Config | overlay (ms) | Notes |
+|---|---|---|---|---|
+| 2026-12-18 | 10.3b | debug panel open (`--debug-menu`), all sections collapsed except defaults | 0.022 | ImGui frame + font-atlas draw, 6 samples after settle |
 
 ## Benchmark runs
 

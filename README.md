@@ -62,6 +62,7 @@ performance numbers, tabulated) · [AGENTS.md](AGENTS.md) (working rules for con
 | `R` | Restart the run: back to the start, time and falls to 0 (falling off respawns, the clock keeps running) |
 | `N` | Next marble (steps the marble's seed) |
 | `F` | Toggle the fly camera (debug): `W`/`S` forward/back, `A`/`D` strafe, `Q`/`E` down/up, arrow keys turn, `Shift` faster |
+| `F1` | Debug panel: frame stats, marble state and live tuning (not saved) |
 | `F11` or `Alt+Enter` | Toggle fullscreen (borderless, at the display's size; `--fullscreen` starts that way) |
 | `F12` | Screenshot to `screenshots/manual/` (the newest 20 are kept); the log gives the camera pose to reproduce it |
 | `Esc` | Quit |
@@ -102,7 +103,8 @@ Options: `--present-mode mailbox|fifo|immediate` (default fifo: vsync, uncapped 
 `--benchmark`), `--max-fps <n>` (0 = uncapped; mailbox and immediate default to the display refresh rate), `--run-for <seconds>`,
 `--marble-seed <n>` (the marble's look, 0 to 16777215; default 1), `--level <file.toml>` (load a level file; default
 `levels/level1.toml` next to the executable), `--playground` (the physics and handling playground, `levels/playground.toml`), `--test-scene` (the lighting test scene instead of a level), `--fullscreen` (start fullscreen; `F11`/`Alt+Enter`
-toggles it in game), `--self-test` (run Kiln's and Taw's GPU self tests and exit with 0 on success),
+toggles it in game), `--debug-menu` (start with the `F1` debug panel open; benchmark and screenshot runs always keep
+it off), `--self-test` (run Kiln's and Taw's GPU self tests and exit with 0 on success),
 `--benchmark` (see below), `--probe-size <64..512>` and `--probe-interval <frames>` (the metal reflection probe's
 face size and capture cadence; defaults 256 and every 3rd frame), `--samples <1..16>` (temporal anti-aliasing: how many
 jittered frames each pixel accumulates; default 4, 1 turns it off).

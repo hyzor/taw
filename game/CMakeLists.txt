@@ -1,5 +1,6 @@
 add_executable(taw
     src/benchmark.cpp
+    src/debug_panel.cpp
     src/level.cpp
     src/marble.cpp
     src/metal.cpp
