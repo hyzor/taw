@@ -652,3 +652,11 @@ Release benchmark, 256² faces: every frame costs 1.28–1.46 ms, every 3rd fram
 in all six views); the user found the look fine at every 3rd frame. Taw's default is every 3rd frame; Kiln's
 `ReflectionProbeDesc` keeps 1. The probe's cost barely depends on the view. At 1920×1200 the scene pass (wood), not
 the probe, dominates the frame.
+
+### F-053 · 2026-12-18 · A found ccache overrode the sccache launcher: Windows CI was never cached
+**Finding:** `KilnOptions.cmake` set `CMAKE_<LANG>_COMPILER_LAUNCHER` to ccache whenever `find_program` found one,
+a plain `set()` that shadows the `-D...=sccache` CI passed. The Windows runner image has ccache, which can't cache
+clang-cl (F-039) and ran the compiler uncached: sccache logged 0 compile requests and no sccache cache entry had
+ever been saved, so every Windows CI build was cold. Now a given launcher wins (per language), CI passes sccache
+through CMake's launcher environment variables, and `.github/scripts/check-sccache.ps1` fails a build sccache served
+nothing. Measured: the Windows release build 7.6 → 3.5 min (PLAN Track C.7).
