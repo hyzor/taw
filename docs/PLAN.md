@@ -1257,6 +1257,24 @@ the user has playtested each PR's pieces. Level 4 (10.4) is then built from thes
   torque-driven kinematic piece), and surface types (felt that slows the marble, polished varnish
   that lets it slide).
 
+### Track C.7: Faster Windows CI · 🚧 implemented (2026-12-18; user decision the same day), PR pending
+The three Windows jobs were each round's slowest (PR #98: release build 7.6 min, runtime 5.6, debug build 4.9;
+Linux jobs 1–2.6 min).
+1. **The compiler cache was never used:** sccache logged 0 compile requests on both build jobs, and no sccache
+   cache entry had ever been saved. `KilnOptions.cmake` set the launcher to ccache whenever it found one, over
+   the `-D...LAUNCHER=sccache` CI passed, and ccache can't cache clang-cl (F-039). A given launcher now wins;
+   with sccache on clang-cl, PCH turns itself off. Both Windows jobs get sccache through CMake's launcher
+   environment variables (the runtime job too: `verify.ps1` configures itself), and
+   `.github/scripts/check-sccache.ps1` fails a build that sccache served nothing.
+2. **Pinned tools cached:** the install (LLVM, CMake, Ninja, sccache, Vulkan SDK; ~1 min per job) moved to
+   `.github/scripts/install-windows-tools.ps1`, shared by both jobs, and its result is cached, keyed on the
+   script's hash. LLVM's own libraries and headers are pruned after unpacking, to keep the cache small.
+3. **`build (windows debug)` removed:** `runtime (windows, lavapipe)` builds the same Debug preset, with warnings as
+   errors and sanitizers, before running it. The user removes the check from the ruleset.
+
+**Done when:** on the PR, a second run shows sccache hits and restored tools in both Windows jobs, and the
+per-job times are measured against PR #98's (recorded in PERF.md or here).
+
 ### Track C.6: CodeQL off pull requests · ✅ done (2026-12-18; user decision, HANDBOOK A-093)
 CodeQL runs on pushes to `main` that change code, weekly and by hand; its two checks were removed from the
 required list by the user. PR rounds no longer wait for its ~9.5 min analysis.

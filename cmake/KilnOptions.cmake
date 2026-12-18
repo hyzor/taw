@@ -37,11 +37,22 @@ if(kiln_frontend_is_msvc AND kiln_compiler_is_clang AND KILN_SANITIZE)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 endif()
 
+# Compiler cache: a launcher given by the caller (-DCMAKE_<LANG>_COMPILER_LAUNCHER, or the environment variable of that
+# name, which CMake reads into the cache) wins; otherwise ccache if installed. Windows CI passes sccache: ccache can't
+# cache clang-cl's -clang: options (HANDBOOK F-039), and taking ccache whenever it was found overrode that: every
+# Windows CI build ran uncached, sccache seeing no compiles (PLAN Track C.7).
 find_program(CCACHE_PROGRAM ccache)
-if(CCACHE_PROGRAM)
-    set(CMAKE_C_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
-    set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
+foreach(lang C CXX)
+    if(CCACHE_PROGRAM AND NOT CMAKE_${lang}_COMPILER_LAUNCHER)
+        set(CMAKE_${lang}_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
+    endif()
+endforeach()
+# sccache can't cache MSVC-style precompiled-header compiles (/Yc, /Yu): with it on clang-cl, PCH would leave Jolt,
+# most of the build, uncached.
+if(kiln_frontend_is_msvc AND CMAKE_CXX_COMPILER_LAUNCHER MATCHES "sccache")
+    set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
 endif()
+message(STATUS "Compiler launcher: ${CMAKE_CXX_COMPILER_LAUNCHER}")
 
 # lld on every supported target. For GNU front ends that is CMAKE_LINKER_TYPE=LLD (ld.lld). For clang-cl we
 # deliberately do not set it: clang-cl already drives lld-link itself, and LINKER_TYPE would bypass the

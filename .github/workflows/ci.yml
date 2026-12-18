@@ -339,59 +339,45 @@ jobs:
   # VK_EXT_headless_surface (probed: mmozeiko 26.3.2 and pal1000 26.3.1, HANDBOOK F-041), so SDL's
   # offscreen driver cannot create a surface; the working path is SDL's windows driver with lavapipe's
   # Win32 surface (self-test passes locally in seconds). No LeakSanitizer on Windows: these runs check
-  # exit codes, ASan, the VMA leak check and validation messages. No compiler cache: verify.ps1 forces
-  # its own configure flags (no launcher), so the build is cold (~6 min measured on the build job).
+  # exit codes, ASan, the VMA leak check and validation messages. It also stands for the Windows Debug build check:
+  # verify.ps1 builds Debug with warnings as errors and sanitizers, as that job did (PLAN Track C.7). Compiler cache:
+  # sccache, given to verify.ps1's configure through CMake's launcher environment variables.
   runtime-windows:
     name: runtime (windows, lavapipe)
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: sccache
+      CMAKE_CXX_COMPILER_LAUNCHER: sccache
+      SCCACHE_DIR: ${{ github.workspace }}/.sccache
+      SCCACHE_CACHE_SIZE: 500M
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The pinned toolchain, unpacked (~1 min to download and install): cached, keyed on the install script, which
+      # holds every version and checksum (PLAN Track C.7). Shared by the Windows jobs.
+      - name: Restore pinned tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/taw-tools
+            C:/VulkanSDK/1.4.363.0
+          key: windows-tools-${{ hashFiles('.github/scripts/install-windows-tools.ps1') }}
+
       - name: Install pinned tools
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $tools = Join-Path $env:RUNNER_TEMP 'taw-tools'
-          New-Item -ItemType Directory -Force $tools | Out-Null
-          function Get-VerifiedTool($url, $name, $sha256) {
-            $file = Join-Path $tools $name
-            Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing
-            if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $sha256) { throw "SHA256 mismatch for $name" }
-            $file
-          }
-          $llvm = Get-VerifiedTool 'https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.zst' 'llvm.tar.zst' '525654AF41500B4EAD89A02F1657D23FC1351FFB3950A936155FD19BF77C5322'
-          $cmake = Get-VerifiedTool 'https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-windows-x86_64.zip' 'cmake.zip' 'BACE36E94B31C68AB6FA295F26DFA11219E0701CF7C94B0284A7D1CB13DAC536'
-          $ninja = Get-VerifiedTool 'https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip' 'ninja.zip' '07FC8261B42B20E71D1720B39068C2E14FFCEE6396B76FB7A795FB460B78DC65'
-          $sccache = Get-VerifiedTool 'https://github.com/mozilla/sccache/releases/download/v0.21.0/sccache-v0.21.0-x86_64-pc-windows-msvc.zip' 'sccache.zip' '1A2B19E68170CE500784A9D252C2A63EECA37FE5649BCCB6A6BC681072241A34'
-          $vulkan = Get-VerifiedTool 'https://sdk.lunarg.com/sdk/download/1.4.363.0/windows/vulkansdk-windows-X64-1.4.363.0.exe' 'vulkansdk.exe' '94A82D378F7A5E3E54C9DB7D2FB7016AF136E14AC0A18DBF0F2F67A36352D141'
-          # 7z, not the inbox tar: bsdtar refuses this tarball's zstd frame ("requires too much memory
-          # for decoding", reproduced locally and on the runner). Two passes: .tar.zst -> .tar -> tree.
-          New-Item -ItemType Directory -Force (Join-Path $tools 'llvm') | Out-Null
-          7z x $llvm "-o$(Join-Path $tools 'llvm')" | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "extracting LLVM (zstd) failed ($LASTEXITCODE)" }
-          $llvmTar = Get-ChildItem (Join-Path $tools 'llvm') -Filter '*.tar' | Select-Object -First 1
-          7z x $llvmTar.FullName "-o$(Join-Path $tools 'llvm')" | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "extracting LLVM (tar) failed ($LASTEXITCODE)" }
-          Expand-Archive $cmake -DestinationPath $tools -Force
-          Expand-Archive $ninja -DestinationPath (Join-Path $tools 'ninja') -Force
-          Expand-Archive $sccache -DestinationPath $tools -Force
-          $vulkanProc = Start-Process -FilePath $vulkan -ArgumentList 'install --accept-licenses --confirm-command --accept-messages --root=C:\VulkanSDK\1.4.363.0' -Wait -PassThru
-          if ($vulkanProc.ExitCode -ne 0) { throw "Vulkan SDK installer exited $($vulkanProc.ExitCode)" }
-          $llvmBin = Join-Path $tools 'llvm/clang+llvm-23.1.7-x86_64-pc-windows-msvc/bin'
-          $cmakeBin = Join-Path $tools 'cmake-4.4.4-windows-x86_64/bin'
-          @($llvmBin, $cmakeBin, (Join-Path $tools 'ninja'), (Join-Path $tools 'sccache-v0.21.0-x86_64-pc-windows-msvc'), 'C:\VulkanSDK\1.4.363.0\Bin') |
-            ForEach-Object { $_ | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8 }
-          'VULKAN_SDK=C:\VulkanSDK\1.4.363.0' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        run: .github\scripts\install-windows-tools.ps1 -Tools (Join-Path $env:RUNNER_TEMP 'taw-tools')
 
       - name: Install lavapipe (software Vulkan)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $tools = Join-Path $env:RUNNER_TEMP 'taw-tools'
+          # Its own directory: the cached tools directory is shared with the build job, which has no use for it.
+          $tools = Join-Path $env:RUNNER_TEMP 'taw-lavapipe'
+          New-Item -ItemType Directory -Force $tools | Out-Null
           $lava = Join-Path $tools 'mesa-lavapipe-x64-26.3.2.7z'
           Invoke-WebRequest -Uri 'https://github.com/mmozeiko/build-mesa/releases/download/26.3.2/mesa-lavapipe-x64-26.3.2.7z' -OutFile $lava -UseBasicParsing
           if ((Get-FileHash $lava -Algorithm SHA256).Hash -ne '2FC7F2F952D981B34284B6531765E18D242AAD3F9053D6742CF59AB7D3C5466B') { throw 'SHA256 mismatch for mesa-lavapipe-x64-26.3.2.7z' }
@@ -414,9 +400,11 @@ jobs:
           clang-cl --version | Select-Object -First 1
           cmake --version | Select-Object -First 1
           ninja --version
+          sccache --version
           glslc --version
+          # ccache on the image is what used to override the sccache launcher (PLAN Track C.7).
+          Get-Command ccache -ErrorAction SilentlyContinue | Format-List Source
 
-      # Same sources and key as the windows-debug build job; the two jobs share the cache entry.
       - name: Restore dependency sources
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -426,6 +414,13 @@ jobs:
             build/windows-debug/CMakeFiles/fc-tmp
           key: deps-v2-windows-windows-debug-${{ hashFiles('cmake/KilnDependencies.cmake') }}
 
+      - name: Restore compiler cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .sccache
+          key: sccache-windows-runtime-${{ github.sha }}
+          restore-keys: sccache-windows-runtime-
+
       # verify.ps1 keeps its logs (in a temp directory under TEMP) only when a check fails.
       - name: Build and run checks
         shell: pwsh
@@ -434,8 +429,20 @@ jobs:
           TMP: ${{ github.workspace }}\verify-logs
         run: |
           New-Item -ItemType Directory -Force $env:TEMP | Out-Null
+          sccache --zero-stats
           tools\verify.ps1 -DebugOnly -NoTidy 3
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Check the compiler cache was used
+        shell: pwsh
+        run: .github\scripts\check-sccache.ps1
+
+      # Stop the server so the cache saved after the job holds no lock files from a live daemon.
+      - name: Stop compiler cache server
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: sccache --stop-server
 
       - name: Upload logs on failure
         if: failure()
@@ -450,10 +457,11 @@ jobs:
   # The image's LLVM is 20.x, so pinned LLVM 23.1.7 (the same major as on Linux and on the Windows dev
   # machine), CMake, Ninja, sccache and the Vulkan SDK (for glslc) are installed from SHA256-verified
   # downloads. Build only: the runners have no GPU (runtime checks are the runtime-windows job above).
-  # The compiler cache is sccache, not ccache: ccache rejects
-  # CMake's -clang: options on clang-cl (HANDBOOK F-039), and PCH is off because sccache cannot cache
-  # MSVC-style PCH compiles (/Fp, /Yc). The preset build paths are the same on every run, which sccache's
-  # hashing needs for hits across fresh runners (measured: warm build 100% hits).
+  # The compiler cache is sccache, not ccache: ccache rejects CMake's -clang: options on clang-cl (HANDBOOK F-039).
+  # It is given as CMake's launcher environment variables, which KilnOptions.cmake honours over its own ccache
+  # lookup and with which it turns PCH off (sccache cannot cache MSVC-style PCH compiles, /Yc, /Yu); a build that
+  # sccache served nothing fails (PLAN Track C.7). The preset build paths are the same on every run, which
+  # sccache's hashing needs for hits across fresh runners. Release only: the runtime job builds Debug.
   build-windows:
     name: build (${{ matrix.name }})
     needs: changes
@@ -467,12 +475,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: windows debug
-            preset: windows-debug
           - name: windows release
             preset: windows-release
     env:
       RUN_CODE: ${{ (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') && 'true' || 'false' }}
+      CMAKE_C_COMPILER_LAUNCHER: sccache
+      CMAKE_CXX_COMPILER_LAUNCHER: sccache
       SCCACHE_DIR: ${{ github.workspace }}/.sccache
       SCCACHE_CACHE_SIZE: 500M
     steps:
@@ -484,42 +492,19 @@ jobs:
         if: env.RUN_CODE == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Restore pinned tools
+        if: env.RUN_CODE == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/taw-tools
+            C:/VulkanSDK/1.4.363.0
+          key: windows-tools-${{ hashFiles('.github/scripts/install-windows-tools.ps1') }}
+
       - name: Install pinned tools
         if: env.RUN_CODE == 'true'
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $tools = Join-Path $env:RUNNER_TEMP 'taw-tools'
-          New-Item -ItemType Directory -Force $tools | Out-Null
-          function Get-VerifiedTool($url, $name, $sha256) {
-            $file = Join-Path $tools $name
-            Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing
-            if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $sha256) { throw "SHA256 mismatch for $name" }
-            $file
-          }
-          $llvm = Get-VerifiedTool 'https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.zst' 'llvm.tar.zst' '525654AF41500B4EAD89A02F1657D23FC1351FFB3950A936155FD19BF77C5322'
-          $cmake = Get-VerifiedTool 'https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-windows-x86_64.zip' 'cmake.zip' 'BACE36E94B31C68AB6FA295F26DFA11219E0701CF7C94B0284A7D1CB13DAC536'
-          $ninja = Get-VerifiedTool 'https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip' 'ninja.zip' '07FC8261B42B20E71D1720B39068C2E14FFCEE6396B76FB7A795FB460B78DC65'
-          $sccache = Get-VerifiedTool 'https://github.com/mozilla/sccache/releases/download/v0.21.0/sccache-v0.21.0-x86_64-pc-windows-msvc.zip' 'sccache.zip' '1A2B19E68170CE500784A9D252C2A63EECA37FE5649BCCB6A6BC681072241A34'
-          $vulkan = Get-VerifiedTool 'https://sdk.lunarg.com/sdk/download/1.4.363.0/windows/vulkansdk-windows-X64-1.4.363.0.exe' 'vulkansdk.exe' '94A82D378F7A5E3E54C9DB7D2FB7016AF136E14AC0A18DBF0F2F67A36352D141'
-          # 7z, not the inbox tar: bsdtar refuses this tarball's zstd frame ("requires too much memory
-          # for decoding", reproduced locally and on the runner). Two passes: .tar.zst -> .tar -> tree.
-          New-Item -ItemType Directory -Force (Join-Path $tools 'llvm') | Out-Null
-          7z x $llvm "-o$(Join-Path $tools 'llvm')" | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "extracting LLVM (zstd) failed ($LASTEXITCODE)" }
-          $llvmTar = Get-ChildItem (Join-Path $tools 'llvm') -Filter '*.tar' | Select-Object -First 1
-          7z x $llvmTar.FullName "-o$(Join-Path $tools 'llvm')" | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "extracting LLVM (tar) failed ($LASTEXITCODE)" }
-          Expand-Archive $cmake -DestinationPath $tools -Force
-          Expand-Archive $ninja -DestinationPath (Join-Path $tools 'ninja') -Force
-          Expand-Archive $sccache -DestinationPath $tools -Force
-          $vulkanProc = Start-Process -FilePath $vulkan -ArgumentList 'install --accept-licenses --confirm-command --accept-messages --root=C:\VulkanSDK\1.4.363.0' -Wait -PassThru
-          if ($vulkanProc.ExitCode -ne 0) { throw "Vulkan SDK installer exited $($vulkanProc.ExitCode)" }
-          $llvmBin = Join-Path $tools 'llvm/clang+llvm-23.1.7-x86_64-pc-windows-msvc/bin'
-          $cmakeBin = Join-Path $tools 'cmake-4.4.4-windows-x86_64/bin'
-          @($llvmBin, $cmakeBin, (Join-Path $tools 'ninja'), (Join-Path $tools 'sccache-v0.21.0-x86_64-pc-windows-msvc'), 'C:\VulkanSDK\1.4.363.0\Bin') |
-            ForEach-Object { $_ | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8 }
-          'VULKAN_SDK=C:\VulkanSDK\1.4.363.0' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        run: .github\scripts\install-windows-tools.ps1 -Tools (Join-Path $env:RUNNER_TEMP 'taw-tools')
 
       - name: Tool versions
         if: env.RUN_CODE == 'true'
@@ -553,7 +538,7 @@ jobs:
         if: env.RUN_CODE == 'true'
         shell: pwsh
         run: |
-          cmake --preset ${{ matrix.preset }} -DKILN_WARNINGS_AS_ERRORS=ON -DKILN_SANITIZE=ON -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+          cmake --preset ${{ matrix.preset }} -DKILN_WARNINGS_AS_ERRORS=ON -DKILN_SANITIZE=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build
@@ -564,11 +549,10 @@ jobs:
           cmake --build --preset ${{ matrix.preset }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Compiler cache statistics
-        if: (always()) && env.RUN_CODE == 'true'
-        continue-on-error: true
+      - name: Check the compiler cache was used
+        if: env.RUN_CODE == 'true'
         shell: pwsh
-        run: sccache --show-stats
+        run: .github\scripts\check-sccache.ps1
 
       # Stop the server so the cache saved after the job holds no lock files from a live daemon.
       - name: Stop compiler cache server

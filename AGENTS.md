@@ -260,10 +260,10 @@ tools\tidy.ps1                        # clang-tidy: no findings (-Changed: only 
   own commits only change docs skips them too, when it fast-forwards a head whose run of that workflow
   succeeded (A-087); a force-push, or a docs push on top of a failed or cancelled run, runs everything. All must be green
   before asking the user to merge; `main`'s ruleset blocks merging otherwise. Required
-  checks: `build (clang debug)`, `build (clang release)`, `build (gcc release)`,
-  `build (windows debug)`, `build (windows release)`, `clang-tidy`,
-  `runtime (lavapipe, sanitizers)` and `runtime (windows, lavapipe)`. CodeRabbit isn't required. GitHub matches required checks by job name: a PR that renames, removes or
-  adds a CI job must say so in its description and ask the user to update the ruleset, or merges block on a
+  checks: `build (clang debug)`, `build (clang release)`, `build (gcc release)`, `build (windows release)`,
+  `clang-tidy`, `runtime (lavapipe, sanitizers)` and `runtime (windows, lavapipe)` (which also builds Windows Debug
+  with warnings as errors, Track C.7). CodeRabbit isn't required. GitHub matches required checks by job name: a PR
+  that renames, removes or adds a CI job must say so in its description and ask the user to update the ruleset, or merges block on a
   check that never reports.
 - **CodeQL** doesn't run on PRs (HANDBOOK A-093): it runs on pushes to `main` that change code, weekly, and by hand
   (`gh workflow run codeql.yml`). It analyzes all of Kiln and Taw, as compiled by the Debug preset without
