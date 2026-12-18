@@ -1257,6 +1257,34 @@ the user has playtested each PR's pieces. Level 4 (10.4) is then built from thes
   torque-driven kinematic piece), and surface types (felt that slows the marble, polished varnish
   that lets it slide).
 
+### Track C.7: Faster Windows CI · 🚧 implemented and measured (2026-12-18; user decision the same day), PR #99
+The three Windows jobs were each round's slowest (PR #98: release build 7.6 min, runtime 5.6, debug build 4.9;
+Linux jobs 1–2.6 min).
+1. **The compiler cache was never used:** sccache logged 0 compile requests on both build jobs, and no sccache
+   cache entry had ever been saved. `KilnOptions.cmake` set the launcher to ccache whenever it found one, over
+   the `-D...LAUNCHER=sccache` CI passed, and ccache can't cache clang-cl (F-039). A given launcher now wins;
+   with sccache on clang-cl, PCH turns itself off. Both Windows jobs get sccache through CMake's launcher
+   environment variables (the runtime job too: `verify.ps1` configures itself), and
+   `.github/scripts/check-sccache.ps1` fails a build that sccache served nothing.
+2. **Pinned tools cached:** the install (LLVM, CMake, Ninja, sccache, Vulkan SDK; ~1 min per job) moved to
+   `.github/scripts/install-windows-tools.ps1`, shared by both jobs, and its result is cached, keyed on the
+   script's hash. LLVM's own libraries and headers are pruned after unpacking, to keep the cache small.
+3. **`build (windows debug)` removed:** `runtime (windows, lavapipe)` builds the same Debug preset, with warnings as
+   errors and sanitizers, before running it. The user removes the check from the ruleset.
+
+**Done when:** on the PR, a second run shows sccache hits and restored tools in both Windows jobs, and the
+per-job times are measured against PR #98's (recorded in PERF.md or here).
+
+*Measured (PR #99, HANDBOOK F-053):* the first run filled the caches (release 7.3 min, runtime 8.3). The second,
+warm: `build (windows release)` 7.6 → 3.5 min (sccache 325/325 cacheable compiles hit; the rest is mostly the LTO
+link), `runtime (windows, lavapipe)` 5.6 → 3.8 min (333 hits, 36 misses), `build (windows debug)` gone. Restoring the
+tools (1.6 GB cache, 3.6 GB unpacked after pruning) takes 35–49 s against 59–70 s to install them: a small gain.
+The slowest jobs are now the Windows runtime job and clang-tidy, both under 4 min.
+
+4. **Fewer review rounds** (user decision the same day): PR #99 took six pushes where two were needed. AGENTS.md
+   now says one push per round, only after CodeRabbit has posted; a local re-review of each fix before pushing;
+   and that Minor/Trivial findings don't start a round of their own.
+
 ### Track C.6: CodeQL off pull requests · ✅ done (2026-12-18; user decision, HANDBOOK A-093)
 CodeQL runs on pushes to `main` that change code, weekly and by hand; its two checks were removed from the
 required list by the user. PR rounds no longer wait for its ~9.5 min analysis.
