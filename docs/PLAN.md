@@ -1230,12 +1230,16 @@ the user has playtested each PR's pieces. Level 4 (10.4) is then built from thes
 
 #### 10.3 Checkpoints, game UI and level progression · 🚧 plan written (2026-12-18), awaiting review
 Goal: longer, harder courses (10.4) don't punish a late fall with a full restart, and the shipped courses play as
-a sequence with saved bests, chosen from an in-game menu, without command-line flags. Four PRs, each building,
+a sequence with saved bests, chosen from an in-game menu, without command-line flags. Five PRs, each building,
 running and playtested.
 
-The title bar is the only UI today, and it is hidden in fullscreen. So a rudimentary in-game UI comes before
-course switching (user decision 2026-12-18): an overlay with the run's time and falls, and a menu listing the
-courses. Step 11 (GAME_DESIGN §8) styles it to match the wood and slate look; this step makes it work.
+The title bar is the only UI today, and it is hidden in fullscreen. So UI comes before course switching (user
+decisions 2026-12-18), as **two distinct systems**: a **debug menu** for us (Dear ImGui: tuning values and stats),
+and the **game UI** the player sees (our own, small, in Kiln: the HUD and the menus). ImGui is the standard tool for
+the first, but its immediate-mode, tool-like look fights the crafted wood-and-slate look GAME_DESIGN §8 asks of the
+second; a keyboard-only game needs few widgets, and our own lets panels use the game's materials later. RmlUi
+(HTML/CSS-like) was looked at for the game UI and judged heavier than a few menus need. Step 11 styles the game UI;
+this step makes it work.
 
 **10.3a Checkpoint pads**
 - **Level data:** `[[checkpoint]]` with `position` (centre of the pad's top surface, on the track like `[start]`),
@@ -1246,8 +1250,8 @@ courses. Step 11 (GAME_DESIGN §8) styles it to match the wood and slate look; t
   respawn point only if *i* is later than the current one, so rolling back over an earlier pad doesn't move the
   respawn backwards. A `Run` holds the index; `fell()` keeps it, `restart()` clears it.
 - **Respawn:** a fall puts the marble at rest on the last checkpoint reached (or the start), counts a fall, and the
-  clock keeps running (as now). Movers and spinners keep their run-time motion (they run on the clock, not the
-  respawn). `R` is a full restart: start pad, checkpoints cleared, clock and movers reset. The camera cuts and the
+  clock keeps running (as now). Movers and spinners keep moving through it: they run on their own tick counter
+  (`mover_ticks_`, from game start, before the first push too), not the run clock, and only `R` resets it. `R` is a full restart: start pad, checkpoints cleared, clock and movers reset. The camera cuts and the
   probe/TAA reset as on any respawn.
 - **Log:** "Checkpoint 2 of 3" when one is taken.
 - **Playground:** a checkpoint station past the jump lanes, so a fall there shows the respawn.
@@ -1257,42 +1261,62 @@ courses. Step 11 (GAME_DESIGN §8) styles it to match the wood and slate look; t
   `game/src/self_test.cpp`, `game/levels/playground.toml`, README (level format).
 - No shipped level gets checkpoints yet: levels 1–3 are 48–63 m, and 10.4's level 4 is the first that wants them.
 
-**10.3b Game UI foundation and the HUD**
-- **Library: Dear ImGui** (PLAN Later already planned it for a debug panel), pinned release tag, `SYSTEM`, only its
-  core plus the SDL3 and Vulkan backends, built with volk (`IMGUI_IMPL_VULKAN_USE_VOLK`) and dynamic rendering.
-  Why not our own: text layout, font atlas, widgets and keyboard navigation are a lot of code that isn't this
-  project's core goal (AGENTS.md reuse rule); ImGui is small, fast (one draw list, a few draws a frame) and fully
-  restylable for Step 11. Alternatives looked at: RmlUi (HTML/CSS, heavier, more dependencies) and a custom
-  stb_truetype text renderer (smallest, but every widget and the menu navigation hand-written). HANDBOOK entry.
-- **Kiln `ui` module** (`kiln/include/kiln/ui/ui.hpp`, `kiln/src/ui/ui.cpp`): `kiln::Ui`, a RAII owner of the ImGui
-  context and both backends (its own descriptor pool, released before the device). `begin_frame()` before the game
-  builds its widgets; the renderer draws the ImGui draw data in `end_frame()` into the swapchain image after
-  tonemapping (so the UI is not tonemapped, anti-aliased by TAA or reprojected) and before present. The event pump
-  forwards SDL events to it (`ImGui_ImplSDL3_ProcessEvent`), so the mouse works in menus as well as the keyboard.
-  Kiln's public header doesn't include imgui.h; the game includes ImGui directly to build its widgets.
-- **Font:** a free (SIL OFL) sans-serif TTF shipped in `game/assets/fonts/` with its licence, copied beside the
-  executable like the audio clips. ImGui's built-in bitmap font is unreadable at 4K. Sized from the window's
-  height, so fullscreen at any resolution looks the same; rebuilt on a size change, not per frame.
-- **HUD** (top left, small, semi-transparent dark panel): course name, time (tenths), falls; on finish "Finished
-  in 41.23 s · 1 fall · R to retry". Nothing over the middle of the screen (GAME_DESIGN §8: no UI over the marble's
-  landing zone). The title bar keeps its current text for windowed play and logs.
-- **Hidden** in `--benchmark`, `--screenshots` and `--screenshot` runs (they judge the scene; images are captured
-  as presented), and toggled by `H` for clean F12 shots.
-- **Cost:** no heap allocations in the steady-state frame after warm-up (ImGui reuses its buffers; checked with
-  the allocation tracker), GPU time of the UI pass in the frame stats and a PERF.md row, against the 10.2i
-  benchmark numbers unchanged with the HUD hidden.
-- **Self tests:** the Ui creates and destroys cleanly (validation, VMA leak check), a frame with HUD widgets draws
-  and presents, a swapchain resize with the UI live; the HUD text formatting (pure function, as
-  `format_run_title`).
-- **Files:** `cmake/KilnDependencies.cmake`, `kiln/CMakeLists.txt`, `kiln/{include/kiln,src}/ui/`,
-  `kiln/src/render/renderer.cpp` (the UI draw in end_frame), `kiln/src/platform/events.cpp` (event forwarding),
-  `game/src/hud.{hpp,cpp}` (new), `game/src/taw_game.{hpp,cpp}`, `game/CMakeLists.txt`, `game/assets/fonts/`,
-  README (keys, font credit), HANDBOOK (dependency).
+**10.3b Debug menu (Dear ImGui) and the UI pass**
+- **Dependency:** Dear ImGui, pinned release tag, `SYSTEM`, only its core plus the SDL3 and Vulkan backends, built
+  with volk (`IMGUI_IMPL_VULKAN_USE_VOLK`) and dynamic rendering. HANDBOOK entry (why, and that it is debug UI only).
+- **UI pass in the renderer:** `end_frame()` gains an overlay stage drawn into the swapchain image after tonemapping
+  and before present (not tonemapped, TAA-resolved or reprojected), with its own GPU timestamp in the frame stats.
+  10.3c's game UI draws in the same stage, the debug menu on top.
+- **Kiln `debug_ui` module** (`kiln/include/kiln/debug_ui/`, `kiln/src/debug_ui/`): `kiln::DebugUi`, a RAII owner of
+  the ImGui context and both backends (its own descriptor pool, released before the device). The event pump forwards
+  SDL events to it while it is open, so mouse and keyboard work in it; while it has focus the game doesn't see the
+  keys. Kiln's public header doesn't include imgui.h; the game includes ImGui to build its panel.
+- **Taw's panel**, toggled by `F1` (Debug and Release; off by default and when a benchmark or screenshot run starts):
+  frame stats (fps, CPU and GPU pass times, input gap), the marble's speed and position, the marble seed, and live
+  tuning of values that are plain numbers today (push force, rolling resistance, camera framing, sound gains).
+  Changes are not saved: a value worth keeping goes into the code by hand, as now. Its scale follows the window
+  height, so it is readable in fullscreen at 4K.
+- **Cost:** nothing when closed (no ImGui frame is built or drawn); when open, GPU time recorded once in PERF.md.
+  The steady-state frame stays allocation-free with it closed (allocation tracker).
+- **Self tests:** DebugUi creates and destroys cleanly (validation, VMA leak check), a frame with the panel open
+  draws and presents, a swapchain resize with it open.
+- **Files:** `cmake/KilnDependencies.cmake`, `kiln/CMakeLists.txt`, `kiln/{include/kiln,src}/debug_ui/`,
+  `kiln/{include/kiln,src}/render/renderer.*` (overlay stage), `kiln/src/platform/events.cpp` (event forwarding),
+  `game/src/debug_panel.{hpp,cpp}` (new), `game/src/taw_game.{hpp,cpp}`, `game/CMakeLists.txt`, README (F1),
+  HANDBOOK (dependency).
 
-**10.3c Course menu and switching courses in-process**
+**10.3c Game UI and the HUD (our own)**
+- **Text:** a free (SIL OFL) sans-serif TTF in `game/assets/fonts/` with its licence, rasterised at load into a
+  font atlas with **stb_truetype** (single header; ImGui vendors a copy, but Kiln takes it as its own pinned
+  dependency rather than reaching into ImGui's tree; HANDBOOK entry). The atlas is rebuilt when the window height
+  changes, so text is crisp at any resolution; never per frame.
+- **Kiln `ui` module** (`kiln/include/kiln/ui/`, `kiln/src/ui/`): a batch of screen-space quads (solid or atlas
+  glyphs, colour and alpha) in a persistently mapped per-frame buffer of fixed capacity, drawn in one pipeline and
+  one draw in the overlay stage. API: `text(...)` (with measuring and alignment), `panel(rect, colour)`. Positions
+  in a resolution-independent unit (1 = 1/1080 of the height), so layout is the same at 720p and 4K.
+- **Widgets in the game** (`game/src/ui/`): what the menus need and no more, a panel, a label and a vertical list
+  with a selected row driven by up/down/Enter/Esc. Keyboard only, like the rest of the game; mouse later with the
+  menu's look (Step 11).
+- **HUD** (top left, small, on a semi-transparent dark panel): course name, time (tenths), falls; on finish
+  "Finished in 41.23 s · 1 fall · R to retry". Nothing over the middle of the screen (GAME_DESIGN §8). The title bar
+  keeps its text for windowed play and logs.
+- **Hidden** in `--benchmark`, `--screenshots` and `--screenshot` runs (images are captured as presented), and
+  toggled by `H` for clean F12 shots.
+- **Cost:** no heap allocations in the steady-state frame (fixed quad buffer; text formatted into fixed buffers);
+  GPU time of the overlay with the HUD in PERF.md; benchmark numbers unchanged with it hidden.
+- **Self tests:** atlas build from the shipped font; text measuring (the width of a known string; no wrapping yet);
+  quad batch overflow drops quads with one warning instead of writing past the buffer; a frame with HUD text draws,
+  presents and survives a resize (validation, VMA leak check); the HUD text formatting (pure function, as
+  `format_run_title`). A screenshot of the HUD in fullscreen-sized and 720p windows, looked at.
+- **Files:** `cmake/KilnDependencies.cmake` (stb), `kiln/CMakeLists.txt`, `kiln/{include/kiln,src}/ui/`,
+  `kiln/shaders/ui.{vert,frag}`, `kiln/src/render/renderer.cpp`, `game/src/ui/` (new), `game/src/hud.{hpp,cpp}`
+  (new), `game/src/taw_game.{hpp,cpp}`, `game/CMakeLists.txt`, `game/assets/fonts/`, README (keys, font credit),
+  HANDBOOK (dependency).
+
+**10.3d Course menu and switching courses in-process**
 - **Course list** in one place, `game/src/courses.hpp`: the shipped courses in order (`level1.toml`,
   `level2.toml`, `level3.toml`); names come from the level files. Playground and benchmark are not courses.
-- **Menu** (centred panel, keyboard: arrows and Enter; mouse works too): `Esc` opens it instead of quitting (Quit
+- **Menu** (a centred panel of 10.3c's widgets; arrows, Enter and Esc): `Esc` opens it instead of quitting (Quit
   moves into it; benchmark and screenshot runs still quit on `Esc`). Entries: Resume, the course list (current one
   marked), Restart course, Quit. While it is open the game is **paused**: no ticks of physics, movers or clock,
   rolling sound muted (A.1's "muting on pause comes with it"); input to the marble ignored. `Esc` again resumes.
@@ -1315,7 +1339,7 @@ courses. Step 11 (GAME_DESIGN §8) styles it to match the wood and slate look; t
   `game/src/main.cpp`, `game/src/self_test.cpp`, Kiln only if the scene or physics world lacks a clear/recreate
   path (checked first; then a small engine addition with its own self test), README (keys).
 
-**10.3d Saved progress: bests and unlocks**
+**10.3e Saved progress: bests and unlocks**
 - **File:** `progress.toml` in the preference directory (`kiln::pref_path("Taw")`, beside the pipeline cache),
   written with toml++ (already a dependency, A-045): per course id (the level file's stem) `finished`, `best_seconds`
   and `best_falls`, plus the last course played. Human-readable on purpose.
@@ -1337,13 +1361,14 @@ courses. Step 11 (GAME_DESIGN §8) styles it to match the wood and slate look; t
   `game/src/menu.cpp`, `game/src/hud.cpp`, `game/src/main.cpp`, `game/CMakeLists.txt`, `game/src/self_test.cpp`,
   README (where progress is saved).
 
-**Done when** (whole step): a fall after a checkpoint respawns there in the playground; the HUD shows time and
+**Done when** (whole step): a fall after a checkpoint respawns there in the playground; `F1` opens the debug menu
+and its tuning values act live; the HUD shows time and
 falls in fullscreen at any resolution; `Esc` pauses into a menu from which any unlocked course can be played without
 a restart; finishing level 1 and pressing Enter plays level 2; a best time and falls survive quitting and are shown
 in the menu; locked courses can't be picked; self tests cover checkpoints, the UI's lifetime, course switching,
 pause and progress; `tools/verify.sh` and CI green; the user has playtested each PR. Run on Linux; the UI pass and
-course switching (new rendering and resource paths) also on the Windows machine's real GPU before 10.3b and 10.3c
-are called done.
+course switching (new rendering and resource paths) also on the Windows machine's real GPU before 10.3b, 10.3c
+and 10.3d are called done.
 
 **Not in this step:** the UI's final look (Step 11: wood/slate styling, the finish moment), a settings menu,
 gamepad navigation, medals and par times (set from playtests once courses are stable, GAME_DESIGN §9), checkpoints
@@ -1516,7 +1541,7 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   another peg. Would need a second reflective pass or capture; only worth it if dense peg fields look wrong.
 - Per-occluder sun transmittance (array layers, one per SunOccluder): the shared map lets glass spheres that overlap as
   seen from the sun filter each other's light (HANDBOOK A-044). Only matters with several marbles.
-- Dear ImGui debug panel (physics params, seeds, lighting params), on the UI module of 10.3b. (The HUD moved to 10.3b.)
+- Debug panel and HUD: moved to 10.3b and 10.3c (2026-12-18).
 - Wood grain aliasing at grazing angles: promoted to Step 10.2j (2026-12-15). The `fwidth` fade exists (G-006)
   but residual moiré remains at shallow angles.
 - Cheaper wood grain (HANDBOOK G-006): the procedural pattern roughly doubles the scene pass at 720p. Options: fewer

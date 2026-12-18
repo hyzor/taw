@@ -367,7 +367,7 @@ Mapping to PLAN.md steps; engine work only where a design need pulls it:
 |---|---|---|
 | 10.1 ✅ | Levels 1–3: easy introduction, then commitment and speed with existing pieces | None (data, CMake list, self test) |
 | 10.2 ✅ | Timing: movers, spinner, steel pegs, rails and banked platforms | Kinematic bodies, mover entities, cylinder mesh/shape, conductor material, SSR, dynamic reflection probe |
-| 10.3 ⏳ | Checkpoints, HUD and course menu (rudimentary), progression | Run state, UI module (Dear ImGui), persistence |
+| 10.3 ⏳ | Checkpoints, HUD and course menu (rudimentary), progression | Run state, debug menu (Dear ImGui), own game UI (text, HUD, menus), persistence |
 | 10.4 ⏳ | Level 4 that cannot be crawled, built from movers, spinner, pegs, rails and banked turns (10.2) | None beyond 10.2/10.3; level data and tuning |
 | 11 ⏳ | Aesthetics pass: colour coding, supports, environment, HUD, finish moment | Materials, background, UI rendering |
 | Later | Audio, gamepad, curved channel, funnel, seeded courses | Audio engine, input, procgen, generator |
