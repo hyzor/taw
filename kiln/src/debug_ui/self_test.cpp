@@ -125,7 +125,7 @@ bool run_debug_ui_self_test(GpuContext& gpu, Window& window)
         return false;
     }
     Renderer& renderer = **renderer_ptr;
-    auto ui_created = DebugUi::create(window, renderer);
+    auto ui_created = DebugUi::create(window, renderer, Key::F1);
     std::unique_ptr<DebugUi>* ui_ptr = c.expect(ui_created, "debug UI created (ImGui context, SDL3 and Vulkan backends)");
     if (ui_ptr == nullptr) {
         return false;

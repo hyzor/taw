@@ -40,7 +40,7 @@ void frame_section(const DebugReadout& r)
                 f.gpu_max_ms);
     for (std::size_t i = 0; i < r.gpu_passes.size() && i < f.gpu_pass_ms.size(); ++i) {
         std::array<char, 64> line{};
-        const auto result = std::format_to_n(line.begin(), line.size(), "  {:<12} {:6.3f} ms", r.gpu_passes[i],
+        const auto result = std::format_to_n(line.data(), line.size(), "  {:<12} {:6.3f} ms", r.gpu_passes[i],
                                              f.gpu_pass_ms[i]);
         ImGui::TextUnformatted(line.data(), result.out);
     }
@@ -53,7 +53,7 @@ void marble_section(const DebugReadout& r)
     const glm::vec3& v = r.marble_velocity;
     std::array<char, 160> title{};
     const auto title_end =
-        std::format_to_n(title.begin(), title.size(), "Level '{}'{}", r.level, r.flying ? "   (fly camera)" : "").out;
+        std::format_to_n(title.data(), title.size(), "Level '{}'{}", r.level, r.flying ? "   (fly camera)" : "").out;
     ImGui::TextUnformatted(title.data(), title_end);
     ImGui::Text("Position (%7.2f, %7.2f, %7.2f)", f64(p.x), f64(p.y), f64(p.z));
     ImGui::Text("Speed %6.2f m/s (%6.2f across, %6.2f up)   %s", f64(glm::length(v)),

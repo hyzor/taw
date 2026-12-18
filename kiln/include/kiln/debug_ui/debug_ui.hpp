@@ -4,13 +4,16 @@
 // Debug UI only: the game's own UI (menus, HUD) is drawn by Kiln's UI pass, not ImGui (PLAN 10.3c).
 //
 // While it is open, the window's event pump passes events to ImGui first (EventListener); a key press ImGui wants
-// (a slider being typed into) doesn't reach the game. Each frame the game builds its windows with ImGui calls between
-// begin_frame() and end_frame() (it includes imgui.h itself; this header doesn't) and passes overlay() to
-// Renderer::end_frame(). While closed it costs nothing: no event reaches ImGui, no frame is built or drawn.
-//
+// (a slider being typed into) doesn't reach the game, except the panel's own toggle key (`toggle_key`, F1 in Taw),
+// which always reaches the game so the panel can be closed while editing. Each frame the game builds its windows with
+// ImGui calls between begin_frame() and end_frame() (it includes imgui.h itself; this header doesn't) and passes
+// overlay() to Renderer::end_frame(). While closed it costs nothing: no event reaches ImGui, no frame is built or
+// drawn. If the renderer's swapchain format changes, begin_frame() recreates ImGui's main pipeline for it.
+
 // Its size follows the window's height (ui_scale()), so it stays readable in fullscreen at 4K. Nothing is saved: no
 // imgui.ini is written.
 
+#include "kiln/platform/keyboard.hpp"
 #include "kiln/render/renderer.hpp"
 
 #include <expected>
@@ -26,10 +29,11 @@ class Window;
 
 class DebugUi {
 public:
-    // For `window` and the swapchain format of `renderer`, which must both outlive it. It becomes the window's event
-    // listener (pump_events()) until it is destroyed. One at a time: ImGui's backends keep global state.
-    [[nodiscard]] static std::expected<std::unique_ptr<DebugUi>, std::string> create(Window& window,
-                                                                                     Renderer& renderer);
+    // For `window` and `renderer`, which must both outlive it. It becomes the window's event listener (pump_events())
+    // until it is destroyed. `toggle_key` is never withheld from the game's keyboard while ImGui has focus. One at a
+    // time: ImGui's backends keep global state.
+    [[nodiscard]] static std::expected<std::unique_ptr<DebugUi>, std::string> create(Window& window, Renderer& renderer,
+                                                                                     Key toggle_key);
 
     DebugUi(const DebugUi&) = delete;
     DebugUi& operator=(const DebugUi&) = delete;
@@ -53,17 +57,26 @@ public:
     [[nodiscard]] static float ui_scale_for(float logical_height) noexcept;
 
 private:
-    DebugUi(Window& window, VkDevice device) noexcept : window_{window}, device_{device} {}
+    DebugUi(Window& window, Renderer& renderer, VkDevice device, Key toggle_key) noexcept
+        : window_{window}, renderer_{renderer}, device_{device}, toggle_scancode_{static_cast<std::uint16_t>(toggle_key)}
+    {
+    }
 
     static bool on_event(void* user, const SDL_Event& event) noexcept;
     static void record(void* user, VkCommandBuffer cmd) noexcept;
     void apply_scale(float scale) noexcept;
+    // Recreates ImGui's main pipeline when the renderer's swapchain format changed; false when recreation failed.
+    [[nodiscard]] bool refresh_pipeline_format() noexcept;
 
     Window& window_;
+    Renderer& renderer_;
     VkDevice device_;
+    VkFormat swapchain_format_ = VK_FORMAT_UNDEFINED;
+    std::uint16_t toggle_scancode_ = 0;
     ImGuiContext* context_ = nullptr;
     bool sdl_backend_ = false;
     bool vulkan_backend_ = false;
+    bool drawable_ = true;    // ImGui's main pipeline matches the current swapchain format
     bool open_ = false;
     bool frame_built_ = false; // end_frame() finished a frame that record() hasn't drawn yet
     float scale_ = 0.0f;       // 0: no style built yet

@@ -256,7 +256,7 @@ std::expected<void, std::string> TawGame::load()
     load_audio();
     camera_defaults_ = follow_camera_.settings();
     // A debug tool mustn't keep the game from starting: without it, F1 does nothing.
-    if (auto ui = kiln::DebugUi::create(window_, renderer_); ui) {
+    if (auto ui = kiln::DebugUi::create(window_, renderer_, kiln::Key::F1); ui) {
         debug_ui_ = std::move(*ui);
         debug_ui_->set_open(options_.debug_menu && !options_.benchmark && !options_.screenshots);
     } else {
