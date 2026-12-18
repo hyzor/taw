@@ -540,6 +540,16 @@ withholds key-downs ImGui wants; closed it sees nothing, builds no frame, draws 
 frame the game builds its panel only while open; nothing is saved (`io.IniFilename = nullptr`), and the style and font
 scale follow the window height over 1080 px. The panel's tuning values are live copies, not saved to disk.
 
+### A-095 · 2026-12-18 · Our own UI rasterises Fira Sans with stb_truetype, in Kiln's `ui` module
+**Decision:** the player-facing UI (PLAN 10.3c: HUD now, menus in 10.3d) is `kiln::Ui`, a batch of screen-space
+quads in a fixed per-frame GPU buffer (`1 unit = 1/1080 of the target height`), drawn by one pipeline, one draw in
+`Renderer::end_frame()`'s overlay stage under the debug panel. Text comes from **stb_truetype** (pinned commit
+`2186693`, single header compiled in `kiln/src/ui/ui.cpp`, taken as Kiln's own dependency rather than ImGui's vendored
+copy) rasterising the shipped **Fira Sans Regular 4** (SIL Open Font License 1.1, `game/assets/fonts/` with `OFL.txt`,
+copied beside the executable); the Latin-1 atlas rebuilds when the target height changes the glyph pixel size, never
+per frame. Colours are linear (the swapchain is sRGB); panels and glyphs blend premultiplied. A missing font fails the
+load with a named error, like a missing level.
+
 ---
 
 ## Findings

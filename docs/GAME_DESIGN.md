@@ -307,7 +307,7 @@ with wood texture applied.
 
 ### UI and presentation
 
-- HUD replaces the title bar (PLAN 10.3b, rudimentary; styled in Step 11): time, falls, course name, small and quiet, in a typeface and
+- HUD replaces the title bar (PLAN 10.3c, rudimentary; styled in Step 11): time, falls, course name, small and quiet, in a typeface and
   palette that match the wooden/slate identity. No HUD element may cover the marble's landing zone.
 - Menus: course select with best time/falls per course, marble seed/palette choice, settings. Keep the
   menu as crafted as the courses: wood, slate, dawn sky, the logo.

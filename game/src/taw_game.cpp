@@ -1,5 +1,6 @@
 #include "taw_game.hpp"
 
+#include "hud.hpp"
 #include "level.hpp"
 #include "marble.hpp"
 #include "marble_look.hpp"
@@ -9,6 +10,7 @@
 #include "wood.hpp"
 
 #include <kiln/core/assert.hpp>
+#include <kiln/core/file.hpp>
 #include <kiln/core/log.hpp>
 #include <kiln/platform/image.hpp>
 #include <kiln/platform/platform.hpp>
@@ -180,6 +182,7 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::ToggleFullscreen, kiln::Key::F11);
     actions_.bind(Action::Screenshot, kiln::Key::F12);
     actions_.bind(Action::ToggleDebug, kiln::Key::F1);
+    actions_.bind(Action::ToggleHud, kiln::Key::H);
     actions_.bind(Action::Quit, kiln::Key::Escape);
 
     marble_ = scene_.create(kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
@@ -254,6 +257,9 @@ std::expected<void, std::string> TawGame::load()
     }
     update_title();
     load_audio();
+    if (auto ui = load_ui(); !ui) {
+        return ui;
+    }
     camera_defaults_ = follow_camera_.settings();
     // A debug tool mustn't keep the game from starting: without it, F1 does nothing.
     if (auto ui = kiln::DebugUi::create(window_, renderer_, kiln::Key::F1); ui) {
@@ -262,6 +268,25 @@ std::expected<void, std::string> TawGame::load()
     } else {
         kiln::log::warn("{}; running without the debug panel", ui.error());
     }
+    return {};
+}
+
+std::expected<void, std::string> TawGame::load_ui()
+{
+    auto base = kiln::base_path();
+    if (!base) {
+        return std::unexpected("UI font: " + base.error());
+    }
+    auto font = kiln::read_file(*base / "fonts" / kHudFontFile, std::size_t{1} << 24);
+    if (!font) {
+        return std::unexpected("UI font: " + font.error());
+    }
+    auto ui = kiln::Ui::create(renderer_, std::span<const std::byte>{*font});
+    if (!ui) {
+        return std::unexpected(ui.error());
+    }
+    ui_ = std::move(*ui);
+    hud_visible_ = !(options_.benchmark || options_.screenshots);
     return {};
 }
 
@@ -920,6 +945,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
     if (input && debug_ui_ && actions_.pressed(ctx.keyboard, Action::ToggleDebug)) {
         debug_ui_->set_open(!debug_ui_->open());
     }
+    if (input && actions_.pressed(ctx.keyboard, Action::ToggleHud)) {
+        hud_visible_ = !hud_visible_;
+    }
     if (input && actions_.pressed(ctx.keyboard, Action::Screenshot)) {
         manual_shot_wanted_ = true; // the next rendered frame is captured (render())
     }
@@ -1184,7 +1212,26 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
     renderer_.draw_meshes(*frame, draws); // transparent: the glass marble, refracting the copy
     renderer_.end_scene(*frame);
     renderer_.draw_motion_vectors(*frame, draws); // the marble, movers and spinners: TAA by their own motion
-    renderer_.end_frame(*frame, build_debug_panel(ctx, marble));
+    // Overlays in the order they stack: the game's own UI (HUD) first, then the debug panel on top (PLAN 10.3b/c).
+    std::array<kiln::OverlayDraw, 2> overlays{};
+    std::size_t overlay_count = 0;
+    if (ui_) {
+        const bool atlas_rebuilt = ui_->begin_frame(frame->extent);
+        if (atlas_rebuilt) {
+            ctx.control.mark_one_off(); // rare height change: the font atlas rebuild allocates
+        }
+        if (hud_visible_) {
+            draw_hud(*ui_, level_name_, run_);
+        }
+        if (!ui_->empty()) {
+            overlays[overlay_count++] = ui_->overlay();
+        }
+    }
+    const std::span<const kiln::OverlayDraw> debug_overlays = build_debug_panel(ctx, marble);
+    if (!debug_overlays.empty() && overlay_count < overlays.size()) {
+        overlays[overlay_count++] = debug_overlays[0];
+    }
+    renderer_.end_frame(*frame, std::span{overlays}.first(overlay_count));
     if (renderer_.failed()) {
         return false; // a failed submit drew nothing
     }

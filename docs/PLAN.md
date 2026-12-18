@@ -13,7 +13,8 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Current step:** Step 10.3 (checkpoints, a debug menu, a rudimentary game UI, and level progression; plan reviewed
-2026-12-18, PR #100): 10.3a (checkpoint pads) and 10.3b (debug menu) implemented, pending the user's playtest. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
+2026-12-18, PR #100): 10.3a (checkpoint pads), 10.3b (debug menu) and 10.3c (game UI and HUD) implemented, pending the
+user's playtest. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
 merged as PR #97. Still open from 10.2: the user's playtest of 10.2l (FIFO without blocking input, merged #94) and
 a run of 10.2k (TAA) on the Windows machine's real GPU. Track C.7 (faster Windows CI) is ✅ done (#99). Track A
 (audio): A.1 (rolling) and A.2 (impacts) in progress.
@@ -1310,7 +1311,14 @@ this step makes it work.
   `game/src/debug_panel.{hpp,cpp}` (new), `game/src/taw_game.{hpp,cpp}`, `game/CMakeLists.txt`, README (F1),
   HANDBOOK (dependency).
 
-**10.3c Game UI and the HUD (our own)**
+**10.3c Game UI and the HUD (our own)** · 🚧 implemented (2026-12-18), pending the user's playtest
+- **Result:** Kiln `ui` module (`kiln::Ui`) with stb_truetype (pinned, A-095) and the shipped Fira Sans Regular
+  (SIL OFL 1.1, `game/assets/fonts/` with its licence). Hud in `game/src/hud.{hpp,cpp}`: top-left panel with the
+  course name and the run's time (tenths) and falls, on finish "Finished in … · R to retry"; `H` toggles it for clean
+  F12 shots; always hidden in benchmark and screenshot runs. Overlay order is HUD first, debug panel on top. The
+  widgets the menus need (panel, label, vertical list) arrive with 10.3d's menu, which is their first user. Self
+  tests cover the atlas build and measuring, batch overflow, HUD frame pixels (dark panel and text top-left, centre
+  clear) and a swapchain rebuild; overlay GPU time measured in `PERF.md`.
 - **Text:** a free (SIL OFL) sans-serif TTF in `game/assets/fonts/` with its licence, rasterised at load into a
   font atlas with **stb_truetype** (single header; ImGui vendors a copy, but Kiln takes it as its own pinned
   dependency rather than reaching into ImGui's tree; HANDBOOK entry). The atlas is rebuilt when the window height

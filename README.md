@@ -63,6 +63,7 @@ performance numbers, tabulated) · [AGENTS.md](AGENTS.md) (working rules for con
 | `N` | Next marble (steps the marble's seed) |
 | `F` | Toggle the fly camera (debug): `W`/`S` forward/back, `A`/`D` strafe, `Q`/`E` down/up, arrow keys turn, `Shift` faster |
 | `F1` | Debug panel: frame stats, marble state and live tuning (not saved) |
+| `H` | Hide/show the HUD (top-left course name, time and falls; for clean `F12` shots). Benchmark and screenshot runs never show it |
 | `F11` or `Alt+Enter` | Toggle fullscreen (borderless, at the display's size; `--fullscreen` starts that way) |
 | `F12` | Screenshot to `screenshots/manual/` (the newest 20 are kept); the log gives the camera pose to reproduce it |
 | `Esc` | Quit |
@@ -79,7 +80,8 @@ performance numbers, tabulated) · [AGENTS.md](AGENTS.md) (working rules for con
 | Math | GLM |
 | Shaders | GLSL compiled to SPIR-V with `glslc` |
 
-Third-party libraries are fetched and pinned by CMake at configure time.
+Third-party libraries are fetched and pinned by CMake at configure time. The HUD's font is **Fira Sans Regular**
+(SIL Open Font License 1.1), shipped in `game/assets/fonts/` with its licence and rasterised with stb_truetype.
 
 ## Building
 
@@ -183,6 +185,7 @@ kiln/           The engine: platform, core, rendering, audio, physics wrapper, p
   shaders/        Engine shaders (post-processing, lighting)
 game/           Taw itself: marble, levels, gameplay
   assets/audio/   Sound clips
+  assets/fonts/   HUD font (Fira Sans, SIL OFL) with its licence
 ```
 
 Kiln does not depend on the game; Taw depends on Kiln.

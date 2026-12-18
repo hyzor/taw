@@ -1,6 +1,7 @@
 #include "self_test.hpp"
 
 #include "benchmark.hpp"
+#include "hud.hpp"
 #include "level.hpp"
 #include "marble.hpp"
 #include "marble_look.hpp"
@@ -10,7 +11,12 @@
 #include "shots.hpp"
 #include "sounds.hpp"
 
+#include <kiln/core/file.hpp>
 #include <kiln/core/log.hpp>
+#include <kiln/platform/events.hpp>
+#include <kiln/platform/keyboard.hpp>
+#include <kiln/platform/platform.hpp>
+#include <kiln/platform/window.hpp>
 #include <kiln/physics/physics.hpp>
 #include <kiln/procgen/box.hpp>
 #include <kiln/procgen/icosphere.hpp>
@@ -23,10 +29,12 @@
 #include <kiln/render/mesh.hpp>
 #include <kiln/render/mesh_draw.hpp>
 #include <kiln/render/pipeline.hpp>
+#include <kiln/render/renderer.hpp>
 #include <kiln/render/scene_color.hpp>
 #include <kiln/render/shadow.hpp>
 #include <kiln/render/test_support.hpp>
 #include <kiln/render/upload.hpp>
+#include <kiln/ui/ui.hpp>
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -2427,12 +2435,33 @@ void test_shots(Checker& c)
     fs::remove_all(root, ignored);
 }
 
+void test_hud_format(Checker& c)
+{
+    kiln::log::info("Taw self test: HUD text formatting");
+    constexpr double kDt = 1.0 / 240.0;
+    Run run;
+    std::array<char, 96> buffer{};
+    c.check(format_hud_status(buffer, run) == "0.0 s · 0 falls", "ready: zero clock and falls");
+    run.pushed();
+    for (int i = 0; i < 2999; ++i) { // 12.496 s: tenths rounded down
+        run.tick(kDt);
+    }
+    run.fell();
+    c.check(format_hud_status(buffer, run) == "12.4 s · 1 fall", "running: tenths rounded down, singular fall");
+    run.finish();
+    c.check(format_hud_status(buffer, run) == "Finished in 12.50 s · 1 fall · R to retry",
+            "finished: hundredths and the retry hint");
+    run.restart();
+    c.check(format_hud_status(buffer, run) == "0.0 s · 0 falls", "restart clears the HUD line");
+}
+
 } // namespace
 
 bool run_game_self_test(const kiln::GpuContext& gpu)
 {
     Checker checker;
     test_run(checker);
+    test_hud_format(checker);
     test_checkpoints(checker);
     test_probe_anchor(checker);
     test_rolling_sound(checker);
@@ -2455,6 +2484,196 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
         return true;
     }
     kiln::log::error("Taw self test: {} check(s) failed", checker.failures());
+    return false;
+}
+
+bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
+{
+    Checker c;
+    kiln::log::info("Self test: game UI (HUD overlay, font atlas)");
+    auto base = kiln::base_path();
+    auto* base_ptr = c.expect(base, "base path available");
+    if (base_ptr == nullptr) {
+        return false;
+    }
+    auto font = kiln::read_file(*base_ptr / "fonts" / kHudFontFile, std::size_t{1} << 24);
+    auto* font_ptr = c.expect(font, "shipped HUD font loaded");
+    if (font_ptr == nullptr) {
+        return false;
+    }
+    auto renderer_created = kiln::Renderer::create(
+        gpu, window, {.present_mode = kiln::PresentMode::Fifo, .taa_samples = 1});
+    std::unique_ptr<kiln::Renderer>* renderer_ptr = c.expect(renderer_created, "renderer created");
+    if (renderer_ptr == nullptr) {
+        return false;
+    }
+    kiln::Renderer& renderer = **renderer_ptr;
+
+    // Batch overflow: a 2-quad batch drops the rest of the frame (one warning) instead of writing past its buffer.
+    {
+        auto small_created = kiln::Ui::create(renderer, *font_ptr, kiln::UiDesc{.max_quads = 2});
+        std::unique_ptr<kiln::Ui>* small_ptr = c.expect(small_created, "a small UI batch created");
+        if (small_ptr != nullptr) {
+            kiln::Ui& small = **small_ptr;
+            small.begin_frame({.width = 1280, .height = 720});
+            small.panel(0.0f, 0.0f, 10.0f, 10.0f, glm::vec4{1.0f});
+            small.panel(0.0f, 10.0f, 10.0f, 10.0f, glm::vec4{1.0f});
+            small.panel(0.0f, 20.0f, 10.0f, 10.0f, glm::vec4{1.0f});
+            c.check(small.dropped_quads() == 1, "quad batch overflow drops quads past its capacity");
+        }
+        small_created = std::unexpected(std::string{"destroyed"});
+    }
+
+    auto ui_created = kiln::Ui::create(renderer, *font_ptr);
+    std::unique_ptr<kiln::Ui>* ui_ptr = c.expect(ui_created, "UI created (atlas, pipeline, buffers)");
+    if (ui_ptr == nullptr) {
+        return false;
+    }
+    kiln::Ui& ui = **ui_ptr;
+
+    // Atlas: built from the shipped font at the target's height, rebuilt on a height change, measured in units.
+    const bool built = ui.begin_frame({.width = 1280, .height = 720});
+    const float line_720 = ui.line_height();
+    const float width_720 = ui.text_width("First steps");
+    const bool rebuilt_4k = ui.begin_frame({.width = 3840, .height = 2160});
+    const float line_4k = ui.line_height();
+    const float width_4k = ui.text_width("First steps");
+    const bool back_720 = ui.begin_frame({.width = 1280, .height = 720});
+    const bool same_again = ui.begin_frame({.width = 1280, .height = 720});
+    c.check(built && rebuilt_4k && back_720 && !same_again && width_720 > 0.0f &&
+                std::abs(width_4k - width_720) < 0.02f * width_720 &&
+                std::abs(line_4k - line_720) < 0.02f * line_720 && ui.text_width("WW") > ui.text_width("ii") &&
+                ui.text_width("") == 0.0f,
+            "font atlas built from the shipped font, rebuilt on height change, and text measures in units");
+
+    kiln::Keyboard keyboard;
+    Run run;
+    run.pushed();
+    run.tick(12.34);
+    run.fell();
+    kiln::Ui* active = &ui;
+    const auto draw_frame = [&](bool with_hud) -> bool {
+        kiln::pump_events(window, keyboard);
+        auto frame = renderer.begin_frame();
+        if (!frame) {
+            return false;
+        }
+        renderer.set_frame_data(*frame, kiln::FrameData{});
+        renderer.begin_scene(*frame, glm::vec4{0.5f, 0.5f, 0.5f, 1.0f});
+        renderer.end_scene(*frame);
+        std::array<kiln::OverlayDraw, 1> overlays{};
+        std::size_t count = 0;
+        if (active != nullptr) {
+            (void)active->begin_frame(frame->extent);
+            if (with_hud) {
+                draw_hud(*active, "First steps", run);
+            }
+            if (!active->empty()) {
+                overlays[count++] = active->overlay();
+            }
+        }
+        renderer.end_frame(*frame, std::span{overlays}.first(count));
+        return !renderer.failed();
+    };
+    const auto capture_frame = [&](bool with_hud) -> std::optional<kiln::CapturedImage> {
+        if (!renderer.request_capture()) {
+            return std::nullopt;
+        }
+        for (int attempt = 0; attempt < 64; ++attempt) {
+            if (!draw_frame(with_hud)) {
+                if (renderer.failed()) {
+                    return std::nullopt;
+                }
+                continue;
+            }
+            if (auto image = renderer.take_capture()) {
+                return image;
+            }
+        }
+        return std::nullopt;
+    };
+    const auto sum_at = [](const kiln::CapturedImage& image, std::uint32_t x, std::uint32_t y) {
+        const std::size_t index = ((static_cast<std::size_t>(y) * image.width) + x) * 4;
+        int sum = 0;
+        for (std::size_t channel = 0; channel < 3; ++channel) {
+            sum += std::to_integer<int>(image.pixels[index + channel]);
+        }
+        return sum;
+    };
+    const auto check_hud_pixels = [&](const kiln::CapturedImage& image, const kiln::CapturedImage& clear,
+                                      std::string_view what) {
+        // The window may have been resized between the two captures; sampling either image at the other's size
+        // would read out of bounds. A size mismatch is a failed check here, never a crash.
+        if (image.width != clear.width || image.height != clear.height || image.width <= 8 || image.height <= 8) {
+            c.check(false, what);
+            kiln::log::error("         capture sizes differ: HUD {}x{}, clear {}x{}", image.width, image.height,
+                             clear.width, clear.height);
+            return;
+        }
+        const int background = sum_at(clear, 8, 8);
+        int darkest = 100000;
+        int brightest = -1;
+        const std::uint32_t max_x = std::min(image.width, 560u);
+        const std::uint32_t max_y = std::min(image.height, 160u);
+        for (std::uint32_t y = 0; y < max_y; ++y) {
+            for (std::uint32_t x = 0; x < max_x; ++x) {
+                const int sum = sum_at(image, x, y);
+                darkest = std::min(darkest, sum);
+                brightest = std::max(brightest, sum);
+            }
+        }
+        const std::uint32_t centre_x = image.width / 2;
+        const std::uint32_t centre_y = image.height / 2;
+        c.check(background - darkest > 30 && brightest - background > 15 &&
+                    std::abs(sum_at(image, centre_x, centre_y) - sum_at(clear, centre_x, centre_y)) <= 3,
+                what);
+    };
+
+    const bool readable = renderer.swapchain().readable();
+    if (!readable) {
+        kiln::log::warn("Self test: the swapchain can't be read back here; HUD pixels aren't checked");
+    }
+    const std::optional<kiln::CapturedImage> clear_image = readable ? capture_frame(false) : std::nullopt;
+    const std::optional<kiln::CapturedImage> hud_image = readable ? capture_frame(true) : std::nullopt;
+    if (readable) {
+        c.check(clear_image.has_value() && hud_image.has_value(), "clean and HUD frames captured");
+        if (clear_image && hud_image) {
+            check_hud_pixels(*hud_image, *clear_image, "HUD dark panel and text draw top-left, screen centre clear");
+        }
+    }
+
+    renderer.request_swapchain_rebuild();
+    const auto draw_frames = [&](bool with_hud, int frames) {
+        int completed = 0;
+        for (int attempt = 0; attempt < 64 && completed < frames; ++attempt) {
+            if (draw_frame(with_hud)) {
+                ++completed;
+            } else if (renderer.failed()) {
+                return false;
+            }
+        }
+        return completed == frames && !renderer.failed();
+    };
+    c.check(draw_frames(true, 1) && draw_frames(false, 1), "HUD frames draw after a swapchain rebuild");
+    if (readable) {
+        const std::optional<kiln::CapturedImage> rebuilt_image = capture_frame(true);
+        if (clear_image && rebuilt_image) {
+            check_hud_pixels(*rebuilt_image, *clear_image, "HUD still draws after a swapchain rebuild");
+        } else {
+            c.check(false, "HUD frame captured after a swapchain rebuild");
+        }
+    }
+
+    active = nullptr;
+    ui_created = std::unexpected(std::string{"destroyed"});
+    c.check(draw_frames(false, 1), "the renderer goes on after the UI is destroyed");
+    renderer_created = std::unexpected(std::string{"destroyed"});
+
+    if (c.failures() == 0) {
+        kiln::log::info("Self test: game UI passed");
+        return true;
+    }
+    kiln::log::error("Self test: game UI: {} check(s) failed", c.failures());
     return false;
 }
 

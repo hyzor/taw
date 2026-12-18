@@ -243,6 +243,8 @@ public:
 
     [[nodiscard]] const Swapchain& swapchain() const noexcept { return swapchain_; }
     [[nodiscard]] const GpuContext& gpu() const noexcept { return gpu_; }
+    // The process's pipeline cache, for subsystems that create their own overlay or helper pipelines (Kiln's ui).
+    [[nodiscard]] PipelineCache& pipeline_cache() noexcept { return pipeline_cache_; }
     // Shared vertex and index buffers for all meshes; fill at load time through an UploadBatch (mesh.hpp).
     [[nodiscard]] MeshPool& meshes() noexcept { return meshes_; }
     [[nodiscard]] const Environment& environment() const noexcept { return environment_; }
