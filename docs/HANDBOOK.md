@@ -520,6 +520,13 @@ piece's yaw about +Y into the vertex uv, which wood never used; Kiln's `mesh_ver
 stage (location 4), and wood.frag turns the position back before picking the grain axis. Cheaper than a draw per
 rail or a bigger vertex; only yaw is covered (a tilted piece's grain axis must stay one of the level's).
 
+### A-093 · 2026-12-18 · CodeQL runs on main and weekly, not on pull requests
+**Decision (user; supersedes A-060 and A-087 for CodeQL):** Taw is a single-player game with no network and no input
+but the level files it ships, so CodeQL's security analysis has little to work on. It was the slowest check of each
+review round (about 9.5 min against about 7 for CI), and of about 100 fixed alerts, 94 were unused statics; the real
+bugs it found (stack addresses escaping) are what the sanitizer runtime job catches too. It now runs on pushes to
+`main` that change code, weekly and by hand, and its two checks are no longer required.
+
 ---
 
 ## Findings

@@ -63,7 +63,7 @@ piece catalogue, open questions) before proposing or tuning anything.
      find little. `coderabbit usage` shows the review allowance (included reviews per hour).
    - **Waiting for reviews and CI without polling:** after opening or pushing to a PR, run in the background
      `gh event listen --resource <pr-url> --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1,com.github.pull_request.check_suite.status.changed.v1 --timeout 45m`
-     It exits on the first event: a review, a merge/close, or a completed check suite (each CI workflow, CodeQL and
+     It exits on the first event: a review, a merge/close, or a completed check suite (each CI workflow and
      CodeRabbit report separately). Events that happen before it attaches are lost, so always (re)start it first,
      wait for its "Listening for events." status line, and only then read `gh pr checks <n>` and the reviews. It
      prints that line again whenever it reconnects after a dropped connection; events during the gap are lost, so
@@ -129,8 +129,8 @@ piece catalogue, open questions) before proposing or tuning anything.
 
 Linux (Arch) and Windows are both first-class development systems (docs/plan-history.md Track X, HANDBOOK A-059).
 The same commands build, test and verify on both. CI covers both systems (Track X.1–X.5): Linux
-builds, tidy, runtime and CodeQL jobs, plus Windows build jobs (X.4) and a Windows runtime job on
-lavapipe (X.5). Local verification still runs the same commands on the OS used.
+builds, tidy and runtime jobs (CodeQL on `main` and weekly, A-093), plus Windows build jobs (X.4) and a
+Windows runtime job on lavapipe (X.5). Local verification still runs the same commands on the OS used.
 
 - **Code:** no platform APIs outside `kiln/src/platform/` (SDL covers windowing, input, user paths and
   timing; `kiln::base_path()`/`pref_path()` are the path entry points). Use `std::filesystem` for paths
@@ -254,27 +254,22 @@ tools\tidy.ps1                        # clang-tidy: no findings (-Changed: only 
   diff: auto-fixes don't follow our formatting). Accept a finding only deliberately, with
   `// NOLINT(check-name)` or `// NOLINTNEXTLINE(check-name)` and a reason on the line above. Disabling a check in
   `.clang-tidy` needs a one-line reason in that file.
-- **CI** runs on every PR: builds (clang Debug/Release, GCC Release), clang-tidy, runtime checks (lavapipe) and
-  CodeQL — except docs-only PRs (only `*.md`/`docs/` changed), whose build/tidy/runtime/CodeQL jobs are
+- **CI** runs on every PR: builds (clang Debug/Release, GCC Release, Windows), clang-tidy and runtime checks
+  (lavapipe) — except docs-only PRs (only `*.md`/`docs/` changed), whose build/tidy/runtime jobs are
   skipped by the workflows' `changes` job (HANDBOOK A-060; skipped required checks pass). A push to a PR whose
   own commits only change docs skips them too, when it fast-forwards a head whose run of that workflow
   succeeded (A-087); a force-push, or a docs push on top of a failed or cancelled run, runs everything. All must be green
   before asking the user to merge; `main`'s ruleset blocks merging otherwise. Required
   checks: `build (clang debug)`, `build (clang release)`, `build (gcc release)`,
   `build (windows debug)`, `build (windows release)`, `clang-tidy`,
-  `runtime (lavapipe, sanitizers)`, `runtime (windows, lavapipe)`, `CodeQL build (c-cpp)` and
-  `CodeQL (c-cpp)`. The `CodeQL` verdict
-  (code scanning's own check, from the SARIF upload) is deliberately not required: on docs-only PRs the
-  analysis jobs skip and upload nothing for the head, so the verdict would wait forever (A-060); the two
-  CodeQL jobs being required still means a code PR merges only when analysis ran and uploaded.
-  CodeRabbit isn't required. GitHub matches required checks by job name: a PR that renames, removes or
+  `runtime (lavapipe, sanitizers)` and `runtime (windows, lavapipe)`. CodeRabbit isn't required. GitHub matches required checks by job name: a PR that renames, removes or
   adds a CI job must say so in its description and ask the user to update the ruleset, or merges block on a
   check that never reports.
-  CodeQL analyzes all of Kiln and Taw on every run, not just the diff, as compiled by the Debug preset without
+- **CodeQL** doesn't run on PRs (HANDBOOK A-093): it runs on pushes to `main` that change code, weekly, and by hand
+  (`gh workflow run codeql.yml`). It analyzes all of Kiln and Taw, as compiled by the Debug preset without
   sanitizers or profiling: code only built in Release, with `KILN_SANITIZE` or with `KILN_PROFILE` isn't analyzed
-  (A-026). The PR shows annotations only for alerts on changed lines; for all results, open the PR's code
-  scanning alerts (Security tab → Code scanning, filtered by the PR's branch). Fix alerts or dismiss them with a
-  reason. Excluding a rule goes in `.github/codeql/cpp-queries.qls` with a one-line reason; never exclude a
+  (A-026). New alerts show in the Security tab → Code scanning; at the start of a session, check for open ones
+  (`gh api repos/<owner>/<repo>/code-scanning/alerts?state=open`) and fix them or dismiss them with a reason. Excluding a rule goes in `.github/codeql/cpp-queries.qls` with a one-line reason; never exclude a
   security query.
 - Rendering changes: run the Debug build and confirm zero Vulkan validation messages.
 - Performance-sensitive changes: compare frame stats against the previous numbers.
