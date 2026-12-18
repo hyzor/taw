@@ -49,7 +49,8 @@ foreach(lang C CXX)
 endforeach()
 # sccache can't cache MSVC-style precompiled-header compiles (/Yc, /Yu): with it on clang-cl, PCH would leave Jolt,
 # most of the build, uncached.
-if(kiln_frontend_is_msvc AND CMAKE_CXX_COMPILER_LAUNCHER MATCHES "sccache")
+string(TOLOWER "${CMAKE_CXX_COMPILER_LAUNCHER}" kiln_launcher) # Windows paths: any case, e.g. SCCACHE.EXE
+if(kiln_frontend_is_msvc AND kiln_launcher MATCHES "sccache")
     set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
 endif()
 message(STATUS "Compiler launcher: ${CMAKE_CXX_COMPILER_LAUNCHER}")
