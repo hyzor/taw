@@ -44,6 +44,8 @@ constexpr float kMaxViewPitch = kiln::FlySettings{}.max_pitch + 0.001f;
 // A benchmark run tags each frame with its view index in 16 bits (Benchmark::frame_tag); far more than any level needs.
 constexpr std::size_t kMaxViews = 64;
 constexpr double kMaxSize = 200.0;
+// The steepest bank (degrees) a platform may have.
+constexpr double kMaxBank = 45.0;
 // Most planks and blocks in a level: ~600 indices and ~110 vertices each, so 1000 fit the renderer's mesh pool
 // (1 Mi indices, 256 Ki vertices) next to the marble. Level 1 has 45.
 constexpr std::int64_t kMaxLevelPieces = 1000;
@@ -51,6 +53,7 @@ constexpr std::int64_t kMaxLevelPieces = 1000;
 // Wood pieces (HANDBOOK A-041, G-006): bevel radii, plank sizes.
 constexpr float kPlankBevel = 0.015f;
 constexpr float kBlockBevel = 0.03f;
+constexpr float kRailBevel = 0.015f; // a rail is as thin as 5 cm: a block's bevel would round it off
 constexpr float kTargetPlankWidth = 0.5f; // planks across a platform are as close to this as fits evenly
 constexpr float kMaxPlankLength = 3.0f;   // longer platforms are laid from several planks per row, joints staggered
 constexpr int kStaggerThirds = 3;         // rows shift their joints by 0, 2 or 1 thirds of a plank (repeating)
@@ -211,7 +214,7 @@ std::expected<Direction, std::string> parse_direction(const Parser& p, const tom
 std::expected<Platform, std::string> parse_platform(const Parser& p, const toml::table& t)
 {
     constexpr std::string_view kWhat = "a [[platform]]";
-    if (auto ok = p.check_keys(t, {"position", "size"}, kWhat); !ok) {
+    if (auto ok = p.check_keys(t, {"position", "size", "bank"}, kWhat); !ok) {
         return std::unexpected(std::move(ok.error()));
     }
     auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
@@ -225,7 +228,16 @@ std::expected<Platform, std::string> parse_platform(const Parser& p, const toml:
     if (size->x < 0.2f || size->z < 0.2f) {
         return std::unexpected(p.error_at(t.source(), "a platform must be at least 0.2 m wide and long"));
     }
-    return Platform{.position = *position, .size = *size};
+    Platform platform{.position = *position, .size = *size};
+    if (const toml::node* bank = t.get("bank"); bank != nullptr) {
+        // Degrees in the file. Steeper than kMaxBank is a wall, not a bank: a block or a rail says that better.
+        auto value = p.number(*bank, "bank", -kMaxBank, kMaxBank);
+        if (!value) {
+            return std::unexpected(std::move(value.error()));
+        }
+        platform.bank = glm::radians(*value);
+    }
+    return platform;
 }
 
 std::expected<Ramp, std::string> parse_ramp(const Parser& p, const toml::table& t)
@@ -280,6 +292,38 @@ std::expected<Block, std::string> parse_block(const Parser& p, const toml::table
         return std::unexpected(std::move(size.error()));
     }
     return Block{.position = *position, .size = *size};
+}
+
+std::expected<Rail, std::string> parse_rail(const Parser& p, const toml::table& t)
+{
+    constexpr std::string_view kWhat = "a [[rail]]";
+    if (auto ok = p.check_keys(t, {"position", "length", "height", "width", "yaw"}, kWhat); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
+    if (!position) {
+        return std::unexpected(std::move(position.error()));
+    }
+    auto length = p.number(t, "length", kWhat, 0.2, kMaxSize);
+    if (!length) {
+        return std::unexpected(std::move(length.error()));
+    }
+    Rail rail{.position = *position, .length = *length};
+    // A rail is a lip, not a wall (a block is that): at most as tall as the marble. At least three bevels thick.
+    float yaw_degrees = 0.0f;
+    for (const auto& [key, min, max, value] : {std::tuple{std::string_view{"height"}, 0.05, 1.0, &rail.height},
+                                               std::tuple{std::string_view{"width"}, 0.05, 1.0, &rail.width},
+                                               std::tuple{std::string_view{"yaw"}, -360.0, 360.0, &yaw_degrees}}) {
+        if (const toml::node* node = t.get(key); node != nullptr) {
+            auto number = p.number(*node, key, min, max);
+            if (!number) {
+                return std::unexpected(std::move(number.error()));
+            }
+            *value = *number;
+        }
+    }
+    rail.yaw = glm::radians(yaw_degrees);
+    return rail;
 }
 
 // Shortest time a mover may take for one leg of its travel: quicker reads as random, not timing (GAME_DESIGN §4).
@@ -530,9 +574,11 @@ Bounds vertex_bounds(std::span<const kiln::Vertex> vertices)
 class Builder {
 public:
     // Appends one wooden piece; each gets the next plank seed (wood.hpp), so merged pieces don't share a grain.
-    void add(kiln::MeshData piece, WoodSpecies species, GrainAxis axis, const glm::mat4& transform)
+    // `grain_yaw` turns the grain about +Y with a piece that `transform` turns off the level's axes (paint_wood()).
+    void add(kiln::MeshData piece, WoodSpecies species, GrainAxis axis, const glm::mat4& transform,
+             float grain_yaw = 0.0f)
     {
-        paint_wood(piece, species, axis, next_seed_++);
+        paint_wood(piece, species, axis, next_seed_++, grain_yaw);
         kiln::procgen::append(geometry_.mesh, piece, transform);
     }
 
@@ -643,13 +689,25 @@ int ramp_plank_count(float width)
     return std::max(1, static_cast<int>(std::lround(width / kTargetPlankWidth)));
 }
 
-// A platform: maple planks (plank_layout()), meeting in shallow bevel grooves like the test scene's floor.
+// A banked platform's tilt about its longer axis, through its top face's centre (Platform::bank's sign convention).
+glm::quat bank_rotation(const Platform& platform)
+{
+    const PlankLayout l = plank_layout(platform.size);
+    // A right-handed turn about +Z raises +X; about +X it lowers +Z, so that one turns the other way.
+    return l.along_z ? glm::angleAxis(platform.bank, glm::vec3{0.0f, 0.0f, 1.0f})
+                     : glm::angleAxis(-platform.bank, glm::vec3{1.0f, 0.0f, 0.0f});
+}
+
+// A platform: maple planks (plank_layout()), meeting in shallow bevel grooves like the test scene's floor. Banked, the
+// whole slab turns about its top face's centre line.
 void build_platform(Builder& b, const Platform& platform, WoodSpecies species = WoodSpecies::Maple)
 {
     const glm::vec3 half = platform.size * 0.5f;
-    const glm::vec3 centre = platform.position - glm::vec3{0.0f, half.y, 0.0f};
-    b.begin_shape({.kind = CollisionShape::Kind::Box, .centre = centre, .half_extents = half,
+    const glm::quat bank = bank_rotation(platform);
+    const glm::vec3 centre = platform.position - (bank * glm::vec3{0.0f, half.y, 0.0f});
+    b.begin_shape({.kind = CollisionShape::Kind::Box, .centre = centre, .rotation = bank, .half_extents = half,
                    .convex_radius = kPlankBevel});
+    const glm::mat4 to_level = glm::translate(glm::mat4{1.0f}, centre) * glm::mat4_cast(bank);
 
     const PlankLayout l = plank_layout(platform.size);
     const float row_width = l.across / static_cast<float>(l.rows);
@@ -673,7 +731,7 @@ void build_platform(Builder& b, const Platform& platform, WoodSpecies species = 
             const glm::vec3 offset = l.along_z ? glm::vec3{offset_across, 0.0f, offset_along}
                                                : glm::vec3{offset_along, 0.0f, offset_across};
             b.add(kiln::procgen::bevelled_box(piece_half, kPlankBevel), species, axis,
-                  glm::translate(glm::mat4{1.0f}, centre + offset));
+                  to_level * glm::translate(glm::mat4{1.0f}, offset));
             from = to;
         }
     }
@@ -715,6 +773,18 @@ void build_block(Builder& b, const Block& block)
                    .convex_radius = kBlockBevel, .walnut = true});
     b.add(kiln::procgen::bevelled_box(half, kBlockBevel), WoodSpecies::Walnut, GrainAxis::X,
           glm::translate(glm::mat4{1.0f}, centre));
+}
+
+// A rail: one walnut board along its length, standing on its bottom face's centre, turned by its yaw.
+void build_rail(Builder& b, const Rail& rail)
+{
+    const glm::vec3 half{rail.width * 0.5f, rail.height * 0.5f, rail.length * 0.5f};
+    const glm::quat rotation = glm::angleAxis(rail.yaw, glm::vec3{0.0f, 1.0f, 0.0f});
+    const glm::vec3 centre = rail.position + glm::vec3{0.0f, half.y, 0.0f};
+    b.begin_shape({.kind = CollisionShape::Kind::Box, .centre = centre, .rotation = rotation, .half_extents = half,
+                   .convex_radius = kRailBevel, .walnut = true});
+    b.add(kiln::procgen::bevelled_box(half, kRailBevel), WoodSpecies::Walnut, GrainAxis::Z,
+          glm::translate(glm::mat4{1.0f}, centre) * glm::mat4_cast(rotation), rail.yaw);
 }
 
 // A spinner at the origin: a cherry arm along +X (both ways with two arms) on a taller walnut hub, both clearing the
@@ -770,7 +840,7 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     const toml::table& root = parsed.table();
     if (auto ok = p.check_keys(root,
                                {"name", "kill_height", "camera_yaw", "start", "goal", "platform", "ramp", "block",
-                                "mover", "spinner", "peg", "view"},
+                                "rail", "mover", "spinner", "peg", "view"},
                                "the level");
         !ok) {
         return std::unexpected(std::move(ok.error()));
@@ -843,6 +913,17 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     if (!blocks) {
         return std::unexpected(std::move(blocks.error()));
     }
+    auto rails = p.each(root, "rail", [&](const toml::table& t) -> std::expected<void, std::string> {
+        auto rail = parse_rail(p, t);
+        if (!rail) {
+            return std::unexpected(std::move(rail.error()));
+        }
+        level.rails.push_back(*rail);
+        return {};
+    });
+    if (!rails) {
+        return std::unexpected(std::move(rails.error()));
+    }
     auto movers = p.each(root, "mover", [&](const toml::table& t) -> std::expected<void, std::string> {
         auto mover = parse_mover(p, t);
         if (!mover) {
@@ -901,8 +982,8 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     // Bound the generated geometry before building it: a few huge platforms would otherwise generate millions of
     // planks before the mesh pool could reject them.
     // A spinner is two pieces (arm and hub); a peg's mesh is about as large as four planks.
-    auto pieces =
-        static_cast<std::int64_t>(level.blocks.size() + (2 * level.spinners.size()) + (4 * level.pegs.size()));
+    auto pieces = static_cast<std::int64_t>(level.blocks.size() + level.rails.size() + (2 * level.spinners.size()) +
+                                            (4 * level.pegs.size()));
     for (const Platform& platform : level.platforms) {
         pieces += platform_plank_count(platform.size);
     }
@@ -914,7 +995,7 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     }
     if (pieces > kMaxLevelPieces) {
         return std::unexpected(p.error_at(
-            root.source(), std::format("the level is too large: {} planks, blocks and pegs (at most {})", pieces,
+            root.source(), std::format("the level is too large: {} planks, blocks, rails and pegs (at most {})", pieces,
                                        kMaxLevelPieces)));
     }
     return level;
@@ -952,6 +1033,9 @@ LevelGeometry build_level(const Level& level)
     }
     for (const Block& block : level.blocks) {
         build_block(b, block);
+    }
+    for (const Rail& rail : level.rails) {
+        build_rail(b, rail);
     }
     b.end_shape();
     b.add(kiln::procgen::bevelled_box(kGoalPadHalfExtents, kGoalPadBevel), WoodSpecies::Walnut, GrainAxis::X,

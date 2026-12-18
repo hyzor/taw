@@ -14,10 +14,12 @@
 #   behind (+Z):  a spinner: two arms sweeping a 6 x 6 m pad between the hub and a far pad (roll back towards
 #                 the camera to reach it); past it, steel pegs: a slalom on the left, a staggered field on the
 #                 right, a big peg at the end to knock off
+#   behind right: a 1.2 m bridge with walnut rails to a yard with two angled rails (0.15 and 0.3 m tall), and two
+#                 banked lanes off the yard, 15 and 25 degrees, their low edges flush with it
 # A fall respawns at the start (until checkpoints exist, Step 10.3); R restarts.
 #
-# Metres, Y up, -Z forward. Platform and ramp positions are on their top surface; block positions are the
-# centre of their bottom face. Sizes are full extents [x, y, z].
+# Metres, Y up, -Z forward. Platform and ramp positions are on their top surface; block and rail positions are
+# the centre of their bottom face. Sizes are full extents [x, y, z].
 
 name = "Playground"
 kill_height = -7.0
@@ -399,3 +401,54 @@ radius = 0.2
 position = [0.0, 0.0, 30.0]
 radius = 0.5
 height = 0.8
+
+# ---- Behind right: rails and banks (Step 10.2e) -------------------------------------------------------------
+# A railed bridge: 1.2 m wide like the bare one on the left, 8 m from the hub's back edge (x 3.8..5.0, z 5..13),
+# with a walnut rail along each edge (0.15 m tall, 0.08 m thick, standing on the deck). A rail is a lip, not a
+# wall: rolled straight at it, a marble faster than roughly 2 m/s (an estimate) hops it. Ride the
+# bridge fast and wobble: the rails forgive what the bare bridge doesn't, up to a point.
+
+[[platform]]
+position = [4.4, 0.0, 9.0]
+size = [1.2, 0.3, 8.0]
+
+[[rail]]
+position = [3.84, 0.0, 9.0]
+length = 8.0
+
+[[rail]]
+position = [4.96, 0.0, 9.0]
+length = 8.0
+
+# The yard, 8 x 8 m (x 3.8..11.8, z 13..21), with two angled rails 3 m long: a 0.15 m one at 45 degrees and a
+# 0.3 m one at -45. Roll into them slowly to be turned aside, fast to hop them; the taller one holds more.
+
+[[platform]]
+position = [7.8, 0.0, 17.0]
+size = [8.0, 0.3, 8.0]
+
+[[rail]]
+position = [6.0, 0.0, 16.5]
+length = 3.0
+yaw = 45.0
+
+[[rail]]
+position = [9.6, 0.0, 16.5]
+length = 3.0
+height = 0.3
+yaw = -45.0
+
+# Banked lanes, 2.5 x 8 m, tilted about their centre line, low edge flush with the yard's edge (the centre
+# line sits 1.25 sin(bank) above it, 1.25 cos(bank) out). Roll on and ride along: the bank pulls towards its
+# low side at about 5/7 g sin(bank), 1.8 m/s2 at 15 degrees and 3.0 at 25, so holding a line means steering
+# into it. Taken fast from the yard, the 25 degree lane is a wall to turn along.
+
+[[platform]]                    # 15 degrees, off the yard's +X edge (x = 11.8), along Z, its +X side up
+position = [13.007, 0.3235, 17.0]
+size = [2.5, 0.3, 8.0]
+bank = 15.0
+
+[[platform]]                    # 25 degrees, off the yard's +Z edge (z = 21), along X, its +Z side up
+position = [7.8, 0.5283, 22.1329]
+size = [8.0, 0.3, 2.5]
+bank = 25.0

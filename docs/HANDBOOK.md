@@ -513,6 +513,13 @@ decisions and findings that matter later are logged, a few lines each, and nothi
 given a verdict (AGENTS.md, Workflow step 4). The log was condensed to these entries; absorbed IDs are listed in each
 entry, the rest is in git history.
 
+### A-092 · 2026-12-18 · Wood grain turns with a piece's yaw through the vertex uv
+**Decision:** wood.frag builds its grain in object space, but the static level is one merged mesh in level space, so
+a rail at an angle (PLAN 10.2e) would get grain along the level's axes. `paint_wood()` now writes (cos, sin) of the
+piece's yaw about +Y into the vertex uv, which wood never used; Kiln's `mesh_vertex.glsl` passes uv to the fragment
+stage (location 4), and wood.frag turns the position back before picking the grain axis. Cheaper than a draw per
+rail or a bigger vertex; only yaw is covered (a tilted piece's grain axis must stay one of the level's).
+
 ---
 
 ## Findings

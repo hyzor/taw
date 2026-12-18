@@ -21,8 +21,10 @@ and Level 3 "The Gauntlet" (harder and longer, with downhill gates, holes, gaps 
 with `--level game/levels/level2.toml` or `--level game/levels/level3.toml`
 until level progression lands, PLAN Step 10), and a playground (`--playground`): every piece laid out as
 test stations (slope and bridge ladders, gates, bumps, a hole, jump lanes, stairs, a steep climb, and
-cherry-wood movers: shuttles and a lift; a spinner; steel pegs) for trying the marble's physics and handling. Levels
-can have moving platforms (`[[mover]]`: a slab travelling by a vector with a period, a dwell at each end and a phase),
+cherry-wood movers: shuttles and a lift; a spinner; steel pegs; a railed bridge, angled rails and banked lanes) for
+trying the marble's physics and handling. Platforms can be banked (`bank`: degrees of tilt about their long axis);
+levels can have walnut rails (`[[rail]]`: a low lip with a `length`, `height` and `yaw` that catches a slow marble
+and lets a fast one hop it), moving platforms (`[[mover]]`: a slab travelling by a vector with a period, a dwell at each end and a phase),
 spinners (`[[spinner]]`: one or two arms turning clockwise or counterclockwise about a pivot at a constant speed) and
 steel pegs (`[[peg]]`: round posts with a `radius` and `height`, which the marble bounces off far livelier than off
 wood). A seeded glass marble rolls on them: a Jolt rigid body that rolls,

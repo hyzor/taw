@@ -7,6 +7,8 @@
 //   - vertex color rgb (times the draw's color): the species' base albedo, linear;
 //   - vertex color alpha: grain axis (bits 0-1: 0 = X, 1 = Y, 2 = Z) and a plank seed (bits 2-7), packed by
 //     taw::wood_vertex_color() (game/src/wood.hpp);
+//   - vertex uv: (cos, sin) of the plank's turn about +Y (taw::paint_wood()), so a piece merged into the level mesh at
+//     an angle (a rail) has its grain along its own axis rather than the level's;
 //   - pc.params: x = per-draw seed (combined with the plank seed, so draws sharing a mesh differ), y = varnish
 //     strength (0..1), z = varnish perceptual roughness.
 // Rings: distance from the pith (an axis parallel to the grain, off-centre per plank, slightly tilted, distorted by
@@ -22,6 +24,7 @@ layout(location = 0) in vec3 in_world_position;
 layout(location = 1) in vec3 in_world_normal;
 layout(location = 2) in vec4 in_color;
 layout(location = 3) in vec3 in_object_position;
+layout(location = 4) in vec2 in_uv;
 
 layout(location = 0) out vec4 out_color;
 
@@ -52,8 +55,11 @@ void main()
     const uint axis = min(packed & 3u, 2u);
     const uint seed = hash((packed >> 2u) * 0x2c1b3c6du ^ hash(uint(max(pc.params.x, 0.0))));
 
-    // Plank space: `along` the grain axis, `across` it (the other two axes, right-handed order).
-    const vec3 p = in_object_position;
+    // Plank space: `along` the grain axis, `across` it (the other two axes, right-handed order), with the plank's turn
+    // about +Y undone (identity for pieces on the level's axes). A rotation, so the derivatives below stay exact.
+    const vec2 yaw = in_uv;
+    const vec3 o = in_object_position;
+    const vec3 p = vec3((yaw.x * o.x) - (yaw.y * o.z), o.y, (yaw.y * o.x) + (yaw.x * o.z));
     const float along = p[axis];
     vec2 across = vec2(p[(axis + 1u) % 3u], p[(axis + 2u) % 3u]);
 
