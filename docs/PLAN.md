@@ -12,8 +12,8 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 10.3 (checkpoints and level progression), plan written 2026-12-18 and awaiting the user's
-review. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
+**Current step:** Step 10.3 (checkpoints, a rudimentary in-game UI, and level progression), plan written 2026-12-18
+and awaiting the user's review. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
 merged as PR #97. Still open from 10.2: the user's playtest of 10.2l (FIFO without blocking input, merged #94) and
 a run of 10.2k (TAA) on the Windows machine's real GPU. Track C.7 (faster Windows CI) is ✅ done (#99). Track A
 (audio): A.1 (rolling) and A.2 (impacts) in progress.
@@ -1228,13 +1228,14 @@ playable start to finish; a marble rides a mover without slipping or jitter; mov
 frame rates (tick-time driven); every piece's mesh and collision agree (self tests); `tools/verify.sh` passes;
 the user has playtested each PR's pieces. Level 4 (10.4) is then built from these pieces.
 
-#### 10.3 Checkpoints and level progression · 🚧 plan written (2026-12-18), awaiting review
+#### 10.3 Checkpoints, game UI and level progression · 🚧 plan written (2026-12-18), awaiting review
 Goal: longer, harder courses (10.4) don't punish a late fall with a full restart, and the shipped courses play as
-a sequence with saved bests, without command-line flags. Three PRs, each building, running and playtested.
+a sequence with saved bests, chosen from an in-game menu, without command-line flags. Four PRs, each building,
+running and playtested.
 
-The game has no text rendering yet; the HUD and a real menu are Step 11 (GAME_DESIGN §8). So in this step the
-**title bar stays the only UI**, and course select is keys plus the title. Step 11 replaces the title with the
-HUD and a menu over the same data (course list, progress file), so nothing here is throwaway.
+The title bar is the only UI today, and it is hidden in fullscreen. So a rudimentary in-game UI comes before
+course switching (user decision 2026-12-18): an overlay with the run's time and falls, and a menu listing the
+courses. Step 11 (GAME_DESIGN §8) styles it to match the wood and slate look; this step makes it work.
 
 **10.3a Checkpoint pads**
 - **Level data:** `[[checkpoint]]` with `position` (centre of the pad's top surface, on the track like `[start]`),
@@ -1256,38 +1257,76 @@ HUD and a menu over the same data (course list, progress file), so nothing here 
   `game/src/self_test.cpp`, `game/levels/playground.toml`, README (level format).
 - No shipped level gets checkpoints yet: levels 1–3 are 48–63 m, and 10.4's level 4 is the first that wants them.
 
-**10.3b Course list and switching courses in-process**
+**10.3b Game UI foundation and the HUD**
+- **Library: Dear ImGui** (PLAN Later already planned it for a debug panel), pinned release tag, `SYSTEM`, only its
+  core plus the SDL3 and Vulkan backends, built with volk (`IMGUI_IMPL_VULKAN_USE_VOLK`) and dynamic rendering.
+  Why not our own: text layout, font atlas, widgets and keyboard navigation are a lot of code that isn't this
+  project's core goal (AGENTS.md reuse rule); ImGui is small, fast (one draw list, a few draws a frame) and fully
+  restylable for Step 11. Alternatives looked at: RmlUi (HTML/CSS, heavier, more dependencies) and a custom
+  stb_truetype text renderer (smallest, but every widget and the menu navigation hand-written). HANDBOOK entry.
+- **Kiln `ui` module** (`kiln/include/kiln/ui/ui.hpp`, `kiln/src/ui/ui.cpp`): `kiln::Ui`, a RAII owner of the ImGui
+  context and both backends (its own descriptor pool, released before the device). `begin_frame()` before the game
+  builds its widgets; the renderer draws the ImGui draw data in `end_frame()` into the swapchain image after
+  tonemapping (so the UI is not tonemapped, anti-aliased by TAA or reprojected) and before present. The event pump
+  forwards SDL events to it (`ImGui_ImplSDL3_ProcessEvent`), so the mouse works in menus as well as the keyboard.
+  Kiln's public header doesn't include imgui.h; the game includes ImGui directly to build its widgets.
+- **Font:** a free (SIL OFL) sans-serif TTF shipped in `game/assets/fonts/` with its licence, copied beside the
+  executable like the audio clips. ImGui's built-in bitmap font is unreadable at 4K. Sized from the window's
+  height, so fullscreen at any resolution looks the same; rebuilt on a size change, not per frame.
+- **HUD** (top left, small, semi-transparent dark panel): course name, time (tenths), falls; on finish "Finished
+  in 41.23 s · 1 fall · R to retry". Nothing over the middle of the screen (GAME_DESIGN §8: no UI over the marble's
+  landing zone). The title bar keeps its current text for windowed play and logs.
+- **Hidden** in `--benchmark`, `--screenshots` and `--screenshot` runs (they judge the scene; images are captured
+  as presented), and toggled by `H` for clean F12 shots.
+- **Cost:** no heap allocations in the steady-state frame after warm-up (ImGui reuses its buffers; checked with
+  the allocation tracker), GPU time of the UI pass in the frame stats and a PERF.md row, against the 10.2i
+  benchmark numbers unchanged with the HUD hidden.
+- **Self tests:** the Ui creates and destroys cleanly (validation, VMA leak check), a frame with HUD widgets draws
+  and presents, a swapchain resize with the UI live; the HUD text formatting (pure function, as
+  `format_run_title`).
+- **Files:** `cmake/KilnDependencies.cmake`, `kiln/CMakeLists.txt`, `kiln/{include/kiln,src}/ui/`,
+  `kiln/src/render/renderer.cpp` (the UI draw in end_frame), `kiln/src/platform/events.cpp` (event forwarding),
+  `game/src/hud.{hpp,cpp}` (new), `game/src/taw_game.{hpp,cpp}`, `game/CMakeLists.txt`, `game/assets/fonts/`,
+  README (keys, font credit), HANDBOOK (dependency).
+
+**10.3c Course menu and switching courses in-process**
 - **Course list** in one place, `game/src/courses.hpp`: the shipped courses in order (`level1.toml`,
   `level2.toml`, `level3.toml`); names come from the level files. Playground and benchmark are not courses.
+- **Menu** (centred panel, keyboard: arrows and Enter; mouse works too): `Esc` opens it instead of quitting (Quit
+  moves into it; benchmark and screenshot runs still quit on `Esc`). Entries: Resume, the course list (current one
+  marked), Restart course, Quit. While it is open the game is **paused**: no ticks of physics, movers or clock,
+  rolling sound muted (A.1's "muting on pause comes with it"); input to the marble ignored. `Esc` again resumes.
+  The game starts with the menu closed on course 1, as today.
+- **Finish:** the HUD's finish line adds "Enter: next course"; `Enter` loads the next one (after the last: the menu).
 - **Switching** without restarting the process: `TawGame::change_course(i)` waits for the GPU
   (`vkDeviceWaitIdle`), forgets the level's meshes (`MeshPool::reset()` exists for this, then the marble's mesh is
   re-added), clears the scene's entities, recreates the physics world (`physics_` is already an optional), clears
   movers, spinners and pegs, and loads the new level through the same `load_level_scene()` as start-up. Materials,
-  pipelines, environment and audio device stay. The probe recaptures and TAA history resets as on a cut; one-shot
-  sounds stop. A level that fails to load logs the error and keeps the current one (it is loaded into a fresh state
-  only once parsing succeeded, so a bad file doesn't leave a half-built scene).
-- **Keys:** after finishing, `Enter` goes to the next course (the title says so: "finished in 41.23 s · 1 fall ·
-  Enter: next course · R: retry"); `1`–`9` jump to a course; `R` retries as now. The last course's `Enter` goes back
-  to course 1. Not in benchmark, screenshot or `--test-scene` runs; with `--level <file>` (a file outside the list)
-  or `--playground`, number keys still switch to shipped courses.
-- **Title** gains the course number: "Taw · 2/3 Switchbacks · 12.3 s · 0 falls".
+  pipelines, environment, UI and audio device stay. The probe recaptures and TAA history resets as on a cut;
+  one-shot sounds stop. **Order, so a bad level never leaves the game without a course:** the new file is parsed
+  and built on the CPU (`load_level()`, `build_level()`) before anything is torn down; a file that fails there logs
+  the error, shows it in the menu and keeps the current course untouched. The steps after teardown can still fail
+  (mesh upload out of GPU memory, a physics body Jolt rejects); then the previous course, already parsed once, is
+  loaded back the same way, and only if that fails too does the game log the error and quit with exit 1.
 - **Self tests:** loading every course in turn in one process twice (validation and VMA leak check clean: this is
-  the resource path the AGENTS.md rule says must be exercised); a failing level keeps the current one.
-- **Files:** `game/src/courses.hpp` (new), `game/src/taw_game.{hpp,cpp}`, `game/src/run.{hpp,cpp}` (title),
-  `game/src/main.cpp` (start course), `game/src/self_test.cpp`, Kiln only if the scene or physics world lacks a
-  clear/recreate path (checked first; then a small engine addition with its own self test), README (keys).
+  the resource path the AGENTS.md rule says must be exercised); a failing level keeps the current one; pause stops
+  the clock and movers (a run's time and mover poses unchanged across paused ticks).
+- **Files:** `game/src/courses.hpp`, `game/src/menu.{hpp,cpp}` (new), `game/src/taw_game.{hpp,cpp}`,
+  `game/src/main.cpp`, `game/src/self_test.cpp`, Kiln only if the scene or physics world lacks a clear/recreate
+  path (checked first; then a small engine addition with its own self test), README (keys).
 
-**10.3c Saved progress: bests and unlocks**
+**10.3d Saved progress: bests and unlocks**
 - **File:** `progress.toml` in the preference directory (`kiln::pref_path("Taw")`, beside the pipeline cache),
   written with toml++ (already a dependency, A-045): per course id (the level file's stem) `finished`, `best_seconds`
   and `best_falls`, plus the last course played. Human-readable on purpose.
 - **Best** is time, then falls (GAME_DESIGN §9): a finish replaces the best when its time is lower, or equal and
   with fewer falls. Falls are already in the time (the clock runs through them).
-- **Unlocks:** course 1 always; course *n* once course *n−1* is finished. Locked number keys log "finish course N
-  first" and do nothing. The game starts on the last course played (course 1 the first time); `--level` and
-  `--playground` still start where they say.
-- **Title** shows the best: "Taw · 2/3 Switchbacks · 12.3 s · 0 falls · best 41.2 s"; on a new best, "new best".
-- **Writing:** once per finish, on the tick that finishes (a few hundred bytes; not in the steady-state loop). Write
+- **Unlocks:** course 1 always; course *n* once course *n−1* is finished. The menu shows locked courses greyed out
+  and unselectable, and each course's best time and falls. The game starts on the last course played (course 1 the
+  first time); `--level` and `--playground` still start where they say.
+- **HUD** shows the course's best under the clock; on a finish that beats it, "New best".
+- **Writing:** on each finish, on the tick that finishes, and when a shipped course is entered (so the last course
+  played is right even without a finish); a few hundred bytes, never in the steady-state loop. Write
   a temporary file and rename it over the old, so a crash mid-write never loses progress. A file that fails to
   parse is renamed `progress.toml.bad` with one warning, and the game starts fresh. No preference directory: the
   game plays as now and saves nothing. Runs from a `--level` file outside the list, the playground, benchmarks and
@@ -1295,17 +1334,20 @@ HUD and a menu over the same data (course list, progress file), so nothing here 
 - **Self tests:** round trip; best-comparison cases (faster, equal time fewer falls, slower); unlock rules; a corrupt
   file; a missing directory; no save from non-course runs. All on a temporary directory, never the user's.
 - **Files:** `game/src/progress.{hpp,cpp}` (new: pure data + load/save), `game/src/taw_game.{hpp,cpp}`,
-  `game/src/run.{hpp,cpp}`, `game/src/main.cpp`, `game/CMakeLists.txt`, `game/src/self_test.cpp`, README (where
-  progress is saved).
+  `game/src/menu.cpp`, `game/src/hud.cpp`, `game/src/main.cpp`, `game/CMakeLists.txt`, `game/src/self_test.cpp`,
+  README (where progress is saved).
 
-**Done when** (whole step): a fall after a checkpoint respawns there in the playground; finishing level 1 and
-pressing Enter plays level 2 without a restart; a best time and falls survive quitting and are shown in the title
-when the course is chosen again; locked courses can't be picked; self tests cover checkpoints, course switching and
-progress; `tools/verify.sh` and CI green; the user has playtested each PR. Run on Linux; course switching
-(the new resource path) also on the Windows machine's real GPU before 10.3b is called done.
+**Done when** (whole step): a fall after a checkpoint respawns there in the playground; the HUD shows time and
+falls in fullscreen at any resolution; `Esc` pauses into a menu from which any unlocked course can be played without
+a restart; finishing level 1 and pressing Enter plays level 2; a best time and falls survive quitting and are shown
+in the menu; locked courses can't be picked; self tests cover checkpoints, the UI's lifetime, course switching,
+pause and progress; `tools/verify.sh` and CI green; the user has playtested each PR. Run on Linux; the UI pass and
+course switching (new rendering and resource paths) also on the Windows machine's real GPU before 10.3b and 10.3c
+are called done.
 
-**Not in this step:** a menu or HUD (Step 11), medals and par times (set from playtests once courses are stable,
-GAME_DESIGN §9), checkpoints in levels 1–3, saving the marble seed or settings (with the menu that changes them).
+**Not in this step:** the UI's final look (Step 11: wood/slate styling, the finish moment), a settings menu,
+gamepad navigation, medals and par times (set from playtests once courses are stable, GAME_DESIGN §9), checkpoints
+in levels 1–3, saving the marble seed or settings (with the menu that changes them).
 
 #### 10.4 Banked platforms and a level that uses movers and obstacles · ⏳ planned
 - The banked platform moved to 10.2e (cheap, and the playground wants it); this step is level 4.
@@ -1474,7 +1516,7 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   another peg. Would need a second reflective pass or capture; only worth it if dense peg fields look wrong.
 - Per-occluder sun transmittance (array layers, one per SunOccluder): the shared map lets glass spheres that overlap as
   seen from the sun filter each other's light (HANDBOOK A-044). Only matters with several marbles.
-- On-screen HUD (timer), Dear ImGui debug panel (physics params, seeds, lighting params).
+- Dear ImGui debug panel (physics params, seeds, lighting params), on the UI module of 10.3b. (The HUD moved to 10.3b.)
 - Wood grain aliasing at grazing angles: promoted to Step 10.2j (2026-12-15). The `fwidth` fade exists (G-006)
   but residual moiré remains at shallow angles.
 - Cheaper wood grain (HANDBOOK G-006): the procedural pattern roughly doubles the scene pass at 720p. Options: fewer
