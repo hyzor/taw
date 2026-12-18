@@ -358,9 +358,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The pinned toolchain, unpacked (~1 min to download and install): cached, keyed on the install script, which
-      # holds every version and checksum (PLAN Track C.7). Shared by the Windows jobs.
+      # holds every version and checksum (PLAN Track C.7). Shared by the Windows jobs; the install script is the
+      # only repository code that runs before the cache is saved.
       - name: Restore pinned tools
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: tools-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ runner.temp }}/taw-tools
@@ -370,6 +372,17 @@ jobs:
       - name: Install pinned tools
         shell: pwsh
         run: .github\scripts\install-windows-tools.ps1 -Tools (Join-Path $env:RUNNER_TEMP 'taw-tools')
+
+      # Saved right after the verified install, before any build or test code runs: a cache saved at the end of
+      # the job could keep a tool that code had changed, and later runs would execute it unverified.
+      - name: Save pinned tools
+        if: steps.tools-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/taw-tools
+            C:/VulkanSDK/1.4.363.0
+          key: ${{ steps.tools-cache.outputs.cache-primary-key }}
 
       - name: Install lavapipe (software Vulkan)
         shell: pwsh
@@ -493,8 +506,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Restore pinned tools
+        id: tools-cache
         if: env.RUN_CODE == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ runner.temp }}/taw-tools
@@ -505,6 +519,17 @@ jobs:
         if: env.RUN_CODE == 'true'
         shell: pwsh
         run: .github\scripts\install-windows-tools.ps1 -Tools (Join-Path $env:RUNNER_TEMP 'taw-tools')
+
+      # Saved right after the verified install, before any build or test code runs: a cache saved at the end of
+      # the job could keep a tool that code had changed, and later runs would execute it unverified.
+      - name: Save pinned tools
+        if: env.RUN_CODE == 'true' && steps.tools-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/taw-tools
+            C:/VulkanSDK/1.4.363.0
+          key: ${{ steps.tools-cache.outputs.cache-primary-key }}
 
       - name: Tool versions
         if: env.RUN_CODE == 'true'
