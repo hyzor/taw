@@ -122,8 +122,10 @@ private:
     [[nodiscard]] std::expected<void, std::string> add_test_scene_body();
     // The physics world (exists after load()).
     [[nodiscard]] kiln::physics::World& physics() noexcept;
-    // Puts the marble back at the spawn point at rest, without interpolating across the level.
-    void respawn();
+    // Puts the marble at rest at `position` (its centre), without interpolating across the level.
+    void respawn(const glm::vec3& position);
+    // Where a fall respawns the marble: on the run's last checkpoint, else at the start.
+    [[nodiscard]] glm::vec3 respawn_position() const noexcept;
     // Copies the marble body's pose into its scene transform (after a step).
     void sync_marble();
     // Moves every mover and spinner to where it is at the end of the coming tick (call before the physics step), and
@@ -133,6 +135,13 @@ private:
     void reset_movers();
     // Shows the run in the title bar if its text changed.
     void update_title();
+    // Adds the goal's and checkpoints' pads and flags to the scene (their poles are pegs, added with the pegs).
+    [[nodiscard]] std::expected<void, std::string> load_pads(kiln::UploadBatch& upload, const Level& level,
+                                                             const Materials& materials);
+    // Turns taken checkpoints' flags green (and back to red on a restart) and lights the goal pad after a finish.
+    void update_pads(double dt);
+    // Turns every flag to its sway at the wind's clock.
+    void sway_flags();
     // Opens the audio device and the rolling loop. Without them (no device, a missing clip) the game runs silent.
     void load_audio();
     // Sets the rolling loop's volume and playback rate from the marble's rolling speed over the ground — its travel
@@ -200,6 +209,24 @@ private:
     float kill_height_ = 0.0f; // below it the marble has fallen off: respawn
     std::string level_name_;
     std::optional<glm::vec3> goal_; // the goal pad's centre; none in the test scene
+    std::vector<glm::vec3> checkpoints_; // the checkpoint pads' centres, in course order (PLAN 10.3a)
+    // A draw whose look changes during a run (the goal pad's glow, a checkpoint flag's color), kept to update it.
+    struct ChangingDraw {
+        kiln::Entity entity;
+        kiln::MeshRenderer renderer;
+    };
+    std::optional<ChangingDraw> goal_pad_;        // glows once the run is finished (goal_glow())
+    std::vector<ChangingDraw> checkpoint_flags_; // red until taken, then green; in course order
+    std::uint32_t checkpoints_taken_ = 0;         // bit i: checkpoint i taken this run (any order)
+    double finish_seconds_ = 0.0;                 // since the run finished (the goal's flash)
+    // Every flag, swaying in a slight wind (flag_sway()) about its pole from its rest facing.
+    struct SwayingFlag {
+        kiln::Entity entity;
+        glm::quat facing;
+        float phase = 0.0f;
+    };
+    std::vector<SwayingFlag> flags_;
+    double flag_seconds_ = 0.0; // the wind's clock: game time, restarted with each benchmark or screenshot view
     Run run_;
     // The title bar's text, kept to skip unchanged updates (SDL copies the title on every change, HANDBOOK F-032).
     std::array<char, 128> title_{};

@@ -2,10 +2,14 @@
 
 // One attempt at a level (PLAN Step 9.2, HANDBOOK G-015): its clock and falls. The clock starts on the first push, so
 // time spent looking around at the start doesn't count, and stops when the marble reaches the goal. Falling off
-// respawns the marble and counts a fall; the clock keeps running. Pure data, driven by TawGame once per tick.
+// respawns the marble and counts a fall; the clock keeps running. The run also remembers the last checkpoint pad
+// reached (PLAN 10.3a), where a fall respawns. Pure data, driven by TawGame once per tick.
+
+#include <glm/vec3.hpp>
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -27,18 +31,30 @@ public:
     void fell() noexcept;
     // The marble reached the goal: the clock stops. Returns true the first time.
     bool finish() noexcept;
-    // Back to Ready: clock and falls at 0.
+    // The marble is on checkpoint `index` (course order): it becomes the respawn point if it is later than the current
+    // one, so rolling back over an earlier pad doesn't move the respawn backwards. Returns true when it did. Ignored
+    // once finished.
+    bool reach_checkpoint(std::uint32_t index) noexcept;
+    // Back to Ready: clock and falls at 0, no checkpoint.
     void restart() noexcept { *this = Run{}; }
 
     [[nodiscard]] RunState state() const noexcept { return state_; }
     [[nodiscard]] double seconds() const noexcept { return seconds_; }
     [[nodiscard]] std::uint32_t falls() const noexcept { return falls_; }
+    // The last checkpoint reached; none: respawn at the start.
+    [[nodiscard]] std::optional<std::uint32_t> checkpoint() const noexcept { return checkpoint_; }
 
 private:
     RunState state_ = RunState::Ready;
     double seconds_ = 0.0;
     std::uint32_t falls_ = 0;
+    std::optional<std::uint32_t> checkpoint_;
 };
+
+// Where a fall puts the marble back: the surface centre of the run's last checkpoint pad (`checkpoints` in course
+// order), else `start`.
+[[nodiscard]] glm::vec3 respawn_point(const glm::vec3& start, std::span<const glm::vec3> checkpoints,
+                                      const Run& run) noexcept;
 
 // Level names longer than this (in bytes) are cut short in the title, so the run's status always fits in 128 bytes.
 inline constexpr std::size_t kMaxTitleNameLength = 48;

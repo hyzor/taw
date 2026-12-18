@@ -10,7 +10,8 @@
 //   - vertex uv: (cos, sin) of the plank's turn about +Y (taw::paint_wood()), so a piece merged into the level mesh at
 //     an angle (a rail) has its grain along its own axis rather than the level's;
 //   - pc.params: x = per-draw seed (combined with the plank seed, so draws sharing a mesh differ), y = varnish
-//     strength (0..1), z = varnish perceptual roughness.
+//     strength (0..1), z = varnish perceptual roughness, w = glow: a green emission (linear HDR), 0 for ordinary
+//     wood; Taw lights the goal pad with it when the run finishes (PLAN 10.3a), green like a taken checkpoint's flag.
 // Rings: distance from the pith (an axis parallel to the grain, off-centre per plank, slightly tilted, distorted by
 // noise), with a gradual early-wood to late-wood darkening and a sharp return; fine fibres along the grain and a few
 // pores. Ring and fibre contrast fade out where they get finer than a few pixels, measured along the footprint's
@@ -130,5 +131,6 @@ void main()
     // Late wood is denser, so it takes a slightly smoother finish under the varnish.
     const Material material = Material(albedo, mix(0.62, 0.5, late), 0.0);
     const ClearCoat varnish = ClearCoat(clamp(pc.params.y, 0.0, 1.0), pc.params.z);
-    out_color = vec4(shade_surface(material, varnish, in_world_position, normalize(in_world_normal)), 1.0);
+    const vec3 glow = max(pc.params.w, 0.0) * vec3(0.03, 0.30, 0.05);
+    out_color = vec4(shade_surface(material, varnish, in_world_position, normalize(in_world_normal)) + glow, 1.0);
 }

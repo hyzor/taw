@@ -26,6 +26,7 @@
 #include <initializer_list>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <span>
 #include <string>
 #include <tuple>
@@ -58,9 +59,9 @@ constexpr float kTargetPlankWidth = 0.5f; // planks across a platform are as clo
 constexpr float kMaxPlankLength = 3.0f;   // longer platforms are laid from several planks per row, joints staggered
 constexpr int kStaggerThirds = 3;         // rows shift their joints by 0, 2 or 1 thirds of a plank (repeating)
 constexpr std::array<int, kStaggerThirds> kRowShiftThirds{0, 2, 1};
-// The goal pad: a thin, dark walnut square on the surface (no collision: the marble rolls over its 6 mm).
-constexpr glm::vec3 kGoalPadHalfExtents{kGoalHalfSize, 0.003f, kGoalHalfSize};
-constexpr float kGoalPadBevel = 0.0025f;
+// The pads' thickness and rounded rim (pad_mesh()): a 6 mm inlay the marble rolls over (no collision).
+constexpr float kPadThickness = 0.006f;
+constexpr float kPadBevel = 0.0025f;
 
 // ---- Parsing ------------------------------------------------------------------------------------------------------
 
@@ -839,8 +840,8 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     }
     const toml::table& root = parsed.table();
     if (auto ok = p.check_keys(root,
-                               {"name", "kill_height", "camera_yaw", "start", "goal", "platform", "ramp", "block",
-                                "rail", "mover", "spinner", "peg", "view"},
+                               {"name", "kill_height", "camera_yaw", "start", "goal", "checkpoint", "platform", "ramp",
+                                "block", "rail", "mover", "spinner", "peg", "view"},
                                "the level");
         !ok) {
         return std::unexpected(std::move(ok.error()));
@@ -879,6 +880,25 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     }
     level.start = *start;
     level.goal = *goal;
+    auto checkpoints = p.each(root, "checkpoint", [&](const toml::table& t) -> std::expected<void, std::string> {
+        constexpr std::string_view kWhat = "a [[checkpoint]]";
+        if (auto ok = p.check_keys(t, {"position"}, kWhat); !ok) {
+            return std::unexpected(std::move(ok.error()));
+        }
+        auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
+        if (!position) {
+            return std::unexpected(std::move(position.error()));
+        }
+        level.checkpoints.push_back(*position);
+        return {};
+    });
+    if (!checkpoints) {
+        return std::unexpected(std::move(checkpoints.error()));
+    }
+    if (level.checkpoints.size() > kMaxCheckpoints) {
+        return std::unexpected(p.error_at(
+            root.source(), std::format("a level may have at most {} [[checkpoint]]s", kMaxCheckpoints)));
+    }
 
     auto platforms = p.each(root, "platform", [&](const toml::table& t) -> std::expected<void, std::string> {
         auto platform = parse_platform(p, t);
@@ -994,9 +1014,10 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
         pieces += platform_plank_count(mover.size);
     }
     if (pieces > kMaxLevelPieces) {
-        return std::unexpected(p.error_at(
-            root.source(), std::format("the level is too large: {} planks, blocks, rails and pegs (at most {})", pieces,
-                                       kMaxLevelPieces)));
+        return std::unexpected(
+            p.error_at(root.source(), std::format("the level is too large: {} planks, blocks, rails and pegs "
+                                                  "(at most {})",
+                                                  pieces, kMaxLevelPieces)));
     }
     return level;
 }
@@ -1038,8 +1059,6 @@ LevelGeometry build_level(const Level& level)
         build_rail(b, rail);
     }
     b.end_shape();
-    b.add(kiln::procgen::bevelled_box(kGoalPadHalfExtents, kGoalPadBevel), WoodSpecies::Walnut, GrainAxis::X,
-          glm::translate(glm::mat4{1.0f}, level.goal + glm::vec3{0.0f, kGoalPadHalfExtents.y, 0.0f}));
     // Each mover is its own mesh and body, built like a platform at the origin in cherry.
     std::vector<MoverGeometry> movers;
     movers.reserve(level.movers.size());
@@ -1194,11 +1213,84 @@ std::expected<kiln::physics::BodyId, std::string> add_spinner_body(kiln::physics
                                     spinner_rotation(spinner, 0.0));
 }
 
-bool reached_goal(const glm::vec3& goal, const glm::vec3& centre, float radius) noexcept
+bool on_pad(const glm::vec3& pad, const glm::vec3& centre, float radius) noexcept
 {
-    const glm::vec3 offset = centre - goal;
-    return std::abs(offset.x) <= kGoalHalfSize && std::abs(offset.z) <= kGoalHalfSize &&
-           offset.y >= radius - kGoalHeightSlack && offset.y <= radius + kGoalHeightSlack;
+    const glm::vec3 offset = centre - pad;
+    return (offset.x * offset.x) + (offset.z * offset.z) <= kPadRadius * kPadRadius &&
+           offset.y >= radius - kPadHeightSlack && offset.y <= radius + kPadHeightSlack;
+}
+
+kiln::MeshData pad_mesh(bool goal)
+{
+    kiln::MeshData mesh = kiln::procgen::cylinder({.radius = kPadRadius,
+                                                   .height = kPadThickness,
+                                                   .rim_radius = kPadBevel,
+                                                   .segments = 64,
+                                                   .rim_segments = 2});
+    for (kiln::Vertex& v : mesh.vertices) {
+        v.position.y += kPadThickness * 0.5f; // the origin on the bottom face
+    }
+    paint_wood(mesh, goal ? WoodSpecies::Walnut : WoodSpecies::Cherry, GrainAxis::X, 0);
+    return mesh;
+}
+
+Peg flag_pole(const glm::vec3& pad) noexcept
+{
+    return Peg{.position = pad, .radius = kFlagPoleRadius, .height = kFlagPoleHeight};
+}
+
+kiln::MeshData checkered_flag_mesh()
+{
+    // 8 x 5 squares of 10 cm, each a thin box with its own black or white vertex color, merged into one mesh.
+    constexpr int kColumns = 8;
+    constexpr int kRows = 5;
+    constexpr float kCell = 0.1f;
+    constexpr float kDepth = 0.008f;
+    const kiln::MeshData cell = kiln::procgen::bevelled_box(glm::vec3{kCell * 0.5f, kCell * 0.5f, kDepth * 0.5f},
+                                                            0.002f, 1);
+    kiln::MeshData flag;
+    for (int row = 0; row < kRows; ++row) {
+        for (int column = 0; column < kColumns; ++column) {
+            const glm::vec3 centre{kFlagPoleRadius + ((static_cast<float>(column) + 0.5f) * kCell),
+                                   -(static_cast<float>(row) + 0.5f) * kCell, 0.0f};
+            const std::size_t first = flag.vertices.size();
+            kiln::procgen::append(flag, cell, glm::translate(glm::mat4{1.0f}, centre));
+            const bool dark = ((row + column) % 2) == 0;
+            const std::uint32_t color = kiln::pack_rgba8(dark ? glm::vec4{0.02f, 0.02f, 0.02f, 1.0f}
+                                                              : glm::vec4{0.8f, 0.8f, 0.8f, 1.0f});
+            for (std::size_t i = first; i < flag.vertices.size(); ++i) {
+                flag.vertices[i].color = color;
+            }
+        }
+    }
+    return flag;
+}
+
+kiln::MeshData pennant_mesh()
+{
+    // A triangle 0.45 m tall on the pole, pointing 0.7 m out along +X, 8 mm thick with slightly rounded edges.
+    const std::array<glm::vec2, 3> profile{glm::vec2{kFlagPoleRadius, 0.0f}, glm::vec2{kFlagPoleRadius, -0.45f},
+                                           glm::vec2{kFlagPoleRadius + 0.7f, -0.225f}};
+    return kiln::procgen::rounded_prism(profile, 0.008f, 0.002f, 2);
+}
+
+float flag_sway(double seconds, float phase) noexcept
+{
+    // A 0.45 Hz swing of 0.3 rad and a 1.2 Hz flutter of 0.1 rad (sums to kFlagSwayMax at most).
+    constexpr double kTwoPi = 2.0 * std::numbers::pi;
+    const auto offset = static_cast<double>(phase);
+    const double swing = 0.3 * std::sin((kTwoPi * 0.45 * seconds) + offset);
+    const double flutter = 0.1 * std::sin((kTwoPi * 1.2 * seconds) + (2.3 * offset));
+    return static_cast<float>(swing + flutter);
+}
+
+float goal_glow(std::optional<double> seconds_since_finish) noexcept
+{
+    if (!seconds_since_finish.has_value()) {
+        return 0.0f;
+    }
+    const double flash = std::exp(-std::max(*seconds_since_finish, 0.0) / kGoalFlashSeconds);
+    return kGoalGlowSteady + (kGoalGlowFlash * static_cast<float>(flash));
 }
 
 } // namespace taw

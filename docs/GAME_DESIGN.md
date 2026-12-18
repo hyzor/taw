@@ -60,7 +60,7 @@ finish → time + falls → next course, or retry for a cleaner run
 - **A run** is Ready → Running → Finished (G-015). The clock starts on the first push so the player can
   look at the course first. That looking time is part of level design: the first section should be
   readable from the start position.
-- **Falling** respawns at the start, or at the last checkpoint once checkpoints exist (Step 10.3). Falls
+- **Falling** respawns at the start, or on the last checkpoint reached (PLAN 10.3a). Falls
   are counted and the clock keeps running: a fall is a time penalty, not a life. There are no lives and
   no game over.
 - **Finishing** currently shows time and falls and logs the result. Planned (Step 10.3): record a best
@@ -299,7 +299,9 @@ with wood texture applied.
   (visual only, no collision) would sell the crafted-object look and give height cues; background
   shapes must never be mistaken for track. Depth cues matter: a player judging a drop needs the shadow
   and the landing to read clearly.
-- **Readability rules:** start, goal and checkpoint pads have consistent, distinct looks; danger edges
+- **Readability rules:** start, goal and checkpoint pads have consistent, distinct looks (PLAN 10.3a: round pads
+  with a flag on a steel pole, seen from afar: the goal walnut with a checkered flag and a green glow at the finish, a
+  checkpoint cherry with a pennant that turns from red to green when taken); danger edges
   are open and visible; moving pieces are colour-coded and their travel path is legible (rails, slots,
   or end stops); nothing decorative sits where a player might think it is solid, unless it is.
 
