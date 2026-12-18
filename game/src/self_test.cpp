@@ -732,12 +732,12 @@ void test_level_building(Checker& c)
         const LevelGeometry long_geometry = build_level(*l);
         const Bounds sharp = sharp_bounds(long_geometry.shapes[0]);
         const Bounds& rendered = long_geometry.piece_bounds[0];
-        // 54 planks of 2.94 m: the mesh is exactly 54 bevelled boxes.
+        // 54 planks of 2.94 m: the mesh is exactly 54 bevelled boxes (the goal pad is drawn on its own).
         const std::size_t box_vertices =
             kiln::procgen::bevelled_box(glm::vec3{0.25f, 0.15f, 1.0f}, 0.015f).vertices.size();
         c.check(glm::all(glm::lessThan(glm::abs(rendered.min - sharp.min), glm::vec3{1e-3f})) &&
                     glm::all(glm::lessThan(glm::abs(rendered.max - sharp.max), glm::vec3{1e-3f})) &&
-                    long_geometry.mesh.vertices.size() == (54 + 1) * box_vertices,
+                    long_geometry.mesh.vertices.size() == 54 * box_vertices,
                 "a long platform is laid from whole planks, without a sliver at its end");
     }
 }
@@ -1684,13 +1684,157 @@ void test_run(Checker& c)
 
     const glm::vec3 goal{4.0f, 0.0f, -32.0f};
     const glm::vec3 resting = goal + glm::vec3{0.0f, kMarbleRadius, 0.0f};
-    c.check(reached_goal(goal, resting, kMarbleRadius) &&
-                reached_goal(goal, resting + glm::vec3{kGoalHalfSize, 0.05f, -kGoalHalfSize}, kMarbleRadius),
-            "a marble on the pad, or hopping over its corner, has reached the goal");
-    c.check(!reached_goal(goal, resting + glm::vec3{kGoalHalfSize + 0.01f, 0.0f, 0.0f}, kMarbleRadius) &&
-                !reached_goal(goal, resting + glm::vec3{0.0f, 0.5f, 0.0f}, kMarbleRadius) &&
-                !reached_goal(goal, resting - glm::vec3{0.0f, 0.5f, 0.0f}, kMarbleRadius),
-            "beside the pad, high above it or below it, it hasn't");
+    const float diagonal = kPadRadius * 0.75f; // inside the old square's corner, outside the disc at 45°
+    c.check(on_pad(goal, resting, kMarbleRadius) &&
+                on_pad(goal, resting + glm::vec3{0.0f, 0.05f, -(kPadRadius - 0.01f)}, kMarbleRadius),
+            "a marble on the pad, or hopping over its rim, has reached the goal");
+    c.check(!on_pad(goal, resting + glm::vec3{kPadRadius + 0.01f, 0.0f, 0.0f}, kMarbleRadius) &&
+                !on_pad(goal, resting + glm::vec3{diagonal, 0.0f, diagonal}, kMarbleRadius) &&
+                !on_pad(goal, resting + glm::vec3{0.0f, 0.5f, 0.0f}, kMarbleRadius) &&
+                !on_pad(goal, resting - glm::vec3{0.0f, 0.5f, 0.0f}, kMarbleRadius),
+            "beside the round pad (also at 45°), high above it or below it, it hasn't");
+}
+
+void test_checkpoints(Checker& c)
+{
+    kiln::log::info("Taw self test: checkpoints (PLAN 10.3a)");
+    // A floor (x -5..5, z -20..2) with two checkpoints on it and the goal beyond them.
+    constexpr std::string_view kText = "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, -18]\n"
+                                       "[[platform]]\nposition = [0, 0, -9]\nsize = [10, 0.3, 22]\n"
+                                       "[[checkpoint]]\nposition = [0, 0, -6]\n"
+                                       "[[checkpoint]]\nposition = [2, 0, -12]\n";
+    auto level = parse_level(kText, "checkpoints.toml");
+    const Level* l = c.expect(level, "a level with checkpoints parses");
+    if (l == nullptr) {
+        return;
+    }
+    c.check(l->checkpoints.size() == 2 && l->checkpoints[0] == glm::vec3{0.0f, 0.0f, -6.0f} &&
+                l->checkpoints[1] == glm::vec3{2.0f, 0.0f, -12.0f},
+            "checkpoints are read in file (course) order");
+
+    std::string too_many;
+    for (std::size_t i = 0; i <= kMaxCheckpoints; ++i) {
+        too_many += "[[checkpoint]]\nposition = [0, 0, 0]\n";
+    }
+    for (const auto& [what, text, expected] :
+         {std::tuple{"a checkpoint without a position", std::string{"[[checkpoint]]\n"},
+                     std::string{"a [[checkpoint]] is missing 'position'"}},
+          std::tuple{"a checkpoint with a size", std::string{"[[checkpoint]]\nposition = [0, 0, 0]\nsize = 2\n"},
+                     std::string{"unknown key 'size' in a [[checkpoint]]"}},
+          std::tuple{"too many checkpoints", too_many,
+                     std::format("a level may have at most {} [[checkpoint]]s", kMaxCheckpoints)}}) {
+        const std::string bad = text + "[[platform]]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\n" +
+                                "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, 0]\n";
+        auto parsed = parse_level(bad, "bad.toml");
+        const bool ok = !parsed && parsed.error().find(expected) != std::string::npos;
+        c.check(ok, std::format("rejected with a clear error: {}", what));
+        if (!ok) {
+            kiln::log::error("         got: {}", parsed ? std::string{"(parsed)"} : parsed.error());
+        }
+    }
+
+    // The pads are drawn on their own (so their look can change): not in the merged level mesh, no collision shape.
+    // Each disc: 6 mm thick on the surface it sits on, its rim on the circle on_pad() accepts.
+    const LevelGeometry g = build_level(*l);
+    const bool merged = std::ranges::any_of(g.mesh.vertices, [](const kiln::Vertex& v) { return v.position.y > 1e-4f; });
+    bool discs_ok = true;
+    for (const bool goal : {true, false}) {
+        const kiln::MeshData disc = pad_mesh(goal);
+        Bounds pad = kEmptyBounds;
+        float rim = 0.0f;
+        for (const kiln::Vertex& v : disc.vertices) {
+            pad.min = glm::min(pad.min, v.position);
+            pad.max = glm::max(pad.max, v.position);
+            rim = std::max(rim, std::hypot(v.position.x, v.position.z));
+        }
+        discs_ok = discs_ok && std::abs(pad.min.y) < 1e-5f && std::abs(pad.max.y - 0.006f) < 1e-5f &&
+                   std::abs(rim - kPadRadius) < 1e-4f;
+    }
+    c.check(!merged && g.shapes.size() == 1 && discs_ok,
+            "goal and checkpoint pads are flat 6 mm discs of on_pad()'s radius, drawn on their own, without collision");
+    const glm::vec3 on = l->checkpoints[1] + glm::vec3{0.0f, kMarbleRadius, 0.0f};
+    const float diagonal = kPadRadius * 0.75f; // inside a square of the same size, outside the disc at 45°
+    c.check(on_pad(l->checkpoints[1], on, kMarbleRadius) &&
+                on_pad(l->checkpoints[1], on + glm::vec3{kPadRadius - 0.01f, 0.05f, 0.0f}, kMarbleRadius) &&
+                !on_pad(l->checkpoints[1], on + glm::vec3{diagonal, 0.0f, diagonal}, kMarbleRadius) &&
+                !on_pad(l->checkpoints[1], on + glm::vec3{0.0f, 0.5f, 0.0f}, kMarbleRadius),
+            "a checkpoint is taken on its disc, not beside it or high above it");
+
+    // Flags: a steel pole in each pad's middle. The goal's is a peg the game adds to the level (one more peg shape:
+    // it collides); a checkpoint's is only drawn, so the level's pegs stay as written.
+    const Peg pole = flag_pole(l->checkpoints[0]);
+    Level with_goal_pole = *l;
+    with_goal_pole.pegs.push_back(flag_pole(l->goal));
+    const LevelGeometry poled = build_level(with_goal_pole);
+    c.check(pole.position == l->checkpoints[0] && pole.radius == kFlagPoleRadius && pole.height == kFlagPoleHeight &&
+                l->pegs.empty() && poled.pegs.size() == 1 &&
+                std::abs(poled.pegs[0].shape.centre.y - (l->goal.y + (kFlagPoleHeight * 0.5f))) < 1e-5f,
+            "flag poles stand in their pad's middle; only the goal's becomes a peg with collision");
+    const auto flag_ok = [](const kiln::MeshData& flag, float length, float height) {
+        Bounds b = kEmptyBounds;
+        for (const kiln::Vertex& v : flag.vertices) {
+            b.min = glm::min(b.min, v.position);
+            b.max = glm::max(b.max, v.position);
+        }
+        // Within 1 cm of the sharp outline: rounded corners fall short of a sharp triangle's points.
+        constexpr float kSlack = 0.01f;
+        return !flag.vertices.empty() && std::abs(b.min.x - kFlagPoleRadius) < kSlack &&
+               std::abs(b.max.x - (kFlagPoleRadius + length)) < kSlack && b.max.y <= 1e-4f && b.max.y > -kSlack &&
+               std::abs(b.min.y + height) < kSlack && b.max.z - b.min.z < 0.01f;
+    };
+    const kiln::MeshData checkered = checkered_flag_mesh();
+    const auto dark = std::ranges::count_if(checkered.vertices, [](const kiln::Vertex& v) {
+        return v.color == kiln::pack_rgba8(glm::vec4{0.02f, 0.02f, 0.02f, 1.0f});
+    });
+    c.check(flag_ok(checkered, 0.8f, 0.5f) && flag_ok(pennant_mesh(), 0.7f, 0.45f) &&
+                dark * 2 == static_cast<std::ptrdiff_t>(checkered.vertices.size()),
+            "flags hang from the pole's top towards +X, thin; the checkered one half black squares, half white");
+    const float flash = goal_glow(0.0);
+    const float settled = goal_glow(2.0);
+    c.check(goal_glow(std::nullopt) == 0.0f && std::abs(flash - (kGoalGlowSteady + kGoalGlowFlash)) < 1e-5f &&
+                goal_glow(0.1) < flash && goal_glow(0.1) > settled && std::abs(settled - kGoalGlowSteady) < 0.01f,
+            "the goal doesn't glow before the finish; at the finish it flashes, then settles to a steady glow");
+    float widest = 0.0f;
+    float apart = 0.0f;
+    for (int i = 0; i < 2400; ++i) { // 10 s at 240 Hz
+        const double t = i / 240.0;
+        widest = std::max(widest, std::abs(flag_sway(t, 0.0f)));
+        apart = std::max(apart, std::abs(flag_sway(t, 0.0f) - flag_sway(t, 1.7f)));
+    }
+    c.check(widest <= kFlagSwayMax && widest > 0.5f * kFlagSwayMax && apart > 0.05f,
+            std::format("flags sway slightly (at most {:.2f} rad, {:.2f} seen) and not in step", kFlagSwayMax, widest));
+
+    // The run: which pad a fall respawns on.
+    const glm::vec3 start = l->start;
+    constexpr double kDt = 1.0 / 240.0;
+    Run run;
+    run.pushed();
+    const glm::vec3 before = respawn_point(start, l->checkpoints, run);
+    const bool took_second = run.reach_checkpoint(1);
+    const bool took_first = run.reach_checkpoint(0); // rolled back over the first pad
+    const bool again = run.reach_checkpoint(1);      // still on the second
+    c.check(before == start && took_second && !took_first && !again && run.checkpoint() == 1u,
+            "only a later checkpoint moves the respawn point (rolling back over an earlier pad doesn't)");
+    for (int i = 0; i < 480; ++i) {
+        run.tick(kDt);
+    }
+    run.fell();
+    c.check(respawn_point(start, l->checkpoints, run) == l->checkpoints[1] && run.falls() == 1 &&
+                std::abs(run.seconds() - 2.0) < 1e-9 && run.state() == RunState::Running,
+            "a fall after a checkpoint respawns on it: a fall counted, the clock still running");
+    Run fresh;
+    const bool first_of_fresh = fresh.reach_checkpoint(0);
+    run.restart();
+    c.check(first_of_fresh && fresh.checkpoint() == 0u && !run.checkpoint().has_value() &&
+                respawn_point(start, l->checkpoints, run) == start,
+            "a checkpoint counts before the first push too; a restart (R) clears it: back to the start");
+    run.pushed();
+    (void)run.finish();
+    c.check(!run.reach_checkpoint(0) && !run.checkpoint().has_value(), "after the goal, checkpoints are ignored");
+    Run stale;
+    (void)stale.reach_checkpoint(5);
+    c.check(respawn_point(start, l->checkpoints, stale) == start,
+            "a checkpoint index beyond the level's pads respawns at the start");
 }
 
 void test_probe_anchor(Checker& c)
@@ -2253,6 +2397,7 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
 {
     Checker checker;
     test_run(checker);
+    test_checkpoints(checker);
     test_probe_anchor(checker);
     test_rolling_sound(checker);
     test_impact_sound(checker);

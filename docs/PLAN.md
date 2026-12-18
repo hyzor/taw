@@ -12,8 +12,8 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 10.3 (checkpoints, a rudimentary in-game UI, and level progression), plan written 2026-12-18
-and awaiting the user's review. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
+**Current step:** Step 10.3 (checkpoints, a debug menu, a rudimentary game UI, and level progression; plan reviewed
+2026-12-18, PR #100): 10.3a (checkpoint pads) implemented, pending the user's playtest. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
 merged as PR #97. Still open from 10.2: the user's playtest of 10.2l (FIFO without blocking input, merged #94) and
 a run of 10.2k (TAA) on the Windows machine's real GPU. Track C.7 (faster Windows CI) is ✅ done (#99). Track A
 (audio): A.1 (rolling) and A.2 (impacts) in progress.
@@ -1228,7 +1228,7 @@ playable start to finish; a marble rides a mover without slipping or jitter; mov
 frame rates (tick-time driven); every piece's mesh and collision agree (self tests); `tools/verify.sh` passes;
 the user has playtested each PR's pieces. Level 4 (10.4) is then built from these pieces.
 
-#### 10.3 Checkpoints, game UI and level progression · 🚧 plan written (2026-12-18), awaiting review
+#### 10.3 Checkpoints, game UI and level progression · 🚧 in progress (plan reviewed 2026-12-18, PR #100)
 Goal: longer, harder courses (10.4) don't punish a late fall with a full restart, and the shipped courses play as
 a sequence with saved bests, chosen from an in-game menu, without command-line flags. Five PRs, each building,
 running and playtested.
@@ -1241,24 +1241,38 @@ second; a keyboard-only game needs few widgets, and our own lets panels use the 
 (HTML/CSS-like) was looked at for the game UI and judged heavier than a few menus need. Step 11 styles the game UI;
 this step makes it work.
 
-**10.3a Checkpoint pads**
+**10.3a Checkpoint pads and flags** · 🚧 implemented (2026-12-18), pending the user's playtest
 - **Level data:** `[[checkpoint]]` with `position` (centre of the pad's top surface, on the track like `[start]`),
-  zero or more per level, in course order. Parsed with the same strictness as other pieces.
-- **Look:** a thin square pad like the goal (6 mm, no collision, 1.5 m), in a different wood (cherry, so start,
-  checkpoint and goal read apart; GAME_DESIGN §8 readability). Step 11's look pass may replace it.
-- **Reached:** the goal's test (`reached_goal()`, generalised to any pad). Reaching checkpoint *i* makes it the
+  up to 16 per level, in course order. Parsed with the same strictness as other pieces.
+- **Look** (user direction 2026-12-18, after the first try: a cherry square read too much like the goal, and taking
+  one showed nothing): goal and checkpoints are flat round pads (6 mm inlays, no collision, 1.5 m across), each with a
+  flag on a 1.8 m steel pole in its middle. The goal: a walnut disc and a black-and-white checkered flag; its pole is a
+  peg added to the level's pegs before it is built, so it collides, knocks and reflects as steel. A checkpoint: a
+  cherry disc and a triangular pennant, **red until taken, green after** (its draw colour; `R` turns them red again);
+  its pole has **no collision** (user decision: the marble rolls through it and respawns on the pad's centre), so it is
+  only drawn, in steel. The **finish cue:** the goal disc flashes and settles to a steady green glow (green like a
+  taken flag, user direction; an emission term in `wood.frag`, the draw's `params.w`). Pads and flags are drawn on
+  their own, not merged into the level mesh, so their look can change. Flags face the level's fixed camera heading
+  and sway slightly in a wind (a few degrees about the pole only, so the flag's edge stays on it; a slow swing plus a
+  flutter, each flag at its own phase; `flag_sway()`, user request). Step 11's look pass may restyle them.
+- **Reached:** the goal's test (`on_pad()`, now round, for both). Reaching checkpoint *i* makes it the
   respawn point only if *i* is later than the current one, so rolling back over an earlier pad doesn't move the
   respawn backwards. A `Run` holds the index; `fell()` keeps it, `restart()` clears it.
 - **Respawn:** a fall puts the marble at rest on the last checkpoint reached (or the start), counts a fall, and the
   clock keeps running (as now). Movers and spinners keep moving through it: they run on their own tick counter
-  (`mover_ticks_`, from game start, before the first push too), not the run clock, and only `R` resets it. `R` is a full restart: start pad, checkpoints cleared, clock and movers reset. The camera cuts and the
-  probe/TAA reset as on any respawn.
+  (`mover_ticks_`, from game start, before the first push too), not the run clock, and only `R` resets it. `R` is a
+  full restart: start pad, checkpoints cleared, clock and movers reset. The camera cuts and the probe/TAA reset as on
+  any respawn.
 - **Log:** "Checkpoint 2 of 3" when one is taken.
 - **Playground:** a checkpoint station past the jump lanes, so a fall there shows the respawn.
 - **Self tests:** parsing and errors; a marble set on a pad takes it; later-only ordering; a fall after a checkpoint
-  respawns there with falls +1 and the clock unchanged; `R` clears it; the pad mesh matches `reached_goal`'s area.
+  respawns there with falls +1 and the clock unchanged; `R` clears it; pad discs match `on_pad()`'s circle and are
+  not in the level mesh or its collision; poles in the pads' middle, only the goal's colliding; flag meshes; the
+  sway's bounds; the finish glow.
 - **Files:** `game/src/level.{hpp,cpp}`, `game/src/run.{hpp,cpp}`, `game/src/taw_game.{hpp,cpp}`,
-  `game/src/self_test.cpp`, `game/levels/playground.toml`, README (level format).
+  `game/shaders/wood.frag`, `game/src/self_test.cpp`, `game/levels/playground.toml`, README, GAME_DESIGN §6/§8.
+- Every level's goal gains a pole and flag, the benchmark scene's too: one more steel draw, so benchmark views that
+  see the goal may measure slightly differently from before this change.
 - No shipped level gets checkpoints yet: levels 1–3 are 48–63 m, and 10.4's level 4 is the first that wants them.
 
 **10.3b Debug menu (Dear ImGui) and the UI pass**
@@ -1533,6 +1547,9 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   and the game's impact detection on synthetic velocities (rolling, flying, a bump, a landing, a double step).
 
 ### Later (not in the first pass)
+- A cloth ripple through the flags (split from 10.3a, user decision 2026-12-18; 10.3a sways them rigidly): a
+  material vertex shader in Kiln (materials only take a fragment shader today), the same displacement in the shadow
+  pass, and the previous frame's displacement for TAA's motion vectors. About 150–250 lines.
 - Brushed brass edge strip on the movers (split from 10.2e, user decision 2026-12-18): the metal material with a
   brushed mode along an object axis, so moving pieces read as fitted.
 - Bloom, SSAO or baked AO, fake caustics under the marble. (TAA is Step 10.2k; MSAA stays as the fallback

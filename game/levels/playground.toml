@@ -9,14 +9,15 @@
 #   left (-X):    five parallel bridges 2.0, 1.4, 1.2, 1.0 and 0.9 m wide, to a shared far pad; from there
 #                 forward, the movers: a short shuttle, a long shuttle, a sideways shuttle and a lift
 #   ahead (-Z):   an avenue: gates 1.8 / 1.4 / 1.2 / 1.05 m on the left, speed bumps on the right, a hole,
-#                 three jump lanes (gaps 1.0 / 1.4 / 1.8 m, drop 0.8 m), a staircase with a missing step,
-#                 a 26 degree climb to the goal
+#                 three jump lanes (gaps 1.0 / 1.4 / 1.8 m, drop 0.8 m) to a checkpoint, a staircase with a
+#                 missing step, a 26 degree climb to the goal
 #   behind (+Z):  a spinner: two arms sweeping a 6 x 6 m pad between the hub and a far pad (roll back towards
 #                 the camera to reach it); past it, steel pegs: a slalom on the left, a staggered field on the
 #                 right, a big peg at the end to knock off
 #   behind right: a 1.2 m bridge with walnut rails to a yard with two angled rails (0.15 and 0.3 m tall), and two
 #                 banked lanes off the yard, 15 and 25 degrees, their low edges flush with it
-# A fall respawns at the start (until checkpoints exist, Step 10.3); R restarts.
+# A fall respawns at the start, or on the checkpoint (cherry pad, red flag) past the jump lanes once it is reached (Step
+# 10.3a); R restarts from the start.
 #
 # Metres, Y up, -Z forward. Platform and ramp positions are on their top surface; block and rail positions are
 # the centre of their bottom face. Sizes are full extents [x, y, z].
@@ -241,6 +242,11 @@ size = [2.0, 0.3, 1.2]
 [[platform]]
 position = [0.0, -0.8, -33.5]   # shared landing, z -31..-36
 size = [6.0, 0.3, 5.0]
+
+# A checkpoint on the landing, clear of where the jumps come down (z -31..-32): once it is taken, a fall on the
+# staircase or the climb respawns here instead of at the hub.
+[[checkpoint]]
+position = [0.0, -0.8, -34.25]
 
 # ---- Staircase: two 0.3 m steps down, then a missing step (a 0.6 m drop), 3 m wide ------------------------
 

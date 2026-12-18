@@ -1,7 +1,7 @@
 #pragma once
 
 // Levels as data (PLAN Step 7, HANDBOOK G-008): a level is a TOML file of pieces (platforms, ramps, blocks, rails and
-// the moving pieces) plus a start, a goal and a kill height, loaded at start-up so it can be edited without a rebuild.
+// the moving pieces) plus a start, checkpoints, a goal and a kill height, loaded at start-up so it can be edited without a rebuild.
 // build_level() turns the description into one merged wooden mesh (one draw) and one collision shape per piece,
 // generated from the same numbers so render and collision geometry agree (Step 8 makes them Jolt bodies). Edges are
 // open: rolling off one is how the marble falls.
@@ -15,6 +15,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -151,6 +152,8 @@ struct Level {
     std::string name;
     glm::vec3 start{0.0f}; // on the surface: the marble's centre goes one radius above
     glm::vec3 goal{0.0f};  // centre of the goal pad, on the surface
+    // Checkpoint pads (PLAN 10.3a), in course order: centres on the surface. A fall respawns on the last one reached.
+    std::vector<glm::vec3> checkpoints;
     std::optional<float> kill_height; // below it the marble has fallen off; default: kKillDepth below the lowest piece
     float camera_yaw = 0.0f; // radians: the follow camera's fixed heading (0 = looking along -Z, positive turns left)
     std::vector<Platform> platforms;
@@ -238,13 +241,53 @@ inline constexpr float kKillDepth = 5.0f;
 // Generates the level's mesh and collision shapes. The level must come from parse_level() (validated values).
 [[nodiscard]] LevelGeometry build_level(const Level& level);
 
-// The goal pad: a square of this half size around Level::goal. A marble counts as arrived when its centre is above
-// the pad, within kGoalHeightSlack of resting on it (a small hop over it still counts, passing high above doesn't).
-inline constexpr float kGoalHalfSize = 0.75f;
-inline constexpr float kGoalHeightSlack = 0.1f;
+// The goal and checkpoint pads (PLAN 10.3a): thin wooden discs on the surface (6 mm, no collision), each with a flag on
+// a steel pole in its middle so it can be seen from afar. The goal is a walnut disc with a black-and-white checkered
+// flag; a checkpoint a cherry disc with a plain triangular pennant, red until it is taken and green after. The goal's
+// pole is a steel peg (goal_pole()): it collides, knocks and reflects like one. A checkpoint's pole has no collision
+// (user decision 2026-12-18): the marble rolls through it, and respawns on the pad's centre without hitting it. Pads
+// and flags are drawn on their own, not merged into the level mesh, so their look can change during a run.
+inline constexpr float kPadRadius = 0.75f;
+inline constexpr float kPadHeightSlack = 0.1f; // a small hop over a pad still counts, passing high above doesn't
+inline constexpr float kFlagPoleRadius = 0.035f;
+inline constexpr float kFlagPoleHeight = 1.8f;
 
-// Whether a marble of `radius` with its centre at `centre` has reached the goal at `goal` (the pad's centre).
-[[nodiscard]] bool reached_goal(const glm::vec3& goal, const glm::vec3& centre, float radius) noexcept;
+// The most [[checkpoint]]s a level may have.
+inline constexpr std::size_t kMaxCheckpoints = 16;
+
+// Whether a marble of `radius` with its centre at `centre` is on the pad (goal or checkpoint) whose surface centre is
+// `pad`: above the disc, within kPadHeightSlack of resting on it.
+[[nodiscard]] bool on_pad(const glm::vec3& pad, const glm::vec3& centre, float radius) noexcept;
+
+// A pad's disc in its own space, painted for wood.frag (walnut for the goal, cherry for a checkpoint): the origin is
+// the centre of its bottom face.
+[[nodiscard]] kiln::MeshData pad_mesh(bool goal);
+
+// The steel pole of a flag on the pad whose surface centre is `pad`, as a peg standing in the pad's middle. The game
+// adds the goal's to the level's pegs before building it, so it gets a peg's mesh, collision and sound; a checkpoint's
+// is only drawn, with a peg's mesh (build_peg()) and steel.
+[[nodiscard]] Peg flag_pole(const glm::vec3& pad) noexcept;
+
+// A flag's mesh in its own space: the origin on the pole's axis at the pole's top, the flag hanging from the top along
+// +X in the XY plane (turn it by the camera's yaw about +Y, so it faces the camera). The checkered flag is black and
+// white in its vertex colors; the pennant white, tinted by the draw's color (kFlagRed, kFlagGreen). For lit.frag.
+[[nodiscard]] kiln::MeshData checkered_flag_mesh();
+[[nodiscard]] kiln::MeshData pennant_mesh();
+inline constexpr glm::vec3 kFlagRed{0.55f, 0.03f, 0.02f};  // linear albedo: a checkpoint not yet taken
+inline constexpr glm::vec3 kFlagGreen{0.04f, 0.42f, 0.07f}; // taken
+
+// A slight wind (user request 2026-12-18): each flag swings about its pole, by this angle (radians) at `seconds` of
+// game time, a slow swing plus a faster flutter so it doesn't look mechanical. `phase` (radians) differs per flag, so
+// they don't move in step. At most kFlagSwayMax either way. A cloth ripple through the flag is PLAN Later.
+[[nodiscard]] float flag_sway(double seconds, float phase) noexcept;
+inline constexpr float kFlagSwayMax = 0.4f; // ≈ 23°: the two components' amplitudes together
+
+// The finish cue: how brightly the goal pad glows green (wood.frag's emission, params.w). 0 until the run finishes; then a
+// flash that settles within about a second to a steady glow. `seconds_since_finish`: none while not finished.
+[[nodiscard]] float goal_glow(std::optional<double> seconds_since_finish) noexcept;
+inline constexpr float kGoalGlowSteady = 1.0f;
+inline constexpr float kGoalGlowFlash = 2.5f;    // added at the finish, decaying
+inline constexpr double kGoalFlashSeconds = 0.25; // the flash's decay time constant
 
 // Varnished wood (the marble's glass gives the bounce; Jolt combines restitutions by their maximum).
 inline constexpr kiln::physics::BodyMaterial kWoodMaterial{.friction = 0.5f, .restitution = 0.3f};

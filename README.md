@@ -20,14 +20,16 @@ walnut blocks, merged into one draw): Level 1 "First steps" (an easy introductio
 and Level 3 "The Gauntlet" (harder and longer, with downhill gates, holes, gaps and steep climbs; play them
 with `--level game/levels/level2.toml` or `--level game/levels/level3.toml`
 until level progression lands, PLAN Step 10), and a playground (`--playground`): every piece laid out as
-test stations (slope and bridge ladders, gates, bumps, a hole, jump lanes, stairs, a steep climb, and
+test stations (slope and bridge ladders, gates, bumps, a hole, jump lanes, a checkpoint, stairs, a steep climb, and
 cherry-wood movers: shuttles and a lift; a spinner; steel pegs; a railed bridge, angled rails and banked lanes) for
 trying the marble's physics and handling. Platforms can be banked (`bank`: degrees of tilt about their long axis);
 levels can have walnut rails (`[[rail]]`: a low lip with a `length`, `height` and `yaw` that catches a slow marble
 and lets a fast one hop it), moving platforms (`[[mover]]`: a slab travelling by a vector with a period, a dwell at each end and a phase),
 spinners (`[[spinner]]`: one or two arms turning clockwise or counterclockwise about a pivot at a constant speed) and
 steel pegs (`[[peg]]`: round posts with a `radius` and `height`, which the marble bounces off far livelier than off
-wood). A seeded glass marble rolls on them: a Jolt rigid body that rolls,
+wood) and checkpoints (`[[checkpoint]]`: a round cherry pad at a `position` with a pennant that turns from red to
+green when the marble reaches it; a fall then respawns there instead of at the start, and `R` still restarts from the
+start). The goal is a round walnut pad with a checkered flag, which glows green once the run is finished. A seeded glass marble rolls on them: a Jolt rigid body that rolls,
 climbs and descends ramps, and falls off open edges into a respawn. The arrow keys roll it in screen directions, seen
 by a smoothed follow camera with a fixed heading per level. Reaching the goal pad ends the run; the time (from the
 first push) and the falls show in the title bar. Rendering: physically based (GGX) sun lighting, soft sun shadows

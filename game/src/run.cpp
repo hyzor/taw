@@ -39,6 +39,21 @@ bool Run::finish() noexcept
     return true;
 }
 
+bool Run::reach_checkpoint(std::uint32_t index) noexcept
+{
+    if (state_ == RunState::Finished || (checkpoint_.has_value() && index <= *checkpoint_)) {
+        return false;
+    }
+    checkpoint_ = index;
+    return true;
+}
+
+glm::vec3 respawn_point(const glm::vec3& start, std::span<const glm::vec3> checkpoints, const Run& run) noexcept
+{
+    const std::optional<std::uint32_t> checkpoint = run.checkpoint();
+    return checkpoint.has_value() && *checkpoint < checkpoints.size() ? checkpoints[*checkpoint] : start;
+}
+
 std::string_view format_run_title(std::span<char> buffer, std::string_view level_name, const Run& run)
 {
     // A long level name is cut short so the run's status always fits in a title-sized buffer.
