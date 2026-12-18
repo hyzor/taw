@@ -31,7 +31,7 @@ enum class Direction : std::uint8_t { Forward, Back, Left, Right }; // -Z, +Z, -
 
 // A slab of maple planks. `position` is the centre of its top face. A banked platform (PLAN Step 10.2e) is tilted by
 // `bank` radians about its longer horizontal axis, through `position`, so its centre line keeps its height: positive
-// raises its +X side (a platform along Z) or its +Z side (along X). Its low edge lies `size across / 2 × sin(bank)`
+// raises its +X side (a platform along Z) or its +Z side (along X). Its low edge lies `size across / 2 × |sin(bank)|`
 // below `position`; place it that much above a surface it should join flush.
 struct Platform {
     glm::vec3 position{0.0f};
