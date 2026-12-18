@@ -170,6 +170,7 @@ struct CollisionShape {
     float radius = 0.0f;               // Cylinder
     float half_height = 0.0f;          // Cylinder
     float convex_radius = 0.0f;
+    bool walnut = false; // a walnut piece (blocks, a spinner's hub): impacts knock in walnut, not as plain wood
 };
 
 struct Bounds {

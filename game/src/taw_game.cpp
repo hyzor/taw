@@ -277,44 +277,83 @@ void TawGame::load_audio()
     // samples (measured on the clips tried), so the grain passes essentially untouched.
     kiln::LoopVoice& rolling = device->add_loop(kiln::prepare_loop(*clip, {.rms = 0.08f, .peak_limit = 12.0f}));
     // Without a knock the rolling still plays.
-    const auto load_knock = [&](std::string_view file) -> std::optional<kiln::SoundId> {
+    // `damping` > 0 damps the clip by that time constant (kiln::damp()); 0 plays it as recorded.
+    const auto load_knock = [&](std::string_view file, float damping = 0.0f) -> std::optional<kiln::SoundId> {
         auto knock = kiln::Sound::load_wav(*base / "audio" / file);
         if (!knock) {
             kiln::log::warn("{}; no such impact sound", knock.error());
             return std::nullopt;
         }
-        return device->add_sound(std::move(*knock));
+        return device->add_sound(damping > 0.0f ? kiln::damp(*knock, damping) : std::move(*knock));
     };
-    const std::optional<kiln::SoundId> impact_wood = load_knock(kImpactWoodSoundFile);
-    const std::optional<kiln::SoundId> impact_steel = load_knock(kImpactSteelSoundFile);
+    const auto load_takes = [&](std::span<const std::string_view> files, float damping = 0.0f) {
+        std::vector<kiln::SoundId> takes;
+        for (const std::string_view file : files) {
+            if (const std::optional<kiln::SoundId> take = load_knock(file, damping)) {
+                takes.push_back(*take);
+            }
+        }
+        return takes;
+    };
+    std::vector<kiln::SoundId> impact_block = load_takes(kImpactBlockSoundFiles, kImpactWalnutDamping);
+    std::vector<kiln::SoundId> impact_steel = load_takes(kImpactSteelSoundFiles, kImpactSteelDamping);
+    std::vector<kiln::SoundId> impact_floor = load_takes(kImpactFloorSoundFiles);
     if (auto started = device->start(); !started) {
         kiln::log::warn("{}; running without sound", started.error());
         return;
     }
-    kiln::log::info("Audio: '{}' backend, rolling loop {:.2f} s{}", device->driver(),
-                    static_cast<double>(clip->samples().size()) / kiln::kAudioSampleRate,
-                    impact_wood && impact_steel ? ", wood and steel knocks" : "");
+    kiln::log::info("Audio: '{}' backend, rolling loop {:.2f} s, knock takes: {} block, {} steel, {} floor",
+                    device->driver(), static_cast<double>(clip->samples().size()) / kiln::kAudioSampleRate,
+                    impact_block.size(), impact_steel.size(), impact_floor.size());
     audio_ = std::move(*device);
     rolling_sound_ = &rolling;
-    impact_wood_sound_ = impact_wood;
-    impact_steel_sound_ = impact_steel ? impact_steel : impact_wood;
+    impact_block_sounds_.sounds = std::move(impact_block);
+    impact_steel_sounds_.sounds = std::move(impact_steel);
+    impact_floor_sounds_.sounds = std::move(impact_floor);
+}
+
+std::optional<kiln::SoundId> TawGame::KnockTakes::next() noexcept
+{
+    if (sounds.empty()) {
+        return std::nullopt;
+    }
+    last = next_take(knocks++, last, static_cast<std::uint32_t>(sounds.size()));
+    return sounds[last];
 }
 
 void TawGame::update_impact_sound(const glm::vec3& velocity_before, float dt)
 {
     // The surface picks the threshold (sounds.hpp) as well as the clip, so it is decided before the detector runs.
     const glm::vec3 position = physics().position(marble_body_);
-    const bool steel = impact_surface(position, kMarbleRadius, pegs_) == ImpactSurface::Steel;
+    walnut_.resize(walnut_blocks_); // the spinners' walnut hubs, where they are now (their cherry arms knock as wood)
+    for (const ActiveSpinner& s : spinners_) {
+        const glm::vec3 pivot = physics().position(s.body);
+        const glm::quat turn = physics().rotation(s.body);
+        for (const CollisionShape& shape : s.shapes) {
+            if (shape.walnut) {
+                walnut_.push_back(walnut_box(shape, pivot, turn));
+            }
+        }
+    }
     const glm::vec3 after = physics().linear_velocity(marble_body_);
+    const glm::vec3 gravity = kiln::physics::WorldConfig{}.gravity;
+    const glm::vec3 impulse = after - velocity_before - (gravity * dt);
+    const ImpactHit hit = impact_surface(position, kMarbleRadius, impulse, pegs_, walnut_);
+    const ImpactSurface surface = hit.surface;
+    const bool steel = surface == ImpactSurface::Steel;
     const std::optional<float> delta =
-        impact_detector_.update(velocity_before, after, kiln::physics::WorldConfig{}.gravity, dt,
+        impact_detector_.update(velocity_before, after, gravity, dt,
                                 steel ? kImpactSteelMinDelta : kImpactWoodMinDelta);
     if (!delta) {
         return;
     }
-    const std::optional<kiln::SoundId> knock = steel ? impact_steel_sound_ : impact_wood_sound_;
+    KnockTakes& takes = surface == ImpactSurface::Steel   ? impact_steel_sounds_
+                        : surface == ImpactSurface::Floor ? impact_floor_sounds_
+                                                          : impact_block_sounds_;
+    const std::optional<kiln::SoundId> knock = takes.next().or_else([&] { return impact_block_sounds_.next(); });
     if (knock && audio_) {
-        audio_->play(*knock, impact_gain(*delta) * (steel ? 1.0f : kImpactWoodGainScale)); // a full queue drops it
+        audio_->play(*knock, impact_gain(*delta) * (steel ? kImpactSteelGainScale : kImpactWoodGainScale),
+                     knock_rate(hit)); // a full queue drops it
     }
 }
 
@@ -479,7 +518,8 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
         const auto seed = static_cast<std::uint32_t>(level->movers.size() + i) + 1;
         scene_.set_mesh_renderer(spinner_entity, kiln::MeshRenderer{.mesh = *spinner_mesh, .material = wood_material,
                                                                     .params = wood_params(seed), .dynamic = true});
-        spinners_.push_back({.spinner = spinner, .entity = spinner_entity, .body = *body});
+        spinners_.push_back(
+            {.spinner = spinner, .entity = spinner_entity, .body = *body, .shapes = spinner_geometry.shapes});
         const SpinnerPeaks peaks = spinner_peaks(spinner);
         kiln::log::info("  spinner {}: {} arm(s) of {:.1f} m at {:.0f} deg/s: tip {:.2f} m/s, a pass every {:.2f} s", i,
                         spinner.arms, spinner.length, spinner.speed, peaks.tip_speed, peaks.pass_interval);
@@ -516,6 +556,16 @@ std::expected<void, std::string> TawGame::load_pegs(kiln::UploadBatch& upload, c
         return std::unexpected("peg collision: " + body.error());
     }
     pegs_ = level.pegs;
+    walnut_.clear();
+    std::size_t spinner_boxes = 0;
+    for (const ActiveSpinner& s : spinners_) {
+        spinner_boxes += static_cast<std::size_t>(std::ranges::count_if(s.shapes, &CollisionShape::walnut));
+    }
+    walnut_.reserve(level.blocks.size() + spinner_boxes);
+    for (const Block& block : level.blocks) {
+        walnut_.push_back(walnut_box(block));
+    }
+    walnut_blocks_ = walnut_.size();
     for (std::size_t i = 0; i < level.pegs.size(); ++i) {
         auto mesh = renderer_.meshes().add(upload, geometry.pegs[i].mesh);
         if (!mesh) {
@@ -583,6 +633,8 @@ std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upl
         return std::unexpected("test scene pegs: " + body.error());
     }
     pegs_ = metals.pegs;
+    walnut_.clear(); // the test scene's block isn't a level block: its knocks are floor knocks
+    walnut_blocks_ = 0;
     for (std::size_t i = 0; i < metals.pegs.size(); ++i) {
         auto mesh = renderer_.meshes().add(upload, metal_geometry.pegs[i].mesh);
         if (!mesh) {

@@ -9,6 +9,7 @@
 #include <SDL3/SDL_hints.h>
 
 #include <algorithm>
+#include <utility>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -66,13 +67,27 @@ void test_prepare_loop(Checker& c)
             std::format("the wrap is continuous (step {:.4f}, steepest inside {:.4f})", wrap, steepest));
 }
 
+// Damping a constant clip leaves its start and decays it by e every time constant.
+void test_damp(Checker& c)
+{
+    log::info("Self test: audio, damping a one-shot");
+    const Sound damped = damp(Sound::from_samples(std::vector<float>(kAudioSampleRate / 2, 0.5f)), 0.1f);
+    const std::span<const float> s = damped.samples();
+    const float at_tau = s[kAudioSampleRate / 10] / 0.5f;
+    const float at_3tau = s[(3 * kAudioSampleRate) / 10] / 0.5f;
+    c.check(s.size() == kAudioSampleRate / 2 && s.front() == 0.5f && std::abs(at_tau - std::exp(-1.0f)) < 1e-4f &&
+                std::abs(at_3tau - std::exp(-3.0f)) < 1e-4f,
+            std::format("damping keeps the attack and decays by e per time constant ({:.4f}, {:.4f})", at_tau,
+                        at_3tau));
+}
+
 // A voice's gain glides to its target (no jump on a change), fades out when set to 0, and mixing doesn't allocate.
 void test_voice_gain(Checker& c)
 {
     log::info("Self test: audio, a looping voice's gain");
     LoopVoice voice{Sound::from_samples(std::vector<float>(4800, 1.0f))};
     std::vector<float> out(kAudioSampleRate / 10); // 0.1 s, longer than the loop: it wraps
-    // What a one-pole glide leaves of a step after 0.1 s (0.13 % for 15 ms), plus float rounding.
+    // What a one-pole glide leaves of a step after 0.1 s (under 0.001 % for 8 ms), plus float rounding.
     const auto residual = static_cast<float>(std::exp(-0.1 / static_cast<double>(LoopVoice::kGainSmoothingSeconds))) +
                           1e-4f;
 
@@ -103,7 +118,7 @@ void test_voice_rate(Checker& c)
         LoopVoice voice{Sound::from_samples(ramp)};
         voice.set_gain(1.0f);
         voice.set_rate(rate);
-        std::vector<float> out(kAudioSampleRate / 5); // 0.2 s to settle: the glides are 15 ms
+        std::vector<float> out(kAudioSampleRate / 5); // 0.2 s to settle: the glides are 8 ms
         voice.mix(out);
         std::ranges::fill(out, 0.0f);
         voice.mix(std::span{out}.first(100));
@@ -172,6 +187,35 @@ void test_one_shots(Checker& c)
     c.check(smooth, "the stolen sound fades without a step");
 }
 
+// A one-shot's playback rate: a ramp played at rate 2 lasts half as long and reads every other sample; at 0.5 it
+// lasts twice as long and reads halfway between samples.
+void test_one_shot_rate(Checker& c)
+{
+    log::info("Self test: audio, one-shot playback rate");
+    std::vector<float> ramp(480);
+    for (std::size_t i = 0; i < ramp.size(); ++i) {
+        ramp[i] = static_cast<float>(i) / 480.0f;
+    }
+    const Sound sound = Sound::from_samples(std::move(ramp));
+    const auto played = [&](float rate) {
+        OneShotPlayer player;
+        player.start(sound, 1.0f, rate);
+        std::vector<float> out(1200, 0.0f);
+        player.mix(out);
+        const auto length = static_cast<std::size_t>(std::ranges::find_if(out.begin() + 1, out.end(), [](float s) {
+                                                         return s == 0.0f;
+                                                     }) -
+                                                     out.begin());
+        return std::pair{out, length};
+    };
+    const auto [fast, fast_length] = played(2.0f);
+    const auto [slow, slow_length] = played(0.5f);
+    c.check(fast_length == 240 && std::abs(fast[1] - (2.0f / 480.0f)) < 1e-6f && slow_length == 960 &&
+                std::abs(slow[1] - (0.5f / 480.0f)) < 1e-6f,
+            std::format("rate 2 plays half as long ({} samples), 0.5 twice as long ({}), interpolated", fast_length,
+                        slow_length));
+}
+
 // With an audio backend that doesn't exist, opening fails with a message (the game then runs silent); with SDL's
 // dummy backend (no sound card needed), the callback mixes.
 void test_device(Checker& c)
@@ -209,10 +253,12 @@ bool run_audio_self_test()
 {
     Checker checker;
     test_prepare_loop(checker);
+    test_damp(checker);
     test_voice_gain(checker);
     test_voice_rate(checker);
     test_spsc_queue(checker);
     test_one_shots(checker);
+    test_one_shot_rate(checker);
     test_device(checker);
     if (checker.failures() == 0) {
         log::info("Audio self test: all checks passed");

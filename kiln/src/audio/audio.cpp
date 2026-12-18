@@ -95,6 +95,19 @@ Sound prepare_loop(const Sound& clip, const LoopPreparation& prep)
     return Sound::from_samples(std::move(samples));
 }
 
+Sound damp(const Sound& clip, float time_constant)
+{
+    KILN_ASSERT(time_constant > 0.0f, "a damping time constant is positive");
+    std::vector<float> samples(clip.samples().begin(), clip.samples().end());
+    const double step = std::exp(-1.0 / (static_cast<double>(time_constant) * kAudioSampleRate));
+    double gain = 1.0;
+    for (float& sample : samples) {
+        sample = static_cast<float>(static_cast<double>(sample) * gain);
+        gain *= step;
+    }
+    return Sound::from_samples(std::move(samples));
+}
+
 LoopVoice::LoopVoice(Sound loop) noexcept
     : loop_{std::move(loop)},
       smoothing_{static_cast<float>(
@@ -125,7 +138,7 @@ void LoopVoice::mix(std::span<float> out) noexcept
     }
 }
 
-void OneShotPlayer::start(const Sound& sound, float gain) noexcept
+void OneShotPlayer::start(const Sound& sound, float gain, float rate) noexcept
 {
     if (sound.samples().empty()) {
         return;
@@ -143,7 +156,13 @@ void OneShotPlayer::start(const Sound& sound, float gain) noexcept
     }
     for (Voice& v : voices_) {
         if (v.sound == nullptr) {
-            v = Voice{.sound = &sound, .position = 0, .gain = gain, .fade = 1.0f, .fade_step = 0.0f, .order = starts_++};
+            v = Voice{.sound = &sound,
+                      .position = 0.0,
+                      .rate = std::clamp(rate, kMinRate, kMaxRate),
+                      .gain = gain,
+                      .fade = 1.0f,
+                      .fade_step = 0.0f,
+                      .order = starts_++};
             return;
         }
     }
@@ -157,10 +176,16 @@ void OneShotPlayer::mix(std::span<float> out) noexcept
             continue;
         }
         const std::span<const float> samples = v.sound->samples();
+        const auto length = static_cast<double>(samples.size());
         for (float& sample : out) {
-            sample += samples[v.position] * v.gain * v.fade;
+            // Linear interpolation; past the last sample the sound has ended, so the next one is silence.
+            const auto index = static_cast<std::size_t>(v.position);
+            const auto frac = static_cast<float>(v.position - static_cast<double>(index));
+            const float next = index + 1 < samples.size() ? samples[index + 1] : 0.0f;
+            sample += (samples[index] + ((next - samples[index]) * frac)) * v.gain * v.fade;
             v.fade -= v.fade_step;
-            if (++v.position == samples.size() || v.fade <= 0.0f) {
+            v.position += static_cast<double>(v.rate);
+            if (v.position >= length || v.fade <= 0.0f) {
                 v.sound = nullptr;
                 break;
             }
@@ -179,6 +204,7 @@ namespace {
 struct PlayTrigger {
     std::uint32_t sound = 0;
     float gain = 0.0f;
+    float rate = 1.0f;
 };
 
 } // namespace
@@ -201,7 +227,7 @@ void SDLCALL feed_stream(void* userdata, SDL_AudioStream* stream, int additional
 {
     auto& state = *static_cast<AudioDevice::State*>(userdata);
     while (const std::optional<PlayTrigger> trigger = state.triggers.pop()) {
-        state.one_shots.start(state.sounds[trigger->sound], trigger->gain);
+        state.one_shots.start(state.sounds[trigger->sound], trigger->gain, trigger->rate);
     }
     auto remaining = static_cast<std::size_t>(std::max(additional_amount, 0)) / sizeof(float);
     while (remaining > 0) {
@@ -281,10 +307,10 @@ SoundId AudioDevice::add_sound(Sound sound)
     return SoundId{static_cast<std::uint32_t>(state_->sounds.size() - 1)};
 }
 
-bool AudioDevice::play(SoundId sound, float gain) noexcept
+bool AudioDevice::play(SoundId sound, float gain, float rate) noexcept
 {
     KILN_ASSERT(state_ && sound.index < state_->sounds.size(), "play() of a sound this device doesn't have");
-    return state_->triggers.push(PlayTrigger{.sound = sound.index, .gain = gain});
+    return state_->triggers.push(PlayTrigger{.sound = sound.index, .gain = gain, .rate = rate});
 }
 
 std::expected<void, std::string> AudioDevice::start()
