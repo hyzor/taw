@@ -58,9 +58,20 @@ piece catalogue, open questions) before proposing or tuning anything.
         branch, committed and uncommitted; a few minutes, run it in the background) and fix or answer its findings.
         It skips untracked files, so `git add` new files first. Where the CLI isn't installed (e.g. a Windows
         machine without it), say so in the PR.
-     4. If fixing its findings changed code, run step 2 again.
+     4. If fixing its findings changed anything, run step 3 again on the result (fixes add text it hasn't seen),
+        and step 2 again if code changed.
      Then push one commit for the round. CodeRabbit on GitHub still reviews every push; this only means it should
      find little. `coderabbit usage` shows the review allowance (included reviews per hour).
+   - **One push per review round** (Track C.7, user decision 2026-12-18): each push starts a new CI run and a
+     review of about 5 minutes, so rounds, not reviews, are what cost time.
+     - Don't push while CodeRabbit is still reviewing the previous push, not even docs or measurements: wait
+       until it has posted, read its threads and every review body, then put all fixes, doc updates and
+       measurements into one commit.
+     - Severity decides what starts a round: Critical and Major findings and real bugs are fixed now. Minor and
+       Trivial ones are fixed when a push is happening anyway; otherwise reply with the reasoning and defer them
+       to a later PR, or decline them.
+     - A PR is ready to merge once CI is green and no Critical or Major finding is open: say so to the user
+       rather than starting another round for a lone nit.
    - **Waiting for reviews and CI without polling:** after opening or pushing to a PR, run in the background
      `gh event listen --resource <pr-url> --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1,com.github.pull_request.check_suite.status.changed.v1 --timeout 45m`
      It exits on the first event: a review, a merge/close, or a completed check suite (each CI workflow and

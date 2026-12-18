@@ -1281,6 +1281,10 @@ link), `runtime (windows, lavapipe)` 5.6 → 3.8 min (333 hits, 36 misses), `bui
 tools (1.6 GB cache, 3.6 GB unpacked after pruning) takes 35–49 s against 59–70 s to install them: a small gain.
 The slowest jobs are now the Windows runtime job and clang-tidy, both under 4 min.
 
+4. **Fewer review rounds** (user decision the same day): PR #99 took six pushes where two were needed. AGENTS.md
+   now says one push per round, only after CodeRabbit has posted; a local re-review of each fix before pushing;
+   and that Minor/Trivial findings don't start a round of their own.
+
 ### Track C.6: CodeQL off pull requests · ✅ done (2026-12-18; user decision, HANDBOOK A-093)
 CodeQL runs on pushes to `main` that change code, weekly and by hand; its two checks were removed from the
 required list by the user. PR rounds no longer wait for its ~9.5 min analysis.
