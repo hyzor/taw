@@ -561,9 +561,12 @@ std::expected<void, std::string> TawGame::load_pegs(kiln::UploadBatch& upload, c
     for (const ActiveSpinner& s : spinners_) {
         spinner_boxes += static_cast<std::size_t>(std::ranges::count_if(s.shapes, &CollisionShape::walnut));
     }
-    walnut_.reserve(level.blocks.size() + spinner_boxes);
-    for (const Block& block : level.blocks) {
-        walnut_.push_back(walnut_box(block));
+    const auto static_walnut = static_cast<std::size_t>(std::ranges::count_if(geometry.shapes, &CollisionShape::walnut));
+    walnut_.reserve(static_walnut + spinner_boxes);
+    for (const CollisionShape& shape : geometry.shapes) {
+        if (shape.walnut) { // the blocks and rails, where the level body (at the origin, unturned) holds them
+            walnut_.push_back(walnut_box(shape, glm::vec3{0.0f}, glm::quat{1.0f, 0.0f, 0.0f, 0.0f}));
+        }
     }
     walnut_blocks_ = walnut_.size();
     for (std::size_t i = 0; i < level.pegs.size(); ++i) {

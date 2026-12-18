@@ -139,7 +139,7 @@ struct ImpactHit {
     float size = 0.0f; // m
 };
 
-// A box of walnut where it is now: a block, or a spinner's arm or hub posed by its body this tick.
+// A box of walnut where it is now: a block, a rail, or a spinner's arm or hub posed by its body this tick.
 struct WalnutBox {
     glm::vec3 centre{0.0f};
     glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
@@ -162,9 +162,9 @@ struct WalnutBox {
 }
 
 // What the marble (centre `marble`, radius `marble_radius`) hit, from where it is just after an impact and the
-// impact's push (`impulse`, the sudden change of its velocity; HANDBOOK G-054): a steel peg or a walnut box (a block,
-// or a spinner's hub; its cherry arm knocks as floor planks) if the marble is against it (within kPegContactSlack of
-// touching) *and* the push came from it, pointing from the piece towards the marble within kImpactFacing; else the
+// impact's push (`impulse`, the sudden change of its velocity; HANDBOOK G-054): a steel peg or a walnut box (a block, a
+// rail or a spinner's hub; its cherry arm knocks as floor planks) if the marble is against it (within kPegContactSlack
+// of touching) *and* the push came from it, pointing from the piece towards the marble within kImpactFacing; else the
 // floor planks. Being against a piece isn't enough:
 // a marble falling off a block lands on the floor right beside it, pushed up, not away from the block's side. The
 // physics' deepest contact can't decide either: it is often the floor the marble rolls on as it hits a peg or a block.

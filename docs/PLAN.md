@@ -1207,14 +1207,29 @@ playtest and CI
 - **Branch:** `fifo-present-default`, on top of A-089's FIFO default (not pushed yet): FIFO shouldn't become the
   default without this.
 
-**10.2e Rail and banked platform** · ⏳ planned (split from 10.2d)
-- **Rail** `[[rail]]` (`position`, `length`, `height` (default 0.15 m), `direction`): a low walnut lip,
-  bevelled box mesh + box collision; catches a slow marble, a fast one can hop it.
-- **Banked platform**, pulled forward from 10.4 because it is cheap: `bank` (degrees, tilt about the
-  platform's long axis) on `[[platform]]`. Rotated box in both mesh and collision (physics already supports
-  rotated boxes).
-- The movers' brass edge strip (10.2b) on the same metal material, with a brushed mode along an object axis.
-- Playground extended with a railed bridge and a banked turn.
+**10.2e Rail and banked platform** · 🚧 implemented and playtested (2026-12-18, Linux: the user likes the rails and
+banks as tuned; plan approved the same day, user decisions: rails at any yaw, the brass strip to Later), PR #97
+- **Rail** `[[rail]]` (`position` = centre of its bottom face, `length`, `height` 0.05–1.0 m (default 0.15), `width`
+  0.05–1.0 m (default 0.08), `yaw` degrees (default 0: along Z; positive turns its -Z end towards -X)): one bevelled
+  walnut board, box mesh + rotated box collision from the same numbers; knocks as walnut (impact sounds take every
+  static walnut shape). Catches a slow marble, a fast one hops it (self tests: 1 m/s stops, 5 m/s hops 0.15 m).
+- **Grain at any yaw:** rails merge into the level mesh in level space, so wood.frag's object-space grain would run
+  along the level's axes. `paint_wood()` now stores (cos, sin) of the piece's yaw in the vertex uv (unused by wood
+  so far), Kiln's `mesh_vertex.glsl` passes uv on (location 4), and wood.frag turns the position back before picking
+  the grain axis. Pieces on the axes carry (1, 0): unchanged (HANDBOOK A-092).
+- **Banked platform:** `bank` (degrees, ±45) on `[[platform]]`, a tilt about its longer axis through `position`
+  (the top face's centre, so the centre line keeps its height); positive raises its +X side (along Z) or +Z side
+  (along X). Planks and collision box share the rotation; bounds come from the vertices as before.
+- **Playground**, behind right of the hub: a 1.2 m bridge with rails on both edges (beside the bare 1.2 m bridge),
+  a yard with two angled rails (0.15 m at 45°, 0.3 m at -45°), and 15° and 25° banked lanes off the yard, low edges
+  flush with it.
+- **Self tests** (`test_rails_and_banks`): parsing and errors, turned shapes' bounds against their render pieces,
+  bank sign and centre line, the rail's turned end and grain, and the marble: caught, hopping, turned aside by the
+  angled rail, and rolling down a 20° bank at 5/7 g sin θ.
+- **Files:** `game/src/level.{hpp,cpp}`, `game/src/wood.hpp`, `game/shaders/wood.frag`, `kiln/shaders/mesh_vertex.glsl`,
+  `game/src/taw_game.{hpp,cpp}`, `game/src/sounds.hpp`, `game/src/self_test.cpp`, `game/levels/playground.toml`.
+- **Not in this step:** rails on a banked platform (rails stand upright; tilting them is a later need if level 4
+  wants a railed bank). The movers' brushed brass edge strip moved to Later (user decision 2026-12-18).
 
 **Done when** (whole step): the playground with shuttle, lift, spinner, pegs, rails and a banked turn is
 playable start to finish; a marble rides a mover without slipping or jitter; mover motion is identical across
@@ -1359,6 +1374,8 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   and the game's impact detection on synthetic velocities (rolling, flying, a bump, a landing, a double step).
 
 ### Later (not in the first pass)
+- Brushed brass edge strip on the movers (split from 10.2e, user decision 2026-12-18): the metal material with a
+  brushed mode along an object axis, so moving pieces read as fitted.
 - Bloom, SSAO or baked AO, fake caustics under the marble. (TAA is Step 10.2k; MSAA stays as the fallback
   if TAA's ghosting loses its playtest.)
 - Metal reflecting metal (HANDBOOK A-062): pegs draw after the scene capture they sample, so a peg never mirrors

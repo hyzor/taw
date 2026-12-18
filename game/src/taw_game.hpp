@@ -250,7 +250,7 @@ private:
     // Walnut an impact knocks on, not floor: the level's blocks, then each spinner's boxes posed every tick (the
     // capacity is reserved at load, so the per-tick refill doesn't allocate).
     std::vector<WalnutBox> walnut_;
-    std::size_t walnut_blocks_ = 0; // the first walnut_blocks_ boxes are the blocks
+    std::size_t walnut_blocks_ = 0; // the first walnut_blocks_ boxes are the static ones: blocks and rails
     std::vector<View> views_;            // the level's benchmark views
     std::optional<Benchmark> benchmark_; // benchmark mode (GameOptions::benchmark), created at load
     std::optional<glm::vec3> held_marble_; // benchmark mode: the marble's centre, put back there every tick

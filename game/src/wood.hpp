@@ -7,9 +7,11 @@
 
 #include <kiln/render/mesh.hpp>
 
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include <cmath>
 #include <cstdint>
 
 namespace taw {
@@ -47,12 +49,17 @@ inline constexpr std::uint32_t kPlankSeeds = 64;
     return kiln::pack_rgba8(glm::vec4{species_albedo(species), static_cast<float>(packed) / 255.0f});
 }
 
-// Paints every vertex of `mesh` as one plank.
-inline void paint_wood(kiln::MeshData& mesh, WoodSpecies species, GrainAxis axis, std::uint32_t plank_seed)
+// Paints every vertex of `mesh` as one plank. wood.frag generates the grain in object space along `axis`; a piece
+// turned about +Y by `grain_yaw` radians (a rail at an angle, merged into the level mesh in level space) turns its grain
+// with it: the vertex uv carries (cos, sin) of the yaw, so wood.frag turns the position back before it picks the axis.
+inline void paint_wood(kiln::MeshData& mesh, WoodSpecies species, GrainAxis axis, std::uint32_t plank_seed,
+                       float grain_yaw = 0.0f)
 {
     const std::uint32_t color = wood_vertex_color(species, axis, plank_seed);
+    const glm::vec2 yaw{std::cos(grain_yaw), std::sin(grain_yaw)};
     for (kiln::Vertex& vertex : mesh.vertices) {
         vertex.color = color;
+        vertex.uv = yaw;
     }
 }
 

@@ -1,10 +1,10 @@
 #pragma once
 
-// Levels as data (PLAN Step 7, HANDBOOK G-008): a level is a TOML file of pieces (platforms, ramps, blocks) plus a
-// start, a goal and a kill height, loaded at start-up so it can be edited without a rebuild. build_level() turns the
-// description into one merged wooden mesh (one draw) and one collision shape per piece, generated from the same
-// numbers so render and collision geometry agree (Step 8 makes them Jolt bodies). Edges are open: rolling off one is
-// how the marble falls.
+// Levels as data (PLAN Step 7, HANDBOOK G-008): a level is a TOML file of pieces (platforms, ramps, blocks, rails and
+// the moving pieces) plus a start, a goal and a kill height, loaded at start-up so it can be edited without a rebuild.
+// build_level() turns the description into one merged wooden mesh (one draw) and one collision shape per piece,
+// generated from the same numbers so render and collision geometry agree (Step 8 makes them Jolt bodies). Edges are
+// open: rolling off one is how the marble falls.
 //
 // Conventions: metres, Y up, -Z forward (away from the start camera); sizes are full extents.
 
@@ -29,10 +29,25 @@ namespace taw {
 // The way a ramp rises, along a level axis.
 enum class Direction : std::uint8_t { Forward, Back, Left, Right }; // -Z, +Z, -X, +X
 
-// A slab of maple planks. `position` is the centre of its top face.
+// A slab of maple planks. `position` is the centre of its top face. A banked platform (PLAN Step 10.2e) is tilted by
+// `bank` radians about its longer horizontal axis, through `position`, so its centre line keeps its height: positive
+// raises its +X side (a platform along Z) or its +Z side (along X). Its low edge lies `size across / 2 × |sin(bank)|`
+// below `position`; place it that much above a surface it should join flush.
 struct Platform {
     glm::vec3 position{0.0f};
     glm::vec3 size{1.0f};
+    float bank = 0.0f;
+};
+
+// A walnut rail (PLAN Step 10.2e, GAME_DESIGN §6): a low lip along a track's edge that catches a slow marble, while a
+// fast one can hop it. `position` is the centre of its bottom face, on the surface it stands on; it runs `length`
+// along Z turned by `yaw` radians about +Y (positive turns its -Z end towards -X, like the camera's yaw).
+struct Rail {
+    glm::vec3 position{0.0f};
+    float length = 1.0f;
+    float height = 0.15f;
+    float width = 0.08f;
+    float yaw = 0.0f;
 };
 
 // A maple ramp. `position` is the centre of its low edge, on the surface it starts from; it rises by `rise` over
@@ -141,6 +156,7 @@ struct Level {
     std::vector<Platform> platforms;
     std::vector<Ramp> ramps;
     std::vector<Block> blocks;
+    std::vector<Rail> rails;
     std::vector<Mover> movers;
     std::vector<Spinner> spinners;
     std::vector<Peg> pegs;
@@ -210,7 +226,7 @@ struct LevelGeometry {
     std::vector<MoverGeometry> movers;     // in Level::movers order
     std::vector<SpinnerGeometry> spinners; // in Level::spinners order
     std::vector<PegGeometry> pegs;         // in Level::pegs order
-    std::vector<CollisionShape> shapes;    // one per platform, ramp and block (the goal pad has none)
+    std::vector<CollisionShape> shapes;    // one per platform, ramp, block and rail (the goal pad has none)
     std::vector<Bounds> piece_bounds;      // the rendered vertices' bounds of each shape's pieces, in `shapes` order
     Bounds bounds; // of the whole mesh, every mover's whole travel, every spinner's sweep and every peg
     float kill_height = 0.0f;              // resolved (the level's, or the default)

@@ -638,7 +638,7 @@ void test_level_parsing(Checker& c)
         if (c.expect(playground, "playground.toml loads")) {
             const LevelGeometry g = build_level(*playground);
             c.check(g.shapes.size() == playground->platforms.size() + playground->ramps.size() +
-                                           playground->blocks.size(),
+                                           playground->blocks.size() + playground->rails.size(),
                     "the playground builds one collision shape per piece");
         }
     }
@@ -1059,6 +1059,174 @@ void test_level_physics(Checker& c)
         c.check(std::abs(speed - expected) < 0.03f * expected,
                 std::format("with the speed rolling without slipping gives, so no energy is lost at the joint: "
                             "{:.3f} m/s (expected {:.3f})", speed, expected));
+    }
+}
+
+// Rails and banked platforms (Step 10.2e): parsing, geometry from the same numbers as collision, the grain turned with
+// a rail, and the marble against them: a rail catches a slow marble, a fast one hops it, an angled one turns it aside,
+// and a bank pulls it towards its low side as a slope does.
+void test_rails_and_banks(Checker& c)
+{
+    kiln::log::info("Taw self test: rails and banked platforms");
+    // A floor (x -15..15, z -5..5) with a straight rail along X and one at 45° on it, and two banked platforms
+    // away from it: one along Z (its +X side up) and one along X (its +Z side up).
+    constexpr std::string_view kText = "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, 0]\n"
+                                       "[[platform]]\nposition = [0, 0, 0]\nsize = [30, 0.3, 10]\n"
+                                       "[[platform]]\nposition = [30, 0, 0]\nsize = [3, 0.3, 8]\nbank = 20\n"
+                                       "[[platform]]\nposition = [30, 0, 20]\nsize = [8, 0.3, 3]\nbank = 20\n"
+                                       "[[rail]]\nposition = [-8, 0, -3]\nlength = 6\nyaw = 90\n"
+                                       "[[rail]]\nposition = [8, 0, -3]\nlength = 6\nheight = 0.2\nwidth = 0.1\n"
+                                       "yaw = 45\n";
+    auto level = parse_level(kText, "rails.toml");
+    const Level* l = c.expect(level, "a level with rails and banked platforms parses");
+    if (l == nullptr) {
+        return;
+    }
+    const float bank = glm::radians(20.0f);
+    c.check(l->rails.size() == 2 && l->rails[0].height == Rail{}.height && l->rails[0].width == Rail{}.width &&
+                std::abs(l->rails[0].yaw - glm::radians(90.0f)) < 1e-6f && l->rails[1].height == 0.2f &&
+                l->rails[1].width == 0.1f && l->platforms[0].bank == 0.0f &&
+                std::abs(l->platforms[1].bank - bank) < 1e-6f,
+            "rails are read with default height and width, yaw and bank in degrees");
+    for (const auto& [what, text, expected] :
+         {std::tuple{"a bank steeper than 45 degrees", "[[platform]]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\nbank = 50\n",
+                     "bad.toml:4:8: 'bank' = 50 is out of range"},
+          std::tuple{"a rail taller than the marble",
+                     "[[rail]]\nposition = [0, 0, 0]\nlength = 2\nheight = 1.5\n", "'height' = 1.5 is out of range"},
+          std::tuple{"a rail without a length", "[[rail]]\nposition = [0, 0, 0]\n", "a [[rail]] is missing 'length'"},
+          std::tuple{"a rail with a direction", "[[rail]]\nposition = [0, 0, 0]\nlength = 2\ndirection = \"left\"\n",
+                     "unknown key 'direction' in a [[rail]]"}}) {
+        const std::string bad = std::string{text} + "[[platform]]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\n" +
+                                "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, 0]\n";
+        auto parsed = parse_level(bad, "bad.toml");
+        const bool ok = !parsed && parsed.error().find(expected) != std::string::npos;
+        c.check(ok, std::format("rejected with a clear error: {}", what));
+        if (!ok) {
+            kiln::log::error("         got: {}", parsed ? std::string{"(parsed)"} : parsed.error());
+        }
+    }
+
+    const LevelGeometry g = build_level(*l);
+    c.check(g.shapes.size() == 5 && g.shapes[3].walnut && g.shapes[4].walnut && !g.shapes[1].walnut,
+            "one collision shape per platform and rail, the rails of walnut");
+    // Turned shapes: the rendered pieces lie within the sharp shape's bounds, and reach them but for the rounding
+    // (a bevelled corner turned off the axes falls short of the sharp corner by less than its radius).
+    bool bounds_ok = true;
+    for (std::size_t i = 0; i < g.shapes.size(); ++i) {
+        const Bounds sharp = sharp_bounds(g.shapes[i]);
+        const Bounds& rendered = g.piece_bounds[i];
+        const glm::vec3 slack{g.shapes[i].convex_radius + 1e-4f};
+        bounds_ok = bounds_ok && glm::all(glm::greaterThanEqual(rendered.min, sharp.min - 1e-4f)) &&
+                    glm::all(glm::lessThanEqual(rendered.max, sharp.max + 1e-4f)) &&
+                    glm::all(glm::lessThanEqual(rendered.min, sharp.min + slack)) &&
+                    glm::all(glm::greaterThanEqual(rendered.max, sharp.max - slack));
+    }
+    c.check(bounds_ok, "each turned shape's bounds match its render pieces");
+    // The highest point of a piece's vertices (within its bounds: pieces don't overlap here).
+    const auto highest = [&](std::size_t shape) {
+        glm::vec3 top{0.0f, std::numeric_limits<float>::lowest(), 0.0f};
+        for (const kiln::Vertex& v : g.mesh.vertices) {
+            if (v.position.y > top.y && glm::all(glm::greaterThanEqual(v.position, g.piece_bounds[shape].min)) &&
+                glm::all(glm::lessThanEqual(v.position, g.piece_bounds[shape].max))) {
+                top = v.position;
+            }
+        }
+        return top;
+    };
+    const float rise = 1.5f * std::sin(bank); // half the 3 m width
+    c.check(highest(1).x > 31.0f && std::abs(highest(1).y - rise) < 0.01f && highest(2).z > 21.0f &&
+                std::abs(highest(2).y - rise) < 0.01f,
+            "a positive bank raises the platform's +X side (along Z) or +Z side (along X), about its centre line");
+    // The 45° rail's -Z end turns towards -X, and its grain turns with it (wood.frag reads the yaw from the uv). Its
+    // vertices: within its bounds, above the floor's top face (y = 0), which its bounds' bottom also touches.
+    const Bounds& angled = g.piece_bounds[4];
+    glm::vec3 far_end{0.0f, 0.0f, std::numeric_limits<float>::max()};
+    bool grain_turned = true;
+    for (const kiln::Vertex& v : g.mesh.vertices) {
+        if (v.position.y > 1e-3f && glm::all(glm::greaterThanEqual(v.position, angled.min)) &&
+            glm::all(glm::lessThanEqual(v.position, angled.max))) {
+            far_end = v.position.z < far_end.z ? v.position : far_end;
+            grain_turned = grain_turned && glm::all(glm::lessThan(
+                                               glm::abs(v.uv - glm::vec2{std::cos(glm::radians(45.0f)),
+                                                                          std::sin(glm::radians(45.0f))}),
+                                               glm::vec2{1e-5f}));
+        }
+    }
+    c.check(far_end.x < 8.0f - 1.5f && grain_turned, "a rail's yaw turns its -Z end towards -X, and its grain with it");
+    c.check(std::ranges::all_of(std::span{g.mesh.vertices}.first(100),
+                                [](const kiln::Vertex& v) { return v.uv == glm::vec2{1.0f, 0.0f}; }),
+            "pieces on the level's axes keep their grain unturned");
+
+    constexpr float kDt = 1.0f / 240.0f;
+    struct Setup {
+        kiln::physics::World world;
+        kiln::physics::BodyId marble;
+    };
+    const auto setup = [&](const glm::vec3& centre) -> std::optional<Setup> {
+        auto world = kiln::physics::World::create();
+        if (!c.expect(world, "physics world created")) {
+            return std::nullopt;
+        }
+        auto body = add_level_body(*world, g);
+        if (!c.expect(body, "level body added")) {
+            return std::nullopt;
+        }
+        auto marble = add_marble(*world, centre);
+        if (!c.expect(marble, "marble added")) {
+            return std::nullopt;
+        }
+        return Setup{.world = std::move(*world), .marble = *marble};
+    };
+    // Rolls the marble from `start` (on the floor) towards -Z at `speed` for `seconds`, rolling freely (no release
+    // brake, as when the player pushes), and returns where it ends.
+    const auto roll = [&](const glm::vec3& start, float speed, float seconds) -> std::optional<glm::vec3> {
+        auto s = setup(start + glm::vec3{0.0f, kMarbleRadius, 0.0f});
+        if (!s) {
+            return std::nullopt;
+        }
+        const float mass = s->world.mass(s->marble);
+        s->world.set_linear_velocity(s->marble, {0.0f, 0.0f, -speed});
+        s->world.set_angular_velocity(s->marble, {-speed / kMarbleRadius, 0.0f, 0.0f});
+        for (int i = 0; i < static_cast<int>(seconds * 240.0f); ++i) {
+            apply_rolling_resistance(s->world, s->marble, mass, kDt, false);
+            s->world.step(kDt);
+        }
+        return s->world.position(s->marble);
+    };
+    // The straight rail's near face is at z = -2.96; the marble touching its top edge has its centre 0.36 m short.
+    if (const auto end = roll({-8.0f, 0.0f, 0.0f}, 1.0f, 4.0f)) {
+        c.check(end->z > -2.9f && std::abs(end->y - kMarbleRadius) < 0.01f,
+                std::format("rolled slowly into a rail, the marble stays on the floor before it (z {:.2f})", end->z));
+    }
+    if (const auto end = roll({-8.0f, 0.0f, 0.0f}, 5.0f, 1.5f)) {
+        c.check(end->z < -3.5f,
+                std::format("rolled fast into a rail, the marble hops it (z {:.2f})", end->z));
+    }
+    // Into the 45° rail (through (8, -3) along (1, 0, 1)), slowly: turned aside along it, towards -X, without crossing.
+    if (const auto end = roll({8.0f, 0.0f, 0.0f}, 1.5f, 3.0f)) {
+        const float across = (end->z + 3.0f) - (end->x - 8.0f); // > 0 on the marble's side of the rail
+        c.check(end->x < 7.5f && across > 0.0f,
+                std::format("an angled rail turns the marble aside without letting it over ({:.2f}, {:.2f})", end->x,
+                            end->z));
+    }
+    {
+        // Released on the bank's centre line: it rolls towards the low (-X) side as down a 20° slope would, at
+        // 5/7 g sin θ (no rolling resistance applied: that is the slope tests' business).
+        const glm::vec3 normal = glm::angleAxis(bank, glm::vec3{0.0f, 0.0f, 1.0f}) * glm::vec3{0.0f, 1.0f, 0.0f};
+        auto s = setup(glm::vec3{30.0f, 0.0f, 0.0f} + (normal * kMarbleRadius));
+        if (s) {
+            const auto ray = s->world.cast_ray(glm::vec3{30.0f, 5.0f, 2.0f}, {0.0f, -10.0f, 0.0f});
+            c.check(ray && std::abs(ray->point.y) < 1e-3f, "a banked platform's centre line keeps its height");
+            constexpr int kTicks = 120; // 0.5 s, still on the bank
+            for (int i = 0; i < kTicks; ++i) {
+                s->world.step(kDt);
+            }
+            const glm::vec3 velocity = s->world.linear_velocity(s->marble);
+            const float expected = 5.0f / 7.0f * 9.81f * std::sin(bank) * kTicks * kDt;
+            c.check(velocity.x < 0.0f && std::abs(glm::length(velocity) - expected) < 0.05f * expected,
+                    std::format("on a 20° bank the marble rolls to the low side at {:.3f} m/s after 0.5 s "
+                                "(expected {:.3f})", glm::length(velocity), expected));
+        }
     }
 }
 
@@ -2093,6 +2261,7 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
     test_benchmark_capture(checker);
     test_shots(checker);
     test_level_building(checker);
+    test_rails_and_banks(checker);
     test_level_physics(checker);
     test_movers(checker);
     test_spinners(checker);
