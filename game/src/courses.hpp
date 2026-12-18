@@ -1,0 +1,35 @@
+#pragma once
+
+// The shipped courses (PLAN 10.3d), in play order: course one is always unlocked, each later course once the
+// previous is finished (10.3e's saved progress). The playground and benchmark levels are not courses.
+
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <string_view>
+
+namespace taw {
+
+struct Course {
+    std::string_view id;   // the level file's stem: also its progress key (PLAN 10.3e)
+    std::string_view file; // in the levels directory next to the executable
+};
+
+inline constexpr std::array<Course, 3> kCourses{{
+    {.id = "level1", .file = "level1.toml"},
+    {.id = "level2", .file = "level2.toml"},
+    {.id = "level3", .file = "level3.toml"},
+}};
+
+// The index of the course with this id (a level file's stem), if any.
+[[nodiscard]] constexpr std::optional<std::size_t> find_course(std::string_view id) noexcept
+{
+    for (std::size_t i = 0; i < kCourses.size(); ++i) {
+        if (kCourses[i].id == id) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace taw

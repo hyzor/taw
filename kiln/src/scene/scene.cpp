@@ -24,6 +24,15 @@ Entity Scene::create(Transform transform)
     return entity;
 }
 
+void Scene::clear() noexcept
+{
+    current_.clear();
+    previous_.clear();
+    mesh_slot_.clear();
+    mesh_entities_.clear();
+    mesh_renderers_.clear();
+}
+
 Transform& Scene::transform(Entity entity) noexcept
 {
     KILN_ASSERT(entity.index < current_.size(), "invalid entity");

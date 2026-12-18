@@ -13,8 +13,8 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Current step:** Step 10.3 (checkpoints, a debug menu, a rudimentary game UI, and level progression; plan reviewed
-2026-12-18, PR #100): 10.3a (checkpoint pads), 10.3b (debug menu) and 10.3c (game UI and HUD) implemented, pending the
-user's playtest. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
+2026-12-18, PR #100): 10.3a (checkpoint pads), 10.3b (debug menu), 10.3c (game UI and HUD) and 10.3d (course menu and
+switching) implemented, pending the user's playtest. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
 merged as PR #97. Still open from 10.2: the user's playtest of 10.2l (FIFO without blocking input, merged #94) and
 a run of 10.2k (TAA) on the Windows machine's real GPU. Track C.7 (faster Windows CI) is ✅ done (#99). Track A
 (audio): A.1 (rolling) and A.2 (impacts) in progress.
@@ -1346,7 +1346,15 @@ this step makes it work.
   (new), `game/src/taw_game.{hpp,cpp}`, `game/CMakeLists.txt`, `game/assets/fonts/`, README (keys, font credit),
   HANDBOOK (dependency).
 
-**10.3d Course menu and switching courses in-process**
+**10.3d Course menu and switching courses in-process** · 🚧 implemented (2026-12-18), pending the user's playtest
+- **Result:** `game/src/courses.hpp` (the three shipped courses), `game/src/menu.{hpp,cpp}` (centred panel: Resume,
+  courses with the current one marked "playing", Restart course, Quit; up/down wraps, Enter chooses, Esc resumes).
+  `Esc` opens the menu instead of quitting (view runs still quit on `Esc`); while open the game is paused (no physics,
+  movers or clock; rolling muted). Finishing a course offers "Enter: next course" in the HUD and loads it. Switching
+  follows the prepare-before-teardown order with restore-on-failure (A-096) through the extracted
+  `prepare_course()`/`build_course_scene()`/`rebuild_course()`; `Scene::clear()` added to Kiln with a self test.
+  Self tests load every course in turn twice in one process (validation/leak clean), a failed prepare keeps the current
+  course, and the open menu pauses clock and movers. Menu screenshot looked at (temporary forced open, reverted).
 - **Course list** in one place, `game/src/courses.hpp`: the shipped courses in order (`level1.toml`,
   `level2.toml`, `level3.toml`); names come from the level files. Playground and benchmark are not courses.
 - **Menu** (a centred panel of 10.3c's widgets; arrows, Enter and Esc): `Esc` opens it instead of quitting (Quit

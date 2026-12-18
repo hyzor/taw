@@ -148,7 +148,9 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
         const bool due = !window.minimized() && (!capped || iteration_start >= next_render);
         // A due frame that can't start yet stays due (next_render unchanged) and is asked about again after the poll.
         const bool ready = !due || game_frame_ready(game);
-        const bool render = due && ready;
+        // A tick that requested quit (e.g. a failed course switch that tore the course down) draws no more frames:
+        // rendering it would read state the tick already invalidated.
+        const bool render = due && ready && !control.quit_requested();
         nanoseconds frame_interval{0};
         bool drawn = false;
         if (render) {

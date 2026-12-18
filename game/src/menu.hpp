@@ -1,0 +1,65 @@
+#pragma once
+
+// The course menu (PLAN 10.3d): a centred panel over the paused game, driven by up/down/Enter/Esc. Entries are
+// Resume, the courses (the current one marked), Restart course and Quit, in that order. Drawn with Kiln's own UI
+// (the widgets the menus need: a panel, labels and a vertical list with a selected row).
+
+#include <kiln/ui/ui.hpp>
+
+#include <cstddef>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+
+namespace taw {
+
+class CourseMenu {
+public:
+    enum class Kind : std::uint8_t { Resume, Course, Restart, Quit };
+    struct Choice {
+        Kind kind = Kind::Resume;
+        std::size_t course = 0; // when kind is Course
+    };
+
+    [[nodiscard]] bool open() const noexcept { return open_; }
+    void open_menu() noexcept
+    {
+        open_ = true;
+        error_.clear();
+    }
+    void close() noexcept { open_ = false; }
+    // Opens without clearing a stored error (a failed load that started outside the menu, e.g. Enter on finish).
+    void open_keep_error() noexcept { open_ = true; }
+    void toggle() noexcept
+    {
+        open_ = !open_;
+        if (open_) {
+            error_.clear();
+        }
+    }
+
+    [[nodiscard]] static constexpr std::size_t entry_count(std::size_t courses) noexcept { return courses + 3; }
+
+    [[nodiscard]] std::size_t selected() const noexcept { return selected_; }
+    void move(int delta, std::size_t courses) noexcept;
+
+    // What the selected entry does.
+    [[nodiscard]] Choice activate(std::size_t courses) const noexcept;
+
+    // A load failure's message, shown under the list until the menu closes.
+    void set_error(std::string error) { error_ = std::move(error); }
+    void clear_error() noexcept { error_.clear(); }
+    [[nodiscard]] const std::string& error() const noexcept { return error_; }
+
+    // Draws the centred panel in `ui`'s units. `course_names` are the kCourses names in order; `current` is the
+    // course being played, if any (marked, and the selection starts nowhere special).
+    void draw(kiln::Ui& ui, std::span<const std::string> course_names, std::optional<std::size_t> current) const;
+
+private:
+    bool open_ = false;
+    std::size_t selected_ = 0;
+    std::string error_;
+};
+
+} // namespace taw

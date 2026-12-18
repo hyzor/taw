@@ -540,6 +540,14 @@ withholds key-downs ImGui wants; closed it sees nothing, builds no frame, draws 
 frame the game builds its panel only while open; nothing is saved (`io.IniFilename = nullptr`), and the style and font
 scale follow the window height over 1080 px. The panel's tuning values are live copies, not saved to disk.
 
+### A-096 · 2026-12-18 · Course switching prepares before teardown, and can put the old course back
+**Decision (PLAN 10.3d):** `TawGame::change_course()` loads and builds the new course on the CPU (`prepare_course()`)
+before touching anything, so a bad shipped file shows in the menu and keeps the current course. Teardown then waits
+for the GPU idle, clears the scene (`Scene::clear()`), recreates the physics world, resets the mesh pool (the marble
+mesh is re-added) and uploads the new course; materials, pipelines, environment, UI and audio stay. If a step after
+teardown fails, the previous course (its file kept) is built back the same way; only a double failure quits. The probe
+recaptures and TAA history resets as on any cut.
+
 ### A-095 · 2026-12-18 · Our own UI rasterises Fira Sans with stb_truetype, in Kiln's `ui` module
 **Decision:** the player-facing UI (PLAN 10.3c: HUD now, menus in 10.3d) is `kiln::Ui`, a batch of screen-space
 quads in a fixed per-frame GPU buffer (`1 unit = 1/1080 of the target height`), drawn by one pipeline, one draw in
