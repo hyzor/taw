@@ -2484,6 +2484,14 @@ void test_hud_format(Checker& c)
     std::array<char, 2> tiny{};
     c.check(format_hud_time(tiny, run) == "0." && format_hud_falls(std::span<char>{}, 2).empty(),
             "a short buffer truncates, an empty one writes nothing");
+    // The record line: one tick faster shows apart from the best even where the hundredths look the same.
+    const double best = 41.0 + (55.0 * kDt); // 41.229 s
+    c.check(format_record_gain(buffer, best - kDt, 0, best, 0) == "New record! -0.004 s" &&
+                format_record_gain(buffer, best - 1.25, 0, best, 0) == "New record! -1.250 s" &&
+                format_record_gain(buffer, best, 1, best, 2) == "New record! 1 fall fewer" &&
+                format_record_gain(buffer, best, 0, best, 3) == "New record! 3 falls fewer" &&
+                format_record_gain(buffer, best, 0, std::nullopt, 0) == "New record!",
+            "the record line shows the time gained to the millisecond, or at the same time the falls saved");
 }
 
 void test_progress(Checker& c)

@@ -65,7 +65,8 @@ finish → time + falls → next course, or retry for a cleaner run
   courses with checkpoints (PLAN 10.3f): without them a fall is a restart in all but the clock, so the time says it
   all. There are no lives and no game over.
 - **Finishing** stops the camera where it is and shows a card in the middle of the screen: "Finish!", the
-  green "New record!" under it on a new best, the time with the previous best in parentheses beside it, the falls,
+  green "New record!" under it on a new best, with what it gained (the time to the millisecond, since the
+  card's hundredths can show two ticks apart as equal, or the falls saved at the same time), the time with the previous best in parentheses beside it, the falls,
   R to restart and Enter for the next course (PLAN 10.3f). The marble no longer rolls on input and isn't respawned until the player picks one. A best
   (time, then falls) is recorded per course (PLAN 10.3e). Par times and medals come once
   courses are stable (see §9).

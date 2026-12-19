@@ -86,13 +86,37 @@ void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run, bo
     }
 }
 
+} // namespace
+
+std::string_view format_record_gain(std::span<char> buffer, double seconds, std::uint32_t falls,
+                                    std::optional<double> previous_seconds, std::uint32_t previous_falls)
+{
+    if (!previous_seconds.has_value()) {
+        return written(buffer, std::format_to_n(buffer.data(), static_cast<std::ptrdiff_t>(buffer.size()),
+                                                "New record!"));
+    }
+    if (seconds < *previous_seconds) {
+        return written(buffer, std::format_to_n(buffer.data(), static_cast<std::ptrdiff_t>(buffer.size()),
+                                                "New record! -{:.3f} s", *previous_seconds - seconds));
+    }
+    const std::uint32_t saved = previous_falls > falls ? previous_falls - falls : 0;
+    return written(buffer, std::format_to_n(buffer.data(), static_cast<std::ptrdiff_t>(buffer.size()),
+                                            "New record! {} {} fewer", saved, saved == 1 ? "fall" : "falls"));
+}
+
+namespace {
+
 void draw_finish(kiln::Ui& ui, const Run& run, bool counts_falls, const HudFinish& finish)
 {
     constexpr std::string_view kTitle = "Finish!";
-    constexpr std::string_view kRecord = "New record!";
     constexpr std::string_view kTuned = "Tuned run: not saved";
-    // One line under the title: a tuned run's notice, else a new record's.
-    const std::string_view banner = finish.tuned ? kTuned : (finish.new_best ? kRecord : std::string_view{});
+    // One line under the title: a tuned run's notice, else a new record's, with what it gained.
+    std::array<char, 48> record_buffer{};
+    const std::string_view record =
+        finish.new_best ? format_record_gain(record_buffer, run.seconds(), run.falls(), finish.previous_best,
+                                             finish.previous_falls)
+                        : std::string_view{};
+    const std::string_view banner = finish.tuned ? kTuned : record;
     const glm::vec4 banner_color = finish.tuned ? kStatusColor : kRecordColor;
     std::array<char, 32> time_buffer{};
     const std::string_view time = format_hud_time(time_buffer, run);

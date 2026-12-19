@@ -1482,6 +1482,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 kiln::log::info("Finish not saved: the marble was tuned in the debug panel during the run");
             } else if (course_index_.has_value() && !options_.benchmark && !options_.screenshots) {
                 previous_best_ = progress_.course(*course_index_).best_seconds;
+                previous_falls_ = progress_.course(*course_index_).best_falls;
                 new_best_ = progress_.record_finish(*course_index_, run_.seconds(), run_.falls());
                 save_progress_now(); // on the finishing tick (PLAN 10.3e)
                 if (new_best_) {
@@ -1699,6 +1700,7 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
             const HudFinish finish{
                 .enter_next = next_course_open(),
                 .previous_best = previous_best_,
+                .previous_falls = previous_falls_,
                 .new_best = new_best_,
                 .tuned = run_tuned_,
             };
