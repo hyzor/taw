@@ -75,6 +75,12 @@ piece catalogue, open questions) before proposing or tuning anything.
        linking the thread; reply in the thread that it's deferred there), or decline them with the reasoning.
      - A PR is ready to merge once CI is green and no Critical or Major finding is open: say so to the user
        rather than starting another round for a lone nit.
+   - **Course redesign pushes skip the CodeRabbit round** (user decision 2026-12-19): a push that only changes
+     level data (`game/levels/*.toml`) and its docs (PLAN, GAME_DESIGN, README, HANDBOOK) does not wait for
+     CodeRabbit and needs no local `coderabbit review` — run the verify wrapper locally (the GCC build only if
+     C++ changed) and push straight away. GitHub CodeRabbit still reviews it in its own time; findings on a
+     superseded layout are answered as superseded, and real bugs found that way are fixed in the next push like
+     any other. Any push touching code follows the full rule above.
    - **Waiting for reviews and CI without polling:** after opening or pushing to a PR, run in the background
      `gh event listen --resource <pr-url> --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1,com.github.pull_request.check_suite.status.changed.v1 --timeout 45m`
      It exits on the first event: a review, a merge/close, or a completed check suite (each CI workflow and
