@@ -89,15 +89,16 @@ piece catalogue, open questions) before proposing or tuning anything.
    - **Paused reviews:** after enough reviewed commits CodeRabbit pauses automatic reviews, saying "Reviews
      paused" in a PR comment (not a usage limit). The listener doesn't fire on comments, so after every push and
      every listener timeout check with
-     `gh api --paginate repos/<owner>/<repo>/issues/<n>/comments --jq '.[] | select(.body | contains("Reviews paused")) | .html_url'`
-     (any output means paused; `--jq` instead of `grep`, so it works in PowerShell too).
+     `gh api --paginate repos/<owner>/<repo>/issues/<n>/comments --jq '.[].body' | grep -q "Reviews paused"`
+     (PowerShell: `| Select-String -Quiet 'Reviews paused'`; a `--jq` filter with embedded double quotes breaks
+     in Windows PowerShell 5.1's argument passing).
      If paused, keep the pause and comment `@coderabbitai review` for one review of the new commits; never leave
      fix commits unreviewed.
    - **Stuck CodeRabbit check** (F-020): if posting its review times out, the `CodeRabbit` check stays "in
      progress" forever and CodeRabbit leaves a comment "Review comment publication is unconfirmed" with the
      findings. Once `CodeRabbit` is the last pending check, restart the listener with `--timeout 15m`; when that
      times out (exit status 8) with it still pending, look for that comment (the same command with
-     `contains("publication is unconfirmed")`), handle its findings, and comment `@coderabbitai review`.
+     "publication is unconfirmed"), handle its findings, and comment `@coderabbitai review`.
 
 ## Code practices
 

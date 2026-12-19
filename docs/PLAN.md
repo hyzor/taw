@@ -142,12 +142,13 @@ is tuned by playtest before new code depends on it.
 - 10.2 moving platforms and obstacles (✅ 2026-12-18): playground (#50), kinematic bodies (a), shuttle and lift (b),
   spinner (c), steel pegs and metal (d), rails and banked platforms (e, #97), SSR (f), reflection probe (g), sky and
   clouds (h), `--benchmark` (i), grazing-angle filtering (j), TAA (k), FIFO without blocking input (l).
-- 10.3 checkpoints, game UI and progression (plan #100): checkpoint pads (a), debug menu (b), HUD and Kiln `ui` (c),
-  course menu and in-process switching (d), saved progress (e), finish card (f, #107), course revisions (g, #110);
-  all playtested on Linux 2026-12-19.
+- 10.3 checkpoints, game UI and progression (plan #100): checkpoint pads (a), saved progress (e), finish card
+  (f, #107) and course revisions (g, #110) are done. Debug menu (b), HUD and Kiln `ui` (c), and course menu and
+  in-process switching (d) are built and playtested on Linux (2026-12-19), not done until their Windows runs.
 
 **Still open from the done work:** runs on the Windows machine's real GPU of 10.2g (reflection probe), 10.2k (TAA), 10.3b (debug menu),
-10.3c (game UI) and 10.3d (course switching), before 10.3 is called ✅. Deferred from 10.3: the UI's final look
+10.3c (game UI) and 10.3d (course switching), before 10.3 is called ✅. Unmeasured costs: 10.2f's SSR march and
+second capture on their own (the same view with them off), and 10.2k's TAA cost with the marble rolling in play. Deferred from 10.3: the UI's final look
 (Step 11), a settings menu, gamepad navigation, checkpoints in levels 1–2, saving the marble seed or settings.
 
 #### 10.4 Level 4: the timing course · 🚧 in progress (plan approved by the user 2026-12-19)
@@ -246,7 +247,7 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   Windows CI without any CI change (amended in implementation: no `SDL_AUDIO_DRIVER` env var needed).
 - **Game:** gain = 0.3 × (speed / 7 m/s)^1.6 and rate from 0.70× at rest to 1.10× at 7 m/s (since the 2026-12-17
   take, G-054: the volume rose too late to feel in sync, so it ramps earlier, at a lower maximum). Earlier values and why
-  they changed: G-048, G-052, G-054. The gain is multiplied by a fade to silence below 0.3 m/s; 0 while airborne
+  they changed: G-049, G-054. The gain is multiplied by a fade to silence below 0.3 m/s; 0 while airborne
   (`ground_contact()`), speed relative to the surface under the marble (a mover it rides doesn't count) and the
   faster of its travel across the surface and its rotation's surface speed (`rolling_speed`, G-052), so sliding
   follows the travel and turning in place the rotation. Muted while the
