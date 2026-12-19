@@ -184,6 +184,15 @@ is. The clip character, not the mapping, was the ceiling. Values are in `game/sr
 
 Values are in `game/src/sounds.hpp`.
 
+### G-099 · 2026-12-19 · Small risky shortcuts, not forks; medals reward taking them
+**Decision (user, after playtesting a level 3 built around a big fork):** a course is one line with small risky
+shortcuts or skips along it (a tight lane, a ledge beside a hole), not two separate routes: on the fork the "hard"
+route was too easy and the split diluted the course. Hard means very good control in tight spaces, speed, or
+timing. Each course gets a gold, silver and bronze time: gold needs the shortcuts, or a near-perfect run without
+them; silver is normal difficulty; bronze is what most players reach. Difficulty and length ramp up slowly from
+level 1, which stays easy, and new pieces arrive a few per course: level 3 adds banked walls only; movers, lifts,
+spinners, pegs and rails come from level 4. Medal times are set from playtests once a course is stable (PLAN 10.5).
+
 ---
 
 ## Architecture and tooling decisions

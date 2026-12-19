@@ -177,10 +177,17 @@ rolls back if the player lets go; that is the intended tension, and the run-up s
 3. **Sightlines first.** Design from the follow camera, not from the top-down plan. Check: can the
    player see the next decision, the landing, and the moving piece's phase, from where they must decide?
    The fly camera (`F`) is a design tool, not the player's view.
-4. **Route choice.** Where possible, a fast risky line and a slow safe line (gap vs side bridge,
-   narrow shortcut vs wide detour). This gives replay value: first finish safely, then finish fast.
+4. **Shortcuts, not forks** (G-099). A course is one line with small, risky skips along it: a tight lane
+   past a block, a ledge beside a hole, a corner cut. Each is in view before the player commits and saves a
+   second or two. Separate long routes were tried on level 3 and rejected: the split diluted the course and
+   its "hard" route was too easy. Hard means very good control in tight spaces, speed, or timing. This
+   gives replay value: first finish cleanly, then take the skips. The gold time (§9) needs them, or a
+   near-perfect run without them.
+9. **New pieces arrive slowly**, a few per course, each taught before it is combined (§7): level 3 adds
+   banked walls to the blocks, holes and gaps; movers, lifts, spinners, pegs and rails start in level 4.
 5. **Checkpoints at section boundaries**, once they exist: after a hard move, before the next idea.
-   Not inside a move, and not so frequent that falls stop costing anything.
+   Not inside a move, and sparse, so falls keep costing something: one, about halfway, on an 85 m
+   course like level 3 (user playtest 2026-12-19). The checkpoint's whole pad sits on the floor.
 6. **Start and goal are readable at a glance.** Start pad, goal pad and checkpoint pad have distinct,
    consistent looks (§8). The goal is a place, not just a trigger: a pad, a frame, a finish the player
    aims at, with overshoot as a designed risk only on hard courses.
@@ -257,7 +264,7 @@ A short, curated set first; quantity after the pieces exist. Each course introdu
 |---|---|---|---|---|
 | 1 | First steps ✅ | Introduction: bridges narrowing 1.6 → 1.2 m, block, slalom, drop, bump, hole | ~48 m | Easy |
 | 2 | Switchbacks ✅ | Gates at speed, hole, gap or side bridge, pads, bumps | ~57 m | Medium-hard |
-| 3 | The Gauntlet ✅ | Downhill chicane, beam, short-run-up gap, gated bridge | ~63 m | Hard |
+| 3 | The Gauntlet 🚧 | Block field, banked corner walls, U-channel, wall-ride, hole ledge, gap, gated bridge, climb; shortcuts: a 1.0 m lane, a 1.1 m ledge; one checkpoint, halfway | ~85 m | Hard |
 | 4 | Shuttle (working title) | Movers: shuttle, lift, first spinner; checkpoint | ~60 m | Medium, new timing |
 | 5 | Roundabout (working title) | Spinner + pegs + rails; banked turn | ~65 m | Hard |
 | 6 | The Funnel (working title) | Banked/channel/funnel ideas, combined | ~70 m | Hard |
@@ -328,6 +335,9 @@ with wood texture applied.
 
 - **Score is time, then falls.** Best per course stored locally. Par times and medals (bronze/silver/
   gold) are set from playtest times once a course is stable, never guessed in advance.
+- **Medals** (G-099, PLAN 10.5): every course has a gold, silver and bronze time. **Gold** is hard: reached
+  by taking the shortcuts, or by a near-perfect run without them. **Silver** is a normal, clean run.
+  **Bronze** is what most players reach on a first finish or two, without the shortcuts, a fall included.
 - **Persistence:** unlocked courses, best times/falls, marble seed/palette, settings. Local file, no
   account, no network.
 - **Accessibility and options, designed in, not bolted on:** remappable keys, gamepad, camera distance/
@@ -395,7 +405,8 @@ Decisions for the user, to be recorded in HANDBOOK when made:
    camera once movers/channel turns exist?
 4. **Theme breadth:** one workshop/dawn identity for all courses, or themed sets (kiln yard, night,
    winter) with palette and lighting changes?
-5. **Rewards:** marble palettes/seeds as unlocks, medals, both, or neither — just times?
+5. **Rewards:** medals ✅ decided 2026-12-19 (gold/silver/bronze times, G-099, §9); marble palettes/seeds as
+   unlocks still open.
 6. **Audio priority:** ✅ decided 2026-12-14: the rolling sound now (PLAN A.1), impacts next (A.2); goal and
    mover sounds after, since timing pieces benefit from audible telegraphs. Each sound starts from a clip,
    compared by ear as rendered variants (G-049).
