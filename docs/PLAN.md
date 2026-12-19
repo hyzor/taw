@@ -12,7 +12,9 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 10.3 (checkpoints, a debug menu, a rudimentary game UI, and level progression; plan reviewed
+**Current step:** Step 10.4 (level 4, "Shuttle": shuttles, lifts and spinners; plan approved 2026-12-19) is
+🚧 in progress: the level is built and awaiting the user's playtest (timings and phases tuned from it).
+Step 10.3 (checkpoints, a debug menu, a rudimentary game UI, and level progression; plan reviewed
 2026-12-18, PR #100): all six pieces, 10.3a (checkpoint pads) to 10.3f (finish card, quieter HUD, #107), playtested by
 the user on Linux (2026-12-19). Open before the step is done: 10.3b (debug menu), 10.3c (game UI and HUD) and 10.3d
 (course menu and switching) on the Windows machine's real GPU. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
@@ -1455,12 +1457,22 @@ and 10.3d are called done.
 gamepad navigation, medals and par times (set from playtests once courses are stable, GAME_DESIGN §9), checkpoints
 in levels 1–3, saving the marble seed or settings (with the menu that changes them).
 
-#### 10.4 Banked platforms and a level that uses movers and obstacles · ⏳ planned
-- The banked platform moved to 10.2e (cheap, and the playground wants it); this step is level 4.
-- Level 4 built from movers, a spinner, pegs, rails, a checkpoint and a banked turn, tuned by playtest
-  like 10.1. This is the first course that cannot be crawled: timing is part of it.
-- **Done when:** the banked piece renders and collides from the same numbers, level 4 is playable start to
-  finish, and `tools/verify.sh` passes.
+#### 10.4 Level 4: the timing course · 🚧 in progress (plan approved by the user 2026-12-19)
+- Level 4 ("Shuttle", ~65 m, rising y = 0 → 2 → 4.5) built from the 10.2 pieces and tuned by playtest
+  like 10.1: shuttles, lifts, spinners and one checkpoint. This is the first course that cannot be
+  crawled: timing is part of it (GAME_DESIGN §4, §7). Pegs, rails and a banked turn stay with course 5
+  ("Roundabout", GAME_DESIGN §7), as the user decided.
+- Sections, teach → test → twist: a short shuttle over a 6.4 m void (playground numbers: travel 3.4 m,
+  period 7 s, dwell 1 s); a one-arm spinner (45°/s) on a 6×6 m pad; a 2 m lift to the upper deck and the
+  checkpoint; a long shuttle (travel 5.4 m, period 8.5 s) over an 8.4 m void with a bare 1.2 m bridge
+  beside it as the shortcut (G-099); a two-arm spinner at 60°/s on a 5×5 m pad; a 2.5 m lift to the
+  goal deck. Mover phases staggered so a clean run flows; a fall's worst wait is under one cycle.
+- **Files:** `game/levels/level4.toml` (data; views `overview`, `shuttle`, `spinner`, `lift`, `finale`),
+  `game/src/courses.hpp` (course 4), `game/CMakeLists.txt` (ship it), `game/src/self_test.cpp` (loads
+  it), README, GAME_DESIGN (§7, §11).
+- **Done when:** level 4 loads in the self test, is playable start to finish (user playtest: the
+  timings, phases and the bridge shortcut tuned from it), screenshots checked, and `tools/verify.sh`
+  passes. Times for medals (10.5) are set once it is stable.
 - Later, if playtests want them: curved channel turns, a funnel/bowl, a seesaw (a dynamic or
   torque-driven kinematic piece), and surface types (felt that slows the marble, polished varnish
   that lets it slide).
