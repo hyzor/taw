@@ -67,6 +67,8 @@ private:
 // Writes `progress` to `path` atomically (temp file + rename, kiln::write_file_atomic), merged with whatever is
 // already there: a second running instance's stale snapshot must not clobber a newer finish (its entry save would
 // otherwise relock courses and lose bests). The passed-in progress's last course wins (it just entered it).
+// An existing file that can't be read fails the save and is left alone; one that can't be parsed is renamed
+// path + ".bad" (one warning) before it is replaced, so nothing it held is lost without a copy.
 [[nodiscard]] std::expected<void, std::string> save_progress_file(const std::filesystem::path& path,
                                                                   const Progress& progress);
 

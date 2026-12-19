@@ -31,6 +31,24 @@ std::string format_seconds(double seconds)
     return text;
 }
 
+// Moves an unparsable progress file aside as path + ".bad" (replacing an older one), with one warning, so starting
+// fresh or overwriting it never destroys what it held.
+std::expected<void, std::string> quarantine(const std::filesystem::path& path, std::string_view reason,
+                                            std::string_view then)
+{
+    auto bad = path;
+    bad += ".bad";
+    std::error_code rename_error;
+    std::filesystem::rename(path, bad, rename_error);
+    if (rename_error) {
+        return std::unexpected(std::format("backing up '{}' failed: {}", kiln::to_utf8(path),
+                                            rename_error.message()));
+    }
+    kiln::log::warn("Progress: '{}' didn't parse ({}); {} (saved as '{}')", kiln::to_utf8(path), reason, then,
+                    kiln::to_utf8(bad));
+    return {};
+}
+
 } // namespace
 
 bool Progress::record_finish(std::size_t index, double seconds, std::uint32_t falls) noexcept
@@ -158,39 +176,41 @@ std::expected<Progress, std::string> load_progress_file(const std::filesystem::p
     if (parsed) {
         return *parsed;
     }
-    auto bad = path;
-    bad += ".bad";
-    std::error_code rename_error;
-    std::filesystem::rename(path, bad, rename_error);
-    if (rename_error) {
-        return std::unexpected(std::format("backing up '{}' failed: {}", kiln::to_utf8(path),
-                                            rename_error.message()));
+    if (auto moved = quarantine(path, parsed.error(), "starting fresh"); !moved) {
+        return std::unexpected(moved.error());
     }
-    kiln::log::warn("Progress: '{}' didn't parse ({}); starting fresh (saved as '{}')", kiln::to_utf8(path),
-                    parsed.error(), kiln::to_utf8(bad));
     return Progress{};
 }
 
 std::expected<void, std::string> save_progress_file(const std::filesystem::path& path, const Progress& progress)
 {
+    // The merge is what keeps another instance's newer finish: a file that can't be read is left alone (no save), and
+    // one that can't be parsed is backed up before it is replaced, never overwritten silently.
     Progress merged = progress;
     std::error_code ignored;
     if (std::filesystem::exists(path, ignored)) {
-        if (auto data = kiln::read_file(path, std::size_t{1} << 20); data) {
-            const std::string_view text{reinterpret_cast<const char*>(data->data()), data->size()};
-            if (auto existing = parse_progress(text); existing) {
-                for (std::size_t i = 0; i < kCourses.size(); ++i) {
-                    const CourseProgress& other = existing->course(i);
-                    if (other.finished && other.best_seconds.has_value()) {
-                        (void)merged.record_finish(i, *other.best_seconds, other.best_falls);
-                    } else if (other.finished) {
-                        merged.mark_finished(i);
-                    }
+        auto data = kiln::read_file(path, std::size_t{1} << 20);
+        if (!data) {
+            return std::unexpected(std::format("not saving over unreadable '{}': {}", kiln::to_utf8(path),
+                                               data.error()));
+        }
+        const std::string_view text{reinterpret_cast<const char*>(data->data()), data->size()};
+        if (auto existing = parse_progress(text); !existing) {
+            if (auto moved = quarantine(path, existing.error(), "replacing it"); !moved) {
+                return std::unexpected(moved.error());
+            }
+        } else {
+            for (std::size_t i = 0; i < kCourses.size(); ++i) {
+                const CourseProgress& other = existing->course(i);
+                if (other.finished && other.best_seconds.has_value()) {
+                    (void)merged.record_finish(i, *other.best_seconds, other.best_falls);
+                } else if (other.finished) {
+                    merged.mark_finished(i);
                 }
-                const auto existing_last = existing->last_course();
-                if (!merged.last_course().has_value() && existing_last.has_value()) {
-                    merged.set_last_course(*existing_last);
-                }
+            }
+            const auto existing_last = existing->last_course();
+            if (!merged.last_course().has_value() && existing_last.has_value()) {
+                merged.set_last_course(*existing_last);
             }
         }
     }

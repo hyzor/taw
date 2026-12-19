@@ -57,6 +57,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <span>
@@ -2586,6 +2587,28 @@ void test_progress(Checker& c)
                                                                  : std::unexpected(std::string{"save failed"});
     c.check(cleared_saved && cleared_saved->course(0).finished && !cleared_saved->course(0).best_seconds.has_value(),
             "merging a file whose best was dropped keeps the course finished");
+
+    // A save never destroys a file it couldn't merge: an unparsable one is backed up first, an unreadable one kept.
+    const fs::path strict = root / "strict.toml";
+    const fs::path strict_bad = fs::path{strict.string() + ".bad"};
+    const std::string rejected = std::format("[{}]\nfinished = true\nbest_seconds = 30.0\nbest_falls = 1.0\n",
+                                             kCourses[0].id);
+    { std::ofstream{strict} << rejected; }
+    Progress fresh_session;
+    (void)fresh_session.record_finish(1, 50.0, 0);
+    const bool strict_saved = save_progress_file(strict, fresh_session).has_value();
+    auto strict_loaded = load_progress_file(strict);
+    std::string backup;
+    if (std::ifstream in{strict_bad}; in) {
+        backup.assign(std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{});
+    }
+    c.check(strict_saved && backup == rejected && strict_loaded &&
+                strict_loaded->course(1).best_seconds.value_or(0.0) == 50.0,
+            "saving over an unparsable file backs it up as .bad first, then writes the new progress");
+    const fs::path unreadable = root / "unreadable.toml";
+    c.check(fs::create_directory(unreadable, ignored) && !save_progress_file(unreadable, fresh_session).has_value() &&
+                fs::is_directory(unreadable),
+            "saving over a file that can't be read fails and leaves it alone");
     fs::remove_all(root, ignored);
 }
 
