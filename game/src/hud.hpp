@@ -1,16 +1,16 @@
 #pragma once
 
 // The in-game HUD (PLAN 10.3c): while running, a small top-left panel with the course name, the clock and the falls
-// (only once there are any); on finish, a card in the middle of the screen with "Finish!", the time (and "New record!"
-// beside it when it is one), the falls and best, and the keys to go on. Built with Kiln's own UI overlay. Hidden in
-// benchmark and screenshot runs and toggled with H (clean F12 shots). The title bar keeps its own run text for
-// windowed play and logs.
+// (only once there are any); on finish, a card in the middle of the screen with "Finish!", "New record!" under it when
+// it is one, the time with the previous best beside it, the falls, and the keys to go on. Built with Kiln's own UI
+// overlay. Hidden in benchmark and screenshot runs and toggled with H (clean F12 shots). The title bar keeps its own
+// run text for windowed play and logs.
 
-#include "progress.hpp"
 #include "run.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -30,11 +30,11 @@ inline constexpr std::string_view kHudFontFile = "FiraSans-Regular.ttf";
 // "No falls", "1 fall" or "3 falls". Written into `buffer` (truncated if it doesn't fit; no heap).
 [[nodiscard]] std::string_view format_hud_falls(std::span<char> buffer, std::uint32_t falls);
 
-// What the finish card shows besides the run: whether Enter loads a next course, the course's best (none outside the
-// shipped courses or before a first finish) and whether this finish just set it.
+// What the finish card shows besides the run: whether Enter loads a next course, the course's best as it was before
+// this finish (none outside the shipped courses or on a first finish) and whether this finish beat it.
 struct HudFinish {
     bool enter_next = false;
-    const CourseProgress* best = nullptr;
+    std::optional<double> previous_best;
     bool new_best = false;
 };
 

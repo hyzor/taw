@@ -23,12 +23,12 @@ constexpr float kMargin = 24.0f;
 constexpr float kPadX = 18.0f;
 constexpr float kPadY = 12.0f;
 constexpr float kLineGap = 2.0f;
-// The finish card: roomier, its rows further apart, the "New record!" label a gap right of the time.
+// The finish card: roomier, its rows further apart, the previous best a gap right of the time.
 constexpr float kCardPadX = 56.0f;
 constexpr float kCardPadY = 32.0f;
 constexpr float kCardRowGap = 10.0f;
 constexpr float kCardHintGap = 22.0f;
-constexpr float kRecordGap = 20.0f;
+constexpr float kBestGap = 16.0f;
 constexpr float kHintSpacing = 48.0f;
 
 // Linear colours on the sRGB swapchain: a quiet dark slate panel, warm off-white text and a clear green record.
@@ -75,30 +75,31 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
     constexpr std::string_view kRetry = "R to restart";
     std::array<char, 32> time_buffer{};
     const std::string_view time = format_hud_time(time_buffer, run);
-    // The falls, and the best to beat when this wasn't it: one quiet line under the time.
+    // The best as it was before this finish, beside the time: the record beaten, or the one still to beat.
+    std::array<char, 40> best_buffer{};
+    const std::string_view best =
+        finish.previous_best.has_value()
+            ? written(best_buffer, std::format_to_n(best_buffer.data(), static_cast<std::ptrdiff_t>(best_buffer.size()),
+                                                    "(Best {:.2f} s)", *finish.previous_best))
+            : std::string_view{};
     std::array<char, 32> falls_buffer{};
     const std::string_view falls = format_hud_falls(falls_buffer, run.falls());
-    std::array<char, 64> detail_buffer{};
-    std::string_view detail = falls;
-    if (!finish.new_best && finish.best != nullptr && finish.best->best_seconds.has_value()) {
-        detail = written(detail_buffer, std::format_to_n(detail_buffer.data(),
-                                                         static_cast<std::ptrdiff_t>(detail_buffer.size()),
-                                                         "{}      Best {:.2f} s", falls, *finish.best->best_seconds));
-    }
     // After the last course there is no next one: the menu (Esc) is where to pick another.
     const std::string_view next = finish.enter_next ? "Enter for the next course" : "Esc for the menu";
 
     const float title_line = ui.line_height(TextSize::Large);
-    const float time_line = ui.line_height(TextSize::Medium);
+    const float medium_line = ui.line_height(TextSize::Medium);
     const float line = ui.line_height();
     const float time_width = ui.text_width(time, TextSize::Medium);
-    const float record_width = finish.new_best ? kRecordGap + ui.text_width(kRecord, TextSize::Medium) : 0.0f;
+    const float best_width = best.empty() ? 0.0f : kBestGap + ui.text_width(best);
     const float hints_width = ui.text_width(kRetry) + kHintSpacing + ui.text_width(next);
-    const float content_width = std::max(
-        {ui.text_width(kTitle, TextSize::Large), time_width + record_width, ui.text_width(detail), hints_width});
+    const float record_width = finish.new_best ? ui.text_width(kRecord, TextSize::Medium) : 0.0f;
+    const float content_width = std::max({ui.text_width(kTitle, TextSize::Large), record_width, time_width + best_width,
+                                          ui.text_width(falls), hints_width});
     const float width = content_width + (2.0f * kCardPadX);
-    const float height = title_line + kCardRowGap + time_line + kCardRowGap + line + kCardHintGap + line +
-                         (2.0f * kCardPadY);
+    const float record_rows = finish.new_best ? medium_line + kCardRowGap : 0.0f;
+    const float height = title_line + kCardRowGap + record_rows + medium_line + kCardRowGap + line + kCardHintGap +
+                         line + (2.0f * kCardPadY);
     const float centre = ui.width_units() * 0.5f;
     const float x = centre - (width * 0.5f);
     float y = (kiln::Ui::kHeightUnits - height) * 0.5f;
@@ -107,14 +108,18 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
     y += kCardPadY;
     ui.text(centre, y, kTitle, kTitleColor, Align::Center, TextSize::Large);
     y += title_line + kCardRowGap;
-    // The time and its record label are centred as one group, the label beside the time.
-    const float time_x = centre - ((time_width + record_width) * 0.5f);
-    ui.text(time_x, y, time, kTitleColor, Align::Left, TextSize::Medium);
     if (finish.new_best) {
-        ui.text(time_x + time_width + kRecordGap, y, kRecord, kRecordColor, Align::Left, TextSize::Medium);
+        ui.text(centre, y, kRecord, kRecordColor, Align::Center, TextSize::Medium);
+        y += medium_line + kCardRowGap;
     }
-    y += time_line + kCardRowGap;
-    ui.text(centre, y, detail, kStatusColor, Align::Center);
+    // The time and the previous best are centred as one group, the best smaller on the time's baseline.
+    const float time_x = centre - ((time_width + best_width) * 0.5f);
+    ui.text(time_x, y, time, kTitleColor, Align::Left, TextSize::Medium);
+    if (!best.empty()) {
+        ui.text(time_x + time_width + kBestGap, y + ui.ascent(TextSize::Medium) - ui.ascent(), best, kStatusColor);
+    }
+    y += medium_line + kCardRowGap;
+    ui.text(centre, y, falls, kStatusColor, Align::Center);
     y += line + kCardHintGap;
     const float hints_x = centre - (hints_width * 0.5f);
     ui.text(hints_x, y, kRetry, kTitleColor);

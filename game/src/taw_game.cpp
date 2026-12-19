@@ -694,6 +694,7 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     taa_reset_ = true;
     run_.restart();
     new_best_ = false;
+    previous_best_.reset();
     mover_ticks_ = 0;
     flag_seconds_ = 0.0;
     finish_seconds_ = 0.0;
@@ -764,6 +765,7 @@ void TawGame::restart_run()
     run_.restart(); // first: the restarted run has no checkpoint, so the marble goes back to the start
     checkpoints_taken_ = 0;
     new_best_ = false;
+    previous_best_.reset();
     respawn(spawn_position_);
     reset_movers();
     kiln::log::info("Run restarted");
@@ -1313,6 +1315,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
         if (goal_ && on_pad(*goal_, position, kMarbleRadius) && run_.finish()) {
             finish_seconds_ = 0.0;
             if (course_index_.has_value() && !options_.benchmark && !options_.screenshots) {
+                previous_best_ = progress_.course(*course_index_).best_seconds;
                 new_best_ = progress_.record_finish(*course_index_, run_.seconds(), run_.falls());
                 save_progress_now(); // on the finishing tick (PLAN 10.3e)
             }
@@ -1515,10 +1518,12 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
         if (atlas_rebuilt) {
             ctx.control.mark_one_off(); // rare height change: the font atlas rebuild allocates
         }
-        if (hud_visible_) {
+        // The finish card and the menu both sit in the middle: the open menu replaces the card.
+        const bool card_under_menu = menu_.open() && run_.state() == RunState::Finished;
+        if (hud_visible_ && !card_under_menu) {
             const HudFinish finish{
                 .enter_next = course_index_.has_value() && *course_index_ + 1 < kCourses.size(),
-                .best = course_index_.has_value() ? &progress_.course(*course_index_) : nullptr,
+                .previous_best = previous_best_,
                 .new_best = new_best_,
             };
             draw_hud(*ui_, level_name_, run_, finish);

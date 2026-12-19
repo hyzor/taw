@@ -286,7 +286,8 @@ private:
     // Saved progress (PLAN 10.3e): none saved without a preference directory or outside the shipped courses.
     Progress progress_;
     std::optional<std::filesystem::path> progress_path_;
-    bool new_best_ = false; // the finish this run set a new best (the HUD's "New best")
+    bool new_best_ = false; // the finish this run set a new best (the finish card's "New record!")
+    std::optional<double> previous_best_; // the course's best before this run's finish (the card's "(Best ...)")
     std::optional<kiln::physics::World> physics_; // created at load
     kiln::physics::BodyId marble_body_;
     float marble_mass_ = 0.0f;

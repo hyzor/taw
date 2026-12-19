@@ -1415,9 +1415,10 @@ pending the user's playtest
 - **Finish:** the follow camera stops on the finishing tick (no further framing or zoom; drawn at alpha 1), the arrows
   no longer roll the marble, and a fall after the finish doesn't respawn (the marble is held below the course) until
   R restarts or Enter loads the next course.
-- **Finish card** in the middle of the screen instead of the HUD's finish line: "Finish!" in large text, the time
-  under it with a green "New record!" beside it on a new best, the falls (and the best to beat when this wasn't
-  it), then "R to restart" and "Enter for the next course" (or "Esc for the menu" after the last course).
+- **Finish card** in the middle of the screen instead of the HUD's finish line: "Finish!" in large text, a green
+  "New record!" under it on a new best, then the time with the best from before this finish in parentheses to its
+  right ("(Best 39.80 s)", none on a first finish), the falls, and "R to restart" and "Enter for the next course"
+  (or "Esc for the menu" after the last course).
 - **HUD** while running: only the course name, the clock (medium text) and the falls once there are any; no
   separators and no best line (the card and the menu show the best).
 - **Menu:** the course list is set apart from Resume above and Restart/Quit below by padding and a thin line.

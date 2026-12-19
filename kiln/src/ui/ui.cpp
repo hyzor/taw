@@ -445,6 +445,11 @@ float Ui::line_height(TextSize size) const noexcept
     return impl_->line_height_units[size_index(size)];
 }
 
+float Ui::ascent(TextSize size) const noexcept
+{
+    return impl_->ascent_units[size_index(size)];
+}
+
 float Ui::text_width(std::string_view text, TextSize size) const noexcept
 {
     const Impl& u = *impl_;
