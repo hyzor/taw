@@ -2443,21 +2443,21 @@ void test_hud_format(Checker& c)
     constexpr double kDt = 1.0 / 240.0;
     Run run;
     std::array<char, 96> buffer{};
-    c.check(format_hud_time(buffer, run) == "0.0 s", "ready: zero clock");
+    c.check(format_hud_time(buffer, run) == "0.0", "ready: zero clock");
     run.pushed();
     for (int i = 0; i < 2999; ++i) { // 12.496 s: tenths rounded down
         run.tick(kDt);
     }
-    c.check(format_hud_time(buffer, run) == "12.4 s", "running: tenths rounded down");
+    c.check(format_hud_time(buffer, run) == "12.4", "running: tenths rounded down");
     run.finish();
-    c.check(format_hud_time(buffer, run) == "12.50 s", "finished: hundredths");
+    c.check(format_hud_time(buffer, run) == "12.50", "finished: hundredths");
     run.restart();
-    c.check(format_hud_time(buffer, run) == "0.0 s", "restart clears the clock");
+    c.check(format_hud_time(buffer, run) == "0.0", "restart clears the clock");
     c.check(format_hud_falls(buffer, 0) == "No falls" && format_hud_falls(buffer, 1) == "1 fall" &&
                 format_hud_falls(buffer, 3) == "3 falls",
             "falls: none, singular and plural");
-    std::array<char, 4> tiny{};
-    c.check(format_hud_time(tiny, run) == "0.0 " && format_hud_falls(std::span<char>{}, 2).empty(),
+    std::array<char, 2> tiny{};
+    c.check(format_hud_time(tiny, run) == "0." && format_hud_falls(std::span<char>{}, 2).empty(),
             "a short buffer truncates, an empty one writes nothing");
 }
 

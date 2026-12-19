@@ -31,6 +31,10 @@ constexpr float kCardHintGap = 22.0f;
 constexpr float kBestGap = 16.0f;
 constexpr float kHintSpacing = 48.0f;
 
+// The clock's unit sits closer to its number than a space would put it.
+constexpr std::string_view kSecondsUnit = "s";
+constexpr float kUnitGap = 4.0f;
+
 // Linear colours on the sRGB swapchain: a quiet dark slate panel, warm off-white text and a clear green record.
 constexpr glm::vec4 kPanelColor{0.008f, 0.010f, 0.014f, 0.78f};
 constexpr glm::vec4 kCardColor{0.008f, 0.010f, 0.014f, 0.72f};
@@ -45,6 +49,18 @@ std::string_view written(std::span<char> buffer, const std::format_to_n_result<c
     return std::cmp_greater(result.size, buffer.size()) ? kiln::utf8::drop_split_character(text) : text;
 }
 
+// The clock's width and drawing: the number from format_hud_time(), then the unit a kUnitGap right of it.
+float clock_width(const kiln::Ui& ui, std::string_view number, TextSize size) noexcept
+{
+    return ui.text_width(number, size) + kUnitGap + ui.text_width(kSecondsUnit, size);
+}
+
+void draw_clock(kiln::Ui& ui, float x, float y, std::string_view number, const glm::vec4& color, TextSize size)
+{
+    ui.text(x, y, number, color, Align::Left, size);
+    ui.text(x + ui.text_width(number, size) + kUnitGap, y, kSecondsUnit, color, Align::Left, size);
+}
+
 void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run)
 {
     std::array<char, 32> time_buffer{};
@@ -54,14 +70,14 @@ void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run)
 
     const float line = ui.line_height();
     const float time_line = ui.line_height(TextSize::Medium);
-    const float width = std::max({ui.text_width(course_name), ui.text_width(time, TextSize::Medium),
-                                  ui.text_width(falls)});
+    const float width =
+        std::max({ui.text_width(course_name), clock_width(ui, time, TextSize::Medium), ui.text_width(falls)});
     const float height = line + kLineGap + time_line + (falls.empty() ? 0.0f : kLineGap + line) + (2.0f * kPadY);
     ui.panel(kMargin, kMargin, width + (2.0f * kPadX), height, kPanelColor);
     float y = kMargin + kPadY;
     ui.text(kMargin + kPadX, y, course_name, kStatusColor);
     y += line + kLineGap;
-    ui.text(kMargin + kPadX, y, time, kTitleColor, Align::Left, TextSize::Medium);
+    draw_clock(ui, kMargin + kPadX, y, time, kTitleColor, TextSize::Medium);
     y += time_line + kLineGap;
     if (!falls.empty()) {
         ui.text(kMargin + kPadX, y, falls, kStatusColor);
@@ -92,7 +108,7 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
     const float title_line = ui.line_height(TextSize::Large);
     const float medium_line = ui.line_height(TextSize::Medium);
     const float line = ui.line_height();
-    const float time_width = ui.text_width(time, TextSize::Medium);
+    const float time_width = clock_width(ui, time, TextSize::Medium);
     const float best_width = best.empty() ? 0.0f : kBestGap + ui.text_width(best);
     const float hints_width = ui.text_width(kRetry) + kHintSpacing + ui.text_width(next);
     const float record_width = finish.new_best ? ui.text_width(kRecord, TextSize::Medium) : 0.0f;
@@ -114,11 +130,13 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
         ui.text(centre, y, kRecord, kRecordColor, Align::Center, TextSize::Medium);
         y += medium_line + kCardRowGap;
     }
-    // The time and the previous best are centred as one group, the smaller best centred on the time's line.
+    // The time and the previous best are centred as one group; the smaller best shares the time's visible middle
+    // (half the capital height above the baseline), not its line box, whose descender room would lift it.
     const float time_x = centre - ((time_width + best_width) * 0.5f);
-    ui.text(time_x, y, time, kTitleColor, Align::Left, TextSize::Medium);
+    draw_clock(ui, time_x, y, time, kTitleColor, TextSize::Medium);
     if (!best.empty()) {
-        ui.text(time_x + time_width + kBestGap, y + ((medium_line - line) * 0.5f), best, kStatusColor);
+        const float middle = y + ui.ascent(TextSize::Medium) - (ui.cap_height(TextSize::Medium) * 0.5f);
+        ui.text(time_x + time_width + kBestGap, middle - ui.ascent() + (ui.cap_height() * 0.5f), best, kStatusColor);
     }
     y += medium_line + kCardRowGap;
     ui.text(centre, y, falls, kStatusColor, Align::Center);
@@ -137,11 +155,10 @@ std::string_view format_hud_time(std::span<char> buffer, const Run& run)
     }
     const auto size = static_cast<std::ptrdiff_t>(buffer.size());
     if (run.state() == RunState::Finished) {
-        return written(buffer, std::format_to_n(buffer.data(), size, "{:.2f} s", run.seconds()));
+        return written(buffer, std::format_to_n(buffer.data(), size, "{:.2f}", run.seconds()));
     }
     // Tenths, rounded down, so the shown time never runs ahead of the clock (as format_run_title()).
-    return written(buffer,
-                   std::format_to_n(buffer.data(), size, "{:.1f} s", std::floor(run.seconds() * 10.0) / 10.0));
+    return written(buffer, std::format_to_n(buffer.data(), size, "{:.1f}", std::floor(run.seconds() * 10.0) / 10.0));
 }
 
 std::string_view format_hud_falls(std::span<char> buffer, std::uint32_t falls)

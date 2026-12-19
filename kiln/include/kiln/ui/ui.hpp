@@ -62,6 +62,10 @@ public:
 
     [[nodiscard]] float width_units() const noexcept;
     [[nodiscard]] float line_height(TextSize size = TextSize::Normal) const noexcept; // units
+    // From the top of the line box to the baseline, and the capital height above the baseline: the visible middle of
+    // a line of digits or capitals is y + ascent - cap_height / 2, which lines of different sizes can share.
+    [[nodiscard]] float ascent(TextSize size = TextSize::Normal) const noexcept;     // units
+    [[nodiscard]] float cap_height(TextSize size = TextSize::Normal) const noexcept; // units
     [[nodiscard]] float text_width(std::string_view text, TextSize size = TextSize::Normal) const noexcept; // units
     [[nodiscard]] std::uint32_t dropped_quads() const noexcept;    // quads dropped this frame after the batch filled
 

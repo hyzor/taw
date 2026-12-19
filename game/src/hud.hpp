@@ -23,8 +23,9 @@ namespace taw {
 // The font file copied next to the executable: Fira Sans Regular, SIL Open Font License 1.1 (game/assets/fonts).
 inline constexpr std::string_view kHudFontFile = "FiraSans-Regular.ttf";
 
-// The run's clock: "12.3 s" while running (tenths rounded down, as the title bar), "41.23 s" once finished. Written
-// into `buffer` (truncated if it doesn't fit; no heap).
+// The run's clock in seconds, without the unit (the HUD draws "s" itself, closer than a space): "12.3" while running
+// (tenths rounded down, as the title bar), "41.23" once finished. Written into `buffer` (truncated if it doesn't fit;
+// no heap).
 [[nodiscard]] std::string_view format_hud_time(std::span<char> buffer, const Run& run);
 
 // "No falls", "1 fall" or "3 falls". Written into `buffer` (truncated if it doesn't fit; no heap).

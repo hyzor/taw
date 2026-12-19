@@ -1417,15 +1417,16 @@ pending the user's playtest
   R restarts or Enter loads the next course.
 - **Finish card** in the middle of the screen instead of the HUD's finish line: "Finish!" in large text, a green
   "New record!" under it on a new best, then the time with the best from before this finish in parentheses to its
-  right, centred on the time's line ("(Best 39.80 s)", or "(Previous best 42.10 s)" on a new record; none on a
+  right, vertically centred on the time's digits ("(Best 39.80 s)", or "(Previous best 42.10 s)" on a new record; none on a
   first finish), the falls, and "R to restart" and "Enter for the next course"
   (or "Esc for the menu" after the last course).
-- **HUD** while running: only the course name, the clock (medium text) and the falls once there are any; no
+- **HUD** while running: only the course name, the clock (medium text, its "s" closer than a space) and the falls
+  once there are any; no
   separators and no best line (the card and the menu show the best).
 - **Menu:** the course list is set apart from Resume above and Restart/Quit below by padding and a thin line.
 - **Kiln UI text sizes:** `Ui::TextSize` Normal / Medium (1.75×) / Large (3.5×), packed into the one atlas
   (Medium and Large ASCII only), so large text is rasterised at its size rather than scaled up; the atlas limit is
-  4096² for very tall targets.
+  4096² for very tall targets; `ascent()` and `cap_height()` to centre lines of different sizes on each other.
 - **Files:** `kiln/{include,src}/kiln/ui/ui.*`, `game/src/hud.{hpp,cpp}`, `game/src/menu.cpp`,
   `game/src/taw_game.cpp`, `game/src/self_test.cpp` (HUD formatting, finish card pixels).
 
