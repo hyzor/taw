@@ -1458,6 +1458,22 @@ in levels 1–3, saving the marble seed or settings (with the menu that changes 
   torque-driven kinematic piece), and surface types (felt that slows the marble, polished varnish
   that lets it slide).
 
+#### 10.1c Level 3 rework: flow, length, banks and shortcuts · 🚧 in progress (user request 2026-12-19)
+- Level 1 stays the easy introduction and level 2 stays as it is; level 3 ("The Gauntlet") is rebuilt for
+  flow, length (~85 m, was 63 m) and variety with blocks and banks, one line with small shortcuts (G-099; a
+  first version built around a big fork was rejected in playtest): a descent into a varied block field (its
+  last cube leaves a tight 1.0 m lane), banked corner walls, a U-channel, a wall-ride on a 1.2 m floor, a hole
+  with a 1.1 m ledge beside it, a 1.6 m gap, a gated bridge and a 26.6° climb. One checkpoint, halfway,
+  after the wall-ride (kept sparse, user playtest 2026-12-19). No movers, spinners, pegs or rails: those start in level 4.
+- **Files:** `game/levels/level3.toml` (data only; views `overview`, `field`, `channel`, `wall-ride`,
+  `finale`), GAME_DESIGN §5/§7/§9.
+- **Done when:** the user has playtested both routes start to finish and the numbers are tuned from it.
+
+#### 10.5 Medal times · ⏳ planned (user decision 2026-12-19, G-099)
+- Every course gets a gold, silver and bronze time (level file keys), shown on the finish card and in the
+  course menu, the best medal saved with the best time. Gold needs the shortcuts (GAME_DESIGN §9).
+- Times are set from playtests once each course is stable, so this follows the level reworks.
+
 ### Track C.7: Faster Windows CI · ✅ done (2026-12-18, PR #99; user decision the same day)
 The three Windows jobs were each round's slowest (PR #98: release build 7.6 min, runtime 5.6, debug build 4.9;
 Linux jobs 1–2.6 min).
