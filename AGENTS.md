@@ -89,14 +89,15 @@ piece catalogue, open questions) before proposing or tuning anything.
    - **Paused reviews:** after enough reviewed commits CodeRabbit pauses automatic reviews, saying "Reviews
      paused" in a PR comment (not a usage limit). The listener doesn't fire on comments, so after every push and
      every listener timeout check with
-     `gh api --paginate repos/<owner>/<repo>/issues/<n>/comments --jq '.[].body' | grep -q "Reviews paused"`.
+     `gh api --paginate repos/<owner>/<repo>/issues/<n>/comments --jq '.[] | select(.body | contains("Reviews paused")) | .html_url'`
+     (any output means paused; `--jq` instead of `grep`, so it works in PowerShell too).
      If paused, keep the pause and comment `@coderabbitai review` for one review of the new commits; never leave
      fix commits unreviewed.
    - **Stuck CodeRabbit check** (F-020): if posting its review times out, the `CodeRabbit` check stays "in
      progress" forever and CodeRabbit leaves a comment "Review comment publication is unconfirmed" with the
      findings. Once `CodeRabbit` is the last pending check, restart the listener with `--timeout 15m`; when that
-     times out (exit status 8) with it still pending, look for that comment (`grep -q "publication is
-     unconfirmed"` as above), handle its findings, and comment `@coderabbitai review`.
+     times out (exit status 8) with it still pending, look for that comment (the same command with
+     `contains("publication is unconfirmed")`), handle its findings, and comment `@coderabbitai review`.
 
 ## Code practices
 
@@ -256,7 +257,7 @@ PowerShell 7, which the documented setup doesn't require).
   (`gh workflow run codeql.yml`). It analyzes all of Kiln and Taw, as compiled by the Debug preset without
   sanitizers or profiling: code only built in Release, with `KILN_SANITIZE` or with `KILN_PROFILE` isn't analyzed
   (A-026). At the start of a session, check for open alerts
-  (`gh api repos/<owner>/<repo>/code-scanning/alerts?state=open`) and fix them or dismiss them with a reason.
+  (`gh api --paginate "repos/<owner>/<repo>/code-scanning/alerts?state=open"`) and fix them or dismiss them with a reason.
   Excluding a rule goes in `.github/codeql/cpp-queries.qls` with a one-line reason; never exclude a security query.
 - Rendering changes: run the Debug build and confirm zero Vulkan validation messages.
 - Performance-sensitive changes: compare frame stats against the previous numbers.

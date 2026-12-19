@@ -14,7 +14,7 @@ The marble and the levels are procedurally generated.
 
 **Current step:** Step 10. Levels 3 (rework, 10.1c, #109), 4 ("Full Tilt", 10.4, #112) and 5 ("Halfpipe", 10.6,
 #113) are merged and wait for the user's playtest; medal times (10.5) follow once the courses are stable. Still
-open from done work: the Windows real-GPU runs of 10.2k and 10.3b–d. Track A (audio): A.1 and A.2 in progress.
+open from done work: the Windows real-GPU runs of 10.2g, 10.2k and 10.3b–d. Track A (audio): A.1 and A.2 in progress.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -146,7 +146,7 @@ is tuned by playtest before new code depends on it.
   course menu and in-process switching (d), saved progress (e), finish card (f, #107), course revisions (g, #110);
   all playtested on Linux 2026-12-19.
 
-**Still open from the done work:** runs on the Windows machine's real GPU of 10.2k (TAA), 10.3b (debug menu),
+**Still open from the done work:** runs on the Windows machine's real GPU of 10.2g (reflection probe), 10.2k (TAA), 10.3b (debug menu),
 10.3c (game UI) and 10.3d (course switching), before 10.3 is called ✅. Deferred from 10.3: the UI's final look
 (Step 11), a settings menu, gamepad navigation, checkpoints in levels 1–2, saving the marble seed or settings.
 
