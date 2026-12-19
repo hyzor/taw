@@ -2646,6 +2646,42 @@ void test_progress(Checker& c)
     c.check(up && up->best_seconds.value_or(0.0) == 30.0 && up->best_falls == 4,
             "this instance's better unknown best wins the merge");
 
+    // Across revisions bests are incomparable (the owning build drops a mismatched one on load), so the disk
+    // record stands however fast a stale snapshot's obsolete-layout time looks.
+    const fs::path revisions = root / "revisions.toml";
+    { std::ofstream{revisions} << "[level9]\nfinished = true\nbest_seconds = 30.0\nbest_falls = 0\nbest_revision = 2\n"; }
+    auto stale_rev = parse_progress("[level9]\nfinished = true\nbest_seconds = 10.0\nbest_falls = 0\nbest_revision = 1\n");
+    auto merged_rev = (stale_rev && save_progress_file(revisions, *stale_rev).has_value()) ? load_progress_file(revisions)
+                                                                                          : std::unexpected(std::string{"save failed"});
+    const UnknownCourse* across = merged_rev ? unknown_named(*merged_rev, "level9") : nullptr;
+    c.check(across && across->best_seconds.value_or(0.0) == 30.0 && across->best_revision.value_or(0) == 2,
+            "across revisions the disk record stands; a stale faster obsolete best does not replace it");
+
+    // A well-typed best_falls with no time is still part of the unknown record.
+    auto falls_only = parse_progress("[level9]\nfinished = true\nbest_falls = 7\n");
+    auto falls_round = falls_only ? parse_progress(serialize_progress(*falls_only))
+                                  : std::unexpected(std::string{"parse failed"});
+    const UnknownCourse* falls_only_kept = falls_round ? unknown_named(*falls_round, "level9") : nullptr;
+    c.check(falls_only_kept && falls_only_kept->best_falls == 7 && !falls_only_kept->best_seconds.has_value(),
+            "an unknown course's best_falls survives a round-trip without a best time");
+
+    // A save whose serialized form would pass the read limit fails instead of writing an unreadable file.
+    std::string many;
+    for (int i = 0; i < 30000; ++i) {
+        many += std::format("[u{}]\nfinished = true\n", i);
+    }
+    auto crowded = parse_progress(many);
+    const fs::path crowded_file = root / "crowded.toml";
+    const std::string sentinel = std::format("[{}]\nfinished = true\n", kCourses[0].id);
+    { std::ofstream{crowded_file} << sentinel; }
+    const bool crowded_saved = crowded && save_progress_file(crowded_file, *crowded).has_value();
+    std::string after;
+    if (std::ifstream in{crowded_file}; in) {
+        after.assign(std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{});
+    }
+    c.check(crowded && !crowded_saved && after == sentinel,
+            "a save serializing past the read limit fails and leaves the previous file alone");
+
     // A save never destroys a file it couldn't merge: an unparsable one is backed up first, an unreadable one kept.
     const fs::path strict = root / "strict.toml";
     const fs::path strict_bad = fs::path{strict.string() + ".bad"};

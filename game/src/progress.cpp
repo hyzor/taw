@@ -16,6 +16,10 @@
 namespace taw {
 namespace {
 
+// The largest progress file read back (load_progress_file): saves stay within it too, so a save can never
+// write a file the next load would reject (unknown tables make the serialized form larger than the input).
+inline constexpr std::size_t kMaxProgressBytes = std::size_t{1} << 20;
+
 // Shortest round-trippable decimal: a best saved at millisecond precision would lose an equal-time/fewer-falls
 // win after a reload (241/240 s saved as 1.004 compares slower than the same run).
 std::string format_seconds(double seconds)
@@ -89,13 +93,14 @@ std::string serialize_progress(const Progress& progress)
                                 format_seconds(*course.best_seconds), course.best_falls, kCourses[i].revision);
         }
     }
-    // Unknown courses ride back out field-for-field, in the order the file held them.
+    // Unknown courses ride back out field-for-field, in the order the file held them. best_falls always
+    // writes: a well-typed falls with no time is still part of the record (and 0 matches an absent falls).
     for (const UnknownCourse& course : progress.unknown_courses()) {
         text += std::format("\n[{}]\nfinished = {}\n", course.id, course.finished ? "true" : "false");
         if (course.best_seconds.has_value()) {
-            text += std::format("best_seconds = {}\nbest_falls = {}\n",
-                                format_seconds(*course.best_seconds), course.best_falls);
+            text += std::format("best_seconds = {}\n", format_seconds(*course.best_seconds));
         }
+        text += std::format("best_falls = {}\n", course.best_falls);
         if (course.best_revision.has_value()) {
             text += std::format("best_revision = {}\n", *course.best_revision);
         }
@@ -234,7 +239,7 @@ std::expected<Progress, std::string> load_progress_file(const std::filesystem::p
     if (!present) {
         return Progress{};
     }
-    auto data = kiln::read_file(path, std::size_t{1} << 20);
+    auto data = kiln::read_file(path, kMaxProgressBytes);
     if (!data) {
         return std::unexpected(data.error());
     }
@@ -256,7 +261,7 @@ std::expected<void, std::string> save_progress_file(const std::filesystem::path&
     Progress merged = progress;
     std::error_code ignored;
     if (std::filesystem::exists(path, ignored)) {
-        auto data = kiln::read_file(path, std::size_t{1} << 20);
+        auto data = kiln::read_file(path, kMaxProgressBytes);
         if (!data) {
             return std::unexpected(std::format("not saving over unreadable '{}': {}", kiln::to_utf8(path),
                                                data.error()));
@@ -282,12 +287,18 @@ std::expected<void, std::string> save_progress_file(const std::filesystem::path&
                     if (mine.id == other.id) {
                         keep = mine;
                         keep.finished = keep.finished || other.finished;
-                        // Better best (lower time, then fewer falls) taken through optional comparisons, no deref.
-                        const bool other_better =
-                            other.best_seconds.has_value() &&
-                            (!keep.best_seconds.has_value() || other.best_seconds < keep.best_seconds ||
-                             (other.best_seconds == keep.best_seconds && other.best_falls < keep.best_falls));
-                        if (other_better) {
+                        // Bests compare only within one revision (absent counts as 1, as on load): across revisions
+                        // the disk record stands, never a stale snapshot's faster obsolete-layout time — the owning
+                        // build would drop that best on reload and the current-layout best would be lost. Within a
+                        // revision the better best (lower time, then fewer falls) wins, via optional comparisons.
+                        const bool same_revision =
+                            keep.best_revision.value_or(1) == other.best_revision.value_or(1);
+                        const bool take_other =
+                            !same_revision ||
+                            (other.best_seconds.has_value() &&
+                             (!keep.best_seconds.has_value() || other.best_seconds < keep.best_seconds ||
+                              (other.best_seconds == keep.best_seconds && other.best_falls < keep.best_falls)));
+                        if (take_other) {
                             keep.best_seconds = other.best_seconds;
                             keep.best_falls = other.best_falls;
                             keep.best_revision = other.best_revision;
@@ -304,6 +315,10 @@ std::expected<void, std::string> save_progress_file(const std::filesystem::path&
         }
     }
     const std::string text = serialize_progress(merged);
+    if (text.size() > kMaxProgressBytes) {
+        return std::unexpected(std::format("not saving {} bytes of progress over '{}': over the {}-byte read limit",
+                                           text.size(), kiln::to_utf8(path), kMaxProgressBytes));
+    }
     return kiln::write_file_atomic(path, {reinterpret_cast<const std::byte*>(text.data()), text.size()});
 }
 

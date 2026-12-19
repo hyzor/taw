@@ -649,7 +649,9 @@ drivers advertise no headless surface (F-041).
 **Decision:** extending A-097's save merge across builds. `parse_progress` keeps a newer build's course tables
 (`UnknownCourse`: finished, best time/falls, best revision, fields only — ill-typed fields are skipped, never a
 parse failure), `serialize_progress` writes them back after the shipped courses, and `save_progress_file` merges
-them by the same better-best rule as catalog courses. Without this, adding a course (level 5, PR #113) made every
+them by the same better-best rule as catalog courses (within one revision only: across revisions the disk record
+stands, since a stale snapshot's faster obsolete-layout best would be dropped by the owning build on reload and
+take the current best with it; saves also stay inside the 1 MiB read limit). Without this, adding a course (level 5, PR #113) made every
 older build a downgrade hazard: it loaded a profile holding the new course's finish, ignored the unknown table,
 and its next save (course entry or finish) atomically replaced the file without it and without a `.bad` backup —
 the finish was unrecoverable. Extends, does not supersede, A-097's second-instance merge guarantee.
