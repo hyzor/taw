@@ -55,6 +55,8 @@ empty no-overlay path, measured 0.000 ms closed).
 | 2026-12-18 | 10.3b | debug panel open (`--debug-menu`), all sections collapsed except defaults | 0.022 | ImGui frame + font-atlas draw, 6 samples after settle |
 | 2026-12-18 | 10.3c | HUD shown (course name, time, falls) | 0.004 | one batched draw of ~40 quads; closed/hidden measured 0.000 ms |
 
+Note (2026-12-19): the 10.3b row was measured in PR #102, the 10.3c row in PR #103.
+
 ## Benchmark runs
 
 `taw --benchmark` (PLAN 10.2i): `levels/benchmark.toml`'s views, each averaged over 3 s after a 1 s settle. All rows:

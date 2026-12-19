@@ -58,10 +58,8 @@ listed here; their reasoning lives in the review thread.
 - [ ] The last course is saved on entry before the entry is known to have succeeded
   ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985206798),
   [PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985360817)).
-- [ ] The progress save overwrites the file when the existing one can't be read or parsed, instead of failing
-  ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985360802)).
-- [ ] The save merge skips a course that's `finished` on disk without a best (hand-edited file), so it can relock
-  the next course ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985360805)).
+- [ ] Saving over an unparsable `progress.toml` renames it to `.bad` before the write, so a failed write leaves no
+  live file: copy to `.bad` instead so it stays in place (the next launch still quarantines it and starts fresh) ([PR #111](https://github.com/hyzor/taw/pull/111)).
 - [ ] Two instances saving at the same moment can still lose the better result: the read-merge-write isn't locked
   across processes ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985360811)).
 - [ ] A new best is decided before disk progress is merged, so "New best" can show for a time another instance beat
@@ -75,15 +73,14 @@ listed here; their reasoning lives in the review thread.
   ([PR #104](https://github.com/hyzor/taw/pull/104#discussion_r4985201702)).
 - [ ] Trivial: a pending F12 request can carry into the next course ([PR #104](https://github.com/hyzor/taw/pull/104)).
 
+## Level loading
+
+- [ ] The parser doesn't reject a `[start]` within reach of the goal's colliding pole
+  ([PR #101](https://github.com/hyzor/taw/pull/101)).
+
 ## Screenshots and tests
 
 - [ ] View runs rotate `latest/` → `previous/` before the UI's startup checks, so a failed start can cost the previous
   set ([PR #103](https://github.com/hyzor/taw/pull/103)).
 - [ ] The switching self test calls `game.physics()` even when both the switch and the restore failed
   ([PR #104](https://github.com/hyzor/taw/pull/104#discussion_r4985201688)).
-
-## Docs
-
-- [ ] PLAN 10.3c: `panel(rect, colour)` should be the four-coordinate signature, and the widgets that moved to 10.3d
-  are still listed under 10.3c ([PR #103](https://github.com/hyzor/taw/pull/103)).
-- [ ] PERF.md's 10.3b and 10.3c rows lack the measured commit or PR ([PR #105](https://github.com/hyzor/taw/pull/105)).

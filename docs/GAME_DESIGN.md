@@ -6,9 +6,9 @@
 > the numbers we tune against, and the open questions. When a playtest contradicts this document, the
 > playtest wins and this document is updated in the same change.
 
-**Status:** Step 9 done (a playable course, goal, timer, falls). Step 10 in progress: levels 2 and 3,
-then moving platforms and obstacles. The core engine is largely built; from here the work is mostly
-game design, level design and aesthetics, with engine work in service of those.
+**Status:** five courses ship, with movers, spinners, pegs, rails, banks, checkpoints, a menu and saved bests
+(PLAN Step 10). Levels 3–5 await playtests; medal times (PLAN 10.5) and the look pass (Step 11) follow. From here
+the work is mostly game design, level design and aesthetics, with engine work in service of those.
 
 ---
 
@@ -60,7 +60,7 @@ finish → time + falls → next course, or retry for a cleaner run
 - **A run** is Ready → Running → Finished (G-015). The clock starts on the first push so the player can
   look at the course first. That looking time is part of level design: the first section should be
   readable from the start position.
-- **Falling** respawns at the start, or on the last checkpoint reached (PLAN 10.3a). Falls
+- **Falling** respawns at the start, or on the furthest checkpoint reached in course order (PLAN 10.3a). Falls
   are counted and the clock keeps running: a fall is a time penalty, not a life. Falls are shown only on
   courses with checkpoints (PLAN 10.3f): without them a fall is a restart in all but the clock, so the time says it
   all. There are no lives and no game over.
@@ -183,11 +183,9 @@ rolls back if the player lets go; that is the intended tension, and the run-up s
    its "hard" route was too easy. Hard means very good control in tight spaces, speed, or timing. This
    gives replay value: first finish cleanly, then take the skips. The gold time (§9) needs them, or a
    near-perfect run without them.
-9. **New pieces arrive slowly**, a few per course, each taught before it is combined (§7): level 3 adds
-   banked walls to the blocks, holes and gaps; movers, lifts, spinners, pegs and rails start in level 4.
 5. **Checkpoints at section boundaries**, once they exist: after a hard move, before the next idea.
    Not inside a move, and sparse, so falls keep costing something: one, about halfway, on an 85 m
-   course like level 3 (user playtest 2026-12-19). The checkpoint's whole pad sits on the floor.
+   course like level 3 (user playtest 2026-12-19, G-101). The checkpoint's whole pad sits on the floor.
 6. **Start and goal are readable at a glance.** Start pad, goal pad and checkpoint pad have distinct,
    consistent looks (§8). The goal is a place, not just a trigger: a pad, a frame, a finish the player
    aims at, with overshoot as a designed risk only on hard courses.
@@ -195,6 +193,8 @@ rolls back if the player lets go; that is the intended tension, and the run-up s
    checkpoints. Longer than that is a different game mode (endurance / seeded), not a normal course.
 8. **Name courses for their idea.** "First steps", "Switchbacks", "The Gauntlet". A name is a promise
    about what the course asks; if the name does not fit, the course is probably two courses.
+9. **New pieces arrive slowly**, a few per course, each taught before it is combined (§7): level 3 adds
+   banked walls to the blocks, holes and gaps; movers, lifts, spinners, pegs and rails start in level 4.
 
 ### Level file conventions
 
@@ -222,16 +222,16 @@ Status: ✅ exists · 🚧 Step 10 · ⏳ later. Cost is engine work, not level 
 | Gap (composed) ✅ | Commitment jump | Needs speed; pair with a side-bridge alternative |
 | Staircase (composed) ✅ | Rhythm, drops, missing step | 0.3 m steps roll; 0.6 m drop is a small fall |
 
-### Step 10: moving platforms and obstacles
+### Step 10 pieces
 
 | Piece | Gameplay | Design parameters | Engine need |
 |---|---|---|---|
 | Mover / shuttle ✅ | Ride across a drop; timing | `travel` vector, period, phase, dwell at ends (smoothstep legs) | Kinematic body + separate entity/mesh; cherry wood (G-022) |
 | Lift ✅ | Ride up/down; timing, verticality | height, period, dwell | Same `[[mover]]`, vertical `travel` |
 | Spinner ✅ | Sweeping arm; wait or dash | `length`, `speed` (°/s), `direction` (clockwise or counterclockwise), `angle`, one or two `arms`; arm 0.6 m tall, over the marble's centre, so it sweeps instead of being ridden | Kinematic rotation; cherry arm on a walnut hub (G-027) |
-| Peg ✅ | Round slalom, bumper deflection; **steel**, the metal fitting among the wood | `radius` (0.15 m default), `height` (0.6 m), spacing ≥ 1.4 m clear for the 1 m marble; steel bounces livelier than wood (restitution 0.7 vs 0.3) and grips less | Rounded cylinder mesh + collision; turned-steel conductor material (G-029, A-053); look and steel bounce playtested (G-030 to G-035); polished finish; screen-space reflections done as the interim step (PLAN 10.2f closed 2026-12-13: planks mirror, cost measured F-043, marble reflection still flat, G-040); dynamic cubemap probe integrated in the game (PLAN 10.2g slice 3, captured near the marble every frame), look and GPU cost pending playtest |
+| Peg ✅ | Round slalom, bumper deflection; **steel**, the metal fitting among the wood | `radius` (0.15 m default), `height` (0.6 m), spacing ≥ 1.4 m clear for the 1 m marble; steel bounces livelier than wood (restitution 0.7 vs 0.3) and grips less | Rounded cylinder mesh + collision; polished turned-steel conductor (G-029, A-053); reflections from SSR over a dynamic probe near the marble (A-062, A-065, A-077) |
 | Rail ✅ | Channel edge; catches slow, hops fast | length, height (0.15 m default: hopped straight on from roughly 2 m/s, an estimate), width, yaw | Box mesh/collision; grain turned with the yaw (10.2e) |
-| Checkpoint 🚧 | Respawn point; section boundaries | position, look | Run state + pad rendering |
+| Checkpoint ✅ | Respawn point; section boundaries | position; a round cherry pad with a pennant on a steel pole, red until taken | Run state + pad and flag drawing (10.3a) |
 | Banked platform ✅ | Banked turn, camber, funnel wall | bank ±45° about the long axis, through the top's centre line; pulls to the low side at 5/7 g sin(bank) | Rotated box (10.2e) |
 
 Mover design rules:
@@ -296,8 +296,7 @@ with wood texture applied.
   and the goal; slate/sky for background and UI. Colour means something, consistently.
 - **Wood:** procedural grain in object space, species by vertex colour, varnish clear coat (G-006).
   Grain direction should follow the direction of travel on track pieces where that helps reading speed.
-  Cheaper grain and grazing-angle aliasing are known costs (PLAN Later; grazing aliasing is Step 10.2j) —
-  aesthetics work must measure, not just add.
+  Cheaper grain is a known cost (PLAN Later); aesthetics work must measure, not just add.
 - **Glass:** analytic sphere, refracted scene, seeded swirl vanes, tint (G-007). The marble is the
   hero object; lighting and background exist partly to make it read. Marble palettes are curated, not
   random RGB.
@@ -384,11 +383,14 @@ Mapping to PLAN.md steps; engine work only where a design need pulls it:
 |---|---|---|
 | 10.1 ✅ | Levels 1–3: easy introduction, then commitment and speed with existing pieces | None (data, CMake list, self test) |
 | 10.2 ✅ | Timing: movers, spinner, steel pegs, rails and banked platforms | Kinematic bodies, mover entities, cylinder mesh/shape, conductor material, SSR, dynamic reflection probe |
-| 10.3 ⏳ | Checkpoints, HUD and course menu (rudimentary), progression | Run state, debug menu (Dear ImGui), own game UI (text, HUD, menus), persistence |
+| 10.1c 🚧 | Level 3 rework: flow, banks, small shortcuts (G-099) | None; level data |
+| 10.3 🚧 | Checkpoints, HUD and course menu (rudimentary), progression | Run state, debug menu (Dear ImGui), own game UI (text, HUD, menus), persistence |
 | 10.4 🚧 | Level 4 ("Full Tilt") that cannot be crawled: speed sections with a shuttle, a lift and fast spinners (pegs, rails and banked turns as track pieces are course 5) | None beyond 10.2/10.3; level data and tuning |
 | 10.6 🚧 | Level 5 ("Halfpipe"): the downhill course — long descents, steel pegs at speed, two spinners, ramp-built halfpipes, one mid-course checkpoint | None; level data and tuning |
+| 10.5 ⏳ | Medal times per course, from playtests (§9) | Level keys, finish card, menu, progress |
 | 11 ⏳ | Aesthetics pass: colour coding, supports, environment, HUD, finish moment | Materials, background, UI rendering |
-| Later | Audio, gamepad, curved channel, funnel, seeded courses | Audio engine, input, procgen, generator |
+| Track A 🚧 | Audio: rolling loop, impact knocks; later goal chime, mover creaks | Kiln audio module |
+| Later | Gamepad, curved channel, funnel, seeded courses | Input, procgen, generator |
 
 Each step is one or more PRs, each building, running and showing a result, with PLAN/HANDBOOK/README
 kept in sync (AGENTS.md). Design changes that need engine work are planned here first, then broken
