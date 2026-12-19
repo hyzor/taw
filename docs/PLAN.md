@@ -16,8 +16,8 @@ The marble and the levels are procedurally generated.
 2026-12-18, PR #100): all six pieces, 10.3a (checkpoint pads) to 10.3f (finish card, quieter HUD, #107), playtested by
 the user on Linux (2026-12-19). Open before the step is done: 10.3b (debug menu), 10.3c (game UI and HUD) and 10.3d
 (course menu and switching) on the Windows machine's real GPU. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
-merged as PR #97. Still open from 10.2: the user's playtest of 10.2l (FIFO without blocking input, merged #94) and
-a run of 10.2k (TAA) on the Windows machine's real GPU. Track C.7 (faster Windows CI) is ✅ done (#99). Track A
+merged as PR #97. Still open from 10.2: a run of 10.2k (TAA) on the Windows
+machine's real GPU (10.2l, FIFO without blocking input, was playtested on Linux 2026-12-19). Track C.7 (faster Windows CI) is ✅ done (#99). Track A
 (audio): A.1 (rolling) and A.2 (impacts) in progress.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
@@ -1146,9 +1146,9 @@ sideways to the camera. The clip box was tightened to the variance clip (mean ±
 accepts the result for now. Slice 3 (marble motion) is now wanted, scope to be planned: analytic sphere motion
 for the marble (exact, cheap, no new target) or per-object motion vectors (also movers and the spinner).
 
-**10.2l FIFO presentation without blocking input** · 🚧 implemented (2026-12-16, A-090; plan approved the same day,
-user decision; FIFO default, A-089): input gap under FIFO 4.20–4.26 ms in Release, as mailbox; pending the user's
-playtest and CI
+**10.2l FIFO presentation without blocking input** · ✅ done (2026-12-19; implemented 2026-12-16, PR #94, A-090;
+plan approved the same day, user decision; FIFO default, A-089): input gap under FIFO 4.20–4.26 ms in Release, as
+mailbox; playtested by the user on Linux
 - **Why:** A-089 makes FIFO the default to fix mailbox judder. Under FIFO, `Renderer::begin_frame()` blocks the loop
   thread: `vkWaitForFences` when the slot's last frame is still on the GPU, `vkAcquireNextImageKHR` (infinite
   timeout) when every swapchain image is queued for a vblank. The loop pumps events only before each tick, so during
