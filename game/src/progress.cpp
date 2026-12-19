@@ -1,0 +1,184 @@
+#include "progress.hpp"
+
+#include <kiln/core/file.hpp>
+#include <kiln/core/log.hpp>
+#include <kiln/platform/platform.hpp>
+
+#include <toml++/toml.hpp>
+
+#include <charconv>
+#include <cmath>
+#include <format>
+#include <limits>
+#include <system_error>
+#include <utility>
+
+namespace taw {
+namespace {
+
+// Shortest round-trippable decimal: a best saved at millisecond precision would lose an equal-time/fewer-falls
+// win after a reload (241/240 s saved as 1.004 compares slower than the same run).
+std::string format_seconds(double seconds)
+{
+    std::array<char, 32> buffer{};
+    const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(), seconds);
+    std::string text{buffer.data(), result.ptr};
+    // A whole number prints without '.' or exponent ("40", "12345678901234567168"): TOML would read an integer,
+    // which can overflow int64. Keep it a float token.
+    if (text.find_first_of(".e") == std::string::npos) {
+        text += ".0";
+    }
+    return text;
+}
+
+} // namespace
+
+bool Progress::record_finish(std::size_t index, double seconds, std::uint32_t falls) noexcept
+{
+    CourseProgress& course = courses_[index];
+    course.finished = true;
+    const bool better = !course.best_seconds.has_value() || seconds < *course.best_seconds ||
+                        (seconds == *course.best_seconds && falls < course.best_falls);
+    if (better) {
+        course.best_seconds = seconds;
+        course.best_falls = falls;
+    }
+    return better;
+}
+
+std::string serialize_progress(const Progress& progress)
+{
+    std::string text;
+    if (const auto last = progress.last_course(); last.has_value()) {
+        text += std::format("last_course = \"{}\"\n", kCourses[*last].id);
+    }
+    for (std::size_t i = 0; i < kCourses.size(); ++i) {
+        const CourseProgress& course = progress.course(i);
+        text += std::format("\n[{}]\nfinished = {}\n", kCourses[i].id, course.finished ? "true" : "false");
+        if (course.best_seconds.has_value()) {
+            text += std::format("best_seconds = {}\nbest_falls = {}\n", format_seconds(*course.best_seconds),
+                            course.best_falls);
+        }
+    }
+    return text;
+}
+
+std::expected<Progress, std::string> parse_progress(std::string_view text)
+{
+    const toml::parse_result parsed = toml::parse(text);
+    if (!parsed) {
+        return std::unexpected(std::format("{}", parsed.error().description()));
+    }
+    Progress progress;
+    if (const toml::node* last_node = parsed["last_course"].node()) {
+        const auto last = last_node->value<std::string_view>();
+        if (!last) {
+            return std::unexpected(std::string{"'last_course' must be a string"});
+        }
+        if (const auto index = find_course(*last); index.has_value()) {
+            progress.set_last_course(*index);
+        }
+    }
+    // Courses are value members only, but record_finish needs mutable access: rebuild through a copy.
+    std::array<CourseProgress, Progress::kCourses> courses{};
+    for (std::size_t i = 0; i < kCourses.size(); ++i) {
+        if (parsed[kCourses[i].id].node() != nullptr && parsed[kCourses[i].id].as_table() == nullptr) {
+            return std::unexpected(std::format("'{}' must be a table", kCourses[i].id));
+        }
+        const auto* table = parsed[kCourses[i].id].as_table();
+        if (table == nullptr) {
+            continue;
+        }
+        CourseProgress course;
+        if (const toml::node* finished = (*table)["finished"].node()) {
+            const auto value = finished->value<bool>();
+            if (!value) {
+                return std::unexpected(std::format("'{}': 'finished' must be a boolean", kCourses[i].id));
+            }
+            course.finished = *value;
+        }
+        if (const toml::node* seconds = (*table)["best_seconds"].node()) {
+            const auto value = seconds->value<double>();
+            if (!value || !std::isfinite(*value) || *value < 0.0) {
+                return std::unexpected(std::format("'{}': 'best_seconds' must be a non-negative number", kCourses[i].id));
+            }
+            course.best_seconds = value;
+        }
+        if (const toml::node* falls = (*table)["best_falls"].node()) {
+            const auto value = falls->value<std::int64_t>();
+            if (!value || *value < 0 || std::cmp_greater(*value, std::numeric_limits<std::uint32_t>::max())) {
+                return std::unexpected(std::format("'{}': 'best_falls' must be a non-negative integer", kCourses[i].id));
+            }
+            course.best_falls = static_cast<std::uint32_t>(*value);
+        }
+        if (course.best_seconds.has_value()) {
+            course.finished = true;
+        }
+        courses[i] = course;
+    }
+    Progress result;
+    result.courses_ = courses;
+    if (auto last = progress.last_course(); last.has_value()) {
+        result.set_last_course(*last);
+    }
+    return result;
+}
+
+std::expected<Progress, std::string> load_progress_file(const std::filesystem::path& path)
+{
+    std::error_code error;
+    const bool present = std::filesystem::exists(path, error);
+    if (error && error != std::errc::no_such_file_or_directory) {
+        return std::unexpected(std::format("checking '{}': {}", kiln::to_utf8(path), error.message()));
+    }
+    if (!present) {
+        return Progress{};
+    }
+    auto data = kiln::read_file(path, std::size_t{1} << 20);
+    if (!data) {
+        return std::unexpected(data.error());
+    }
+    const std::string_view text{reinterpret_cast<const char*>(data->data()), data->size()};
+    auto parsed = parse_progress(text);
+    if (parsed) {
+        return *parsed;
+    }
+    auto bad = path;
+    bad += ".bad";
+    std::error_code rename_error;
+    std::filesystem::rename(path, bad, rename_error);
+    if (rename_error) {
+        return std::unexpected(std::format("backing up '{}' failed: {}", kiln::to_utf8(path),
+                                            rename_error.message()));
+    }
+    kiln::log::warn("Progress: '{}' didn't parse ({}); starting fresh (saved as '{}')", kiln::to_utf8(path),
+                    parsed.error(), kiln::to_utf8(bad));
+    return Progress{};
+}
+
+std::expected<void, std::string> save_progress_file(const std::filesystem::path& path, const Progress& progress)
+{
+    Progress merged = progress;
+    std::error_code ignored;
+    if (std::filesystem::exists(path, ignored)) {
+        if (auto data = kiln::read_file(path, std::size_t{1} << 20); data) {
+            const std::string_view text{reinterpret_cast<const char*>(data->data()), data->size()};
+            if (auto existing = parse_progress(text); existing) {
+                for (std::size_t i = 0; i < kCourses.size(); ++i) {
+                    const CourseProgress& other = existing->course(i);
+                    if (other.finished && other.best_seconds.has_value()) {
+                        (void)merged.record_finish(i, *other.best_seconds, other.best_falls);
+                    }
+                }
+                const auto existing_last = existing->last_course();
+                if (!merged.last_course().has_value() && existing_last.has_value()) {
+                    merged.set_last_course(*existing_last);
+                }
+            }
+        }
+    }
+    const std::string text = serialize_progress(merged);
+    return kiln::write_file_atomic(path, {reinterpret_cast<const std::byte*>(text.data()), text.size()});
+}
+
+} // namespace taw

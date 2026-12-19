@@ -4,6 +4,7 @@
 // UI overlay. Hidden in benchmark and screenshot runs and toggled with H (clean F12 shots). The title bar keeps its
 // own run text for windowed play and logs.
 
+#include "progress.hpp"
 #include "run.hpp"
 
 #include <cstddef>
@@ -24,8 +25,14 @@ inline constexpr std::string_view kHudFontFile = "FiraSans-Regular.ttf";
 // (truncated if it doesn't fit; no heap).
 [[nodiscard]] std::string_view format_hud_status(std::span<char> buffer, const Run& run, bool enter_next = false);
 
+// The best line under the clock (PLAN 10.3e): "Best 41.23 s · 1 fall", plus "· New best" on the finish that set it.
+// Written into `buffer` (truncated if it doesn't fit; no heap).
+[[nodiscard]] std::string_view format_hud_best(std::span<char> buffer, const CourseProgress& best, bool new_best);
+
 // Draws the HUD at the target's top-left in `ui`'s units. Call after ui.begin_frame() with the course name and run;
-// `enter_next` adds the finish line's next-course hint (there is a next course to enter).
-void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, bool enter_next = false);
+// `enter_next` adds the finish line's next-course hint (there is a next course to enter), `best` (when it has a best)
+// adds its line under the clock, and `new_best` marks the finish that just set it.
+void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, bool enter_next = false,
+              const CourseProgress* best = nullptr, bool new_best = false);
 
 } // namespace taw

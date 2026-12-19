@@ -191,6 +191,7 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
 
 std::expected<void, std::string> TawGame::load()
 {
+    load_progress();
     auto world = kiln::physics::World::create();
     if (!world) {
         return std::unexpected("physics: " + world.error());
@@ -606,6 +607,10 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
                     level->movers.size(), level->spinners.size(), level->pegs.size(), level->checkpoints.size(),
                     mesh->vertex_count,
                     mesh->index_count / 3, geometry.shapes.size(), size.x, size.y, size.z, kill_height_);
+    if (course_index_.has_value() && !options_.benchmark && !options_.screenshots) {
+        progress_.set_last_course(*course_index_); // a shipped course was entered (PLAN 10.3e)
+        save_progress_now();
+    }
     return {};
 }
 
@@ -688,6 +693,7 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     probe_force_capture_ = true;
     taa_reset_ = true;
     run_.restart();
+    new_best_ = false;
     mover_ticks_ = 0;
     flag_seconds_ = 0.0;
     finish_seconds_ = 0.0;
@@ -757,9 +763,54 @@ void TawGame::restart_run()
 {
     run_.restart(); // first: the restarted run has no checkpoint, so the marble goes back to the start
     checkpoints_taken_ = 0;
+    new_best_ = false;
     respawn(spawn_position_);
     reset_movers();
     kiln::log::info("Run restarted");
+}
+
+void TawGame::load_progress()
+{
+    if (options_.benchmark || options_.screenshots) {
+        return; // view runs neither show nor save progress, so never read (or rename a corrupt) progress.toml
+    }
+    std::filesystem::path dir = options_.progress_dir;
+    if (dir.empty()) {
+        auto prefs = kiln::pref_path("Taw");
+        if (!prefs) {
+            kiln::log::warn("Progress: {}; progress won't be saved", prefs.error());
+            return;
+        }
+        dir = *prefs;
+    }
+    progress_path_ = dir / "progress.toml";
+    auto loaded = load_progress_file(*progress_path_);
+    if (!loaded) {
+        kiln::log::warn("Progress: {}; starting fresh, progress won't be saved", loaded.error());
+        progress_path_.reset();
+        return;
+    }
+    progress_ = *loaded;
+    // Start on the last course played (a shipped course start only: --level, --playground, the test scene and
+    // view runs start where they say).
+    const auto last = progress_.last_course();
+    if (options_.level_path.empty() && !options_.test_scene && !options_.benchmark && !options_.screenshots &&
+        last.has_value() && progress_.unlocked(*last)) {
+        const std::filesystem::path current{options_.shipped_level};
+        if (find_course(kiln::to_utf8(current.stem())).has_value()) {
+            options_.shipped_level = std::string{kCourses[*last].file};
+        }
+    }
+}
+
+void TawGame::save_progress_now()
+{
+    if (!progress_path_.has_value()) {
+        return;
+    }
+    if (auto saved = save_progress_file(*progress_path_, progress_); !saved) {
+        kiln::log::warn("Progress: {}", saved.error());
+    }
 }
 
 std::expected<void, std::string> TawGame::load_pads(kiln::UploadBatch& upload, const Level& level,
@@ -1094,10 +1145,10 @@ void TawGame::tick(const kiln::TickContext& ctx)
             kiln::log::warn("Fullscreen toggle failed");
         }
         if (ctx.keyboard.pressed(kiln::Key::Up)) {
-            menu_.move(-1, kCourses.size());
+            menu_.move(-1, kCourses.size(), progress_);
         }
         if (ctx.keyboard.pressed(kiln::Key::Down)) {
-            menu_.move(1, kCourses.size());
+            menu_.move(1, kCourses.size(), progress_);
         }
         if (ctx.keyboard.pressed(kiln::Key::Return) && !ctx.keyboard.alt_enter_pressed()) {
             const CourseMenu::Choice choice = menu_.activate(kCourses.size());
@@ -1248,6 +1299,10 @@ void TawGame::tick(const kiln::TickContext& ctx)
         }
         if (goal_ && on_pad(*goal_, position, kMarbleRadius) && run_.finish()) {
             finish_seconds_ = 0.0;
+            if (course_index_.has_value() && !options_.benchmark && !options_.screenshots) {
+                new_best_ = progress_.record_finish(*course_index_, run_.seconds(), run_.falls());
+                save_progress_now(); // on the finishing tick (PLAN 10.3e)
+            }
             kiln::log::info("Level complete: '{}' in {:.2f} s, {} fall(s)", level_name_, run_.seconds(), run_.falls());
         }
     }
@@ -1446,10 +1501,14 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
         }
         if (hud_visible_) {
             const bool enter_next = course_index_.has_value() && *course_index_ + 1 < kCourses.size();
-            draw_hud(*ui_, level_name_, run_, enter_next);
+            const CourseProgress* best = nullptr;
+            if (course_index_.has_value() && progress_.course(*course_index_).best_seconds.has_value()) {
+                best = &progress_.course(*course_index_);
+            }
+            draw_hud(*ui_, level_name_, run_, enter_next, best, new_best_);
         }
         if (menu_.open()) {
-            menu_.draw(*ui_, course_names_, course_index_);
+            menu_.draw(*ui_, course_names_, course_index_, progress_);
         }
         if (!ui_->empty()) {
             overlays[overlay_count++] = ui_->overlay();

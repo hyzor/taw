@@ -13,8 +13,8 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Current step:** Step 10.3 (checkpoints, a debug menu, a rudimentary game UI, and level progression; plan reviewed
-2026-12-18, PR #100): 10.3a (checkpoint pads), 10.3b (debug menu), 10.3c (game UI and HUD) and 10.3d (course menu and
-switching) implemented, pending the user's playtest. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
+2026-12-18, PR #100): 10.3a (checkpoint pads), 10.3b (debug menu), 10.3c (game UI and HUD), 10.3d (course menu and
+switching) and 10.3e (saved progress) implemented, pending the user's playtest. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
 merged as PR #97. Still open from 10.2: the user's playtest of 10.2l (FIFO without blocking input, merged #94) and
 a run of 10.2k (TAA) on the Windows machine's real GPU. Track C.7 (faster Windows CI) is ✅ done (#99). Track A
 (audio): A.1 (rolling) and A.2 (impacts) in progress.
@@ -1380,7 +1380,14 @@ this step makes it work.
   `game/src/main.cpp`, `game/src/self_test.cpp`, Kiln only if the scene or physics world lacks a clear/recreate
   path (checked first; then a small engine addition with its own self test), README (keys).
 
-**10.3e Saved progress: bests and unlocks**
+**10.3e Saved progress: bests and unlocks** · 🚧 implemented (2026-12-18), pending the user's playtest
+- **Result:** `game/src/progress.{hpp,cpp}`: `progress.toml` in the preference directory (beside the pipeline cache),
+  written atomically on each finish (the finishing tick) and whenever a shipped course is entered; an unparsable file
+  is renamed `.bad` with one warning and play starts fresh. Best is time, then falls. The menu greys locked courses
+  (unselectable, selection skips them) and shows each best; the game starts on the last course played when unlocked
+  (`--level`/`--playground`/view runs start where they say). The HUD shows "Best …" under the clock, with "New best"
+  on the finish that set it. Self tests cover the round trip, best comparisons, unlocks, corrupt-file recovery and a
+  missing directory, all in a temp directory.
 - **File:** `progress.toml` in the preference directory (`kiln::pref_path("Taw")`, beside the pipeline cache),
   written with toml++ (already a dependency, A-045): per course id (the level file's stem) `finished`, `best_seconds`
   and `best_falls`, plus the last course played. Human-readable on purpose.

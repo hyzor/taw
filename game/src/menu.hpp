@@ -4,6 +4,8 @@
 // Resume, the courses (the current one marked), Restart course and Quit, in that order. Drawn with Kiln's own UI
 // (the widgets the menus need: a panel, labels and a vertical list with a selected row).
 
+#include "progress.hpp"
+
 #include <kiln/ui/ui.hpp>
 
 #include <cstddef>
@@ -42,7 +44,8 @@ public:
     [[nodiscard]] static constexpr std::size_t entry_count(std::size_t courses) noexcept { return courses + 3; }
 
     [[nodiscard]] std::size_t selected() const noexcept { return selected_; }
-    void move(int delta, std::size_t courses) noexcept;
+    // Moves the selection by `delta` entries (wrapping), skipping locked courses: they are unselectable.
+    void move(int delta, std::size_t courses, const Progress& progress) noexcept;
 
     // What the selected entry does.
     [[nodiscard]] Choice activate(std::size_t courses) const noexcept;
@@ -53,8 +56,9 @@ public:
     [[nodiscard]] const std::string& error() const noexcept { return error_; }
 
     // Draws the centred panel in `ui`'s units. `course_names` are the kCourses names in order; `current` is the
-    // course being played, if any (marked, and the selection starts nowhere special).
-    void draw(kiln::Ui& ui, std::span<const std::string> course_names, std::optional<std::size_t> current) const;
+    // course being played, if any (marked); `progress` greys locked courses and shows each best (PLAN 10.3e).
+    void draw(kiln::Ui& ui, std::span<const std::string> course_names, std::optional<std::size_t> current,
+              const Progress& progress) const;
 
 private:
     bool open_ = false;
