@@ -56,7 +56,19 @@ listed here; their reasoning lives in the review thread.
 - [ ] Enter after finishing the last course does nothing; it should open the menu
   ([PR #104](https://github.com/hyzor/taw/pull/104#discussion_r4985262160)).
 - [ ] The last course is saved on entry before the entry is known to have succeeded
-  ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985206798)).
+  ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985206798),
+  [PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985360817)).
+- [ ] The progress save overwrites the file when the existing one can't be read or parsed, instead of failing
+  ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985360802)).
+- [ ] The save merge skips a course that's `finished` on disk without a best (hand-edited file), so it can relock
+  the next course ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985360805)).
+- [ ] Two instances saving at the same moment can still lose the better result: the read-merge-write isn't locked
+  across processes ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985360811)).
+- [ ] A new best is decided before disk progress is merged, so "New best" can show for a time another instance beat
+  ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985360822)).
+- [ ] The merged save isn't reflected back into the running game (menu unlocks, HUD best), and the startup `.bad`
+  recovery can race a second instance; Trivial: a finish save can take over the resume target
+  ([PR #105](https://github.com/hyzor/taw/pull/105)).
 - [ ] Course switching isn't marked as one-off allocation work for the allocation tracker
   ([PR #104](https://github.com/hyzor/taw/pull/104#discussion_r4985201712)).
 - [ ] Check that nothing of the old reflection probe survives a rebuild (`rebuild_course` already forces a recapture)
