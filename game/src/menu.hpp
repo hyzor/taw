@@ -16,6 +16,13 @@
 
 namespace taw {
 
+// A shipped course as the menu lists it: its name, and whether falls count there (only with checkpoints; without,
+// a fall goes back to the start, so the best is shown as a time alone).
+struct MenuCourse {
+    std::string name;
+    bool counts_falls = true;
+};
+
 class CourseMenu {
 public:
     enum class Kind : std::uint8_t { Resume, Course, Restart, Quit };
@@ -55,9 +62,9 @@ public:
     void clear_error() noexcept { error_.clear(); }
     [[nodiscard]] const std::string& error() const noexcept { return error_; }
 
-    // Draws the centred panel in `ui`'s units. `course_names` are the kCourses names in order; `current` is the
-    // course being played, if any (marked); `progress` greys locked courses and shows each best (PLAN 10.3e).
-    void draw(kiln::Ui& ui, std::span<const std::string> course_names, std::optional<std::size_t> current,
+    // Draws the centred panel in `ui`'s units. `course_list` is kCourses in order; `current` is the course being
+    // played, if any (marked); `progress` greys locked courses and shows each best (PLAN 10.3e).
+    void draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std::optional<std::size_t> current,
               const Progress& progress) const;
 
 private:

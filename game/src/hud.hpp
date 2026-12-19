@@ -1,13 +1,16 @@
 #pragma once
 
-// The in-game HUD (PLAN 10.3c): a small top-left panel with the course name, time and falls, built with Kiln's own
-// UI overlay. Hidden in benchmark and screenshot runs and toggled with H (clean F12 shots). The title bar keeps its
-// own run text for windowed play and logs.
+// The in-game HUD (PLAN 10.3c): while running, a small top-left panel with the course name, the clock and the falls
+// (only once there are any, on a course with checkpoints); on finish, a card in the middle of the screen with
+// "Finish!", "New record!" under it when it is one, the time with the previous best beside it, the falls (with
+// checkpoints), and the keys to go on. Built with Kiln's own UI overlay. Hidden in benchmark and screenshot runs and
+// toggled with H (clean F12 shots). The title bar keeps its own run text, falls included, for windowed play and logs.
 
-#include "progress.hpp"
 #include "run.hpp"
 
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -20,19 +23,27 @@ namespace taw {
 // The font file copied next to the executable: Fira Sans Regular, SIL Open Font License 1.1 (game/assets/fonts).
 inline constexpr std::string_view kHudFontFile = "FiraSans-Regular.ttf";
 
-// The run's HUD status line: "12.3 s · 2 falls" while running (tenths rounded down, as the title bar), or on finish
-// "Finished in 41.23 s · 1 fall · R to retry" (plus "· Enter: next course" when `enter_next`). Written into `buffer`
-// (truncated if it doesn't fit; no heap).
-[[nodiscard]] std::string_view format_hud_status(std::span<char> buffer, const Run& run, bool enter_next = false);
+// The run's clock in seconds, without the unit (the HUD draws "s" itself, closer than a space): "12.3" while running
+// (tenths rounded down, as the title bar), "41.23" once finished. Written into `buffer` (truncated if it doesn't fit;
+// no heap).
+[[nodiscard]] std::string_view format_hud_time(std::span<char> buffer, const Run& run);
 
-// The best line under the clock (PLAN 10.3e): "Best 41.23 s · 1 fall", plus "· New best" on the finish that set it.
-// Written into `buffer` (truncated if it doesn't fit; no heap).
-[[nodiscard]] std::string_view format_hud_best(std::span<char> buffer, const CourseProgress& best, bool new_best);
+// "No falls", "1 fall" or "3 falls". Written into `buffer` (truncated if it doesn't fit; no heap).
+[[nodiscard]] std::string_view format_hud_falls(std::span<char> buffer, std::uint32_t falls);
 
-// Draws the HUD at the target's top-left in `ui`'s units. Call after ui.begin_frame() with the course name and run;
-// `enter_next` adds the finish line's next-course hint (there is a next course to enter), `best` (when it has a best)
-// adds its line under the clock, and `new_best` marks the finish that just set it.
-void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, bool enter_next = false,
-              const CourseProgress* best = nullptr, bool new_best = false);
+// What the finish card shows besides the run: whether Enter loads a next course, the course's best as it was before
+// this finish (none outside the shipped courses or on a first finish) and whether this finish beat it.
+// (Whether falls count is draw_hud()'s `counts_falls`.)
+struct HudFinish {
+    bool enter_next = false;
+    std::optional<double> previous_best;
+    bool new_best = false;
+};
+
+// Draws the HUD in `ui`'s units: the top-left panel while the run is ready or running, the finish card once it is
+// finished. Call after ui.begin_frame(). `counts_falls` is false on a course without checkpoints: a fall there goes
+// back to the start, so neither the panel nor the card shows falls.
+void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, bool counts_falls = true,
+              const HudFinish& finish = {});
 
 } // namespace taw

@@ -145,7 +145,7 @@ private:
     // in the menu and keeps the current course untouched. Returns true on success.
     bool change_course(std::size_t index, kiln::LoopControl& control);
     // The course names for the menu (from the level files; the stem when one can't be read).
-    void load_course_names();
+    void load_menu_courses();
     // A full restart: back to the start, checkpoints cleared, movers reset (R, and the menu's Restart course).
     void restart_run();
     // Saved progress (PLAN 10.3e): loads progress.toml at start (and points a shipped-course start at the last
@@ -277,16 +277,17 @@ private:
     [[nodiscard]] std::expected<void, std::string> load_ui();
     std::unique_ptr<kiln::Ui> ui_;
     bool hud_visible_ = true; // H toggles; off in benchmark and screenshot runs
-    // The course menu and switching (PLAN 10.3d): the menu's state, the shipped courses' names for it, the course
+    // The course menu and switching (PLAN 10.3d): the menu's state, the shipped courses as it lists them, the course
     // being played (none for --playground/--test-scene/benchmark views), and the materials the scenes draw with.
     CourseMenu menu_;
-    std::vector<std::string> course_names_;
+    std::vector<MenuCourse> menu_courses_;
     std::optional<std::size_t> course_index_;
     Materials materials_{};
     // Saved progress (PLAN 10.3e): none saved without a preference directory or outside the shipped courses.
     Progress progress_;
     std::optional<std::filesystem::path> progress_path_;
-    bool new_best_ = false; // the finish this run set a new best (the HUD's "New best")
+    bool new_best_ = false; // the finish this run set a new best (the finish card's "New record!")
+    std::optional<double> previous_best_; // the course's best before this run's finish (the card's "(Best ...)")
     std::optional<kiln::physics::World> physics_; // created at load
     kiln::physics::BodyId marble_body_;
     float marble_mass_ = 0.0f;
@@ -337,6 +338,9 @@ private:
     std::vector<View> views_;            // the level's benchmark views
     std::optional<Benchmark> benchmark_; // benchmark mode (GameOptions::benchmark), created at load
     std::optional<glm::vec3> held_marble_; // benchmark mode: the marble's centre, put back there every tick
+    // After the finish, a fall parks the marble where it crossed the kill height, put back there every tick (no
+    // respawn until R or Enter); cleared by respawn() and course loads.
+    std::optional<glm::vec3> parked_marble_;
     glm::uvec2 benchmark_size_{0};         // benchmark mode: the render size the current view is measured at
     bool benchmark_interrupted_ = false;   // benchmark mode: a frame refused since the last frame
     bool benchmark_restarting_ = false;    // benchmark mode: in a burst of restarts (logged once)

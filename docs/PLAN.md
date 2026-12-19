@@ -14,7 +14,7 @@ The marble and the levels are procedurally generated.
 
 **Current step:** Step 10.3 (checkpoints, a debug menu, a rudimentary game UI, and level progression; plan reviewed
 2026-12-18, PR #100): 10.3a (checkpoint pads), 10.3b (debug menu), 10.3c (game UI and HUD), 10.3d (course menu and
-switching) and 10.3e (saved progress) implemented, pending the user's playtest. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
+switching), 10.3e (saved progress) and 10.3f (finish card, quieter HUD) implemented, pending the user's playtest. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
 merged as PR #97. Still open from 10.2: the user's playtest of 10.2l (FIFO without blocking input, merged #94) and
 a run of 10.2k (TAA) on the Windows machine's real GPU. Track C.7 (faster Windows CI) is ✅ done (#99). Track A
 (audio): A.1 (rolling) and A.2 (impacts) in progress.
@@ -1396,7 +1396,8 @@ this step makes it work.
 - **Unlocks:** course 1 always; course *n* once course *n−1* is finished. The menu shows locked courses greyed out
   and unselectable, and each course's best time and falls. The game starts on the last course played (course 1 the
   first time); `--level` and `--playground` still start where they say.
-- **HUD** shows the course's best under the clock; on a finish that beats it, "New best".
+- **HUD** shows the course's best under the clock; on a finish that beats it, "New best". (Superseded by 10.3f:
+  the best and "New record!" are on the finish card.)
 - **Writing:** on each finish, on the tick that finishes, and when a shipped course is entered (so the last course
   played is right even without a finish); a few hundred bytes, never in the steady-state loop. Write
   a temporary file and rename it over the old, so a crash mid-write never loses progress. A file that fails to
@@ -1408,6 +1409,30 @@ this step makes it work.
 - **Files:** `game/src/progress.{hpp,cpp}` (new: pure data + load/save), `game/src/taw_game.{hpp,cpp}`,
   `game/src/menu.cpp`, `game/src/hud.cpp`, `game/src/main.cpp`, `game/CMakeLists.txt`, `game/src/self_test.cpp`,
   README (where progress is saved).
+
+**10.3f Finish card, quieter HUD and menu sections** · 🚧 implemented (2026-12-19, from the user's 10.3 playtest),
+pending the user's playtest
+- **Finish:** the follow camera stops on the finishing tick (no further framing or zoom; drawn at alpha 1), the arrows
+  no longer roll the marble, and a fall after the finish doesn't respawn (the marble is parked below the course) until
+  R restarts or Enter loads the next course.
+- **Finish card** in the middle of the screen instead of the HUD's finish line: "Finish!" in large text, a green
+  "New record!" under it on a new best, then the time with the best from before this finish in parentheses to its
+  right on the time's baseline ("(Best 39.80 s)", or "(Previous best 42.10 s)" on a new record; none on a
+  first finish), the falls, and "R to restart" and "Enter for next course" with
+  the keys in amber ("Esc for the menu" after the last course).
+- **HUD** while running: only the course name, the clock (medium text, its "s" closer than a space) and the falls
+  once there are any; no
+  separators and no best line (the card and the menu show the best).
+- **Falls only with checkpoints:** on a course without checkpoints a fall goes back to the start, so the HUD, the
+  finish card and the menu's best show no falls there (the run still counts them, for the title bar, logs and the
+  best's tie-break).
+- **Menu:** the course list is set apart from Resume above and Restart/Quit below by padding and a thin line.
+- **Kiln UI text sizes:** `Ui::TextSize` Normal / Medium (1.75×) / Large (3.5×), packed into the one atlas
+  (Medium and Large ASCII only), so large text is rasterised at its size rather than scaled up; the atlas limit is
+  4096² for very tall targets; `ascent()` for a shared baseline across sizes and `pixel()` for hairlines that
+  must stay at least one physical pixel.
+- **Files:** `kiln/{include,src}/kiln/ui/ui.*`, `game/src/hud.{hpp,cpp}`, `game/src/menu.cpp`,
+  `game/src/taw_game.cpp`, `game/src/self_test.cpp` (HUD formatting, finish card pixels).
 
 **Done when** (whole step): a fall after a checkpoint respawns there in the playground; `F1` opens the debug menu
 and its tuning values act live; the HUD shows time and

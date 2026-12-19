@@ -2443,20 +2443,22 @@ void test_hud_format(Checker& c)
     constexpr double kDt = 1.0 / 240.0;
     Run run;
     std::array<char, 96> buffer{};
-    c.check(format_hud_status(buffer, run) == "0.0 s · 0 falls", "ready: zero clock and falls");
+    c.check(format_hud_time(buffer, run) == "0.0", "ready: zero clock");
     run.pushed();
     for (int i = 0; i < 2999; ++i) { // 12.496 s: tenths rounded down
         run.tick(kDt);
     }
-    run.fell();
-    c.check(format_hud_status(buffer, run) == "12.4 s · 1 fall", "running: tenths rounded down, singular fall");
+    c.check(format_hud_time(buffer, run) == "12.4", "running: tenths rounded down");
     run.finish();
-    c.check(format_hud_status(buffer, run) == "Finished in 12.50 s · 1 fall · R to retry" &&
-                format_hud_status(buffer, run, true) ==
-                    "Finished in 12.50 s · 1 fall · R to retry · Enter: next course",
-            "finished: hundredths, the retry hint and Enter for the next course");
+    c.check(format_hud_time(buffer, run) == "12.50", "finished: hundredths");
     run.restart();
-    c.check(format_hud_status(buffer, run) == "0.0 s · 0 falls", "restart clears the HUD line");
+    c.check(format_hud_time(buffer, run) == "0.0", "restart clears the clock");
+    c.check(format_hud_falls(buffer, 0) == "No falls" && format_hud_falls(buffer, 1) == "1 fall" &&
+                format_hud_falls(buffer, 3) == "3 falls",
+            "falls: none, singular and plural");
+    std::array<char, 2> tiny{};
+    c.check(format_hud_time(tiny, run) == "0." && format_hud_falls(std::span<char>{}, 2).empty(),
+            "a short buffer truncates, an empty one writes nothing");
 }
 
 void test_progress(Checker& c)
@@ -2750,6 +2752,32 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
             check_hud_pixels(*rebuilt_image, *clear_image, "HUD still draws after a swapchain rebuild");
         } else {
             c.check(false, "HUD frame captured after a swapchain rebuild");
+        }
+        // Finished: the card in the middle of the screen (its dark panel over the centre) instead of the top-left
+        // panel, whose corner stays clear.
+        run.finish();
+        const std::optional<kiln::CapturedImage> finish_image = capture_frame(true);
+        if (clear_image && finish_image && finish_image->width == clear_image->width &&
+            finish_image->height == clear_image->height) {
+            const std::uint32_t corner_x = std::min(finish_image->width - 1, 60u);
+            const std::uint32_t corner_y = std::min(finish_image->height - 1, 40u);
+            const std::uint32_t centre_x = finish_image->width / 2;
+            const std::uint32_t centre_y = finish_image->height / 2;
+            // The darkest pixel round the centre: the panel between glyphs (a glyph may cover the centre itself).
+            int darkest = 100000;
+            for (std::uint32_t y = centre_y - std::min(centre_y, 10u); y < std::min(finish_image->height, centre_y + 10);
+                 ++y) {
+                for (std::uint32_t x = centre_x - std::min(centre_x, 40u);
+                     x < std::min(finish_image->width, centre_x + 40); ++x) {
+                    darkest = std::min(darkest, sum_at(*finish_image, x, y));
+                }
+            }
+            c.check(sum_at(*clear_image, centre_x, centre_y) - darkest > 30 &&
+                        std::abs(sum_at(*finish_image, corner_x, corner_y) -
+                                 sum_at(*clear_image, corner_x, corner_y)) <= 3,
+                    "finish card draws in the screen centre, the top-left panel gone");
+        } else {
+            c.check(false, "finish card frame captured at the clean frame's size");
         }
     }
 

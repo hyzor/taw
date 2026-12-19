@@ -59,11 +59,11 @@ performance numbers, tabulated) · [AGENTS.md](AGENTS.md) (working rules for con
 | Key | Action |
 |---|---|
 | Arrow keys | Roll the marble in screen directions (push back to brake harder); let go to brake on flat ground |
-| `R` | Restart the run: back to the start, time and falls to 0 (falling off respawns, the clock keeps running) |
+| `R` | Restart the run: back to the start, time and falls to 0 (falling off respawns, the clock keeps running; after the finish nothing respawns until `R` or `Enter`) |
 | `N` | Next marble (steps the marble's seed) |
 | `F` | Toggle the fly camera (debug): `W`/`S` forward/back, `A`/`D` strafe, `Q`/`E` down/up, arrow keys turn, `Shift` faster |
 | `F1` | Debug panel: frame stats, marble state and live tuning (not saved) |
-| `H` | Hide/show the HUD (top-left course name, time and falls; for clean `F12` shots). Benchmark and screenshot runs never show it |
+| `H` | Hide/show the HUD (top-left course name, time and falls, and the finish card; for clean `F12` shots). Benchmark and screenshot runs never show it |
 | `F11` or `Alt+Enter` | Toggle fullscreen (borderless, at the display's size; `--fullscreen` starts that way) |
 | `F12` | Screenshot to `screenshots/manual/` (the newest 20 are kept); the log gives the camera pose to reproduce it |
 | `Esc` | Open/close the course menu (pauses the game; `↑`/`↓` + `Enter` choose; Quit is in the menu; locked courses can't be picked). In benchmark/screenshot runs `Esc` quits |

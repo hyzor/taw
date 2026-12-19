@@ -30,13 +30,19 @@
 namespace kiln {
 namespace {
 
-// At a 1080-unit-high target, text is rasterised 24 px tall; other heights scale this and rebuild the atlas.
+// At a 1080-unit-high target, Normal text is rasterised 24 px tall; other heights scale this and rebuild the atlas.
 constexpr float kFontPixelHeightAt1080 = 24.0f;
-// Pass 1: basic Latin and Latin-1 (space .. ÿ), covering the HUD, course names and the middle dot separator.
+// Each TextSize's height relative to Normal, and its glyph range: Normal is basic Latin and Latin-1 (space .. ÿ),
+// covering the HUD, course names and the middle dot; Medium and Large only printable ASCII (space .. ~), which keeps
+// their large glyphs from growing the atlas past what a 4K target needs.
 constexpr int kFirstCodepoint = 32;
-constexpr int kGlyphCount = 224;
+constexpr int kSizeCount = 3;
+constexpr std::array<float, kSizeCount> kSizeScale{1.0f, 1.75f, 3.5f};
+constexpr std::array<int, kSizeCount> kSizeGlyphCount{224, 95, 95};
+constexpr std::array<int, kSizeCount> kSizeGlyphOffset{0, 224, 224 + 95};
+constexpr int kGlyphCount = 224 + 95 + 95;
 constexpr int kAtlasMinSize = 256;
-constexpr int kAtlasMaxSize = 2048;
+constexpr int kAtlasMaxSize = 4096; // only reached by very tall targets (8K): sizes are tried from the smallest
 constexpr std::size_t kVerticesPerQuad = 6;
 
 struct UiVertex {
@@ -46,13 +52,28 @@ struct UiVertex {
 };
 static_assert(sizeof(UiVertex) == 32, "UiVertex must match ui.vert's interleaved layout");
 
+struct SizeMetrics {
+    float ascent_px = 0.0f;
+    float line_height_px = 0.0f;
+};
+
 struct BuiltAtlas {
     int size = 0;
     std::vector<std::byte> pixels;
     std::array<stbtt_packedchar, kGlyphCount> glyphs{};
-    float ascent_px = 0.0f;
-    float line_height_px = 0.0f;
+    std::array<SizeMetrics, kSizeCount> metrics{};
 };
+
+constexpr std::size_t size_index(Ui::TextSize size) noexcept
+{
+    return static_cast<std::size_t>(size);
+}
+
+// The pixel height of TextSize `index` when Normal is `pixel_height` tall.
+float size_pixel_height(int pixel_height, std::size_t index) noexcept
+{
+    return std::round(static_cast<float>(pixel_height) * kSizeScale[index]);
+}
 
 std::expected<BuiltAtlas, std::string> build_atlas(std::span<const std::byte> font, int pixel_height)
 {
@@ -74,8 +95,19 @@ std::expected<BuiltAtlas, std::string> build_atlas(std::span<const std::byte> fo
                             nullptr) == 0) {
             return std::unexpected(std::string{"could not start font packing"});
         }
-        const int packed = stbtt_PackFontRange(&context, bytes, 0, static_cast<float>(pixel_height), kFirstCodepoint,
-                                               kGlyphCount, built.glyphs.data());
+        std::array<stbtt_pack_range, kSizeCount> ranges{};
+        for (std::size_t i = 0; i < ranges.size(); ++i) {
+            ranges[i] = stbtt_pack_range{
+                .font_size = size_pixel_height(pixel_height, i),
+                .first_unicode_codepoint_in_range = kFirstCodepoint,
+                .array_of_unicode_codepoints = nullptr,
+                .num_chars = kSizeGlyphCount[i],
+                .chardata_for_range = &built.glyphs[static_cast<std::size_t>(kSizeGlyphOffset[i])],
+                .h_oversample = 0,
+                .v_oversample = 0,
+            };
+        }
+        const int packed = stbtt_PackFontRanges(&context, bytes, 0, ranges.data(), kSizeCount);
         stbtt_PackEnd(&context);
         if (packed == 0) {
             continue;
@@ -83,9 +115,11 @@ std::expected<BuiltAtlas, std::string> build_atlas(std::span<const std::byte> fo
         int ascent = 0;
         int descent = 0;
         stbtt_GetFontVMetrics(&info, &ascent, &descent, nullptr);
-        const float scale = stbtt_ScaleForPixelHeight(&info, static_cast<float>(pixel_height));
-        built.ascent_px = static_cast<float>(ascent) * scale;
-        built.line_height_px = static_cast<float>(ascent - descent) * scale;
+        for (std::size_t i = 0; i < built.metrics.size(); ++i) {
+            const float scale = stbtt_ScaleForPixelHeight(&info, size_pixel_height(pixel_height, i));
+            built.metrics[i] = {.ascent_px = static_cast<float>(ascent) * scale,
+                                .line_height_px = static_cast<float>(ascent - descent) * scale};
+        }
         return built;
     }
     return std::unexpected(std::format("{} glyphs at {} px did not fit in a {}x{} atlas", kGlyphCount, pixel_height,
@@ -132,13 +166,15 @@ Codepoint decode_utf8(std::string_view text, std::size_t at) noexcept
     return {.value = value, .next = at + 1 + static_cast<std::size_t>(extra)};
 }
 
-int glyph_index(char32_t codepoint) noexcept
+// The glyph slot of `codepoint` in TextSize `size`'s range; codepoints outside it map to '?'.
+std::size_t glyph_index(char32_t codepoint, std::size_t size) noexcept
 {
     if (codepoint < static_cast<char32_t>(kFirstCodepoint) ||
-        codepoint >= static_cast<char32_t>(kFirstCodepoint + kGlyphCount)) {
+        codepoint >= static_cast<char32_t>(kFirstCodepoint + kSizeGlyphCount[size])) {
         codepoint = U'?';
     }
-    return static_cast<int>(codepoint) - kFirstCodepoint;
+    return static_cast<std::size_t>(kSizeGlyphOffset[size]) + static_cast<std::size_t>(codepoint) -
+           static_cast<std::size_t>(kFirstCodepoint);
 }
 
 } // namespace
@@ -167,13 +203,12 @@ struct Ui::Impl {
     int atlas_px_height = 0;
     int failed_px_height = 0;
     std::array<stbtt_packedchar, kGlyphCount> glyphs{};
-    float ascent_px = 0.0f;
-    float line_height_px = 0.0f;
+    std::array<SizeMetrics, kSizeCount> metrics{}; // pixels
 
     float pixels_per_unit = 1.0f;
     float width_units = 0.0f;
-    float ascent_units = 0.0f;
-    float line_height_units = 0.0f;
+    std::array<float, kSizeCount> ascent_units{};
+    std::array<float, kSizeCount> line_height_units{};
 
     // The draw pipeline for swapchain `format`: reloaded and recreated only when the format changes (begin_frame()).
     [[nodiscard]] std::expected<GraphicsPipeline, std::string> make_pipeline(VkFormat pipeline_format) const
@@ -240,8 +275,7 @@ struct Ui::Impl {
         atlas_width = built->size;
         atlas_height = built->size;
         atlas_px_height = pixel_height;
-        ascent_px = built->ascent_px;
-        line_height_px = built->line_height_px;
+        metrics = built->metrics;
         return {};
     }
 
@@ -386,8 +420,10 @@ bool Ui::begin_frame(VkExtent2D extent)
         }
     }
     if (u.atlas_px_height > 0) {
-        u.ascent_units = u.ascent_px / u.pixels_per_unit;
-        u.line_height_units = u.line_height_px / u.pixels_per_unit;
+        for (std::size_t i = 0; i < u.metrics.size(); ++i) {
+            u.ascent_units[i] = u.metrics[i].ascent_px / u.pixels_per_unit;
+            u.line_height_units[i] = u.metrics[i].line_height_px / u.pixels_per_unit;
+        }
     }
     u.buffer_index = u.next_buffer;
     u.next_buffer = (u.next_buffer + 1) % static_cast<std::uint32_t>(Renderer::kFramesInFlight);
@@ -404,12 +440,22 @@ float Ui::width_units() const noexcept
     return impl_->width_units;
 }
 
-float Ui::line_height() const noexcept
+float Ui::line_height(TextSize size) const noexcept
 {
-    return impl_->line_height_units;
+    return impl_->line_height_units[size_index(size)];
 }
 
-float Ui::text_width(std::string_view text) const noexcept
+float Ui::ascent(TextSize size) const noexcept
+{
+    return impl_->ascent_units[size_index(size)];
+}
+
+float Ui::pixel() const noexcept
+{
+    return impl_->pixels_per_unit > 0.0f ? 1.0f / impl_->pixels_per_unit : 1.0f;
+}
+
+float Ui::text_width(std::string_view text, TextSize size) const noexcept
 {
     const Impl& u = *impl_;
     if (u.atlas_px_height <= 0 || u.pixels_per_unit <= 0.0f) {
@@ -419,7 +465,7 @@ float Ui::text_width(std::string_view text) const noexcept
     for (std::size_t at = 0; at < text.size();) {
         const Codepoint codepoint = decode_utf8(text, at);
         at = codepoint.next;
-        width += u.glyphs[static_cast<std::size_t>(glyph_index(codepoint.value))].xadvance / u.pixels_per_unit;
+        width += u.glyphs[glyph_index(codepoint.value, size_index(size))].xadvance / u.pixels_per_unit;
     }
     return width;
 }
@@ -437,14 +483,15 @@ void Ui::panel(float x, float y, float width, float height, const glm::vec4& col
     impl_->add_quad(x, y, x + width, y + height, -1.0f, -1.0f, -1.0f, -1.0f, color);
 }
 
-void Ui::text(float x, float y, std::string_view text, const glm::vec4& color, Align align) noexcept
+void Ui::text(float x, float y, std::string_view text, const glm::vec4& color, Align align, TextSize size) noexcept
 {
     Impl& u = *impl_;
     if (text.empty() || u.atlas_px_height <= 0 || u.pixels_per_unit <= 0.0f || u.atlas_width <= 0 ||
         u.atlas_height <= 0) {
         return;
     }
-    const float width = text_width(text);
+    const std::size_t sized = size_index(size);
+    const float width = text_width(text, size);
     float cursor = x;
     switch (align) {
     case Align::Left:
@@ -456,14 +503,14 @@ void Ui::text(float x, float y, std::string_view text, const glm::vec4& color, A
         cursor -= width;
         break;
     }
-    const float baseline = y + u.ascent_units;
+    const float baseline = y + u.ascent_units[sized];
     const float inv_px = 1.0f / u.pixels_per_unit;
     const float inv_width = 1.0f / static_cast<float>(u.atlas_width);
     const float inv_height = 1.0f / static_cast<float>(u.atlas_height);
     for (std::size_t at = 0; at < text.size();) {
         const Codepoint codepoint = decode_utf8(text, at);
         at = codepoint.next;
-        const stbtt_packedchar& glyph = u.glyphs[static_cast<std::size_t>(glyph_index(codepoint.value))];
+        const stbtt_packedchar& glyph = u.glyphs[glyph_index(codepoint.value, sized)];
         const float x0 = cursor + (glyph.xoff * inv_px);
         const float y0 = baseline + (glyph.yoff * inv_px);
         const float x1 = cursor + (glyph.xoff2 * inv_px);

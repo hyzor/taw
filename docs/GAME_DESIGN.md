@@ -61,10 +61,13 @@ finish → time + falls → next course, or retry for a cleaner run
   look at the course first. That looking time is part of level design: the first section should be
   readable from the start position.
 - **Falling** respawns at the start, or on the last checkpoint reached (PLAN 10.3a). Falls
-  are counted and the clock keeps running: a fall is a time penalty, not a life. There are no lives and
-  no game over.
-- **Finishing** currently shows time and falls and logs the result. Planned (Step 10.3): record a best
-  (time, then falls) per course locally and offer the next course. Par times and medals come once
+  are counted and the clock keeps running: a fall is a time penalty, not a life. Falls are shown only on
+  courses with checkpoints (PLAN 10.3f): without them a fall is a restart in all but the clock, so the time says it
+  all. There are no lives and no game over.
+- **Finishing** stops the camera where it is and shows a card in the middle of the screen: "Finish!", the
+  green "New record!" under it on a new best, the time with the previous best in parentheses beside it, the falls,
+  R to restart and Enter for the next course (PLAN 10.3f). The marble no longer rolls on input and isn't respawned until the player picks one. A best
+  (time, then falls) is recorded per course (PLAN 10.3e). Par times and medals come once
   courses are stable (see §9).
 - **Retry is free and instant.** Any design that makes retrying slow — long unskippable intros, slow
   respawn, a camera sweep back to the start — is rejected. Respawn is a cut, not a sweep.

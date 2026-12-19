@@ -16,6 +16,9 @@ constexpr float kPadX = 28.0f;
 constexpr float kPadY = 20.0f;
 constexpr float kRowGap = 4.0f;
 constexpr float kErrorGap = 12.0f;
+// The course list is set apart from Resume above and Restart/Quit below: a gap with a thin line across its middle.
+constexpr float kSectionGap = 22.0f;
+constexpr float kSeparatorThickness = 1.5f;
 
 constexpr glm::vec4 kPanelColor{0.008f, 0.010f, 0.014f, 0.88f};
 constexpr glm::vec4 kTitleColor{0.86f, 0.84f, 0.78f, 1.0f};
@@ -24,20 +27,24 @@ constexpr glm::vec4 kSelectedColor{0.95f, 0.93f, 0.88f, 1.0f};
 constexpr glm::vec4 kSelectedBackground{0.30f, 0.32f, 0.38f, 0.85f};
 constexpr glm::vec4 kErrorColor{0.85f, 0.35f, 0.30f, 1.0f};
 constexpr glm::vec4 kLockedColor{0.45f, 0.45f, 0.44f, 0.55f};
+constexpr glm::vec4 kSeparatorColor{0.40f, 0.40f, 0.42f, 0.45f};
 
 std::string_view current_suffix(std::size_t index, std::optional<std::size_t> current) noexcept
 {
     return current.has_value() && *current == index ? "  · playing" : "";
 }
 
-std::string course_label(std::string_view name, std::size_t index, std::optional<std::size_t> current,
+std::string course_label(const MenuCourse& menu_course, std::size_t index, std::optional<std::size_t> current,
                          const Progress& progress)
 {
+    const std::string_view name = menu_course.name;
     const bool locked = !progress.unlocked(index);
     const CourseProgress& course = progress.course(index);
     std::string label{name};
     if (locked) {
         label += " · locked";
+    } else if (course.best_seconds.has_value() && !menu_course.counts_falls) {
+        label += std::format(" · {:.2f} s", *course.best_seconds);
     } else if (course.best_seconds.has_value()) {
         label += std::format(" · {:.2f} s · {} {}", *course.best_seconds, course.best_falls,
                              course.best_falls == 1 ? "fall" : "falls");
@@ -82,10 +89,10 @@ CourseMenu::Choice CourseMenu::activate(std::size_t courses) const noexcept
     return {.kind = Kind::Quit};
 }
 
-void CourseMenu::draw(kiln::Ui& ui, std::span<const std::string> course_names,
-                      std::optional<std::size_t> current, const Progress& progress) const
+void CourseMenu::draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std::optional<std::size_t> current,
+                      const Progress& progress) const
 {
-    const std::size_t courses = course_names.size();
+    const std::size_t courses = course_list.size();
     const std::size_t rows = entry_count(courses);
     const float line = ui.line_height();
     if (line <= 0.0f) {
@@ -95,7 +102,7 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const std::string> course_names,
     std::array<std::string, 8> labels{};
     labels[0] = "Resume";
     for (std::size_t i = 0; i < courses; ++i) {
-        labels[1 + i] = course_label(course_names[i], i, current, progress);
+        labels[1 + i] = course_label(course_list[i], i, current, progress);
     }
     labels[1 + courses] = "Restart course";
     labels[2 + courses] = "Quit";
@@ -108,8 +115,10 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const std::string> course_names,
     content_width = std::max(content_width, error_width);
 
     const float width = content_width + (2.0f * kPadX);
+    // Separators after Resume and after the last course: one place when there are no courses.
+    const float separators = (courses > 0 ? 2.0f : 1.0f) * (kSectionGap - kRowGap);
     const float height = (2.0f * kPadY) + line + kRowGap + (static_cast<float>(rows) * (line + kRowGap)) -
-                         kRowGap + (error_.empty() ? 0.0f : kErrorGap + line);
+                         kRowGap + separators + (error_.empty() ? 0.0f : kErrorGap + line);
     const float x = (ui.width_units() - width) * 0.5f;
     const float y = (kiln::Ui::kHeightUnits - height) * 0.5f;
 
@@ -124,6 +133,15 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const std::string> course_names,
         const glm::vec4 color = locked ? kLockedColor : (i == selected_ ? kSelectedColor : kTextColor);
         ui.text(x + kPadX, row_y, labels[i], color);
         row_y += line + kRowGap;
+        if (i == 0 || i == courses) {
+            // Centred in the gap left by the row gap and the section gap together.
+            const float gap = kSectionGap - kRowGap;
+            // At least one physical pixel, so a short window doesn't lose the line between pixel centres.
+            const float thickness = std::max(kSeparatorThickness, ui.pixel());
+            ui.panel(x + kPadX, row_y - kRowGap + ((kSectionGap - thickness) * 0.5f), width - (2.0f * kPadX),
+                     thickness, kSeparatorColor);
+            row_y += gap;
+        }
     }
     if (!error_.empty()) {
         ui.text(x + kPadX, row_y - kRowGap + kErrorGap, error_, kErrorColor);

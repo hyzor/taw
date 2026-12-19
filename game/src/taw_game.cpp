@@ -271,7 +271,7 @@ std::expected<void, std::string> TawGame::load()
     } else {
         kiln::log::warn("{}; running without the debug panel", ui.error());
     }
-    load_course_names();
+    load_menu_courses();
     return {};
 }
 
@@ -694,6 +694,8 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     taa_reset_ = true;
     run_.restart();
     new_best_ = false;
+    previous_best_.reset();
+    parked_marble_.reset();
     mover_ticks_ = 0;
     flag_seconds_ = 0.0;
     finish_seconds_ = 0.0;
@@ -744,18 +746,21 @@ bool TawGame::change_course(std::size_t index, kiln::LoopControl& control)
     return false;
 }
 
-void TawGame::load_course_names()
+void TawGame::load_menu_courses()
 {
-    course_names_.clear();
+    menu_courses_.clear();
     const auto directory = levels_directory();
     for (const Course& course : kCourses) {
-        std::string name{course.id};
+        MenuCourse entry{.name = std::string{course.id}};
         if (directory) {
-            if (auto level = load_level(*directory / course.file); level && !level->name.empty()) {
-                name = level->name;
+            if (auto level = load_level(*directory / course.file); level) {
+                if (!level->name.empty()) {
+                    entry.name = level->name;
+                }
+                entry.counts_falls = !level->checkpoints.empty();
             }
         }
-        course_names_.push_back(std::move(name));
+        menu_courses_.push_back(std::move(entry));
     }
 }
 
@@ -764,6 +769,7 @@ void TawGame::restart_run()
     run_.restart(); // first: the restarted run has no checkpoint, so the marble goes back to the start
     checkpoints_taken_ = 0;
     new_best_ = false;
+    previous_best_.reset();
     respawn(spawn_position_);
     reset_movers();
     kiln::log::info("Run restarted");
@@ -1070,6 +1076,7 @@ void TawGame::respawn(const glm::vec3& position)
 {
     const glm::quat upright{1.0f, 0.0f, 0.0f, 0.0f};
     physics().reset(marble_body_, position, upright);
+    parked_marble_.reset();
     scene_.teleport(marble_, kiln::Transform{.position = position, .scale = glm::vec3{kMarbleRadius}});
     follow_camera_.place(position); // a cut, not a sweep across the level
     probe_anchor_.place(position, follow_camera_.settings().yaw); // likewise: no sweep, fresh capture
@@ -1235,8 +1242,10 @@ void TawGame::tick(const kiln::TickContext& ctx)
     }
 
     // The arrow keys roll the marble in screen directions (G-014). Not while flying: then the arrows turn the camera.
+    // Not after the finish either: the marble coasts to rest under the locked camera until R or Enter.
+    const bool finished = run_.state() == RunState::Finished;
     bool pushing = false;
-    if (!flying_ && input) {
+    if (!flying_ && input && !finished) {
         const glm::vec2 roll{actions_.axis(ctx.keyboard, Action::RollLeft, Action::RollRight),
                              actions_.axis(ctx.keyboard, Action::RollBack, Action::RollForward)};
         if (roll != glm::vec2{0.0f}) {
@@ -1258,7 +1267,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     const glm::vec3 velocity_before = physics().linear_velocity(marble_body_); // after a respawn: no false knock
     const auto step_start = std::chrono::steady_clock::now();
     physics().step(static_cast<float>(ctx.dt));
-    if (const std::optional<glm::vec3> held = held_marble_; held.has_value()) {
+    if (const std::optional<glm::vec3> held = held_marble_ ? held_marble_ : parked_marble_; held.has_value()) {
         // Benchmark views keep the marble on its spot (a view on a slope would roll away); movers still move.
         physics().reset(marble_body_, *held, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
     }
@@ -1280,12 +1289,26 @@ void TawGame::tick(const kiln::TickContext& ctx)
 
     const glm::vec3 position = scene_.transform(marble_).position;
     // A benchmark view holds the marble where the view puts it, even below the kill height: no respawn.
-    if (!held_marble_.has_value() && position.y < kill_height_) {
-        kiln::log::info("Marble fell off at ({:.2f}, {:.2f}, {:.2f}): respawn", position.x, position.y, position.z);
-        run_.fell();
-        respawn(respawn_position());
+    if (!held_marble_.has_value() && (position.y < kill_height_ || parked_marble_.has_value())) {
+        if (finished) {
+            // After the finish the marble isn't respawned (R restarts, Enter goes on): it is parked below the course,
+            // out of the locked camera's view, instead of falling forever.
+            if (!parked_marble_) {
+                parked_marble_ = position;
+                physics().reset(marble_body_, position, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+            }
+        } else {
+            kiln::log::info("Marble fell off at ({:.2f}, {:.2f}, {:.2f}): respawn", position.x, position.y,
+                            position.z);
+            run_.fell();
+            respawn(respawn_position());
+        }
     } else {
-        follow_camera_.update(position, static_cast<float>(ctx.dt), physics().linear_velocity(marble_body_));
+        if (!finished) {
+            // Once finished the follow camera stays where it was on the finishing tick (render() draws it at
+            // alpha 1): locked on the goal, no further framing or zoom.
+            follow_camera_.update(position, static_cast<float>(ctx.dt), physics().linear_velocity(marble_body_));
+        }
         probe_anchor_.update(position, static_cast<float>(ctx.dt));
         for (std::size_t i = 0; i < checkpoints_.size(); ++i) {
             const auto index = static_cast<std::uint32_t>(i);
@@ -1300,6 +1323,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
         if (goal_ && on_pad(*goal_, position, kMarbleRadius) && run_.finish()) {
             finish_seconds_ = 0.0;
             if (course_index_.has_value() && !options_.benchmark && !options_.screenshots) {
+                previous_best_ = progress_.course(*course_index_).best_seconds;
                 new_best_ = progress_.record_finish(*course_index_, run_.seconds(), run_.falls());
                 save_progress_now(); // on the finishing tick (PLAN 10.3e)
             }
@@ -1395,7 +1419,10 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
     }
 
     const glm::vec3 marble = scene_.interpolated(marble_, ctx.alpha).position;
-    const kiln::Camera camera = flying_ ? fly_camera_.interpolated(ctx.alpha) : follow_camera_.interpolated(ctx.alpha);
+    // After the finish the follow camera no longer ticks (fixed_update()): its current state, not a blend, is the view.
+    const float follow_alpha = run_.state() == RunState::Finished ? 1.0f : ctx.alpha;
+    const kiln::Camera camera =
+        flying_ ? fly_camera_.interpolated(ctx.alpha) : follow_camera_.interpolated(follow_alpha);
     if (handle_captures(camera, marble)) {
         ctx.control.mark_one_off(); // the PNG write, its path and log line allocate; a frame now and then, not each one
     }
@@ -1499,16 +1526,19 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
         if (atlas_rebuilt) {
             ctx.control.mark_one_off(); // rare height change: the font atlas rebuild allocates
         }
-        if (hud_visible_) {
-            const bool enter_next = course_index_.has_value() && *course_index_ + 1 < kCourses.size();
-            const CourseProgress* best = nullptr;
-            if (course_index_.has_value() && progress_.course(*course_index_).best_seconds.has_value()) {
-                best = &progress_.course(*course_index_);
-            }
-            draw_hud(*ui_, level_name_, run_, enter_next, best, new_best_);
+        // The finish card and the menu both sit in the middle: the open menu replaces the card.
+        const bool card_under_menu = menu_.open() && run_.state() == RunState::Finished;
+        if (hud_visible_ && !card_under_menu) {
+            const HudFinish finish{
+                .enter_next = course_index_.has_value() && *course_index_ + 1 < kCourses.size(),
+                .previous_best = previous_best_,
+                .new_best = new_best_,
+            };
+            // Without checkpoints a fall goes back to the start: falls don't count there (only the time does).
+            draw_hud(*ui_, level_name_, run_, !checkpoints_.empty(), finish);
         }
         if (menu_.open()) {
-            menu_.draw(*ui_, course_names_, course_index_, progress_);
+            menu_.draw(*ui_, menu_courses_, course_index_, progress_);
         }
         if (!ui_->empty()) {
             overlays[overlay_count++] = ui_->overlay();
@@ -1558,6 +1588,7 @@ void TawGame::show_view(const View& view)
     const glm::vec3 marble = view.marble + glm::vec3{0.0f, kMarbleRadius, 0.0f};
     physics().reset(marble_body_, marble, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
     held_marble_ = marble;
+    parked_marble_.reset();
     scene_.teleport(marble_, kiln::Transform{.position = marble, .scale = glm::vec3{kMarbleRadius}});
     follow_camera_.place(marble);
     probe_anchor_.place(marble, follow_camera_.settings().yaw);
