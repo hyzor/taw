@@ -271,7 +271,7 @@ std::expected<void, std::string> TawGame::load()
     } else {
         kiln::log::warn("{}; running without the debug panel", ui.error());
     }
-    load_course_names();
+    load_menu_courses();
     return {};
 }
 
@@ -746,18 +746,21 @@ bool TawGame::change_course(std::size_t index, kiln::LoopControl& control)
     return false;
 }
 
-void TawGame::load_course_names()
+void TawGame::load_menu_courses()
 {
-    course_names_.clear();
+    menu_courses_.clear();
     const auto directory = levels_directory();
     for (const Course& course : kCourses) {
-        std::string name{course.id};
+        MenuCourse entry{.name = std::string{course.id}};
         if (directory) {
-            if (auto level = load_level(*directory / course.file); level && !level->name.empty()) {
-                name = level->name;
+            if (auto level = load_level(*directory / course.file); level) {
+                if (!level->name.empty()) {
+                    entry.name = level->name;
+                }
+                entry.counts_falls = !level->checkpoints.empty();
             }
         }
-        course_names_.push_back(std::move(name));
+        menu_courses_.push_back(std::move(entry));
     }
 }
 
@@ -1531,10 +1534,11 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
                 .previous_best = previous_best_,
                 .new_best = new_best_,
             };
-            draw_hud(*ui_, level_name_, run_, finish);
+            // Without checkpoints a fall goes back to the start: falls don't count there (only the time does).
+            draw_hud(*ui_, level_name_, run_, !checkpoints_.empty(), finish);
         }
         if (menu_.open()) {
-            menu_.draw(*ui_, course_names_, course_index_, progress_);
+            menu_.draw(*ui_, menu_courses_, course_index_, progress_);
         }
         if (!ui_->empty()) {
             overlays[overlay_count++] = ui_->overlay();

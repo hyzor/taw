@@ -1423,6 +1423,9 @@ pending the user's playtest
 - **HUD** while running: only the course name, the clock (medium text, its "s" closer than a space) and the falls
   once there are any; no
   separators and no best line (the card and the menu show the best).
+- **Falls only with checkpoints:** on a course without checkpoints a fall goes back to the start, so the HUD, the
+  finish card and the menu's best show no falls there (the run still counts them, for the title bar, logs and the
+  best's tie-break).
 - **Menu:** the course list is set apart from Resume above and Restart/Quit below by padding and a thin line.
 - **Kiln UI text sizes:** `Ui::TextSize` Normal / Medium (1.75×) / Large (3.5×), packed into the one atlas
   (Medium and Large ASCII only), so large text is rasterised at its size rather than scaled up; the atlas limit is

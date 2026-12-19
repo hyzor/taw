@@ -34,14 +34,17 @@ std::string_view current_suffix(std::size_t index, std::optional<std::size_t> cu
     return current.has_value() && *current == index ? "  · playing" : "";
 }
 
-std::string course_label(std::string_view name, std::size_t index, std::optional<std::size_t> current,
+std::string course_label(const MenuCourse& menu_course, std::size_t index, std::optional<std::size_t> current,
                          const Progress& progress)
 {
+    const std::string_view name = menu_course.name;
     const bool locked = !progress.unlocked(index);
     const CourseProgress& course = progress.course(index);
     std::string label{name};
     if (locked) {
         label += " · locked";
+    } else if (course.best_seconds.has_value() && !menu_course.counts_falls) {
+        label += std::format(" · {:.2f} s", *course.best_seconds);
     } else if (course.best_seconds.has_value()) {
         label += std::format(" · {:.2f} s · {} {}", *course.best_seconds, course.best_falls,
                              course.best_falls == 1 ? "fall" : "falls");
@@ -86,10 +89,10 @@ CourseMenu::Choice CourseMenu::activate(std::size_t courses) const noexcept
     return {.kind = Kind::Quit};
 }
 
-void CourseMenu::draw(kiln::Ui& ui, std::span<const std::string> course_names,
-                      std::optional<std::size_t> current, const Progress& progress) const
+void CourseMenu::draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std::optional<std::size_t> current,
+                      const Progress& progress) const
 {
-    const std::size_t courses = course_names.size();
+    const std::size_t courses = course_list.size();
     const std::size_t rows = entry_count(courses);
     const float line = ui.line_height();
     if (line <= 0.0f) {
@@ -99,7 +102,7 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const std::string> course_names,
     std::array<std::string, 8> labels{};
     labels[0] = "Resume";
     for (std::size_t i = 0; i < courses; ++i) {
-        labels[1 + i] = course_label(course_names[i], i, current, progress);
+        labels[1 + i] = course_label(course_list[i], i, current, progress);
     }
     labels[1 + courses] = "Restart course";
     labels[2 + courses] = "Quit";

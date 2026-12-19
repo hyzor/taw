@@ -145,7 +145,7 @@ private:
     // in the menu and keeps the current course untouched. Returns true on success.
     bool change_course(std::size_t index, kiln::LoopControl& control);
     // The course names for the menu (from the level files; the stem when one can't be read).
-    void load_course_names();
+    void load_menu_courses();
     // A full restart: back to the start, checkpoints cleared, movers reset (R, and the menu's Restart course).
     void restart_run();
     // Saved progress (PLAN 10.3e): loads progress.toml at start (and points a shipped-course start at the last
@@ -277,10 +277,10 @@ private:
     [[nodiscard]] std::expected<void, std::string> load_ui();
     std::unique_ptr<kiln::Ui> ui_;
     bool hud_visible_ = true; // H toggles; off in benchmark and screenshot runs
-    // The course menu and switching (PLAN 10.3d): the menu's state, the shipped courses' names for it, the course
+    // The course menu and switching (PLAN 10.3d): the menu's state, the shipped courses as it lists them, the course
     // being played (none for --playground/--test-scene/benchmark views), and the materials the scenes draw with.
     CourseMenu menu_;
-    std::vector<std::string> course_names_;
+    std::vector<MenuCourse> menu_courses_;
     std::optional<std::size_t> course_index_;
     Materials materials_{};
     // Saved progress (PLAN 10.3e): none saved without a preference directory or outside the shipped courses.

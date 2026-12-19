@@ -1,10 +1,10 @@
 #pragma once
 
 // The in-game HUD (PLAN 10.3c): while running, a small top-left panel with the course name, the clock and the falls
-// (only once there are any); on finish, a card in the middle of the screen with "Finish!", "New record!" under it when
-// it is one, the time with the previous best beside it, the falls, and the keys to go on. Built with Kiln's own UI
-// overlay. Hidden in benchmark and screenshot runs and toggled with H (clean F12 shots). The title bar keeps its own
-// run text for windowed play and logs.
+// (only once there are any, on a course with checkpoints); on finish, a card in the middle of the screen with
+// "Finish!", "New record!" under it when it is one, the time with the previous best beside it, the falls (with
+// checkpoints), and the keys to go on. Built with Kiln's own UI overlay. Hidden in benchmark and screenshot runs and
+// toggled with H (clean F12 shots). The title bar keeps its own run text, falls included, for windowed play and logs.
 
 #include "run.hpp"
 
@@ -33,6 +33,7 @@ inline constexpr std::string_view kHudFontFile = "FiraSans-Regular.ttf";
 
 // What the finish card shows besides the run: whether Enter loads a next course, the course's best as it was before
 // this finish (none outside the shipped courses or on a first finish) and whether this finish beat it.
+// (Whether falls count is draw_hud()'s `counts_falls`.)
 struct HudFinish {
     bool enter_next = false;
     std::optional<double> previous_best;
@@ -40,7 +41,9 @@ struct HudFinish {
 };
 
 // Draws the HUD in `ui`'s units: the top-left panel while the run is ready or running, the finish card once it is
-// finished. Call after ui.begin_frame().
-void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, const HudFinish& finish = {});
+// finished. Call after ui.begin_frame(). `counts_falls` is false on a course without checkpoints: a fall there goes
+// back to the start, so neither the panel nor the card shows falls.
+void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, bool counts_falls = true,
+              const HudFinish& finish = {});
 
 } // namespace taw

@@ -62,12 +62,13 @@ void draw_clock(kiln::Ui& ui, float x, float y, std::string_view number, const g
     ui.text(x + ui.text_width(number, size) + kUnitGap, y, kSecondsUnit, color, Align::Left, size);
 }
 
-void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run)
+void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run, bool counts_falls)
 {
     std::array<char, 32> time_buffer{};
     const std::string_view time = format_hud_time(time_buffer, run);
     std::array<char, 32> falls_buffer{};
-    const std::string_view falls = run.falls() > 0 ? format_hud_falls(falls_buffer, run.falls()) : std::string_view{};
+    const std::string_view falls =
+        counts_falls && run.falls() > 0 ? format_hud_falls(falls_buffer, run.falls()) : std::string_view{};
 
     const float line = ui.line_height();
     const float time_line = ui.line_height(TextSize::Medium);
@@ -85,7 +86,7 @@ void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run)
     }
 }
 
-void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
+void draw_finish(kiln::Ui& ui, const Run& run, bool counts_falls, const HudFinish& finish)
 {
     constexpr std::string_view kTitle = "Finish!";
     constexpr std::string_view kRecord = "New record!";
@@ -101,7 +102,8 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
                                                     *finish.previous_best))
             : std::string_view{};
     std::array<char, 32> falls_buffer{};
-    const std::string_view falls = format_hud_falls(falls_buffer, run.falls());
+    const std::string_view falls = counts_falls ? format_hud_falls(falls_buffer, run.falls()) : std::string_view{};
+    const float falls_rows = falls.empty() ? 0.0f : ui.line_height() + kCardRowGap;
     // "R to restart", a gap, "Enter for next course", the keys in their own colour. After the last course there is no
     // next one: the menu (Esc) is where to pick another.
     struct Piece {
@@ -130,8 +132,8 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
                                           ui.text_width(falls), hints_width});
     const float width = content_width + (2.0f * kCardPadX);
     const float record_rows = finish.new_best ? medium_line + kCardRowGap : 0.0f;
-    const float height = title_line + kCardRowGap + record_rows + medium_line + kCardRowGap + line + kCardHintGap +
-                         line + (2.0f * kCardPadY);
+    const float height = title_line + kCardRowGap + record_rows + medium_line + falls_rows + kCardHintGap + line +
+                         (2.0f * kCardPadY);
     const float centre = ui.width_units() * 0.5f;
     const float x = centre - (width * 0.5f);
     float y = (kiln::Ui::kHeightUnits - height) * 0.5f;
@@ -150,9 +152,13 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
     if (!best.empty()) {
         ui.text(time_x + time_width + kBestGap, y + ui.ascent(TextSize::Medium) - ui.ascent(), best, kStatusColor);
     }
-    y += medium_line + kCardRowGap;
-    ui.text(centre, y, falls, kStatusColor, Align::Center);
-    y += line + kCardHintGap;
+    y += medium_line;
+    if (!falls.empty()) {
+        y += kCardRowGap;
+        ui.text(centre, y, falls, kStatusColor, Align::Center);
+        y += line;
+    }
+    y += kCardHintGap;
     float hint_x = centre - (hints_width * 0.5f);
     for (const Piece& piece : hints) {
         ui.text(hint_x, y, piece.text, piece.color);
@@ -187,12 +193,12 @@ std::string_view format_hud_falls(std::span<char> buffer, std::uint32_t falls)
     return written(buffer, std::format_to_n(buffer.data(), size, "{} {}", falls, falls == 1 ? "fall" : "falls"));
 }
 
-void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, const HudFinish& finish)
+void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, bool counts_falls, const HudFinish& finish)
 {
     if (run.state() == RunState::Finished) {
-        draw_finish(ui, run, finish);
+        draw_finish(ui, run, counts_falls, finish);
     } else {
-        draw_running(ui, course_name, run);
+        draw_running(ui, course_name, run, counts_falls);
     }
 }
 
