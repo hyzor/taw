@@ -10,9 +10,10 @@
 # Usage: tools/verify.sh [--debug-only] [--no-tidy] [--windowed] [seconds to run the game, default 5]
 #   --debug-only  skip the Release build and Release tests (CI runs Release elsewhere)
 #   --no-tidy     skip clang-tidy (CI runs it in its own job)
-#   --windowed    show the game windows (default: SDL's offscreen video driver, so test runs open no window
-#                 and don't take focus; the GPU still renders through VK_EXT_headless_surface, as in CI)
-# An SDL_VIDEO_DRIVER already set in the environment (even empty) is kept.
+#   --windowed    show the game windows, even with SDL_VIDEO_DRIVER=offscreen set (default: SDL's offscreen
+#                 video driver, so test runs open no window and don't take focus; the GPU still renders through
+#                 VK_EXT_headless_surface, as in CI)
+# Otherwise an SDL_VIDEO_DRIVER already set in the environment (even empty) is kept.
 # The Windows counterpart is tools/verify.ps1, with the same behaviour except the offscreen default: Windows Vulkan
 # drivers advertise no VK_EXT_headless_surface (HANDBOOK F-041), so verify.ps1 runs windowed.
 
@@ -34,6 +35,9 @@ for arg in "$@"; do
 done
 if [[ $windowed -eq 0 && -z "${SDL_VIDEO_DRIVER+x}" ]]; then
     export SDL_VIDEO_DRIVER=offscreen
+elif [[ $windowed -eq 1 && "${SDL_VIDEO_DRIVER:-}" == offscreen ]]; then
+    echo "note: --windowed overrides SDL_VIDEO_DRIVER=offscreen from the environment"
+    unset SDL_VIDEO_DRIVER
 fi
 logs="$(mktemp -d)"
 failures=0

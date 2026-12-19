@@ -11,6 +11,7 @@ This project is largely LLM-driven: these rules keep it coherent, fast and maint
 | [docs/plan-history.md](docs/plan-history.md) | Completed steps and tracks, archived out of PLAN.md | **Archive.** Verbatim history; correct it only to fix errors. |
 | [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md) | Game design, level design, aesthetics: pillars, difficulty, piece catalogue, course roster | **Live document.** Update it when a playtest changes difficulty, a piece or course is added, or a design decision is made. |
 | [docs/HANDBOOK.md](docs/HANDBOOK.md) | Timestamped log of decisions and findings | **Append-only, selective.** Only decisions and findings that matter later (see Workflow step 4). |
+| [docs/BUGS.md](docs/BUGS.md) | Deferred Minor/Trivial review findings, one line each | **Live list.** Add a line when deferring a finding; delete it in the PR that fixes it. |
 | [README.md](README.md) | Public overview, build instructions | Keep in sync with what actually works. |
 
 At the start of a session, read `docs/PLAN.md` (current step and status) and skim the recent `docs/HANDBOOK.md` entries.
@@ -70,8 +71,8 @@ piece catalogue, open questions) before proposing or tuning anything.
        until it has posted, read its threads and every review body, then put all fixes, doc updates and
        measurements into one commit.
      - Severity decides what starts a round: Critical and Major findings and real bugs are fixed now. Minor and
-       Trivial ones are fixed when a push is happening anyway; otherwise reply with the reasoning and defer them
-       to a later PR, or decline them.
+       Trivial ones are fixed when a push is happening anyway; otherwise defer them to `docs/BUGS.md` (one line,
+       linking the thread; reply in the thread that it's deferred there), or decline them with the reasoning.
      - A PR is ready to merge once CI is green and no Critical or Major finding is open: say so to the user
        rather than starting another round for a lone nit.
    - **Waiting for reviews and CI without polling:** after opening or pushing to a PR, run in the background
