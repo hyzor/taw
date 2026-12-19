@@ -2592,6 +2592,60 @@ void test_progress(Checker& c)
     c.check(cleared_saved && cleared_saved->course(0).finished && !cleared_saved->course(0).best_seconds.has_value(),
             "merging a file whose best was dropped keeps the course finished");
 
+    // Unknown courses (tables a newer build wrote for courses this build doesn't ship) are kept and written
+    // back, so an older build saving this file never drops a newer course's finish (A-099).
+    const auto unknown_named = [](const Progress& parsed_progress,
+                                  std::string_view id) -> const UnknownCourse* {
+        for (const UnknownCourse& unknown : parsed_progress.unknown_courses()) {
+            if (unknown.id == id) {
+                return &unknown;
+            }
+        }
+        return nullptr;
+    };
+    auto future = parse_progress("[level9]\nfinished = true\nbest_seconds = 42.25\nbest_falls = 2\n"
+                                 "best_revision = 3\n");
+    const UnknownCourse* kept = future ? unknown_named(*future, "level9") : nullptr;
+    c.check(kept && kept->finished && kept->best_seconds.value_or(0.0) == 42.25 && kept->best_falls == 2 &&
+                kept->best_revision.value_or(0) == 3,
+            "an unknown course table is kept with its finish and best");
+    auto future_round = future ? parse_progress(serialize_progress(*future))
+                               : std::unexpected(std::string{"parse failed"});
+    const UnknownCourse* round = future_round ? unknown_named(*future_round, "level9") : nullptr;
+    c.check(round && round->best_seconds.value_or(0.0) == 42.25 && round->best_revision.value_or(0) == 3,
+            "an unknown course survives a serialize round-trip");
+    auto future_ill = parse_progress("[level9]\nfinished = 1\nbest_seconds = \"soon\"\n");
+    const UnknownCourse* ill = future_ill ? unknown_named(*future_ill, "level9") : nullptr;
+    c.check(ill && !ill->finished && !ill->best_seconds.has_value(),
+            "an unknown course's ill-typed fields are skipped, never a parse failure");
+
+    // The downgrade save: this instance's memory holds no level9 (as an older build's wouldn't); the file does.
+    const fs::path downgrade = root / "downgrade.toml";
+    { std::ofstream{downgrade} << "[level9]\nfinished = true\nbest_seconds = 42.25\nbest_falls = 2\nbest_revision = 3\n"; }
+    Progress stale_instance;
+    stale_instance.set_last_course(0);
+    auto downgrade_loaded = save_progress_file(downgrade, stale_instance) ? load_progress_file(downgrade)
+                                                                          : std::unexpected(std::string{"save failed"});
+    const UnknownCourse* survived = downgrade_loaded ? unknown_named(*downgrade_loaded, "level9") : nullptr;
+    c.check(survived && survived->best_seconds.value_or(0.0) == 42.25 &&
+                downgrade_loaded->last_course().value_or(99) == 0,
+            "saving from an instance without the unknown course preserves its record");
+
+    // Unknown records merge by the better-best rule, both ways.
+    auto mine = parse_progress("[level9]\nfinished = true\nbest_seconds = 50.0\nbest_falls = 0\nbest_revision = 3\n");
+    auto merged_down = (mine && save_progress_file(downgrade, *mine).has_value()) ? load_progress_file(downgrade)
+                                                                                  : std::unexpected(std::string{"save failed"});
+    const UnknownCourse* down = merged_down ? unknown_named(*merged_down, "level9") : nullptr;
+    c.check(down && down->best_seconds.value_or(0.0) == 42.25,
+            "the file's better unknown best wins the merge");
+    auto mine_better = parse_progress("[level9]\nfinished = true\nbest_seconds = 30.0\nbest_falls = 4\nbest_revision = 3\n");
+    auto merged_up = (mine_better && save_progress_file(downgrade, *mine_better).has_value())
+                         ? load_progress_file(downgrade)
+                         : std::unexpected(std::string{"save failed"});
+    const UnknownCourse* up = merged_up ? unknown_named(*merged_up, "level9") : nullptr;
+    c.check(up && up->best_seconds.value_or(0.0) == 30.0 && up->best_falls == 4,
+            "this instance's better unknown best wins the merge");
+
     // A save never destroys a file it couldn't merge: an unparsable one is backed up first, an unreadable one kept.
     const fs::path strict = root / "strict.toml";
     const fs::path strict_bad = fs::path{strict.string() + ".bad"};

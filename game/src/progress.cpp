@@ -64,6 +64,17 @@ bool Progress::record_finish(std::size_t index, double seconds, std::uint32_t fa
     return better;
 }
 
+void Progress::put_unknown_course(UnknownCourse course)
+{
+    for (UnknownCourse& existing : unknown_courses_) {
+        if (existing.id == course.id) {
+            existing = std::move(course);
+            return;
+        }
+    }
+    unknown_courses_.push_back(std::move(course));
+}
+
 std::string serialize_progress(const Progress& progress)
 {
     std::string text;
@@ -76,6 +87,17 @@ std::string serialize_progress(const Progress& progress)
         if (course.best_seconds.has_value()) {
             text += std::format("best_seconds = {}\nbest_falls = {}\nbest_revision = {}\n",
                                 format_seconds(*course.best_seconds), course.best_falls, kCourses[i].revision);
+        }
+    }
+    // Unknown courses ride back out field-for-field, in the order the file held them.
+    for (const UnknownCourse& course : progress.unknown_courses()) {
+        text += std::format("\n[{}]\nfinished = {}\n", course.id, course.finished ? "true" : "false");
+        if (course.best_seconds.has_value()) {
+            text += std::format("best_seconds = {}\nbest_falls = {}\n",
+                                format_seconds(*course.best_seconds), course.best_falls);
+        }
+        if (course.best_revision.has_value()) {
+            text += std::format("best_revision = {}\n", *course.best_revision);
         }
     }
     return text;
@@ -154,6 +176,51 @@ std::expected<Progress, std::string> parse_progress(std::string_view text)
     if (auto last = progress.last_course(); last.has_value()) {
         result.set_last_course(*last);
     }
+    // Tables for courses this build doesn't ship ride along (fields only): dropping them here would lose a newer
+    // course's finish the next time an older build saves this file over theirs (A-099). Ill-typed fields are
+    // skipped rather than failing the parse: an unknown record must never make a known-good file unreadable.
+    for (const auto& [key, node] : parsed) {
+        const std::string_view id = key.str();
+        if (id == "last_course" || find_course(id).has_value() || !node.is_table()) {
+            continue;
+        }
+        // Only a bare-key id (every course id is a level file stem) can be written back as a [table] header.
+        const bool bare = !id.empty() &&
+                          id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") ==
+                              std::string_view::npos;
+        if (!bare) {
+            continue;
+        }
+        const auto* table = node.as_table();
+        UnknownCourse unknown{.id = std::string{id}};
+        if (const toml::node* finished = (*table)["finished"].node()) {
+            if (const auto value = finished->value_exact<bool>()) {
+                unknown.finished = *value;
+            }
+        }
+        if (const toml::node* seconds = (*table)["best_seconds"].node()) {
+            const auto value = seconds->is_number() ? seconds->value<double>() : std::nullopt;
+            if (value && std::isfinite(*value) && *value >= 0.0) {
+                unknown.best_seconds = value;
+            }
+        }
+        if (const toml::node* falls = (*table)["best_falls"].node()) {
+            if (const auto value = falls->value_exact<std::int64_t>();
+                value && *value >= 0 && !std::cmp_greater(*value, std::numeric_limits<std::uint32_t>::max())) {
+                unknown.best_falls = static_cast<std::uint32_t>(*value);
+            }
+        }
+        if (const toml::node* revision_node = (*table)["best_revision"].node()) {
+            if (const auto value = revision_node->value_exact<std::int64_t>();
+                value && *value >= 1 && !std::cmp_greater(*value, std::numeric_limits<std::uint32_t>::max())) {
+                unknown.best_revision = static_cast<std::uint32_t>(*value);
+            }
+        }
+        if (unknown.best_seconds.has_value()) {
+            unknown.finished = true;
+        }
+        result.unknown_courses_.push_back(std::move(unknown));
+    }
     return result;
 }
 
@@ -207,6 +274,28 @@ std::expected<void, std::string> save_progress_file(const std::filesystem::path&
                 } else if (other.finished) {
                     merged.mark_finished(i);
                 }
+            }
+            // Unknown courses merge by the same better-best rule, so this save can't drop a newer build's finish.
+            for (const UnknownCourse& other : existing->unknown_courses()) {
+                UnknownCourse keep = other;
+                for (const UnknownCourse& mine : merged.unknown_courses()) {
+                    if (mine.id == other.id) {
+                        keep = mine;
+                        keep.finished = keep.finished || other.finished;
+                        // Better best (lower time, then fewer falls) taken through optional comparisons, no deref.
+                        const bool other_better =
+                            other.best_seconds.has_value() &&
+                            (!keep.best_seconds.has_value() || other.best_seconds < keep.best_seconds ||
+                             (other.best_seconds == keep.best_seconds && other.best_falls < keep.best_falls));
+                        if (other_better) {
+                            keep.best_seconds = other.best_seconds;
+                            keep.best_falls = other.best_falls;
+                            keep.best_revision = other.best_revision;
+                        }
+                        break;
+                    }
+                }
+                merged.put_unknown_course(std::move(keep));
             }
             const auto existing_last = existing->last_course();
             if (!merged.last_course().has_value() && existing_last.has_value()) {

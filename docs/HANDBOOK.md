@@ -235,6 +235,14 @@ and a transverse dip (down, across, up). Supersedes the "Roundabout" placeholder
 the ramp troughs. Built from latest `main`; playtest tuning (peg spacing at speed, trough walls, the dip)
 still to come, so the numbers above are starting points, not verdicts.
 
+### G-105 · 2026-12-19 · Level 5's finale grows a kicker jump; the course runs to ~130 m
+**Decision (user):** extend Halfpipe's ending (G-104): the final descent now feeds a run-up and a 21° kicker ramp
+that launches the marble over a 3.6 m gap to a landing 1.8 m below the lip — too slow off the lip (about 4.5 m/s
+needed, air assist included) and the marble falls back to the checkpoint; then a flat run-out, a last 5 m descent
+and the goal. Supersedes G-104's length (~105 m → ~130 m), final height (−3.35 → −5.5) and checkpoint share
+(just past halfway → ~44%, placement unchanged at the long descent's foot). Built into PR #113's fix round
+before its second CodeRabbit pass; jump numbers are playtest starting points like the rest of G-104.
+
 ---
 
 ## Architecture and tooling decisions
@@ -628,6 +636,15 @@ driver by default (rendering on the machine's Vulkan driver through `VK_EXT_head
 lavapipe provide; `--windowed` opts out), so
 verification no longer opens windows or takes focus on the user's machine. `verify.ps1` stays windowed: Windows Vulkan
 drivers advertise no headless surface (F-041).
+
+### A-099 · 2026-12-19 · Progress saves preserve course tables this build doesn't ship
+**Decision:** extending A-097's save merge across builds. `parse_progress` keeps a newer build's course tables
+(`UnknownCourse`: finished, best time/falls, best revision, fields only — ill-typed fields are skipped, never a
+parse failure), `serialize_progress` writes them back after the shipped courses, and `save_progress_file` merges
+them by the same better-best rule as catalog courses. Without this, adding a course (level 5, PR #113) made every
+older build a downgrade hazard: it loaded a profile holding the new course's finish, ignored the unknown table,
+and its next save (course entry or finish) atomically replaced the file without it and without a `.bad` backup —
+the finish was unrecoverable. Extends, does not supersede, A-097's second-instance merge guarantee.
 
 ---
 

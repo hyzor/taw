@@ -21,7 +21,7 @@ walnut blocks, merged into one draw): Level 1 "First steps" (an easy introductio
 walls, a wall-ride and small risky shortcuts), Level 4 "Full Tilt" (the fast timing course: descents,
 gates, a gap and a gated bridge at speed, with a shuttle, a lift and two fast spinners woven in, and one
 checkpoint) and Level 5 "Halfpipe" (the downhill course: long descents, steel pegs at speed, two spinners
-and halfpipes built from opposing ramps, with one checkpoint just past halfway); pick them in
+and halfpipes built from opposing ramps plus a kicker jump over a gap, with one checkpoint mid-course); pick them in
 the course menu once unlocked, or play them with `--level game/levels/level2.toml`,
 `--level game/levels/level3.toml`, `--level game/levels/level4.toml` or `--level game/levels/level5.toml`), and a playground (`--playground`): every piece laid out as
 test stations (slope and bridge ladders, gates, bumps, a hole, jump lanes, a checkpoint, stairs, a steep climb, and

@@ -13,7 +13,7 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Current step:** Step 10.6 (level 5, "Halfpipe": descending ramps, steel pegs, long fast sections, spinners, one
-mid-course checkpoint and ramp-built halfpipes; user direction 2026-12-19, G-104) is 🚧 in progress: the level is
+mid-course checkpoint, ramp-built halfpipes and a kicker jump; user direction 2026-12-19, G-104, G-105) is 🚧 in progress: the level is
 built from latest `main` and awaiting the user's playtest. Step 10.4 (level 4, "Full Tilt": speed sections with a shuttle, a lift and fast spinners woven in;
 plan approved 2026-12-19, merged as PR #112) is 🚧 in progress: the level is built and awaiting the user's playtest (timings and phases
 tuned from it; v1/v2 were rebuilt after playtests, G-100 to G-102).
@@ -1485,8 +1485,8 @@ in levels 1–3, saving the marble seed or settings (with the menu that changes 
   torque-driven kinematic piece), and surface types (felt that slows the marble, polished varnish
   that lets it slide).
 
-#### 10.6 Level 5: the downhill course · 🚧 in progress (user direction 2026-12-19, G-104)
-- Level 5 ("Halfpipe", ~105 m of track, y = 4 → −3.35, running almost straight along −Z) built from the
+#### 10.6 Level 5: the downhill course · 🚧 in progress (user direction 2026-12-19, G-104, G-105)
+- Level 5 ("Halfpipe", ~130 m of track, y = 4 → −5.5, running almost straight along −Z) built from the
   existing pieces, as the user asked: descending ramps, steel pegs, long and fast sections, spinners, one
   checkpoint in the middle, and halfpipes built with ramps. This supersedes the "Roundabout" placeholder
   for course 5 in GAME_DESIGN §7 (spinner + pegs + rails and a banked turn); pegs and spinners stay, the
@@ -1495,16 +1495,18 @@ in levels 1–3, saving the marble seed or settings (with the menu that changes 
   peg teach, at descent speed); halfpipe one, a longitudinal trough, 10 m long with a 2.2 m flat and
   30.5° ramp walls; a transverse dip (down ramp, flat, up ramp) crossing the halfpipe idea the short way;
   a one-arm spinner at 63°/s; a long 8.5 m descent onto the single checkpoint pad (centred where the
-  descent lands, G-103 style, ~56% of the track), then a staggered four-peg field at speed; halfpipe
+  descent lands, G-103 style, ~44% of the extended track), then a staggered four-peg field at speed; halfpipe
   two, longer (12 m), narrower (2.0 m flat) and steeper (34.5° walls), entered off the peg field; a
-  two-arm spinner at 90°/s; and a final 10 m descent to a flat goal run-out. The trough walls are ramps
-  rising away from the floor (`direction = "left"` / `"right"`): ride one and it turns the marble back,
-  crest a lip at speed and it falls to the checkpoint.
+  two-arm spinner at 90°/s; a final 10 m descent onto a run-up, where a 21° kicker ramp jumps a 3.6 m gap
+  to a landing 1.8 m below its lip (too slow off the lip falls back to the checkpoint); then a flat
+  run-out, a last 5 m descent and the goal pad. The trough walls are ramps rising away from the floor
+  (`direction = "left"` / `"right"`): ride one and it turns the marble back, crest a lip at speed and
+  it falls to the checkpoint.
 - **Files:** `game/levels/level5.toml` (data; views `overview`, `intro`, `halfpipe`, `dip`, `speed`,
   `chute`, `finale`), `game/src/courses.hpp` (course 5), `game/CMakeLists.txt` (ship it),
   `game/src/self_test.cpp` (loads it), README, GAME_DESIGN (§7, §11).
 - **Done when:** level 5 loads in the self test, is playable start to finish (user playtest: the peg
-  spacing at speed, both trough walls and the dip tuned from it), screenshots checked, and
+  spacing at speed, both trough walls, the dip and the kicker gap tuned from it), screenshots checked, and
   `tools/verify.sh` passes. Times for medals (10.5) are set once it is stable.
 
 #### 10.1c Level 3 rework: flow, length, banks and shortcuts · 🚧 in progress (user request 2026-12-19)

@@ -268,7 +268,7 @@ A short, curated set first; quantity after the pieces exist. Each course introdu
 | 2 | Switchbacks ✅ | Gates at speed, hole, gap or side bridge, pads, bumps | ~57 m | Medium-hard |
 | 3 | The Gauntlet 🚧 | Block field, banked corner walls, U-channel, wall-ride, hole ledge, gap, gated bridge, climb; shortcuts: a 1.0 m lane, a 1.1 m ledge; one checkpoint, halfway | ~85 m | Hard |
 | 4 | Full Tilt 🚧 | Speed sections (descents, chicane, hole, gap, gated bridge, banked corner, climb) with one shuttle, one lift and two fast spinners woven in; one checkpoint, halfway | ~110 m | Medium-hard, timing at speed |
-| 5 | Halfpipe 🚧 | Descending ramps and long fast sections, steel pegs, two spinners, and halfpipes built from opposing ramps (a trough and a dip); one checkpoint, just past halfway | ~105 m | Hard, timing at speed |
+| 5 | Halfpipe 🚧 | Descending ramps and long fast sections, steel pegs, two spinners, halfpipes built from opposing ramps (a trough and a dip), and a kicker-ramp jump over a gap in the finale; one checkpoint, mid-course | ~130 m | Hard, timing at speed |
 | 6 | The Funnel (working title) | Banked/channel/funnel ideas, combined | ~70 m | Hard |
 | 7 | Gauntlet II (working title) | Everything, no new ideas, checkpoints | 80–90 s | Expert |
 

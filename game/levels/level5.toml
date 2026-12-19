@@ -3,8 +3,8 @@
 #
 # The downhill course (PLAN 10.6): long descents that build speed, steel pegs that punish clipping at
 # that speed, two spinners, and two halfpipes built from opposing ramps — a longitudinal trough you
-# carve along, and a transverse dip you cross. One checkpoint, just past halfway, where the long
-# descent lands. Teach, then test, then twist:
+# carve along, and a transverse dip you cross. One checkpoint, mid-course, where the long descent
+# lands. Teach, then test, then twist:
 #   0. An opening descent into a wide pad: three steel pegs to weave at the speed you arrive with.
 #   1. Halfpipe one: a 10 m trough (30 degree ramp walls, 2.2 m flat). Drift sideways and the wall
 #      turns you back; leave over a lip and you fall.
@@ -14,8 +14,10 @@
 #   5. Halfpipe two: longer (12 m), narrower (2.0 m flat) and steeper (34.5 degree walls), entered
 #      straight off the peg field.
 #   6. Spinner two, two arms at 90 degrees/s — the fastest sweep in the shipped courses.
-#   7. A final 10 m descent to a flat goal run-out. Brake on the descent, or arrive at the pad fast.
-# About 105 m of track, dropping from y = 4 to y = -3.35.
+#   7. A final 10 m descent onto a run-up, then the jump: a 21 degree kicker launches you over a
+#      3.6 m gap to a landing 1.8 m below the lip. Too slow off the lip and you fall to the checkpoint.
+#   8. A flat run-out past the landing, one last 5 m descent, and the goal pad on a flat run-out.
+# About 130 m of track, dropping from y = 4 to y = -5.5.
 #
 # Metres, Y up, -Z forward (the course runs almost straight along -Z, so depth in the file is the
 # order of play). Platform and ramp positions are on their top surface (a ramp's at its low edge);
@@ -25,14 +27,14 @@
 # `direction = "left"` with its low edge on the trough floor.
 
 name = "Halfpipe"
-kill_height = -9.0
+kill_height = -10.5
 camera_yaw = 0.0
 
 [start]
 position = [0.0, 4.0, 2.0]
 
 [goal]
-position = [0.0, -3.35, -100.5]
+position = [0.0, -5.5, -125.0]
 
 # ---- 0. Opening descent and the peg teach ---------------------------------------------------------------------
 
@@ -171,7 +173,8 @@ direction = "back"
 # Checkpoint landing: top at y = -0.35, z = -53..-56, 3.6 m wide. The checkpoint is centred on it
 # where the descent lands (its pole has no collision, PLAN 10.3a), so the marble takes it rolling
 # through at speed; a fall anywhere in the second half respawns here, at the top of the peg field.
-# One checkpoint, just past halfway (about 56% of the track): sparse as always.
+# One checkpoint, mid-course (about 44% of the extended track; the finale jump lies past it and a
+# fall there costs the run from here): sparse as always.
 [[platform]]
 position = [0.0, -0.35, -54.5]
 size = [3.6, 0.3, 3.0]
@@ -263,10 +266,10 @@ arms = 2
 position = [0.0, -0.35, -87.3]
 size = [2.6, 0.3, 1.4]
 
-# ---- 7. The final descent and the goal --------------------------------------------------------------------------
+# ---- 7. The final descent, the run-up and the jump ------------------------------------------------------------
 
 # Descent three: 3.0 m over 10 m (16.7 degrees), 2.2 m wide, straight off the neck. The longest ramp
-# on the course; scrub speed on it with the reverse push, because the run-out below is only 5 m.
+# on the course; it is also the jump's run-up engine — arrive at its foot rolling at about 5-6 m/s.
 [[ramp]]
 position = [0.0, -3.35, -98.0]
 width = 2.2
@@ -275,10 +278,49 @@ rise = 3.0
 thickness = 0.3
 direction = "back"
 
-# Goal run-out: top at y = -3.35, z = -98..-103, 3.2 m wide. The goal pad sits at its centre; rolling
-# over it at speed still finishes the run, and overshooting the far edge is a fall to the checkpoint.
+# Run-up: top at y = -3.35, z = -98..-104, 3.2 m wide. Hold the speed the descent gave you across it
+# (the push tops out near 6 m/s on the flat); braking hard here is how you come up short at the gap.
 [[platform]]
-position = [0.0, -3.35, -100.5]
+position = [0.0, -3.35, -101.0]
+size = [3.2, 0.3, 6.0]
+
+# The kicker: 1.15 m over 3.0 m (21 degrees), 2.4 m wide, lip at y = -2.2, z = -107. Ride it at speed
+# and the marble leaves the lip along the slope, airborne. Needs about 4.5 m/s off the lip (air assist
+# included): the run-up gives that easily at its 5-6 m/s, a braked or crawled approach (about 3 m/s)
+# does not, and the air assist only partly covers a slow launch. Stalling on the kicker rolls you back
+# to the run-up, not into the gap.
+[[ramp]]
+position = [0.0, -3.35, -104.0]
+width = 2.4
+length = 3.0
+rise = 1.15
+thickness = 0.3
+direction = "forward"
+
+# Landing: top at y = -4.0, z = -110.6..-117.5, 3.2 m wide. The gap is 3.6 m edge to edge and the
+# landing sits 1.8 m below the lip, so a committed launch (5-6 m/s, air assist held) carries you
+# 4-6 m past the lip and drops you safely on the pad; too slow and you fall short, back to the
+# checkpoint. Overshooting the landing's far end is impossible from a jump speed — it is 6.9 m long.
+[[platform]]
+position = [0.0, -4.0, -114.05]
+size = [3.2, 0.3, 6.9]
+
+# ---- 8. The run-out, last descent and the goal ------------------------------------------------------------------
+
+# Descent four: 1.5 m over 5 m (16.7 degrees), 2.6 m wide, straight off the landing flat. A short
+# breather first: the landing flat is where the jump's speed bleeds off before this drop.
+[[ramp]]
+position = [0.0, -5.5, -122.5]
+width = 2.6
+length = 5.0
+rise = 1.5
+thickness = 0.3
+direction = "back"
+
+# Goal run-out: top at y = -5.5, z = -122.5..-127.5, 3.2 m wide. The goal pad sits at its centre;
+# rolling over it at speed still finishes the run, and overshooting the far edge is a fall.
+[[platform]]
+position = [0.0, -5.5, -125.0]
 size = [3.2, 0.3, 5.0]
 
 # ---- Views (taw --screenshots --level game/levels/level5.toml) ---------------------------------------------------
@@ -286,7 +328,7 @@ size = [3.2, 0.3, 5.0]
 [[view]]
 name = "overview"
 camera = [18.0, 16.0, 6.0]
-target = [0.0, 0.5, -52.0]
+target = [0.0, 0.5, -58.0]
 marble = [0.0, 4.0, 2.0]
 
 [[view]]
@@ -321,6 +363,6 @@ marble = [0.0, -0.35, -71.0]
 
 [[view]]
 name = "finale"
-camera = [6.0, 3.0, -80.0]
-target = [0.0, -2.0, -96.0]
-marble = [0.0, -0.95, -90.0]
+camera = [6.0, 2.5, -102.0]
+target = [0.0, -3.8, -112.0]
+marble = [0.0, -2.78, -105.5]
