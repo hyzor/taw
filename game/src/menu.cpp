@@ -133,8 +133,10 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const std::string> course_names,
         if (i == 0 || i == courses) {
             // Centred in the gap left by the row gap and the section gap together.
             const float gap = kSectionGap - kRowGap;
-            ui.panel(x + kPadX, row_y - kRowGap + ((kSectionGap - kSeparatorThickness) * 0.5f), width - (2.0f * kPadX),
-                     kSeparatorThickness, kSeparatorColor);
+            // At least one physical pixel, so a short window doesn't lose the line between pixel centres.
+            const float thickness = std::max(kSeparatorThickness, ui.pixel());
+            ui.panel(x + kPadX, row_y - kRowGap + ((kSectionGap - thickness) * 0.5f), width - (2.0f * kPadX),
+                     thickness, kSeparatorColor);
             row_y += gap;
         }
     }

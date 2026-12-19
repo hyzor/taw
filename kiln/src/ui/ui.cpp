@@ -450,14 +450,9 @@ float Ui::ascent(TextSize size) const noexcept
     return impl_->ascent_units[size_index(size)];
 }
 
-float Ui::cap_height(TextSize size) const noexcept
+float Ui::pixel() const noexcept
 {
-    const Impl& u = *impl_;
-    if (u.atlas_px_height <= 0 || u.pixels_per_unit <= 0.0f) {
-        return 0.0f;
-    }
-    // The packed 'H' reaches from the baseline up to the capital height (yoff is its top, negative is up).
-    return -u.glyphs[glyph_index(U'H', size_index(size))].yoff / u.pixels_per_unit;
+    return impl_->pixels_per_unit > 0.0f ? 1.0f / impl_->pixels_per_unit : 1.0f;
 }
 
 float Ui::text_width(std::string_view text, TextSize size) const noexcept

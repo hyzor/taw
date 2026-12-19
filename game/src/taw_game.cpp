@@ -695,6 +695,7 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     run_.restart();
     new_best_ = false;
     previous_best_.reset();
+    parked_marble_.reset();
     mover_ticks_ = 0;
     flag_seconds_ = 0.0;
     finish_seconds_ = 0.0;
@@ -1072,6 +1073,7 @@ void TawGame::respawn(const glm::vec3& position)
 {
     const glm::quat upright{1.0f, 0.0f, 0.0f, 0.0f};
     physics().reset(marble_body_, position, upright);
+    parked_marble_.reset();
     scene_.teleport(marble_, kiln::Transform{.position = position, .scale = glm::vec3{kMarbleRadius}});
     follow_camera_.place(position); // a cut, not a sweep across the level
     probe_anchor_.place(position, follow_camera_.settings().yaw); // likewise: no sweep, fresh capture
@@ -1262,7 +1264,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     const glm::vec3 velocity_before = physics().linear_velocity(marble_body_); // after a respawn: no false knock
     const auto step_start = std::chrono::steady_clock::now();
     physics().step(static_cast<float>(ctx.dt));
-    if (const std::optional<glm::vec3> held = held_marble_; held.has_value()) {
+    if (const std::optional<glm::vec3> held = held_marble_ ? held_marble_ : parked_marble_; held.has_value()) {
         // Benchmark views keep the marble on its spot (a view on a slope would roll away); movers still move.
         physics().reset(marble_body_, *held, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
     }
@@ -1284,11 +1286,14 @@ void TawGame::tick(const kiln::TickContext& ctx)
 
     const glm::vec3 position = scene_.transform(marble_).position;
     // A benchmark view holds the marble where the view puts it, even below the kill height: no respawn.
-    if (!held_marble_.has_value() && position.y < kill_height_) {
+    if (!held_marble_.has_value() && (position.y < kill_height_ || parked_marble_.has_value())) {
         if (finished) {
-            // After the finish the marble isn't respawned (R restarts, Enter goes on): it waits below the course,
+            // After the finish the marble isn't respawned (R restarts, Enter goes on): it is parked below the course,
             // out of the locked camera's view, instead of falling forever.
-            physics().reset(marble_body_, position, scene_.transform(marble_).rotation);
+            if (!parked_marble_) {
+                parked_marble_ = position;
+                physics().reset(marble_body_, position, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+            }
         } else {
             kiln::log::info("Marble fell off at ({:.2f}, {:.2f}, {:.2f}): respawn", position.x, position.y,
                             position.z);
@@ -1579,6 +1584,7 @@ void TawGame::show_view(const View& view)
     const glm::vec3 marble = view.marble + glm::vec3{0.0f, kMarbleRadius, 0.0f};
     physics().reset(marble_body_, marble, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
     held_marble_ = marble;
+    parked_marble_.reset();
     scene_.teleport(marble_, kiln::Transform{.position = marble, .scale = glm::vec3{kMarbleRadius}});
     follow_camera_.place(marble);
     probe_anchor_.place(marble, follow_camera_.settings().yaw);

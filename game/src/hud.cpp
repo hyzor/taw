@@ -29,7 +29,7 @@ constexpr float kCardPadY = 32.0f;
 constexpr float kCardRowGap = 10.0f;
 constexpr float kCardHintGap = 22.0f;
 constexpr float kBestGap = 16.0f;
-constexpr float kHintSpacing = 48.0f;
+constexpr float kHintGap = 28.0f;
 
 // The clock's unit sits closer to its number than a space would put it.
 constexpr std::string_view kSecondsUnit = "s";
@@ -41,6 +41,7 @@ constexpr glm::vec4 kCardColor{0.008f, 0.010f, 0.014f, 0.72f};
 constexpr glm::vec4 kTitleColor{0.86f, 0.84f, 0.78f, 1.0f};
 constexpr glm::vec4 kStatusColor{0.68f, 0.67f, 0.63f, 1.0f};
 constexpr glm::vec4 kRecordColor{0.22f, 0.78f, 0.28f, 1.0f};
+constexpr glm::vec4 kKeyColor{0.95f, 0.66f, 0.26f, 1.0f}; // keys in hints: a warm amber, apart from the text
 
 // What std::format_to_n wrote into `buffer`, without a UTF-8 character split by truncation.
 std::string_view written(std::span<char> buffer, const std::format_to_n_result<char*>& result)
@@ -88,7 +89,6 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
 {
     constexpr std::string_view kTitle = "Finish!";
     constexpr std::string_view kRecord = "New record!";
-    constexpr std::string_view kRetry = "R to restart";
     std::array<char, 32> time_buffer{};
     const std::string_view time = format_hud_time(time_buffer, run);
     // The best as it was before this finish, beside the time: the record beaten ("Previous best"), or the one still
@@ -102,15 +102,29 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
             : std::string_view{};
     std::array<char, 32> falls_buffer{};
     const std::string_view falls = format_hud_falls(falls_buffer, run.falls());
-    // After the last course there is no next one: the menu (Esc) is where to pick another.
-    const std::string_view next = finish.enter_next ? "Enter for the next course" : "Esc for the menu";
+    // "R to restart", a gap, "Enter for next course", the keys in their own colour. After the last course there is no
+    // next one: the menu (Esc) is where to pick another.
+    struct Piece {
+        std::string_view text;
+        glm::vec4 color;
+        float gap_after = 0.0f; // the space between the two hints
+    };
+    const std::array<Piece, 4> hints{{
+        {.text = "R", .color = kKeyColor},
+        {.text = " to restart", .color = kStatusColor, .gap_after = kHintGap},
+        {.text = finish.enter_next ? "Enter" : "Esc", .color = kKeyColor},
+        {.text = finish.enter_next ? " for next course" : " for the menu", .color = kStatusColor},
+    }};
 
     const float title_line = ui.line_height(TextSize::Large);
     const float medium_line = ui.line_height(TextSize::Medium);
     const float line = ui.line_height();
     const float time_width = clock_width(ui, time, TextSize::Medium);
     const float best_width = best.empty() ? 0.0f : kBestGap + ui.text_width(best);
-    const float hints_width = ui.text_width(kRetry) + kHintSpacing + ui.text_width(next);
+    float hints_width = 0.0f;
+    for (const Piece& piece : hints) {
+        hints_width += ui.text_width(piece.text) + piece.gap_after;
+    }
     const float record_width = finish.new_best ? ui.text_width(kRecord, TextSize::Medium) : 0.0f;
     const float content_width = std::max({ui.text_width(kTitle, TextSize::Large), record_width, time_width + best_width,
                                           ui.text_width(falls), hints_width});
@@ -130,20 +144,20 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
         ui.text(centre, y, kRecord, kRecordColor, Align::Center, TextSize::Medium);
         y += medium_line + kCardRowGap;
     }
-    // The time and the previous best are centred as one group; the smaller best shares the time's visible middle
-    // (half the capital height above the baseline), not its line box, whose descender room would lift it.
+    // The time and the previous best are centred as one group, the smaller best on the time's baseline.
     const float time_x = centre - ((time_width + best_width) * 0.5f);
     draw_clock(ui, time_x, y, time, kTitleColor, TextSize::Medium);
     if (!best.empty()) {
-        const float middle = y + ui.ascent(TextSize::Medium) - (ui.cap_height(TextSize::Medium) * 0.5f);
-        ui.text(time_x + time_width + kBestGap, middle - ui.ascent() + (ui.cap_height() * 0.5f), best, kStatusColor);
+        ui.text(time_x + time_width + kBestGap, y + ui.ascent(TextSize::Medium) - ui.ascent(), best, kStatusColor);
     }
     y += medium_line + kCardRowGap;
     ui.text(centre, y, falls, kStatusColor, Align::Center);
     y += line + kCardHintGap;
-    const float hints_x = centre - (hints_width * 0.5f);
-    ui.text(hints_x, y, kRetry, kTitleColor);
-    ui.text(hints_x + hints_width, y, next, kTitleColor, Align::Right);
+    float hint_x = centre - (hints_width * 0.5f);
+    for (const Piece& piece : hints) {
+        ui.text(hint_x, y, piece.text, piece.color);
+        hint_x += ui.text_width(piece.text) + piece.gap_after;
+    }
 }
 
 } // namespace

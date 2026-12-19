@@ -338,6 +338,9 @@ private:
     std::vector<View> views_;            // the level's benchmark views
     std::optional<Benchmark> benchmark_; // benchmark mode (GameOptions::benchmark), created at load
     std::optional<glm::vec3> held_marble_; // benchmark mode: the marble's centre, put back there every tick
+    // After the finish, a fall parks the marble where it crossed the kill height, put back there every tick (no
+    // respawn until R or Enter); cleared by respawn() and course loads.
+    std::optional<glm::vec3> parked_marble_;
     glm::uvec2 benchmark_size_{0};         // benchmark mode: the render size the current view is measured at
     bool benchmark_interrupted_ = false;   // benchmark mode: a frame refused since the last frame
     bool benchmark_restarting_ = false;    // benchmark mode: in a burst of restarts (logged once)
