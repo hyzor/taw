@@ -812,8 +812,12 @@ void TawGame::load_ghost()
         } else if (const CourseProgress& best = progress_.course(*course_index_);
                    loaded->has_value() && (!best.best_seconds.has_value() || (*loaded)->seconds != *best.best_seconds ||
                                            (*loaded)->falls != best.best_falls)) {
-            // Only the best's own run is its ghost: a failed save or another instance's run left another one there.
-            kiln::log::info("Ghost: the saved ghost isn't the course's best run; not shown until a new best");
+            // Only the best's own run is its ghost: a failed progress or ghost save left another one there. It is
+            // removed, so it can't keep a later best's run from being saved (save_ghost_file() keeps a better one).
+            std::error_code removed;
+            std::filesystem::remove(*path, removed);
+            kiln::log::info("Ghost: the saved ghost isn't the course's best run; removed{}",
+                            removed ? std::format(" (failed: {})", removed.message()) : std::string{});
         } else if (loaded->has_value()) {
             ghost_ = std::move(**loaded);
             kiln::log::info("Ghost: best run loaded ({:.2f} s, {} fall(s), {} samples)", ghost_->seconds,
@@ -829,7 +833,6 @@ void TawGame::restart_ghost()
     ghost_seconds_ = 0.0;
     update_ghost(0.0);
     ghost_previous_pose_ = ghost_pose_;
-    ghost_previous_model_.reset();
 }
 
 void TawGame::save_ghost()
@@ -855,7 +858,13 @@ void TawGame::save_ghost()
         ghost_ = ghost_recorder_.run(); // a copy, once per new best
         kiln::log::info("Ghost: this run is the new ghost ({} samples)", ghost_->samples.size());
     } else {
-        kiln::log::info("Ghost: a better run is already saved; kept");
+        // Another instance saved a better run (progress.toml's merge kept its best too): race that one.
+        auto better = load_ghost_file(*path, course.id, course.revision);
+        ghost_.reset();
+        if (better && better->has_value()) {
+            ghost_ = std::move(**better);
+        }
+        kiln::log::info("Ghost: a better run is already saved; kept, and raced from now on");
     }
 }
 
@@ -883,13 +892,11 @@ void TawGame::update_ghost(double dt)
     constexpr float kJump = 2.0f;
     if (glm::distance(ghost_previous_pose_.position, ghost_pose_.position) > kJump) {
         ghost_previous_pose_ = ghost_pose_;
-        ghost_previous_model_.reset();
     }
 }
 
 std::optional<kiln::MeshDraw> TawGame::ghost_draw(float alpha)
 {
-    ghost_rendered_model_.reset();
     if (!ghost_.has_value() || !progress_.ghost() || benchmark_.has_value()) {
         return std::nullopt;
     }
@@ -897,7 +904,6 @@ std::optional<kiln::MeshDraw> TawGame::ghost_draw(float alpha)
         .position = glm::mix(ghost_previous_pose_.position, ghost_pose_.position, alpha),
         .rotation = glm::slerp(ghost_previous_pose_.rotation, ghost_pose_.rotation, alpha),
         .scale = glm::vec3{kMarbleRadius}});
-    ghost_rendered_model_ = model;
     return kiln::MeshDraw{.model = model,
                           .mesh = marble_renderer_.mesh,
                           .color = glm::vec4{glm::vec3{marble_renderer_.color} * kGhostTint, kGhostOpacity},
@@ -906,10 +912,10 @@ std::optional<kiln::MeshDraw> TawGame::ghost_draw(float alpha)
                           .material = marble_renderer_.material,
                           .params = marble_renderer_.params,
                           .casts_shadow = false,
-                          .dynamic = true,
-                          .previous_model = ghost_previous_model_.value_or(model),
-                          // One past the scene's renderers: its own motion identity.
-                          .renderer_index = static_cast<std::uint32_t>(scene_.mesh_renderers().size())};
+                          // Not in the motion pass: it writes the nearer object's motion, and where the ghost is in
+                          // front of the marble (the player leading) the marble's pixels would get the ghost's,
+                          // smearing the marble under TAA. The faint ghost takes camera reprojection instead.
+                          .dynamic = false};
 }
 
 void TawGame::load_progress()
@@ -1617,7 +1623,6 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
         previous_view_projection_.reset();
         previous_jitter_.reset();
         motion_history_.reset(); // teleports never streak: every object's previous model is its current one
-        ghost_previous_model_.reset();
         taa_frame_ = 0;
     }
     const glm::mat4 unjittered_view_projection = frame_data.view_projection;
@@ -1723,7 +1728,6 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
         return false; // a failed submit drew nothing
     }
     motion_history_.commit(); // this frame was submitted: its models are the next frame's previous ones
-    ghost_previous_model_ = ghost_rendered_model_;
     return true;
 }
 

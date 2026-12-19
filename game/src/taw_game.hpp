@@ -308,14 +308,12 @@ private:
     std::uint32_t previous_falls_ = 0;    // and its falls (a same-time record's "1 fall fewer")
     // The race ghost (PLAN 10.7): this run's recording, the course's saved best run, the ghost's own clock (the run's
     // while it runs, going on after the finish so the ghost completes its line), its pose at the last two ticks
-    // (interpolated per frame like the scene's entities) and its model as last rendered (TAA motion vectors).
+    // (interpolated per frame like the scene's entities).
     GhostRecorder ghost_recorder_;
     std::optional<GhostRun> ghost_;
     double ghost_seconds_ = 0.0;
     GhostPose ghost_previous_pose_;
     GhostPose ghost_pose_;
-    std::optional<glm::mat4> ghost_previous_model_;
-    std::optional<glm::mat4> ghost_rendered_model_; // this frame's, committed with motion_history_
     std::optional<kiln::physics::World> physics_; // created at load
     kiln::physics::BodyId marble_body_;
     float marble_mass_ = 0.0f;

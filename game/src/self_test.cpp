@@ -2591,6 +2591,20 @@ void test_progress(Checker& c)
     c.check(stale && stale->course(0).finished && !stale->course(0).best_seconds.has_value() &&
                 stale->course(0).best_falls == 0 && stale->unlocked(1),
             "a best from another revision is dropped; the course stays finished and the next unlocked");
+    // A newer build's best (a later revision) isn't this build's, but rides back out untouched (G-108's wipe must
+    // not let an older build destroy records set after it).
+    Progress older = stale.value_or(Progress{});
+    (void)older.record_finish(0, 20.0, 0); // this build's own, faster best on its older layout
+    const std::string written_back = serialize_progress(older);
+    c.check(stale->course(0).newer.has_value() && stale->course(0).newer.value_or(NewerBest{}).revision == revision + 1 &&
+                written_back.find(std::format("best_seconds = 30.0\nbest_falls = 1\nbest_revision = {}", revision + 1)) !=
+                    std::string::npos &&
+                written_back.find("best_seconds = 20.0") == std::string::npos,
+            "a best from a later revision is kept and written back in place of this build's own");
+    auto older_revision = course0(std::format("best_revision = {}\n", revision - 1));
+    c.check(revision < 2 || (older_revision && !older_revision->course(0).newer.has_value() &&
+                             !older_revision->course(0).best_seconds.has_value()),
+            "a best from an earlier revision is dropped, not kept");
     auto legacy = course0("");
     c.check(legacy && legacy->course(0).best_seconds.has_value() == (revision == 1),
             "a best without a revision counts as revision 1");
@@ -2850,6 +2864,22 @@ void test_ghost(Checker& c)
                 (*kept)->seconds == run.seconds && fast && *fast && replaced && replaced->has_value() &&
                 (*replaced)->falls == 0 && other_revision && *other_revision,
             "saving a ghost replaces only a worse one (or one of another revision); no file loads as none");
+    const auto older_build = save_ghost_file(file, faster, "level1", 3); // the file is revision 4's now
+    const auto still_newer = load_ghost_file(file, "level1", 4);
+    c.check(older_build && !*older_build && still_newer && still_newer->has_value(),
+            "an older revision's ghost never replaces one recorded on a later revision");
+    // The save merge keeps a newer build's best that this session never loaded.
+    const fs::path progress_file = root / "progress.toml";
+    {
+        std::ofstream{progress_file} << std::format("[{}]\nfinished = true\nbest_seconds = 30.0\nbest_falls = 1\n"
+                                                    "best_revision = {}\n",
+                                                    kCourses[0].id, kCourses[0].revision + 1);
+    }
+    const bool merged_saved = save_progress_file(progress_file, Progress{}).has_value();
+    const auto merged = load_progress_file(progress_file);
+    c.check(merged_saved && merged && merged->course(0).newer.has_value() &&
+                merged->course(0).newer.value_or(NewerBest{}).seconds == 30.0 && merged->course(0).finished,
+            "saving progress keeps a newer build's best from the file");
     fs::remove_all(root, ignored);
 
     Progress settings;
@@ -3226,6 +3256,20 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                     tuned_ok = tuned_ok && !game.run_tuned_;
                 }
                 c.check(tuned_ok, "a run with tuned marble dynamics saves no best or ghost; the restart clears the mark");
+
+                // An orphan ghost (not the saved best's run: a failed save) is removed on course entry.
+                bool orphan_removed = false;
+                if (tuned_ok) {
+                    const std::filesystem::path ghost_file = switch_root / "ghosts" / "level1.ghost";
+                    GhostRun orphan = *game.ghost_;
+                    orphan.seconds += 1.0;
+                    const bool planted =
+                        kiln::write_file_atomic(ghost_file, serialize_ghost(orphan, kCourses[0].id, kCourses[0].revision))
+                            .has_value();
+                    orphan_removed = planted && game.change_course(0, control) && !game.ghost_.has_value() &&
+                                     !std::filesystem::exists(ghost_file);
+                }
+                c.check(orphan_removed, "a ghost that isn't the saved best's run is removed on course entry");
             }
         }
         std::filesystem::remove_all(switch_root, ignored);

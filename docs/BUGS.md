@@ -73,6 +73,13 @@ listed here; their reasoning lives in the review thread.
   ([PR #104](https://github.com/hyzor/taw/pull/104#discussion_r4985201702)).
 - [ ] Trivial: a pending F12 request can carry into the next course ([PR #104](https://github.com/hyzor/taw/pull/104)).
 
+## Race ghost (10.7)
+
+- [ ] Two instances finishing a course at the same moment can both pass the ghost save's comparison and leave the
+  slower ghost on disk; load removes it as an orphan, but the faster run's ghost is lost until the next best. Needs
+  a cross-process lock around compare-and-publish
+  ([PR #115](https://github.com/hyzor/taw/pull/115#discussion_r4990375227)).
+
 ## Level loading
 
 - [ ] The parser doesn't reject a `[start]` within reach of the goal's colliding pole

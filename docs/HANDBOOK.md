@@ -270,6 +270,9 @@ load (courses stay finished: nothing relocks). From now on, a run during which t
 (push, top speed, assist, reverse, brakes, rolling resistance) differs from the shipped values is marked tuned
 for the rest of the run, even if the value is put back: its finish records no best, ghost or unlock, and the
 finish card says "Tuned run: not saved". Camera and sound tuning don't mark a run: they can't make it faster.
+**Rollback safety (review of PR #115):** a best or ghost from a *later* revision than the build's own is kept
+and written back untouched, not dropped, so opening an older build on the same profile (e.g. a branch from before
+the wipe) never destroys records set after it. Only earlier-revision records are dropped.
 
 ## Architecture and tooling decisions
 

@@ -102,7 +102,7 @@ private:
                                                                                   std::uint32_t revision);
 
 // Writes `run` to `path` atomically (creating its directory), unless the file there already holds a ghost of this
-// course and revision that `run` doesn't beat: a second running instance's slower "best" must not replace a better
+// course that `run` doesn't beat, or one recorded on a later revision (a newer build's): a second running instance's slower "best" must not replace a better
 // ghost (as progress.toml's merge keeps the better best). Returns whether it wrote.
 [[nodiscard]] std::expected<bool, std::string> save_ghost_file(const std::filesystem::path& path, const GhostRun& run,
                                                                std::string_view course_id, std::uint32_t revision);

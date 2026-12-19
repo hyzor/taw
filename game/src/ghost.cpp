@@ -103,6 +103,25 @@ std::unexpected<std::string> truncated()
     return std::unexpected(std::string{"truncated"});
 }
 
+// The course revision in a ghost file's header, if it is a ghost of `course_id` in this format.
+std::optional<std::uint32_t> header_revision(std::span<const std::byte> bytes, std::string_view course_id) noexcept
+{
+    ByteReader r{bytes};
+    const auto magic = r.bytes(kMagic.size());
+    if (!magic || !std::ranges::equal(*magic, kMagic) || r.u32() != std::optional{kFormatVersion}) {
+        return std::nullopt;
+    }
+    const auto id_length = r.u32();
+    if (!id_length || *id_length > kMaxCourseIdBytes) {
+        return std::nullopt;
+    }
+    const auto id = r.bytes(*id_length);
+    if (!id || std::string_view{reinterpret_cast<const char*>(id->data()), id->size()} != course_id) {
+        return std::nullopt;
+    }
+    return r.u32();
+}
+
 } // namespace
 
 bool ghost_beats(double seconds, std::uint32_t falls, const GhostRun& best) noexcept
@@ -341,6 +360,16 @@ std::expected<bool, std::string> save_ghost_file(const std::filesystem::path& pa
     if (auto existing = load_ghost_file(path, course_id, revision); existing && existing->has_value() &&
                                                                     !ghost_beats(run.seconds, run.falls, **existing)) {
         return false;
+    }
+    // A ghost a newer build recorded on a later revision is kept for it, as progress.toml keeps its best.
+    std::error_code ignored;
+    if (std::filesystem::exists(path, ignored)) {
+        if (auto bytes = kiln::read_file(path, kMaxGhostBytes); bytes) {
+            if (const auto file_revision = header_revision(*bytes, course_id);
+                file_revision.has_value() && *file_revision > revision) {
+                return false;
+            }
+        }
     }
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);

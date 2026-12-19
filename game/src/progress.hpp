@@ -22,10 +22,20 @@
 
 namespace taw {
 
+// A best set on a later revision of the course than this build's (a newer build's record): unusable here, so it
+// isn't this build's best, but it is kept and written back untouched, so an older build opened on the same profile
+// never drops a newer build's record (as UnknownCourse does for whole courses, A-099).
+struct NewerBest {
+    double seconds = 0.0;
+    std::uint32_t falls = 0;
+    std::uint32_t revision = 0;
+};
+
 struct CourseProgress {
     bool finished = false;
     std::optional<double> best_seconds; // set once finished
     std::uint32_t best_falls = 0;
+    std::optional<NewerBest> newer; // written in place of this build's best while it exists
 };
 
 // One course table from a newer build's progress file: this build's catalog has no such course, so the record
@@ -62,6 +72,10 @@ public:
 
     // Marks a course finished without a best (a merge of a file whose best was dropped for an old revision).
     void mark_finished(std::size_t index) noexcept { courses_[index].finished = true; }
+
+    // Keeps a newer build's best for course `index` (the save merge): the later revision wins, within one the
+    // better best (time, then falls).
+    void keep_newer(std::size_t index, const NewerBest& best) noexcept;
 
     void set_last_course(std::size_t index) noexcept { last_course_ = index; }
 
