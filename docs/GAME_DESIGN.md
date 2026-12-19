@@ -267,7 +267,7 @@ A short, curated set first; quantity after the pieces exist. Each course introdu
 | 1 | First steps ✅ | Introduction: bridges narrowing 1.6 → 1.2 m, block, slalom, drop, bump, hole | ~48 m | Easy |
 | 2 | Switchbacks ✅ | Gates at speed, hole, gap or side bridge, pads, bumps | ~57 m | Medium-hard |
 | 3 | The Gauntlet 🚧 | Block field, banked corner walls, U-channel, wall-ride, hole ledge, gap, gated bridge, climb; shortcuts: a 1.0 m lane, a 1.1 m ledge; one checkpoint, halfway | ~85 m | Hard |
-| 4 | Shuttle 🚧 | Static warm-up, then shuttles (incl. a sideways one), lifts, first spinner (then a faster two-arm one); one checkpoint, halfway; a 0.9 m kinked bridge past the long shuttle | ~89 m | Medium-hard, new timing |
+| 4 | Full Tilt 🚧 | Speed sections (descents, chicane, hole, gap, gated bridge, banked corner, climb) with one shuttle, one lift and two fast spinners woven in; one checkpoint, halfway | ~110 m | Medium-hard, timing at speed |
 | 5 | Roundabout (working title) | Spinner + pegs + rails; banked turn | ~65 m | Hard |
 | 6 | The Funnel (working title) | Banked/channel/funnel ideas, combined | ~70 m | Hard |
 | 7 | Gauntlet II (working title) | Everything, no new ideas, checkpoints | 80–90 s | Expert |
@@ -385,7 +385,7 @@ Mapping to PLAN.md steps; engine work only where a design need pulls it:
 | 10.1 ✅ | Levels 1–3: easy introduction, then commitment and speed with existing pieces | None (data, CMake list, self test) |
 | 10.2 ✅ | Timing: movers, spinner, steel pegs, rails and banked platforms | Kinematic bodies, mover entities, cylinder mesh/shape, conductor material, SSR, dynamic reflection probe |
 | 10.3 ⏳ | Checkpoints, HUD and course menu (rudimentary), progression | Run state, debug menu (Dear ImGui), own game UI (text, HUD, menus), persistence |
-| 10.4 🚧 | Level 4 ("Shuttle") that cannot be crawled: shuttles, lifts and spinners (pegs, rails and banked turns are course 5) | None beyond 10.2/10.3; level data and tuning |
+| 10.4 🚧 | Level 4 ("Full Tilt") that cannot be crawled: speed sections with a shuttle, a lift and fast spinners (pegs, rails and banked turns as track pieces are course 5) | None beyond 10.2/10.3; level data and tuning |
 | 11 ⏳ | Aesthetics pass: colour coding, supports, environment, HUD, finish moment | Materials, background, UI rendering |
 | Later | Audio, gamepad, curved channel, funnel, seeded courses | Audio engine, input, procgen, generator |
 

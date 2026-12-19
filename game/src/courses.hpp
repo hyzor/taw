@@ -23,7 +23,7 @@ inline constexpr std::array<Course, 4> kCourses{{
     {.id = "level1", .file = "level1.toml"},
     {.id = "level2", .file = "level2.toml"},
     {.id = "level3", .file = "level3.toml", .revision = 2}, // 2: the 10.1c rework (PR #109)
-    {.id = "level4", .file = "level4.toml"},
+    {.id = "level4", .file = "level4.toml", .revision = 2}, // 2: the v3 "Full Tilt" rework (speed sections first)
 }};
 
 // The index of the course with this id (a level file's stem), if any.

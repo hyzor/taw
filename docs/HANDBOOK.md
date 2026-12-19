@@ -207,7 +207,18 @@ the shortcut rule extends G-099. (The checkpoint count and bridge width below we
 per section; level 4's second checkpoint (15 m after the first) is removed, so the whole second half is retested from
 the halfway pad. The 1.0 m jogged bridge with a rest pad was still too easy beside the long shuttle, so it is now
 0.9 m (the table's floor), kinked half a metre at its midpoint with no rest pad and no bump. Supersedes G-100's
-checkpoint count and bridge width.
+checkpoint count and bridge width. (The bridge itself was deleted in the next rework, G-102; the sparse rule stands.)
+
+### G-102 · 2026-12-19 · Level 4 v2 still too slow, wide and mover-heavy: speed sections first, movers as punctuation
+**Finding (user playtest of level 4 v2, ~89 m):** still too short, not enough challenge or excitement — too many
+shuttles and lifts (5 movers doing the course's work), spinners too slow even at 54/72 °/s, platforms too wide
+(3.6 m decks), not enough speed overall. A timing course whose pieces are mostly rides reads slow however they are
+tuned.
+**Decision:** v4 ("Full Tilt", renamed from "Shuttle", ~110 m) inverts the balance: descents, a gate chicane, a hole,
+a gap jump, a gated bridge, a banked corner and a final climb carry the course at speed on 2.6–3.2 m decks, with
+exactly three movers (one short shuttle, one lift, one sideways shuttle) and spinners at 72/90 °/s woven in. The
+long shuttle and its bridge shortcut are deleted (the speed sections replace them). Supersedes the level-4 shape
+in G-100/G-101; G-101's sparse-checkpoint rule stands.
 
 ---
 

@@ -12,8 +12,9 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 10.4 (level 4, "Shuttle": shuttles, lifts and spinners; plan approved 2026-12-19) is
-🚧 in progress: the level is built and awaiting the user's playtest (timings and phases tuned from it).
+**Current step:** Step 10.4 (level 4, "Full Tilt": speed sections with a shuttle, a lift and fast spinners woven in;
+plan approved 2026-12-19) is 🚧 in progress: the level is built and awaiting the user's playtest (timings and phases
+tuned from it; v1/v2 were rebuilt after playtests, G-100 to G-102).
 Step 10.3 (checkpoints, a debug menu, a rudimentary game UI, and level progression; plan reviewed
 2026-12-18, PR #100): all six pieces, 10.3a (checkpoint pads) to 10.3f (finish card, quieter HUD, #107), playtested by
 the user on Linux (2026-12-19). Open before the step is done: 10.3b (debug menu), 10.3c (game UI and HUD) and 10.3d
@@ -1458,19 +1459,20 @@ gamepad navigation, medals and par times (set from playtests once courses are st
 in levels 1–3, saving the marble seed or settings (with the menu that changes them).
 
 #### 10.4 Level 4: the timing course · 🚧 in progress (plan approved by the user 2026-12-19)
-- Level 4 ("Shuttle", ~89 m, rising y = 0 → 2 → 4.5) built from the 10.2 pieces and tuned by playtest
-  like 10.1: shuttles, lifts, spinners and one sparse checkpoint, halfway. This is the first course that cannot be
-  crawled: timing is part of it (GAME_DESIGN §4, §7). Pegs, rails and a banked turn stay with course 5
-  ("Roundabout", GAME_DESIGN §7), as the user decided.
-- Sections, teach → test → twist: a static warm-up (1.4 m bridge, hole, easy gate — no mover until plain
-  rolling is taught, first-playtest verdict G-100); a short shuttle over a 6.4 m void (playground numbers:
-  travel 3.4 m, period 7 s, dwell 1 s); a one-arm spinner (54°/s) on a 6×6 m pad; a 2 m lift to the upper
-  deck and the checkpoint; a long shuttle (travel 5.4 m, period 8.5 s) over an 8.4 m void with a
-  hard shortcut beside it — a 0.9 m bridge kinked at its midpoint, no rest pad (G-099, G-100, G-101: the
-  bare bridges before it made the shuttle pointless); a sideways shuttle (4 m right, period 8 s) to a
-  second deck; a two-arm spinner at 72°/s on a 5×5 m pad; a 2.5 m lift to the goal
-  deck. Mover phases staggered so a clean run flows; a fall's worst wait is under one cycle.
-- **Files:** `game/levels/level4.toml` (data; views `overview`, `shuttle`, `spinner`, `lift`, `sideways`, `finale`),
+- Level 4 ("Full Tilt", ~110 m of path, y = 0 → −2 → 0.5) built from the 10.2 pieces and tuned by playtest
+  like 10.1: speed sections first (descents, gates, a gap, a gated bridge, a climb), with one shuttle, one
+  lift and two fast spinners woven in, and one sparse checkpoint, halfway. This is the first course that
+  cannot be crawled: timing and speed are part of it (GAME_DESIGN §4, §7). Pegs, rails and a banked turn
+  as a piece of track stay with course 5 ("Roundabout", GAME_DESIGN §7), as the user decided. (v1/v2 were
+  shuttle tours on wide decks and read slow in playtest; v4 inverts the balance, G-100 to G-102.)
+- Sections, teach → test → twist: a descent (16.7°) into a 1.2 m bridge, a hole and a gate; one short
+  shuttle (period 6.5 s) over a 6 m void; a one-arm spinner at 72°/s on a 5×5 m pad; the lift, up 2 m to
+  the checkpoint deck; a 18.8° descent into a two-gate chicane (1.1 m gates), a hole with a straight-line
+  shortcut over it, and a 1.6 m gap jump; a gated 1.6 m bridge with a bump, then a banked corner turning
+  east; a two-arm spinner at 90°/s; a sideways shuttle (3.4 m north, period 7 s) to the final deck; a
+  22.6° climb to a small goal pad. Mover phases staggered so a clean run flows; a fall's worst wait is
+  under one cycle.
+- **Files:** `game/levels/level4.toml` (data; views `overview`, `intro`, `spinner`, `speed`, `bridge`, `finale`),
   `game/src/courses.hpp` (course 4), `game/CMakeLists.txt` (ship it), `game/src/self_test.cpp` (loads
   it), README, GAME_DESIGN (§7, §11).
 - **Done when:** level 4 loads in the self test, is playable start to finish (user playtest: the
