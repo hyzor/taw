@@ -193,6 +193,22 @@ them; silver is normal difficulty; bronze is what most players reach. Difficulty
 level 1, which stays easy, and new pieces arrive a few per course: level 3 adds banked walls only; movers, lifts,
 spinners, pegs and rails come from level 4. Medal times are set from playtests once a course is stable (PLAN 10.5).
 
+### G-100 · 2026-12-19 · Level 4 v1 playtest: a shortcut easier than the ride deletes the ride; open static, spin faster, go longer
+**Finding (user playtest of level 4 v1, ~65 m):** opening straight onto a shuttle reads wrong (the course's first ask
+should be plain rolling); the bare straight 1.2 m bridge beside the long shuttle was so easy the shuttle itself became
+pointless — a shortcut must cost more (falls, control) than waiting for the piece it skips; 45/60 °/s spinners read
+slow; the course was too short.
+**Decision:** level 4 v2 opens with a static warm-up (bridge, hole, gate), spinners run 54/72 °/s, the bridge is
+1.0 m, jogged, with a speed bump, a sideways shuttle and a second checkpoint were added (~89 m). Supersedes nothing;
+the shortcut rule extends G-099. (The checkpoint count and bridge width below were superseded the same day, G-101.)
+
+### G-101 · 2026-12-19 · Checkpoints are sparse: one per course; a shortcut still too easy at 1.0 m goes to 0.9 m kinked
+**Decision (user, on level 4 v2):** checkpoints stay sparse (GAME_DESIGN §5) — one per course, about halfway — not one
+per section; level 4's second checkpoint (15 m after the first) is removed, so the whole second half is retested from
+the halfway pad. The 1.0 m jogged bridge with a rest pad was still too easy beside the long shuttle, so it is now
+0.9 m (the table's floor), kinked half a metre at its midpoint with no rest pad and no bump. Supersedes G-100's
+checkpoint count and bridge width.
+
 ---
 
 ## Architecture and tooling decisions

@@ -1458,16 +1458,19 @@ gamepad navigation, medals and par times (set from playtests once courses are st
 in levels 1–3, saving the marble seed or settings (with the menu that changes them).
 
 #### 10.4 Level 4: the timing course · 🚧 in progress (plan approved by the user 2026-12-19)
-- Level 4 ("Shuttle", ~65 m, rising y = 0 → 2 → 4.5) built from the 10.2 pieces and tuned by playtest
-  like 10.1: shuttles, lifts, spinners and one checkpoint. This is the first course that cannot be
+- Level 4 ("Shuttle", ~89 m, rising y = 0 → 2 → 4.5) built from the 10.2 pieces and tuned by playtest
+  like 10.1: shuttles, lifts, spinners and one sparse checkpoint, halfway. This is the first course that cannot be
   crawled: timing is part of it (GAME_DESIGN §4, §7). Pegs, rails and a banked turn stay with course 5
   ("Roundabout", GAME_DESIGN §7), as the user decided.
-- Sections, teach → test → twist: a short shuttle over a 6.4 m void (playground numbers: travel 3.4 m,
-  period 7 s, dwell 1 s); a one-arm spinner (45°/s) on a 6×6 m pad; a 2 m lift to the upper deck and the
-  checkpoint; a long shuttle (travel 5.4 m, period 8.5 s) over an 8.4 m void with a bare 1.2 m bridge
-  beside it as the shortcut (G-099); a two-arm spinner at 60°/s on a 5×5 m pad; a 2.5 m lift to the
-  goal deck. Mover phases staggered so a clean run flows; a fall's worst wait is under one cycle.
-- **Files:** `game/levels/level4.toml` (data; views `overview`, `shuttle`, `spinner`, `lift`, `finale`),
+- Sections, teach → test → twist: a static warm-up (1.4 m bridge, hole, easy gate — no mover until plain
+  rolling is taught, first-playtest verdict G-100); a short shuttle over a 6.4 m void (playground numbers:
+  travel 3.4 m, period 7 s, dwell 1 s); a one-arm spinner (54°/s) on a 6×6 m pad; a 2 m lift to the upper
+  deck and the checkpoint; a long shuttle (travel 5.4 m, period 8.5 s) over an 8.4 m void with a
+  hard shortcut beside it — a 0.9 m bridge kinked at its midpoint, no rest pad (G-099, G-100, G-101: the
+  bare bridges before it made the shuttle pointless); a sideways shuttle (4 m right, period 8 s) to a
+  second deck; a two-arm spinner at 72°/s on a 5×5 m pad; a 2.5 m lift to the goal
+  deck. Mover phases staggered so a clean run flows; a fall's worst wait is under one cycle.
+- **Files:** `game/levels/level4.toml` (data; views `overview`, `shuttle`, `spinner`, `lift`, `sideways`, `finale`),
   `game/src/courses.hpp` (course 4), `game/CMakeLists.txt` (ship it), `game/src/self_test.cpp` (loads
   it), README, GAME_DESIGN (§7, §11).
 - **Done when:** level 4 loads in the self test, is playable start to finish (user playtest: the

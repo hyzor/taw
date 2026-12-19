@@ -18,8 +18,9 @@ The marble and the levels are generated procedurally: no textures and no hand-ma
 walnut blocks, merged into one draw): Level 1 "First steps" (an easy introduction: bridges narrowing from
 1.6 m to 1.2 m, a wide slalom, a small drop, a speed bump and a hole to roll round), Level 2 "Switchbacks"
 (downhill gates, a hole, a gap and a steep climb), Level 3 "The Gauntlet" (longer: a block field, banked
-walls, a wall-ride and small risky shortcuts) and Level 4 "Shuttle" (the first timing course: shuttles,
-two lifts and two spinners, with one checkpoint and a narrow bridge past the long shuttle; pick them in
+walls, a wall-ride and small risky shortcuts) and Level 4 "Shuttle" (the first timing course: a static
+warm-up, then shuttles, lifts and spinners, with one checkpoint and a narrow kinked bridge past the long
+shuttle; pick them in
 the course menu once unlocked, or play them with `--level game/levels/level2.toml`,
 `--level game/levels/level3.toml` or `--level game/levels/level4.toml`), and a playground (`--playground`): every piece laid out as
 test stations (slope and bridge ladders, gates, bumps, a hole, jump lanes, a checkpoint, stairs, a steep climb, and

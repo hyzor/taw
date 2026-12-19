@@ -267,7 +267,7 @@ A short, curated set first; quantity after the pieces exist. Each course introdu
 | 1 | First steps ✅ | Introduction: bridges narrowing 1.6 → 1.2 m, block, slalom, drop, bump, hole | ~48 m | Easy |
 | 2 | Switchbacks ✅ | Gates at speed, hole, gap or side bridge, pads, bumps | ~57 m | Medium-hard |
 | 3 | The Gauntlet 🚧 | Block field, banked corner walls, U-channel, wall-ride, hole ledge, gap, gated bridge, climb; shortcuts: a 1.0 m lane, a 1.1 m ledge; one checkpoint, halfway | ~85 m | Hard |
-| 4 | Shuttle 🚧 | Shuttles, lifts, first spinner (then a faster two-arm one); one checkpoint; a 1.2 m bridge past the long shuttle | ~65 m | Medium, new timing |
+| 4 | Shuttle 🚧 | Static warm-up, then shuttles (incl. a sideways one), lifts, first spinner (then a faster two-arm one); one checkpoint, halfway; a 0.9 m kinked bridge past the long shuttle | ~89 m | Medium-hard, new timing |
 | 5 | Roundabout (working title) | Spinner + pegs + rails; banked turn | ~65 m | Hard |
 | 6 | The Funnel (working title) | Banked/channel/funnel ideas, combined | ~70 m | Hard |
 | 7 | Gauntlet II (working title) | Everything, no new ideas, checkpoints | 80–90 s | Expert |

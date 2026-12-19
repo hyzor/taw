@@ -2,22 +2,27 @@
 # Run it with: taw --level game/levels/level4.toml
 #
 # The timing course (PLAN 10.4): the first one that cannot be crawled, because the moves are
-# shuttles, lifts and spinners, not narrower bridges (G-017). Teach, then test, then twist; one
-# checkpoint, on the upper deck after the lifts and the first spinner have been taught.
+# shuttles, lifts and spinners, not narrower bridges (G-017). It opens static, though — no mover
+# until the course has taught plain rolling. Teach, then test, then twist; one checkpoint, about
+# halfway after the first lift (checkpoints are sparse, GAME_DESIGN §5): a fall in the second
+# half retests it from there.
+#   0. A static warm-up: a 1.4 m bridge, a hole to roll round, an easy gate.
 #   1. A short shuttle over a drop: ride it, or fall trying to jump a 6.4 m void (you cannot).
 #   2. One-armed spinner on a wide pad: wait on the approach, dash behind the arm.
 #   3. A lift up 2 m to the upper deck, and the checkpoint.
-#   4. A long shuttle over an 8.4 m void; beside it, a 1.2 m static bridge (the shortcut, G-099):
-#      skip the wait, take the narrow line.
-#   5. Two arms at 60 degrees/s on a tighter pad: arrive off the shuttle and your phase matters.
-#   6. A lift up 2.5 m to the goal deck.
-# About 65 m of path, rising from y = 0 to y = 4.5. Pegs, rails and a banked turn are course 5.
+#   4. A long shuttle over an 8.4 m void. Beside it, the shortcut: a 0.9 m bridge kinked sideways
+#      at its midpoint, with no rest pad. It is the expert line (G-099); the shuttle is the
+#      reliable one, and the reliable one is not pointless.
+#   5. A sideways shuttle carries you 4 m right to a second deck.
+#   6. Two arms at 72 degrees/s on a tighter pad: arrive off the sideways ride and your phase matters.
+#   7. A lift up 2.5 m to the goal deck.
+# About 89 m of path, rising from y = 0 to y = 4.5. Pegs, rails and a banked turn are course 5.
 #
 # Mover numbers are the playground's proven ones (peak speed and acceleration are logged at load):
-# shuttle 1: travel 3.4 m in a 2.5 s leg (peak 2.0 m/s, 3.3 m/s2); the long shuttle: 5.4 m in 3.25 s
-# (2.5 m/s, 3.1 m/s2); the lifts: 1.2 and 1.4 m/s. All inside the grip a released marble has on a
-# mover (about 4.5 m/s2, F-033), so letting go rides; pushing rolls relative to the slab. Phases are
-# staggered so a clean run mostly flows; a fall's worst wait is under one cycle.
+# shuttles 2.0-2.5 m/s, at most 3.3 m/s2; lifts 1.2-1.4 m/s — inside the grip a released marble has
+# on a mover (about 4.5 m/s2, F-033), so letting go rides; pushing rolls relative to the slab.
+# Phases are staggered so a clean run mostly flows; a fall's worst wait is under one cycle.
+# Spinner speeds were raised after the first playtest (45/60 read slow): 54 and 72 degrees/s.
 #
 # Metres, Y up, -Z forward. Platform and mover positions are on their top surface; a spinner's
 # position is its pivot on the surface it sweeps. Sizes are full extents [x, y, z].
@@ -27,30 +32,66 @@ kill_height = -7.0
 camera_yaw = 0.0
 
 [start]
-position = [0.0, 0.0, 0.0]
+position = [0.0, 0.0, 1.5]
 
 [goal]
-position = [0.0, 4.5, -63.0]
+position = [4.0, 4.5, -83.5]
+
+# ---- 0. Warm-up: plain rolling, no movers yet ------------------------------------------------------------------
+
+# Start pad: top at y = 0, z = +3..-2.
+[[platform]]
+position = [0.0, 0.0, 0.5]
+size = [3.6, 0.3, 5.0]
+
+# A 1.4 m bridge (medium width, GAME_DESIGN §4), z = -2..-7.
+[[platform]]
+position = [0.0, 0.0, -4.5]
+size = [1.4, 0.3, 5.0]
+
+# A hole pad: a 1.6 x 2 m hole at x -1.8..-0.2, z -9..-11. Roll round it on the right, through
+# the 2 m lane; or straight over the middle and dip (the playground's hole, at walking pace).
+[[platform]]
+position = [0.0, 0.0, -8.0]
+size = [3.6, 0.3, 2.0]
+
+[[platform]]
+position = [0.8, 0.0, -10.0]
+size = [2.0, 0.3, 2.0]
+
+[[platform]]
+position = [0.0, 0.0, -12.0]
+size = [3.6, 0.3, 2.0]
+
+# An easy gate (1.7 m gap) just past the hole, still at walking pace.
+[[block]]
+position = [-1.3, 0.0, -12.3]
+size = [1.0, 0.8, 0.6]
+
+[[block]]
+position = [1.35, 0.0, -12.3]
+size = [0.9, 0.8, 0.6]
+
+# Boarding pad for the first shuttle: z = -13..-17. The shuttle is in view from the gate.
+[[platform]]
+position = [0.0, 0.0, -15.0]
+size = [3.6, 0.3, 4.0]
 
 # ---- 1. Teach the shuttle: a short ride over a drop -----------------------------------------------------------
 
-# Start pad: top at y = 0, z = +1.5..-4.5. The shuttle is in view from here, at its boarding end.
-[[platform]]
-position = [0.0, 0.0, -1.5]
-size = [4.0, 0.3, 6.0]
-
-# The shuttle: 2.6 m square, boarding gap 0.2 m at each end. Travel 3.4 m, period 7 s, dwell 1 s.
+# The shuttle: 2.6 m square, boarding gap 0.2 m at each end. Travel 3.4 m, period 7 s, dwell 1 s
+# (peak 2.0 m/s, 3.3 m/s2).
 [[mover]]
-position = [0.0, 0.0, -6.0]
+position = [0.0, 0.0, -18.5]
 size = [2.6, 0.3, 2.6]
 travel = [0.0, 0.0, -3.4]
 period = 7.0
 dwell = 1.0
 
-# Landing and the approach to the spinner: top at y = 0, z = -10.9..-16.9. The void between the
+# Landing and the approach to the spinner: top at y = 0, z = -23.4..-29.4. The void between the
 # pads is 6.4 m with the shuttle gone: no jump crosses it.
 [[platform]]
-position = [0.0, 0.0, -13.9]
+position = [0.0, 0.0, -26.4]
 size = [3.6, 0.3, 6.0]
 
 # ---- 2. Teach the spinner: one arm on a wide pad ----------------------------------------------------------------
@@ -58,147 +99,180 @@ size = [3.6, 0.3, 6.0]
 # The swept pad: 6 x 6 m, top at y = 0. The arm (2.6 m) reaches 0.4 m short of each edge, so
 # waiting on the approach or the exit is safe; the pad's own edge midpoints are not.
 [[platform]]
-position = [0.0, 0.0, -19.9]
+position = [0.0, 0.0, -32.4]
 size = [6.0, 0.3, 6.0]
 
-# One arm at 45 degrees/s: tip 2.0 m/s, and a point on the pad is swept every 8 s. Cross either
+# One arm at 54 degrees/s: tip 2.5 m/s, and a point on the pad is swept every 6.7 s. Cross either
 # side of the hub, behind the arm.
 [[spinner]]
-position = [0.0, 0.0, -19.9]
+position = [0.0, 0.0, -32.4]
 length = 2.6
 width = 0.3
 height = 0.6
-speed = 45.0
+speed = 54.0
 direction = "counterclockwise"
 arms = 1
 
 # Exit, and the boarding deck for the lift.
 [[platform]]
-position = [0.0, 0.0, -24.4]
+position = [0.0, 0.0, -36.9]
 size = [3.0, 0.3, 3.0]
 
 # ---- 3. Teach the lift, up to the checkpoint --------------------------------------------------------------------
 
 # The lift: 2.6 m square, up 2 m. Period 8 s, dwell 1.5 s at each end (peak 1.2 m/s, 1.9 m/s2).
 [[mover]]
-position = [0.0, 0.0, -27.4]
+position = [0.0, 0.0, -39.9]
 size = [2.6, 0.3, 2.6]
 travel = [0.0, 2.0, 0.0]
 period = 8.0
 dwell = 1.5
 phase = 2.0
 
-# The upper deck: top at y = 2, z = -28.9..-35.9. Roll off the lift forward onto it.
+# The upper deck: top at y = 2, z = -41.4..-48.4. Roll off the lift forward onto it.
 [[platform]]
-position = [0.0, 2.0, -32.4]
+position = [0.0, 2.0, -44.9]
 size = [3.6, 0.3, 7.0]
 
-# The checkpoint, in the deck's back-left, clear of the lift's exit line but taken by it.
+# The first checkpoint, in the deck's back-left, clear of the lift's exit line but taken by it.
 [[checkpoint]]
-position = [-0.9, 2.0, -30.8]
+position = [-0.9, 2.0, -43.3]
 
-# ---- 4. Test the shuttle: the long ride, and the bridge beside it -----------------------------------------------
+# ---- 4. Test the shuttle: the long ride, and the hard bridge beside it ------------------------------------------
 
-# Side platform to the bridge: x 1.8..3.0, z -33.9..-35.9, level with the deck.
+# Side platform to the bridge: x 1.8..2.9, z -46.4..-48.4, level with the deck. Staging only;
+# the bridge itself is 0.9 m from here on.
 [[platform]]
-position = [2.4, 2.0, -34.9]
-size = [1.2, 0.3, 2.0]
+position = [2.35, 2.0, -47.4]
+size = [1.1, 0.3, 2.0]
 
 # The long shuttle: 2.6 m square, travel 5.4 m over an 8.4 m void. Period 8.5 s, dwell 1 s
-# (peak 2.5 m/s, 3.1 m/s2).
+# (peak 2.5 m/s, 3.1 m/s2). The reliable way across; waiting on the deck is the cost.
 [[mover]]
-position = [0.0, 2.0, -37.4]
+position = [0.0, 2.0, -49.9]
 size = [2.6, 0.3, 2.6]
 travel = [0.0, 0.0, -5.4]
 period = 8.5
 dwell = 1.0
 phase = 4.0
 
-# The shortcut: a bare 1.2 m bridge straight across the void, maple against the shuttle's cherry.
-# Nothing on it but the drop on both sides; it saves the wait, not the fall.
+# The shortcut bridge: 0.9 m wide — the narrowest bridge in the difficulty table, below that
+# is frustration — in two spans kinked half a metre sideways at z = -52.6, with no rest pad at
+# the kink and void on both sides throughout. Maple against the shuttle's cherry. Faster than
+# waiting for the shuttle, if you can hold a 0.9 m line and turn at the seam.
 [[platform]]
-position = [2.4, 2.0, -40.1]
-size = [1.2, 0.3, 8.4]
+position = [2.45, 2.0, -50.5]
+size = [0.9, 0.3, 4.2]
+
+[[platform]]
+position = [1.95, 2.0, -54.7]
+size = [0.9, 0.3, 4.2]
 
 # The bridge's landing, level with the next deck.
 [[platform]]
-position = [2.4, 2.0, -45.3]
-size = [1.2, 0.3, 2.0]
+position = [2.25, 2.0, -57.8]
+size = [0.9, 0.3, 2.0]
 
-# Landing and the approach to the second spinner: top at y = 2, z = -44.3..-50.3.
+# Landing from the shuttle (and from the bridge): top at y = 2, z = -56.8..-60.8.
 [[platform]]
-position = [0.0, 2.0, -47.3]
-size = [3.6, 0.3, 6.0]
+position = [0.0, 2.0, -58.8]
+size = [3.6, 0.3, 4.0]
 
-# ---- 5. Test the spinner: two arms, faster, tighter -----------------------------------------------------------
+# ---- 5. Twist: a sideways shuttle to a second deck ------------------------------------------------------------
 
-# The swept pad: 5 x 5 m, top at y = 2.
+# It boards straight ahead, like the forward shuttles, then carries you 4 m right: period 8 s,
+# dwell 1 s (peak 2.0 m/s, 2.7 m/s2). Let go and ride; roll off forward at the end, onto the
+# landing ahead of where it stops. Rolling off its right side midway is a fall back to the
+# halfway checkpoint — the second half is retested from there, checkpoints being sparse.
+[[mover]]
+position = [0.0, 2.0, -62.3]
+size = [2.6, 0.3, 2.6]
+travel = [4.0, 0.0, 0.0]
+period = 8.0
+dwell = 1.0
+phase = 3.0
+
+# The second deck, 4 m right of the spine: top at y = 2, x 2.2..5.8, z = -63.8..-70.8. The rest
+# of the course runs on this deck's line.
 [[platform]]
-position = [0.0, 2.0, -52.8]
+position = [4.0, 2.0, -67.3]
+size = [3.6, 0.3, 7.0]
+
+# ---- 6. Test the spinner: two arms, faster, tighter -----------------------------------------------------------
+
+# The swept pad: 5 x 5 m, top at y = 2, centred on the second deck's line.
+[[platform]]
+position = [4.0, 2.0, -73.3]
 size = [5.0, 0.3, 5.0]
 
-# Two arms, clockwise at 60 degrees/s: tip 2.5 m/s, a point swept every 3 s. The arms start
+# Two arms, clockwise at 72 degrees/s: tip 3.0 m/s, a point swept every 2.5 s. The arms start
 # diagonal, clear of the entry and exit lines.
 [[spinner]]
-position = [0.0, 2.0, -52.8]
+position = [4.0, 2.0, -73.3]
 length = 2.4
 width = 0.3
 height = 0.6
-speed = 60.0
+speed = 72.0
 direction = "clockwise"
 angle = 45.0
 arms = 2
 
 # Exit, and the boarding deck for the final lift.
 [[platform]]
-position = [0.0, 2.0, -56.8]
+position = [4.0, 2.0, -77.3]
 size = [3.0, 0.3, 3.0]
 
-# ---- 6. The final lift, to the goal -----------------------------------------------------------------------------
+# ---- 7. The final lift, to the goal -----------------------------------------------------------------------------
 
 # Up 2.5 m to the goal deck. Period 8.5 s, dwell 1.5 s (peak 1.4 m/s, 2.0 m/s2).
 [[mover]]
-position = [0.0, 2.0, -59.8]
+position = [4.0, 2.0, -80.3]
 size = [2.6, 0.3, 2.6]
 travel = [0.0, 2.5, 0.0]
 period = 8.5
 dwell = 1.5
-phase = 6.0
+phase = 3.0
 
-# The goal deck: top at y = 4.5, z = -61.3..-65.3. Roll off the lift and stop on the pad;
+# The goal deck: top at y = 4.5, z = -81.8..-85.8. Roll off the lift and stop on the pad;
 # arrive rolling and you overshoot into the sky.
 [[platform]]
-position = [0.0, 4.5, -63.3]
+position = [4.0, 4.5, -83.8]
 size = [3.0, 0.3, 4.0]
 
 # ---- Views (taw --screenshots --level game/levels/level4.toml) ---------------------------------------------------
 
 [[view]]
 name = "overview"
-camera = [7.0, 22.0, 10.0]
-target = [0.0, 1.0, -32.0]
-marble = [0.0, 0.0, 0.0]
+camera = [8.0, 24.0, 12.0]
+target = [2.0, 1.0, -42.0]
+marble = [0.0, 0.0, 1.5]
 
 [[view]]
 name = "shuttle"
-camera = [4.0, 3.5, -4.0]
-target = [0.0, 0.0, -8.0]
-marble = [0.0, 0.0, -3.2]
+camera = [4.0, 3.5, -14.0]
+target = [0.0, 0.0, -20.0]
+marble = [0.0, 0.0, -15.5]
 
 [[view]]
 name = "spinner"
-camera = [-5.0, 4.5, -13.0]
-target = [0.0, 0.0, -20.0]
-marble = [0.0, 0.0, -15.8]
+camera = [-5.0, 4.5, -26.0]
+target = [0.0, 0.0, -32.0]
+marble = [0.0, 0.0, -28.0]
 
 [[view]]
 name = "lift"
-camera = [-4.5, 5.5, -26.0]
-target = [1.0, 2.0, -38.0]
-marble = [0.0, 2.0, -31.0]
+camera = [-4.5, 5.5, -38.0]
+target = [1.0, 2.0, -50.0]
+marble = [0.0, 2.0, -43.5]
+
+[[view]]
+name = "sideways"
+camera = [-3.5, 5.0, -56.0]
+target = [3.0, 2.0, -65.0]
+marble = [0.0, 2.0, -59.0]
 
 [[view]]
 name = "finale"
-camera = [4.5, 6.5, -46.0]
-target = [0.0, 3.0, -58.0]
-marble = [0.0, 2.0, -49.5]
+camera = [8.5, 6.5, -64.0]
+target = [4.0, 3.0, -76.0]
+marble = [4.0, 2.0, -69.0]
