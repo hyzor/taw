@@ -1216,8 +1216,15 @@ std::expected<kiln::physics::BodyId, std::string> add_spinner_body(kiln::physics
 bool on_pad(const glm::vec3& pad, const glm::vec3& centre, float radius) noexcept
 {
     const glm::vec3 offset = centre - pad;
-    return (offset.x * offset.x) + (offset.z * offset.z) <= kPadRadius * kPadRadius &&
-           offset.y >= radius - kPadHeightSlack && offset.y <= radius + kPadHeightSlack;
+    // The trigger is the closed cylinder enclosing the pad's circle and the flag up to the pole's top: radius
+    // kPadRadius, height kFlagPoleHeight, base at the pad's surface. A sphere intersects it when the closest point
+    // of the cylinder is within `radius` of the sphere's centre. The pole is inside this cylinder, so touching it
+    // anywhere (including its top) is an intersection too.
+    const float radial = std::max(std::hypot(offset.x, offset.z) - kPadRadius, 0.0f);
+    const float vertical = offset.y < 0.0f               ? -offset.y
+                           : offset.y > kFlagPoleHeight ? offset.y - kFlagPoleHeight
+                                                        : 0.0f;
+    return radial * radial + vertical * vertical <= radius * radius;
 }
 
 kiln::MeshData pad_mesh(bool goal)

@@ -34,9 +34,29 @@ public:
 
     // Per-pass GPU times, logged as "(scene x, tonemap y ms)". Names must outlive the stats (string literals);
     // at most kMaxGpuPasses are kept.
-    static constexpr std::size_t kMaxGpuPasses = 8; // headroom over the renderer's five passes (shadow..tonemap)
+    static constexpr std::size_t kMaxGpuPasses = 8; // headroom over the renderer's six passes (shadow..overlay)
     void set_gpu_pass_names(std::span<const std::string_view> names) noexcept;
     void record_gpu_pass_times(std::span<const double> seconds) noexcept;
+    [[nodiscard]] std::span<const std::string_view> gpu_pass_names() const noexcept
+    {
+        return {pass_names_.data(), pass_count_};
+    }
+
+    // The last logged interval's numbers (log_if_due()), for an on-screen display such as the debug panel; all zero
+    // until the first interval has passed. Times in milliseconds.
+    struct Summary {
+        double fps = 0.0;
+        double frame_avg_ms = 0.0;
+        double frame_max_ms = 0.0;
+        double work_avg_ms = 0.0; // CPU time per frame, excluding waits
+        double work_max_ms = 0.0;
+        double gpu_avg_ms = 0.0;
+        double gpu_max_ms = 0.0;
+        std::array<double, kMaxGpuPasses> gpu_pass_ms{}; // averages, in gpu_pass_names() order
+        double ticks_per_second = 0.0;
+        double input_gap_max_ms = 0.0;
+    };
+    [[nodiscard]] const Summary& last() const noexcept { return last_; }
 
     // Heap allocations made during one loop iteration.
     void record_allocations(std::uint64_t count, AllocationPhase phase) noexcept;
@@ -75,6 +95,7 @@ private:
     std::uint64_t total_warmup_allocations_ = 0;
     std::uint64_t total_one_off_allocations_ = 0;
     std::uint64_t total_steady_frames_ = 0;
+    Summary last_;
 };
 
 } // namespace kiln

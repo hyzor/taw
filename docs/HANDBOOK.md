@@ -527,6 +527,19 @@ review round (about 9.5 min against about 7 for CI), and of about 100 fixed aler
 bugs it found (stack addresses escaping) are what the sanitizer runtime job catches too. It now runs on pushes to
 `main` that change code, weekly and by hand, and its two checks are no longer required.
 
+### A-094 · 2026-12-18 · Dear ImGui is for the debug menu only, in Kiln's `debug_ui` module
+**Decision:** the F1 debug panel (PLAN 10.3b) is Dear ImGui **v1.93.1** (pinned, `SYSTEM`), built as `kiln_imgui` from
+its core plus the SDL3 and Vulkan backends (`KilnDependencies.cmake`; no CMake build of its own). The Vulkan backend
+uses volk (`IMGUI_IMPL_VULKAN_USE_VOLK`) and dynamic rendering (`UseDynamicRendering`, color format from the swapchain).
+The player-facing UI stays our own (PLAN 10.3c): ImGui's tool look is not the wood-and-slate game UI.
+`kiln::DebugUi` (RAII) owns the context, both backends, its own descriptor pool and font atlas, waits for the GPU and
+destroys them before the device; Kiln's public header does not include `imgui.h`. `Renderer::end_frame()` takes
+`OverlayDraw`s drawn over the tonemapped swapchain image after tonemap and before present (timed as the `overlay` GPU
+pass; no tonemap, TAA or reprojection). While open, the window's event listener forwards SDL events to ImGui and
+withholds key-downs ImGui wants; closed it sees nothing, builds no frame, draws nothing and allocates nothing. Each
+frame the game builds its panel only while open; nothing is saved (`io.IniFilename = nullptr`), and the style and font
+scale follow the window height over 1080 px. The panel's tuning values are live copies, not saved to disk.
+
 ---
 
 ## Findings

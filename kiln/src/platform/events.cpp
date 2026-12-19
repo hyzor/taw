@@ -14,8 +14,10 @@ void pump_events(Window& window, Keyboard& keyboard) noexcept
 {
     keyboard.begin_tick();
 
+    const EventListener listener = window.event_listener_;
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
+        const bool taken = listener.on_event != nullptr && listener.on_event(listener.user, event);
         switch (event.type) {
         case SDL_EVENT_QUIT:
             window.close_requested_ = true;
@@ -23,7 +25,7 @@ void pump_events(Window& window, Keyboard& keyboard) noexcept
 
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP:
-            if (!event.key.repeat) {
+            if (!event.key.repeat && !(taken && event.key.down)) {
                 keyboard.set_key(static_cast<std::uint16_t>(event.key.scancode), event.key.down);
                 // Capture the chord now, at event time: Alt may be released before tick() reads held().
                 if (event.key.down && event.key.scancode == SDL_SCANCODE_RETURN &&

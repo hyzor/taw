@@ -13,7 +13,7 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Current step:** Step 10.3 (checkpoints, a debug menu, a rudimentary game UI, and level progression; plan reviewed
-2026-12-18, PR #100): 10.3a (checkpoint pads) implemented, pending the user's playtest. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
+2026-12-18, PR #100): 10.3a (checkpoint pads) and 10.3b (debug menu) implemented, pending the user's playtest. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
 merged as PR #97. Still open from 10.2: the user's playtest of 10.2l (FIFO without blocking input, merged #94) and
 a run of 10.2k (TAA) on the Windows machine's real GPU. Track C.7 (faster Windows CI) is ✅ done (#99). Track A
 (audio): A.1 (rolling) and A.2 (impacts) in progress.
@@ -1255,7 +1255,12 @@ this step makes it work.
   their own, not merged into the level mesh, so their look can change. Flags face the level's fixed camera heading
   and sway slightly in a wind (a few degrees about the pole only, so the flag's edge stays on it; a slow swing plus a
   flutter, each flag at its own phase; `flag_sway()`, user request). Step 11's look pass may restyle them.
-- **Reached:** the goal's test (`on_pad()`, now round, for both). Reaching checkpoint *i* makes it the
+- **Reached** (trigger refined 2026-12-18 on user direction): the goal's test (`on_pad()`, now a sphere–cylinder
+  intersection, for both). The trigger volume is the closed vertical cylinder enclosing the pad's circle and the
+  flag up to the pole's top: radius kPadRadius (1.5 m diameter), height kFlagPoleHeight (1.8 m), base at the pad's
+  surface. The marble triggers whenever any part of its sphere intersects that cylinder — resting on or hopping over
+  the pad, touching its rim from beside it, passing through above it, touching the top cap, or hitting the pole
+  anywhere (the pole lies inside the cylinder). Reaching checkpoint *i* makes it the
   respawn point only if *i* is later than the current one, so rolling back over an earlier pad doesn't move the
   respawn backwards. A `Run` holds the index; `fell()` keeps it, `restart()` clears it.
 - **Respawn:** a fall puts the marble at rest on the last checkpoint reached (or the start), counts a fall, and the
@@ -1266,16 +1271,22 @@ this step makes it work.
 - **Log:** "Checkpoint 2 of 3" when one is taken.
 - **Playground:** a checkpoint station past the jump lanes, so a fall there shows the respawn.
 - **Self tests:** parsing and errors; a marble set on a pad takes it; later-only ordering; a fall after a checkpoint
-  respawns there with falls +1 and the clock unchanged; `R` clears it; pad discs match `on_pad()`'s circle and are
-  not in the level mesh or its collision; poles in the pads' middle, only the goal's colliding; flag meshes; the
-  sway's bounds; the finish glow.
+  respawns there with falls +1 and the clock unchanged; `R` clears it; pad discs match the trigger cylinder's radius
+  and are not in the level mesh or its collision; `on_pad()` is a sphere–cylinder intersection (inside, side, rim,
+  above, top cap and pole contact all trigger; beyond the cylinder doesn't); poles in the pads' middle, only the
+  goal's colliding; flag meshes; the sway's bounds; the finish glow.
 - **Files:** `game/src/level.{hpp,cpp}`, `game/src/run.{hpp,cpp}`, `game/src/taw_game.{hpp,cpp}`,
   `game/shaders/wood.frag`, `game/src/self_test.cpp`, `game/levels/playground.toml`, README, GAME_DESIGN §6/§8.
 - Every level's goal gains a pole and flag, the benchmark scene's too: one more steel draw, so benchmark views that
   see the goal may measure slightly differently from before this change.
 - No shipped level gets checkpoints yet: levels 1–3 are 48–63 m, and 10.4's level 4 is the first that wants them.
 
-**10.3b Debug menu (Dear ImGui) and the UI pass**
+**10.3b Debug menu (Dear ImGui) and the UI pass** · 🚧 implemented (2026-12-18), pending the user's playtest
+- **Result:** Dear ImGui v1.93.1 (`kiln_imgui`, A-094); `kiln::DebugUi` and `Renderer::end_frame()` overlays; `F1`
+  and `--debug-menu` toggle/build `game/src/debug_panel.{hpp,cpp}` (frame stats, marble state, seed, checkpoint,
+  live marble/camera/sound tuning, not saved). Self tests cover create/destroy, open/closed overlays and a swapchain
+  rebuild with the panel open; the steady-state loop stays allocation-free closed. Overlay GPU time 0.022 ms at
+  1280×720 Debug in `PERF.md`.
 - **Dependency:** Dear ImGui, pinned release tag, `SYSTEM`, only its core plus the SDL3 and Vulkan backends, built
   with volk (`IMGUI_IMPL_VULKAN_USE_VOLK`) and dynamic rendering. HANDBOOK entry (why, and that it is debug UI only).
 - **UI pass in the renderer:** `end_frame()` gains an overlay stage drawn into the swapchain image after tonemapping

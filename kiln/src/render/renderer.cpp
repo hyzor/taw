@@ -17,7 +17,7 @@ namespace {
 
 // Timestamps: frame start, after the shadow pass, after the probe capture, after the scene (opaque) pass, after
 // the transparent pass, after the tonemap pass.
-constexpr std::uint32_t kTimestampCount = 6;
+constexpr std::uint32_t kTimestampCount = 7;
 
 struct Transition {
     VkImage image = VK_NULL_HANDLE;
@@ -533,9 +533,9 @@ void Renderer::read_timestamps(FrameSlot& slot) noexcept
                 ((ticks[to] & timestamp_mask_) - (ticks[from] & timestamp_mask_)) & timestamp_mask_;
             return static_cast<double>(elapsed) * timestamp_period_ns_ * 1e-9;
         };
-        last_gpu_times_ = GpuFrameTimes{.total = seconds(0, 5),
+        last_gpu_times_ = GpuFrameTimes{.total = seconds(0, 6),
                                         .passes = {seconds(0, 1), seconds(1, 2), seconds(2, 3), seconds(3, 4),
-                                                   seconds(4, 5)},
+                                                   seconds(4, 5), seconds(5, 6)},
                                         .tag = slot.tag};
     }
     slot.timestamps_written = false;
@@ -1012,7 +1012,54 @@ void Renderer::record_tonemap(const Frame& frame, const Image& source) noexcept
     write_timestamp(frame.cmd, 5);
 }
 
-void Renderer::end_frame(const Frame& frame)
+void Renderer::record_overlays(const Frame& frame, std::span<const OverlayDraw> overlays) noexcept
+{
+    if (overlays.empty()) {
+        write_timestamp(frame.cmd, 6); // no overlay this frame: it takes no time
+        return;
+    }
+    // The tonemap's writes to the swapchain image come before the overlays blend over them.
+    const VkImage image = swapchain_.images()[frame.image_index];
+    transition_images(frame.cmd, std::array{
+        Transition{.image = image,
+                   .from = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                   .to = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                   .src_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                   .src_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                   .dst_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                   .dst_access = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT},
+    });
+    const VkRenderingAttachmentInfo attachment{
+        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        .imageView = swapchain_.image_views()[frame.image_index],
+        .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
+        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+    };
+    const VkRenderingInfo rendering{
+        .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+        .renderArea = {.extent = frame.extent},
+        .layerCount = 1,
+        .colorAttachmentCount = 1,
+        .pColorAttachments = &attachment,
+    };
+    vkCmdBeginRendering(frame.cmd, &rendering);
+    const VkViewport viewport{.width = static_cast<float>(frame.extent.width),
+                              .height = static_cast<float>(frame.extent.height),
+                              .maxDepth = 1.0f};
+    const VkRect2D scissor{.extent = frame.extent};
+    for (const OverlayDraw& overlay : overlays) {
+        if (overlay.record != nullptr) {
+            vkCmdSetViewport(frame.cmd, 0, 1, &viewport); // each overlay starts from the documented state
+            vkCmdSetScissor(frame.cmd, 0, 1, &scissor);
+            overlay.record(overlay.user, frame.cmd);
+        }
+    }
+    vkCmdEndRendering(frame.cmd);
+    write_timestamp(frame.cmd, 6);
+}
+
+void Renderer::end_frame(const Frame& frame, std::span<const OverlayDraw> overlays)
 {
     KILN_PROFILE_ZONE();
     FrameSlot& slot = slots_[slot_index_];
@@ -1035,6 +1082,7 @@ void Renderer::end_frame(const Frame& frame)
     } else {
         record_tonemap(frame, hdr_);
     }
+    record_overlays(frame, overlays);
     record_present_transition(frame, slot);
     vkEndCommandBuffer(frame.cmd);
 

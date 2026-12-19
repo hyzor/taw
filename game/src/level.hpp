@@ -248,15 +248,16 @@ inline constexpr float kKillDepth = 5.0f;
 // (user decision 2026-12-18): the marble rolls through it, and respawns on the pad's centre without hitting it. Pads
 // and flags are drawn on their own, not merged into the level mesh, so their look can change during a run.
 inline constexpr float kPadRadius = 0.75f;
-inline constexpr float kPadHeightSlack = 0.1f; // a small hop over a pad still counts, passing high above doesn't
 inline constexpr float kFlagPoleRadius = 0.035f;
 inline constexpr float kFlagPoleHeight = 1.8f;
 
 // The most [[checkpoint]]s a level may have.
 inline constexpr std::size_t kMaxCheckpoints = 16;
 
-// Whether a marble of `radius` with its centre at `centre` is on the pad (goal or checkpoint) whose surface centre is
-// `pad`: above the disc, within kPadHeightSlack of resting on it.
+// Whether a marble sphere of `radius` with its centre at `centre` intersects the pad's trigger cylinder (goal or
+// checkpoint) whose surface centre is `pad`: the cylinder enclosing the pad's circle and the flag up to the pole's
+// top (radius kPadRadius, height kFlagPoleHeight), so any part of the marble overlapping it counts, including
+// touching the pole anywhere or passing through above the pad.
 [[nodiscard]] bool on_pad(const glm::vec3& pad, const glm::vec3& centre, float radius) noexcept;
 
 // A pad's disc in its own space, painted for wood.frag (walnut for the goal, cherry for a checkpoint): the origin is

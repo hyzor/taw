@@ -47,7 +47,8 @@ Window::Window(Window&& other) noexcept
       resized_{other.resized_},
       hidden_{other.hidden_},
       fullscreen_pending_{other.fullscreen_pending_},
-      fullscreen_target_{other.fullscreen_target_}
+      fullscreen_target_{other.fullscreen_target_},
+      event_listener_{std::exchange(other.event_listener_, EventListener{})}
 {
 }
 
@@ -65,6 +66,7 @@ Window& Window::operator=(Window&& other) noexcept
         hidden_ = other.hidden_;
         fullscreen_pending_ = other.fullscreen_pending_;
         fullscreen_target_ = other.fullscreen_target_;
+        event_listener_ = std::exchange(other.event_listener_, EventListener{});
     }
     return *this;
 }

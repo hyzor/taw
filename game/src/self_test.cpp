@@ -811,6 +811,21 @@ void test_level_physics(Checker& c)
                     magnitude(full) > 0.0f && magnitude(against_ground) > magnitude(full),
                 std::format("the push fades out at {} m/s along it, is whole against the motion, and more on the "
                             "ground", kPushTopSpeed));
+        // The debug panel's tuning (PLAN 10.3b): the defaults are the constants; a doubled push pushes twice as hard,
+        // and a push tuned to nothing pushes not at all (no division by zero).
+        MarbleTuning doubled;
+        doubled.push_acceleration *= 2.0f;
+        doubled.assist_acceleration *= 2.0f;
+        MarbleTuning none;
+        none.push_acceleration = 0.0f;
+        none.push_top_speed = 0.0f;
+        const Push tuned = push({0.0f, -1.0f}, 1.0f, glm::vec3{0.0f}, true, doubled);
+        const Push stopped = push({0.0f, -1.0f}, 1.0f, glm::vec3{0.0f}, true, none);
+        const Push defaults = push({0.0f, -1.0f}, 1.0f, glm::vec3{0.0f}, true, MarbleTuning{});
+        c.check(defaults.force == full.force && defaults.torque == full.torque &&
+                    std::abs(magnitude(tuned) - (2.0f * magnitude(full))) < 1e-5f && magnitude(stopped) == 0.0f &&
+                    SoundTuning{}.rolling_max_gain == kRollingMaxGain,
+                "tuning: defaults are the constants, a doubled push is twice as strong, none is none");
     }
     {
         // Arrow keys in screen directions: at heading 0 forward is -Z; turned 90° left (looking along -X), forward is
@@ -1684,15 +1699,28 @@ void test_run(Checker& c)
 
     const glm::vec3 goal{4.0f, 0.0f, -32.0f};
     const glm::vec3 resting = goal + glm::vec3{0.0f, kMarbleRadius, 0.0f};
-    const float diagonal = kPadRadius * 0.75f; // inside the old square's corner, outside the disc at 45°
+    const float reach = kPadRadius + kMarbleRadius; // the sphere touching the trigger cylinder's side
+    const float top = kFlagPoleHeight + kMarbleRadius; // the sphere touching its top cap
+    // Just inside the boundaries: exact tangency is rounded either way in float.
+    const float inside = reach - 0.001f;
+    const float inward = inside / std::numbers::sqrt2_v<float>; // diagonal, just touching the side
+    const float outward = (reach + 0.01f) / std::numbers::sqrt2_v<float>;
     c.check(on_pad(goal, resting, kMarbleRadius) &&
-                on_pad(goal, resting + glm::vec3{0.0f, 0.05f, -(kPadRadius - 0.01f)}, kMarbleRadius),
-            "a marble on the pad, or hopping over its rim, has reached the goal");
-    c.check(!on_pad(goal, resting + glm::vec3{kPadRadius + 0.01f, 0.0f, 0.0f}, kMarbleRadius) &&
-                !on_pad(goal, resting + glm::vec3{diagonal, 0.0f, diagonal}, kMarbleRadius) &&
-                !on_pad(goal, resting + glm::vec3{0.0f, 0.5f, 0.0f}, kMarbleRadius) &&
-                !on_pad(goal, resting - glm::vec3{0.0f, 0.5f, 0.0f}, kMarbleRadius),
-            "beside the round pad (also at 45°), high above it or below it, it hasn't");
+                on_pad(goal, goal + glm::vec3{0.0f, 0.05f, -(kPadRadius - 0.01f)}, kMarbleRadius) &&
+                on_pad(goal, goal + glm::vec3{inside, 0.0f, 0.0f}, kMarbleRadius) &&
+                on_pad(goal, goal + glm::vec3{inward, 0.0f, inward}, kMarbleRadius) &&
+                on_pad(goal, goal + glm::vec3{0.0f, kFlagPoleHeight, 0.0f}, kMarbleRadius) &&
+                on_pad(goal, goal + glm::vec3{0.0f, top - 0.001f, 0.0f}, kMarbleRadius) &&
+                on_pad(goal, goal + glm::vec3{kPadRadius + 0.3f, kFlagPoleHeight + 0.3f, 0.0f}, kMarbleRadius) &&
+                on_pad(goal, goal + glm::vec3{kFlagPoleRadius + kMarbleRadius, 1.0f, 0.0f}, kMarbleRadius),
+            "a marble on the pad, touching the cylinder's side or rim, passing through it above the pad, touching its "
+            "top cap or hitting the pole has reached the goal");
+    c.check(!on_pad(goal, resting + glm::vec3{reach + 0.01f, 0.0f, 0.0f}, kMarbleRadius) &&
+                !on_pad(goal, resting + glm::vec3{outward, 0.0f, outward}, kMarbleRadius) &&
+                !on_pad(goal, goal + glm::vec3{0.0f, top + 0.01f, 0.0f}, kMarbleRadius) &&
+                !on_pad(goal, goal + glm::vec3{kPadRadius + 0.4f, kFlagPoleHeight + 0.4f, 0.0f}, kMarbleRadius) &&
+                !on_pad(goal, goal + glm::vec3{0.0f, -kMarbleRadius - 0.01f, 0.0f}, kMarbleRadius),
+            "outside the cylinder (beside it also at 45°, above its top or below its base), it hasn't");
 }
 
 void test_checkpoints(Checker& c)
@@ -1734,7 +1762,7 @@ void test_checkpoints(Checker& c)
     }
 
     // The pads are drawn on their own (so their look can change): not in the merged level mesh, no collision shape.
-    // Each disc: 6 mm thick on the surface it sits on, its rim on the circle on_pad() accepts.
+    // Each disc: 6 mm thick on the surface it sits on, its rim at the trigger cylinder's radius (kPadRadius).
     const LevelGeometry g = build_level(*l);
     const bool merged = std::ranges::any_of(g.mesh.vertices, [](const kiln::Vertex& v) { return v.position.y > 1e-4f; });
     bool discs_ok = true;
@@ -1751,14 +1779,22 @@ void test_checkpoints(Checker& c)
                    std::abs(rim - kPadRadius) < 1e-4f;
     }
     c.check(!merged && g.shapes.size() == 1 && discs_ok,
-            "goal and checkpoint pads are flat 6 mm discs of on_pad()'s radius, drawn on their own, without collision");
-    const glm::vec3 on = l->checkpoints[1] + glm::vec3{0.0f, kMarbleRadius, 0.0f};
-    const float diagonal = kPadRadius * 0.75f; // inside a square of the same size, outside the disc at 45°
-    c.check(on_pad(l->checkpoints[1], on, kMarbleRadius) &&
-                on_pad(l->checkpoints[1], on + glm::vec3{kPadRadius - 0.01f, 0.05f, 0.0f}, kMarbleRadius) &&
-                !on_pad(l->checkpoints[1], on + glm::vec3{diagonal, 0.0f, diagonal}, kMarbleRadius) &&
-                !on_pad(l->checkpoints[1], on + glm::vec3{0.0f, 0.5f, 0.0f}, kMarbleRadius),
-            "a checkpoint is taken on its disc, not beside it or high above it");
+            "goal and checkpoint pads are flat 6 mm discs of the trigger cylinder's radius, drawn on their own, without "
+            "collision");
+    const glm::vec3 pad = l->checkpoints[1];
+    const glm::vec3 on = pad + glm::vec3{0.0f, kMarbleRadius, 0.0f};
+    const float reach = kPadRadius + kMarbleRadius;
+    const float outward = (reach + 0.01f) / std::numbers::sqrt2_v<float>;
+    c.check(on_pad(pad, on, kMarbleRadius) &&
+                on_pad(pad, pad + glm::vec3{reach - 0.001f, 0.0f, 0.0f}, kMarbleRadius) &&
+                on_pad(pad, pad + glm::vec3{0.0f, kFlagPoleHeight, 0.0f}, kMarbleRadius) &&
+                on_pad(pad, pad + glm::vec3{kFlagPoleRadius + kMarbleRadius, 1.0f, 0.0f}, kMarbleRadius),
+            "a checkpoint is taken anywhere the marble intersects its disc-and-flag cylinder, including the pole");
+    c.check(!on_pad(pad, on + glm::vec3{outward, 0.0f, outward}, kMarbleRadius) &&
+                !on_pad(pad, on + glm::vec3{reach + 0.01f, 0.0f, 0.0f}, kMarbleRadius) &&
+                !on_pad(pad, pad + glm::vec3{0.0f, kFlagPoleHeight + kMarbleRadius + 0.01f, 0.0f}, kMarbleRadius) &&
+                !on_pad(pad, pad + glm::vec3{0.0f, -kMarbleRadius - 0.01f, 0.0f}, kMarbleRadius),
+            "a checkpoint is not taken beyond the cylinder: beside it (also at 45°), above the pole or below the pad");
 
     // Flags: a steel pole in each pad's middle. The goal's is a peg the game adds to the level (one more peg shape:
     // it collides); a checkpoint's is only drawn, so the level's pegs stay as written.

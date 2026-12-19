@@ -27,10 +27,10 @@ inline constexpr kiln::physics::BodyMaterial kGlassMaterial{.friction = 0.5f, .r
 inline constexpr float kRollingResistance = 0.2f; // m/s²
 inline constexpr float kRollingDrag = 0.05f;      // 1/s
 // The release brake: while no push is given and the marble is on near-flat ground, its rolling slows by this much more,
-// so letting go stops it soon on the flat (from 3 m/s in ~1.7 s, after ~2.2 m) while on slopes it rolls freely. Full
+// so letting go stops it soon on the flat (from 3 m/s in ~1.5 s, after ~2.0 m) while on slopes it rolls freely. Full
 // up to kBrakeFullSlope, fading out by kBrakeMaxSlope, so it doesn't switch on with a jolt at the foot of a ramp.
-inline constexpr float kBrakeResistance = 1.0f; // m/s²
-inline constexpr float kBrakeDrag = 0.4f;       // 1/s
+inline constexpr float kBrakeResistance = 1.1f; // m/s²
+inline constexpr float kBrakeDrag = 0.45f;      // 1/s
 inline constexpr float kBrakeFullSlope = 0.07f; // radians, 4°
 inline constexpr float kBrakeMaxSlope = 0.105f; // radians, 6°
 // On a moving surface (a mover, Step 10.2b) the release brake grips this much harder. A rolling marble is carried by an
@@ -43,20 +43,33 @@ inline constexpr float kMoverGrip = 2.0f; // m/s²
 // (G-011), so a marble that glanced off something doesn't keep spinning in place.
 inline constexpr float kSpinDeceleration = 3.0f; // rad/s²
 // The push (HANDBOOK G-014): how fast the arrow keys accelerate the marble on flat ground from rest, fading to nothing
-// at kPushTopSpeed along the push (with rolling resistance it levels off near 6 m/s). Pushing against the motion always
+// at kPushTopSpeed along the push (with rolling resistance it levels off near 7 m/s). Pushing against the motion always
 // gets the full push. Mostly a rolling torque, which needs grip: below friction's limit of μ g ≈ 4.9 m/s², beyond which
 // it would skid.
-inline constexpr float kPushAcceleration = 4.0f; // m/s²
-inline constexpr float kPushTopSpeed = 7.0f;     // m/s
+inline constexpr float kPushAcceleration = 4.25f; // m/s²
+inline constexpr float kPushTopSpeed = 8.0f;      // m/s
 // The assist: this much of the push is a force at the centre, spinning the marble only as much as rolling needs, so it
 // uses no grip. On the ground it changes nothing (the total stays kPushAcceleration); in the air it is all the
 // steering there is, while the torque part only spins the marble.
 inline constexpr float kAssistAcceleration = 0.75f; // m/s²
 // Pushing against the motion on the ground brakes this much harder (grip-free, like the assist), so turning and
-// stopping are quicker without a higher top speed: from 6 m/s, ~6.5 m/s² instead of ~4.5. Faded in over the first
+// stopping are quicker without a higher top speed: from 6 m/s, ~7.0 m/s² instead of ~4.8. Faded in over the first
 // kReverseMinSpeed, so a marble at rest gets the plain push whichever way it is pushed.
-inline constexpr float kReverseAcceleration = 2.0f; // m/s²
-inline constexpr float kReverseMinSpeed = 0.5f;     // m/s
+inline constexpr float kReverseAcceleration = 2.25f; // m/s²
+inline constexpr float kReverseMinSpeed = 0.5f;      // m/s
+
+// The numbers above that the debug panel (F1, PLAN 10.3b) tunes while playing, as values: the defaults are the
+// constants, and nothing saves a change (a value worth keeping goes into its constant by hand).
+struct MarbleTuning {
+    float rolling_resistance = kRollingResistance;
+    float rolling_drag = kRollingDrag;
+    float brake_resistance = kBrakeResistance;
+    float brake_drag = kBrakeDrag;
+    float push_acceleration = kPushAcceleration;
+    float push_top_speed = kPushTopSpeed;
+    float assist_acceleration = kAssistAcceleration;
+    float reverse_acceleration = kReverseAcceleration;
+};
 
 // Adds the marble at rest with its centre at `centre`.
 [[nodiscard]] std::expected<kiln::physics::BodyId, std::string> add_marble(kiln::physics::World& world,
@@ -66,9 +79,9 @@ inline constexpr float kReverseMinSpeed = 0.5f;     // m/s
 // marble's rolling and its spin about the surface normal relative to the surface it touches (a mover's rotation
 // subtracted), each at most enough to stop it.
 // Jolt has neither (HANDBOOK G-010 to G-013). `braking` adds the release brake (when the player gives no push).
-// Nothing while it is in the air (its spin keeps), or asleep.
+// Nothing while it is in the air (its spin keeps), or asleep. The rolling and brake numbers come from `tuning`.
 void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId marble, float mass, float dt,
-                              bool braking);
+                              bool braking, const MarbleTuning& tuning = {});
 
 // The surface the marble touches.
 struct Ground {
@@ -99,7 +112,8 @@ struct Push {
 // The push on a marble of `mass` moving at `velocity`, along `direction` ((x, z), length 0 to 1, from
 // camera_relative()): kPushAcceleration × |direction| fading as the speed along it nears kPushTopSpeed (of which
 // kAssistAcceleration grip-free), plus the reverse brake while `grounded`. Rolling without slipping, it accelerates the
-// marble by exactly that much.
-[[nodiscard]] Push push(const glm::vec2& direction, float mass, const glm::vec3& velocity, bool grounded);
+// marble by exactly that much. The push's numbers come from `tuning` (the constants by default).
+[[nodiscard]] Push push(const glm::vec2& direction, float mass, const glm::vec3& velocity, bool grounded,
+                        const MarbleTuning& tuning = {});
 
 } // namespace taw

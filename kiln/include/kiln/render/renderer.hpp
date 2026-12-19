@@ -92,10 +92,19 @@ struct Frame {
 // GPU time of one frame, in seconds: the whole frame and each pass (named by Renderer::kGpuPassNames).
 struct GpuFrameTimes {
     double total = 0.0;
-    std::array<double, 5> passes{};
+    std::array<double, 6> passes{};
     // The tag the measured frame was begun with (begin_frame()): the times arrive frames later, so a caller that
     // needs to know which of its frames they describe tags them.
     std::uint64_t tag = 0;
+};
+
+// Something drawn over the final image (PLAN 10.3b): the debug UI, later the game's own UI. end_frame() calls
+// `record` after tonemapping, inside a rendering pass on the swapchain image: its format (8-bit sRGB: write linear
+// colour), one colour attachment that keeps what the tonemap wrote, no depth, viewport and scissor covering it. It
+// binds its own pipeline and state. Overlays are not tonemapped, anti-aliased or reprojected.
+struct OverlayDraw {
+    void (*record)(void* user, VkCommandBuffer cmd) noexcept = nullptr;
+    void* user = nullptr;
 };
 
 // A frame's final image, as presented: tonemapped, 8-bit sRGB, 4 bytes per pixel (B, G, R, A when `bgra`, else
@@ -113,9 +122,10 @@ public:
     static constexpr std::uint32_t kFramesInFlight = 2;
     static constexpr VkFormat kHdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
     static constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
-    // "transparent" is the captures plus the reflective and transparent draws (0 without a capture).
-    static constexpr std::array<std::string_view, 5> kGpuPassNames{"shadow", "probe", "scene", "transparent",
-                                                                   "tonemap"};
+    // "transparent" is the captures plus the reflective and transparent draws (0 without a capture); "overlay" is
+    // end_frame()'s overlays (0 without one).
+    static constexpr std::array<std::string_view, 6> kGpuPassNames{"shadow", "probe", "scene", "transparent",
+                                                                   "tonemap", "overlay"};
 
     [[nodiscard]] static std::expected<std::unique_ptr<Renderer>, std::string> create(GpuContext& gpu, Window& window,
                                                                                       const RendererDesc& desc);
@@ -167,8 +177,9 @@ public:
     // moves things (a frame without it resolves dynamic pixels by camera motion, as before slice 3). Records
     // nothing with TAA off or without dynamic draws. Timed with the "tonemap" pass (kGpuPassNames keeps its shape).
     void draw_motion_vectors(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
-    // Tonemaps the HDR target into the swapchain image, submits and presents.
-    void end_frame(const Frame& frame);
+    // Tonemaps the HDR target into the swapchain image, draws `overlays` over it in order (OverlayDraw), submits and
+    // presents.
+    void end_frame(const Frame& frame, std::span<const OverlayDraw> overlays = {});
     // Whether begin_frame() can start a frame without blocking (PLAN 10.2l). Under FIFO, begin_frame() would
     // otherwise wait in vkAcquireNextImageKHR until a vblank frees an image (≈ a whole frame at 60 Hz), and the loop
     // could read no input meanwhile. Checks the next slot's fence and tries to acquire an image with a zero timeout;
@@ -267,6 +278,8 @@ private:
     void write_timestamp(VkCommandBuffer cmd, std::uint32_t query) noexcept;
     // Tonemaps `source` (COLOR_ATTACHMENT_OPTIMAL, written by the scene or the resolve) into the swapchain image.
     void record_tonemap(const Frame& frame, const Image& source) noexcept;
+    // Draws `overlays` over the tonemapped swapchain image (end_frame()), timed as the "overlay" pass.
+    void record_overlays(const Frame& frame, std::span<const OverlayDraw> overlays) noexcept;
     [[nodiscard]] std::expected<void, std::string> create_present_semaphores();
     void destroy_present_semaphores() noexcept;
     void read_timestamps(FrameSlot& slot) noexcept;

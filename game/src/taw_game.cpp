@@ -43,11 +43,11 @@ namespace {
 
 // The follow camera (HANDBOOK A-050): a fixed heading (the level's camera_yaw), behind and above the marble. The
 // offset is in camera space (rotated by the camera's orientation): the marble sits 9° below the view centre, well
-// inside the 60° view, and in world space the camera is ~4 m up, ~5.5 m behind. The focus trails the marble by
-// 2 v / stiffness: 1.2 m at 6 m/s horizontally; vertically it follows slopes and hops more slowly, so they don't bob
+// inside the 60° view, and in world space the camera is ~4.2 m up, ~5.9 m behind. The focus trails the marble by
+// 2 v / stiffness: 1.4 m at 7 m/s horizontally; vertically it follows slopes and hops more slowly, so they don't bob
 // the view.
 constexpr float kCameraPitch = -0.47f;               // radians, looking down
-constexpr glm::vec3 kCameraOffset{0.0f, 1.1f, 6.7f}; // from the marble, in camera space (the camera looks along -Z)
+constexpr glm::vec3 kCameraOffset{0.0f, 1.1f, 7.2f}; // from the marble, in camera space (the camera looks along -Z)
 constexpr float kCameraHorizontalStiffness = 10.0f;  // 1/s
 constexpr float kCameraVerticalStiffness = 4.0f;     // 1/s
 // Framing from the marble's velocity (HANDBOOK A-052, G-024, G-025): while it rolls towards the camera, the view looks
@@ -60,7 +60,7 @@ constexpr float kCameraMaxLead = 1.0f;                      // m
 constexpr float kCameraVelocitySmoothing = 4.0f;            // 1/s
 constexpr float kCameraBackSpeed = 1.5f;                    // m/s towards the camera for the full backing-up framing
 constexpr float kCameraBackPitch = -0.63f;                  // radians (36° down, from 27°)
-constexpr glm::vec3 kCameraBackOffset{0.0f, 1.1f, 8.6f};    // camera space: 1.9 m further back than kCameraOffset
+constexpr glm::vec3 kCameraBackOffset{0.0f, 1.1f, 9.1f};    // camera space: 1.9 m further back than kCameraOffset
 constexpr float kCameraBackStiffness = 2.0f;                // 1/s
 // Fixed in the world: high, behind the camera and to its right, so the faces turning towards the camera are lit.
 // Color = irradiance on a surface facing the sun.
@@ -179,6 +179,7 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::FlyFast, kiln::Key::RightShift);
     actions_.bind(Action::ToggleFullscreen, kiln::Key::F11);
     actions_.bind(Action::Screenshot, kiln::Key::F12);
+    actions_.bind(Action::ToggleDebug, kiln::Key::F1);
     actions_.bind(Action::Quit, kiln::Key::Escape);
 
     marble_ = scene_.create(kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
@@ -253,6 +254,14 @@ std::expected<void, std::string> TawGame::load()
     }
     update_title();
     load_audio();
+    camera_defaults_ = follow_camera_.settings();
+    // A debug tool mustn't keep the game from starting: without it, F1 does nothing.
+    if (auto ui = kiln::DebugUi::create(window_, renderer_, kiln::Key::F1); ui) {
+        debug_ui_ = std::move(*ui);
+        debug_ui_->set_open(options_.debug_menu && !options_.benchmark && !options_.screenshots);
+    } else {
+        kiln::log::warn("{}; running without the debug panel", ui.error());
+    }
     return {};
 }
 
@@ -352,7 +361,8 @@ void TawGame::update_impact_sound(const glm::vec3& velocity_before, float dt)
                                                           : impact_block_sounds_;
     const std::optional<kiln::SoundId> knock = takes.next().or_else([&] { return impact_block_sounds_.next(); });
     if (knock && audio_) {
-        audio_->play(*knock, impact_gain(*delta) * (steel ? kImpactSteelGainScale : kImpactWoodGainScale),
+        audio_->play(*knock,
+                     impact_gain(*delta) * (steel ? sound_tuning_.steel_knock_gain : sound_tuning_.wood_knock_gain),
                      knock_rate(hit)); // a full queue drops it
     }
 }
@@ -370,7 +380,8 @@ void TawGame::update_rolling_sound()
                                physics().angular_velocity(marble_body_) - ground->angular_velocity, ground->normal,
                                kMarbleRadius)
                : 0.0f;
-    rolling_sound_->set_gain(rolling_gain(speed, ground.has_value()));
+    // rolling_gain() peaks at kRollingMaxGain: scaled to the tuned peak.
+    rolling_sound_->set_gain(rolling_gain(speed, ground.has_value()) * (sound_tuning_.rolling_max_gain / kRollingMaxGain));
     rolling_sound_->set_rate(rolling_rate(speed));
 }
 
@@ -906,6 +917,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
         };
         fly_camera_.update(fly, static_cast<float>(ctx.dt));
     }
+    if (input && debug_ui_ && actions_.pressed(ctx.keyboard, Action::ToggleDebug)) {
+        debug_ui_->set_open(!debug_ui_->open());
+    }
     if (input && actions_.pressed(ctx.keyboard, Action::Screenshot)) {
         manual_shot_wanted_ = true; // the next rendered frame is captured (render())
     }
@@ -928,14 +942,15 @@ void TawGame::tick(const kiln::TickContext& ctx)
             const glm::vec2 direction = camera_relative(roll, follow_camera_.settings().yaw);
             const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
             const Push p = push(direction, marble_mass_, relative_velocity(physics(), marble_body_, ground),
-                                ground.has_value());
+                                ground.has_value(), marble_tuning_);
             physics().add_force(marble_body_, p.force);
             physics().add_torque(marble_body_, p.torque);
         }
     }
 
     // Letting go brakes the marble on the flat (G-013).
-    apply_rolling_resistance(physics(), marble_body_, marble_mass_, static_cast<float>(ctx.dt), !pushing);
+    apply_rolling_resistance(physics(), marble_body_, marble_mass_, static_cast<float>(ctx.dt), !pushing,
+                             marble_tuning_);
     move_movers(ctx.dt);
     const glm::vec3 velocity_before = physics().linear_velocity(marble_body_); // after a respawn: no false knock
     const auto step_start = std::chrono::steady_clock::now();
@@ -1169,12 +1184,38 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
     renderer_.draw_meshes(*frame, draws); // transparent: the glass marble, refracting the copy
     renderer_.end_scene(*frame);
     renderer_.draw_motion_vectors(*frame, draws); // the marble, movers and spinners: TAA by their own motion
-    renderer_.end_frame(*frame);
+    renderer_.end_frame(*frame, build_debug_panel(ctx, marble));
     if (renderer_.failed()) {
         return false; // a failed submit drew nothing
     }
     motion_history_.commit(); // this frame was submitted: its models are the next frame's previous ones
     return true;
+}
+
+std::span<const kiln::OverlayDraw> TawGame::build_debug_panel(const kiln::FrameContext& ctx, glm::vec3 marble_centre)
+{
+    if (!debug_ui_ || !debug_ui_->open()) {
+        return {};
+    }
+    debug_ui_->begin_frame();
+    const DebugReadout readout{.frame = ctx.stats.last(),
+                               .gpu_passes = ctx.stats.gpu_pass_names(),
+                               .level = level_name_,
+                               .marble_position = marble_centre,
+                               .marble_velocity = physics().linear_velocity(marble_body_),
+                               .grounded = ground_contact(physics(), marble_body_).has_value(),
+                               .marble_seed = marble_seed_,
+                               .run_seconds = run_.seconds(),
+                               .falls = run_.falls(),
+                               .checkpoint = run_.checkpoint(),
+                               .flying = flying_};
+    draw_debug_panel(readout, DebugTunables{.marble = &marble_tuning_,
+                                            .sound = &sound_tuning_,
+                                            .camera = &follow_camera_.settings(),
+                                            .camera_defaults = camera_defaults_});
+    debug_ui_->end_frame();
+    overlays_[0] = debug_ui_->overlay();
+    return overlays_;
 }
 
 void TawGame::show_view(const View& view)

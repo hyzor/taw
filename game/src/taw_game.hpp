@@ -3,6 +3,7 @@
 // Taw's game state and per-tick logic. Driven by kiln::run_game_loop().
 
 #include "benchmark.hpp"
+#include "debug_panel.hpp"
 #include "level.hpp"
 #include "probe_anchor.hpp"
 #include "run.hpp"
@@ -11,6 +12,7 @@
 #include <kiln/audio/audio.hpp>
 #include <kiln/core/action_map.hpp>
 #include <kiln/core/game_loop.hpp>
+#include <kiln/debug_ui/debug_ui.hpp>
 #include <kiln/physics/physics.hpp>
 #include <kiln/render/camera.hpp>
 #include <kiln/render/fly_camera.hpp>
@@ -28,7 +30,9 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -57,6 +61,7 @@ enum class Action {
     FlyFast,
     ToggleFullscreen, // F11; Alt+Enter is checked as a chord in tick() (the action map binds single keys)
     Screenshot,       // F12: the current frame to screenshots/manual/ (shots.hpp)
+    ToggleDebug,      // F1: the debug panel (debug_panel.hpp)
     Quit,
     Count,
 };
@@ -80,6 +85,7 @@ struct GameOptions {
     std::string only_view;             // --view: of the level's [[view]]s, run only this one
     std::optional<ShotRequest> shot;   // --screenshot: this one view instead of the level's (`screenshots` set too)
     std::filesystem::path shots_root = "screenshots"; // --shots: where screenshots go (shots.hpp)
+    bool debug_menu = false; // --debug-menu: start with the debug panel open (not in a benchmark: it costs GPU time)
 };
 
 class TawGame {
@@ -173,6 +179,9 @@ private:
     }
     // Logs an F12 shot's pose in the forms that reproduce it: --screenshot flags and a [[view]] block.
     void log_shot_pose(const kiln::Camera& camera, glm::vec3 marble_centre) const;
+    // While the debug panel is open: builds it for this frame and returns its overlay for end_frame(), else nothing.
+    [[nodiscard]] std::span<const kiln::OverlayDraw> build_debug_panel(const kiln::FrameContext& ctx,
+                                                                       glm::vec3 marble_centre);
 
     kiln::Renderer& renderer_;
     kiln::Window& window_;
@@ -298,6 +307,13 @@ private:
     std::filesystem::path view_shots_dir_;  // view runs: <root>/<level>/latest/, or <root>/<level>/ for `shot`
     std::uint32_t shots_written_ = 0;
     std::uint32_t shots_missing_ = 0;
+    // The debug panel (F1, PLAN 10.3b): none if ImGui couldn't start (logged; the game runs without it). What it
+    // tunes is read by the tick from here; camera_defaults_ is the level's follow camera as loaded.
+    std::unique_ptr<kiln::DebugUi> debug_ui_;
+    std::array<kiln::OverlayDraw, 1> overlays_{};
+    MarbleTuning marble_tuning_;
+    SoundTuning sound_tuning_;
+    kiln::FollowSettings camera_defaults_;
 };
 
 } // namespace taw

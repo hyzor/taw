@@ -62,7 +62,7 @@ glm::vec3 relative_velocity(const kiln::physics::World& world, kiln::physics::Bo
 }
 
 void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId marble, float mass, float dt,
-                              bool braking)
+                              bool braking, const MarbleTuning& tuning)
 {
     if (!world.active(marble)) {
         return;
@@ -83,14 +83,14 @@ void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId
     glm::vec3 torque{0.0f};
     if (const float speed = glm::length(rolling); speed >= kMinRollingSpeed) {
         const float surface_speed = speed * kMarbleRadius;
-        float deceleration = (kRollingResistance * cos_slope) + (kRollingDrag * surface_speed);
+        float deceleration = (tuning.rolling_resistance * cos_slope) + (tuning.rolling_drag * surface_speed);
         if (braking) {
             // Full on the flat, fading out between kBrakeFullSlope and kBrakeMaxSlope.
             const float slope = std::acos(std::min(cos_slope, 1.0f));
             const float weight =
                 std::clamp((kBrakeMaxSlope - slope) / (kBrakeMaxSlope - kBrakeFullSlope), 0.0f, 1.0f);
             const float grip = ground->moving ? kMoverGrip : 0.0f;
-            deceleration += weight * (kBrakeResistance + grip + (kBrakeDrag * surface_speed));
+            deceleration += weight * (tuning.brake_resistance + grip + (tuning.brake_drag * surface_speed));
         }
         const float resistance = deceleration * kRollingInertiaFactor * mr;
         const float stopping = speed * kRollingInertiaFactor * mr * kMarbleRadius / dt;
@@ -122,7 +122,7 @@ glm::vec2 camera_relative(const glm::vec2& input, float yaw)
     return direction;
 }
 
-Push push(const glm::vec2& direction, float mass, const glm::vec3& velocity, bool grounded)
+Push push(const glm::vec2& direction, float mass, const glm::vec3& velocity, bool grounded, const MarbleTuning& tuning)
 {
     // `direction` is (x, z) in the level; rolling along it turns the ball about up × it.
     const float strength = glm::length(direction);
@@ -131,17 +131,21 @@ Push push(const glm::vec2& direction, float mass, const glm::vec3& velocity, boo
     }
     const glm::vec3 along = glm::vec3{direction.x, 0.0f, direction.y} / strength;
     const float speed_along = glm::dot(velocity, along);
-    const float fade = std::clamp(1.0f - (speed_along / kPushTopSpeed), 0.0f, 1.0f);
-    const float acceleration = fade * kPushAcceleration * strength;
+    // A tuned top speed or push of 0 (the debug panel's sliders stop above it) mustn't divide by zero.
+    const float fade = std::clamp(1.0f - (speed_along / std::max(tuning.push_top_speed, 1e-3f)), 0.0f, 1.0f);
+    const float acceleration = fade * tuning.push_acceleration * strength;
     // The assist's share of the push is grip-free, the rest a rolling torque; the reverse brake is grip-free too.
-    const float assist = acceleration * (kAssistAcceleration / kPushAcceleration);
+    const float share = tuning.push_acceleration > 0.0f
+                            ? std::min(tuning.assist_acceleration / tuning.push_acceleration, 1.0f)
+                            : 0.0f;
+    const float assist = acceleration * share;
     const float rolled = acceleration - assist;
     float free = assist;
     if (grounded) {
         const glm::vec3 horizontal{velocity.x, 0.0f, velocity.z};
         if (const float speed = glm::length(horizontal); speed > 0.0f) {
             const float against = std::max(-glm::dot(along, horizontal / speed), 0.0f);
-            free += kReverseAcceleration * strength * against * std::min(speed / kReverseMinSpeed, 1.0f);
+            free += tuning.reverse_acceleration * strength * against * std::min(speed / kReverseMinSpeed, 1.0f);
         }
     }
     // A torque τ about the centre rolls the marble at τ / (7/5 m r) using grip; a force F at the centre moves it at
