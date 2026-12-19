@@ -2805,6 +2805,19 @@ void test_ghost(Checker& c)
     long_run.record(kGhostMaxSeconds + (1.0 / 240.0), glm::vec3{0.0f}, upright); // no sample due, still past the cap
     c.check(full_at_cap && long_run.overflowed() && long_run.run().samples.size() == kGhostMaxSamples,
             "a run of exactly 10 minutes records whole; one tick past the cap marks it overflowed");
+    {
+        GhostRecorder ten_minutes;
+        ten_minutes.reserve(0);
+        double clock = 0.0;
+        for (int tick = 0; tick < 240 * 600; ++tick) {
+            clock += kDt; // summed as Run::tick() does: a hair past 600 s
+            ten_minutes.record(clock, glm::vec3{0.0f}, upright);
+        }
+        ten_minutes.finish(clock, 0);
+        c.check(!ten_minutes.overflowed() &&
+                    parse_ghost(serialize_ghost(ten_minutes.run(), "level1", 3), "level1", 3).has_value(),
+                "a 10-minute run on the summed clock records whole and its file loads");
+    }
     long_run.restart(0);
     c.check(!long_run.overflowed() && long_run.run().samples.empty() &&
                 long_run.run().samples.capacity() >= kGhostMaxSamples,
@@ -2850,20 +2863,21 @@ void test_ghost(Checker& c)
                           std::format("taw-ghost-test-{}", std::chrono::steady_clock::now().time_since_epoch().count());
     const fs::path file = root / "ghosts" / "level1.ghost";
     const auto missing = load_ghost_file(file, "level1", 3);
-    GhostRun slower = run;
+    GhostRun slower = run; // the caller saves only the saved best's run, so the file takes whatever it is given
     slower.seconds = run.seconds + 1.0;
-    GhostRun faster = run; // the same time with fewer falls: better
+    GhostRun faster = run;
     faster.falls = 0;
     const auto first = save_ghost_file(file, run, "level1", 3);
-    const auto slow = save_ghost_file(file, slower, "level1", 3);
-    const auto kept = load_ghost_file(file, "level1", 3);
-    const auto fast = save_ghost_file(file, faster, "level1", 3);
+    const auto again = save_ghost_file(file, slower, "level1", 3);
     const auto replaced = load_ghost_file(file, "level1", 3);
     const auto other_revision = save_ghost_file(file, slower, "level1", 4);
-    c.check(missing && !missing->has_value() && first && *first && slow && !*slow && kept && kept->has_value() &&
-                (*kept)->seconds == run.seconds && fast && *fast && replaced && replaced->has_value() &&
-                (*replaced)->falls == 0 && other_revision && *other_revision,
-            "saving a ghost replaces only a worse one (or one of another revision); no file loads as none");
+    c.check(missing && !missing->has_value() && first && *first && again && *again && replaced &&
+                replaced->has_value() && (*replaced)->seconds == slower.seconds && other_revision && *other_revision,
+            "saving a ghost writes the run given (of any earlier revision too); no file loads as none");
+    const fs::path unreadable_ghost = root / "ghosts" / "level2.ghost";
+    c.check(fs::create_directories(unreadable_ghost, ignored) &&
+                !save_ghost_file(unreadable_ghost, run, "level2", 3).has_value() && fs::is_directory(unreadable_ghost),
+            "a ghost file that can't be read isn't saved over (it might be a newer build's)");
     const auto older_build = save_ghost_file(file, faster, "level1", 3); // the file is revision 4's now
     const auto still_newer = load_ghost_file(file, "level1", 4);
     c.check(older_build && !*older_build && still_newer && still_newer->has_value(),
@@ -3270,6 +3284,27 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                                      !std::filesystem::exists(ghost_file);
                 }
                 c.check(orphan_removed, "a ghost that isn't the saved best's run is removed on course entry");
+
+                // Another instance saved a better best and its ghost while this one ran: course entry merges that
+                // best in and races its ghost, never mistaking it for an orphan.
+                bool adopted = false;
+                if (orphan_removed && game.progress_path_.has_value()) {
+                    const std::filesystem::path ghost_file = switch_root / "ghosts" / "level1.ghost";
+                    Progress other = game.progress_;
+                    GhostRun better;
+                    better.seconds = 0.05;
+                    better.samples = {GhostSample{}};
+                    (void)other.record_finish(0, better.seconds, 0);
+                    const bool planted =
+                        save_progress_file(*game.progress_path_, other).has_value() &&
+                        kiln::write_file_atomic(ghost_file, serialize_ghost(better, kCourses[0].id, kCourses[0].revision))
+                            .has_value();
+                    adopted = planted && game.change_course(0, control) && game.ghost_.has_value() &&
+                              game.ghost_->seconds == better.seconds &&
+                              game.progress_.course(0).best_seconds == better.seconds &&
+                              std::filesystem::exists(ghost_file);
+                }
+                c.check(adopted, "course entry takes another instance's better best and races its ghost");
             }
         }
         std::filesystem::remove_all(switch_root, ignored);

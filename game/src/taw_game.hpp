@@ -155,7 +155,8 @@ private:
     // Saved progress (PLAN 10.3e): loads progress.toml at start (and points a shipped-course start at the last
     // course played), and writes it on a finish and whenever a shipped course is entered.
     void load_progress();
-    void save_progress_now();
+    // Saves progress (merged with the file) and takes the merged result as progress_; false when nothing was saved.
+    bool save_progress_now();
     // The race ghost (PLAN 10.7): the setting flipped and saved (G, the menu); the course's ghost loaded on entry; the
     // finished run saved as the ghost when it set the best; the ghost's pose for this tick.
     void toggle_ghost();

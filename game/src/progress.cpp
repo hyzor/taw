@@ -286,7 +286,7 @@ std::expected<Progress, std::string> load_progress_file(const std::filesystem::p
     return Progress{};
 }
 
-std::expected<void, std::string> save_progress_file(const std::filesystem::path& path, const Progress& progress)
+std::expected<Progress, std::string> save_progress_file(const std::filesystem::path& path, const Progress& progress)
 {
     // The merge is what keeps another instance's newer finish: a file that can't be read is left alone (no save), and
     // one that can't be parsed is backed up before it is replaced, never overwritten silently.
@@ -354,7 +354,11 @@ std::expected<void, std::string> save_progress_file(const std::filesystem::path&
         return std::unexpected(std::format("not saving {} bytes of progress over '{}': over the {}-byte read limit",
                                            text.size(), kiln::to_utf8(path), kMaxProgressBytes));
     }
-    return kiln::write_file_atomic(path, {reinterpret_cast<const std::byte*>(text.data()), text.size()});
+    if (auto written = kiln::write_file_atomic(path, {reinterpret_cast<const std::byte*>(text.data()), text.size()});
+        !written) {
+        return std::unexpected(written.error());
+    }
+    return merged;
 }
 
 } // namespace taw

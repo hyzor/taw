@@ -847,24 +847,31 @@ void TawGame::save_ghost()
     }
     ghost_recorder_.finish(run_.seconds(), run_.falls());
     const Course& course = kCourses[*course_index_];
+    // progress_ is what the save just left on disk. Only when this run is that best is it the ghost; otherwise
+    // another instance saved a better run (and its ghost): race that one.
+    const CourseProgress& best = progress_.course(*course_index_);
+    if (best.best_seconds != run_.seconds() || best.best_falls != run_.falls()) {
+        auto better = load_ghost_file(*path, course.id, course.revision);
+        ghost_.reset();
+        if (better && better->has_value() && (*better)->seconds == best.best_seconds &&
+            (*better)->falls == best.best_falls) {
+            ghost_ = std::move(**better);
+        }
+        kiln::log::info("Ghost: another instance saved a better run; racing that one");
+        return;
+    }
     auto saved = save_ghost_file(*path, ghost_recorder_.run(), course.id, course.revision);
     if (!saved) {
-        // This session still races the new best; the stale file no longer matches it, so load_ghost() skips it.
+        // This session still races the new best; the file no longer matches it, so load_ghost() removes it.
         kiln::log::warn("Ghost: {}", saved.error());
         ghost_ = ghost_recorder_.run();
         return;
     }
+    ghost_ = ghost_recorder_.run(); // a copy, once per new best
     if (*saved) {
-        ghost_ = ghost_recorder_.run(); // a copy, once per new best
         kiln::log::info("Ghost: this run is the new ghost ({} samples)", ghost_->samples.size());
     } else {
-        // Another instance saved a better run (progress.toml's merge kept its best too): race that one.
-        auto better = load_ghost_file(*path, course.id, course.revision);
-        ghost_.reset();
-        if (better && better->has_value()) {
-            ghost_ = std::move(**better);
-        }
-        kiln::log::info("Ghost: a better run is already saved; kept, and raced from now on");
+        kiln::log::info("Ghost: a newer build's ghost is kept on disk; this run is raced this session");
     }
 }
 
@@ -952,14 +959,18 @@ void TawGame::load_progress()
     }
 }
 
-void TawGame::save_progress_now()
+bool TawGame::save_progress_now()
 {
     if (!progress_path_.has_value()) {
-        return;
+        return false;
     }
-    if (auto saved = save_progress_file(*progress_path_, progress_); !saved) {
+    auto saved = save_progress_file(*progress_path_, progress_);
+    if (!saved) {
         kiln::log::warn("Progress: {}", saved.error());
+        return false;
     }
+    progress_ = std::move(*saved); // what is on disk now, another instance's bests merged in
+    return true;
 }
 
 std::expected<void, std::string> TawGame::load_pads(kiln::UploadBatch& upload, const Level& level,
@@ -1490,9 +1501,10 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 previous_best_ = progress_.course(*course_index_).best_seconds;
                 previous_falls_ = progress_.course(*course_index_).best_falls;
                 new_best_ = progress_.record_finish(*course_index_, run_.seconds(), run_.falls());
-                save_progress_now(); // on the finishing tick (PLAN 10.3e)
-                if (new_best_) {
-                    save_ghost(); // the ghost is always the best's run (PLAN 10.7)
+                // On the finishing tick (PLAN 10.3e). A best that didn't reach the disk gets no ghost either: the
+                // ghost on disk stays the saved best's run (PLAN 10.7).
+                if (save_progress_now() && new_best_) {
+                    save_ghost();
                 }
             }
             kiln::log::info("Level complete: '{}' in {:.2f} s, {} fall(s)", level_name_, run_.seconds(), run_.falls());

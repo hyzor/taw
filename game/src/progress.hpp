@@ -109,8 +109,9 @@ private:
 // otherwise relock courses and lose bests), and unknown-course records merge the same way, so no instance's save
 // drops a course it doesn't ship. The passed-in progress's last course wins (it just entered it).
 // An existing file that can't be read fails the save and is left alone; one that can't be parsed is renamed
-// path + ".bad" (one warning) before it is replaced, so nothing it held is lost without a copy.
-[[nodiscard]] std::expected<void, std::string> save_progress_file(const std::filesystem::path& path,
-                                                                  const Progress& progress);
+// path + ".bad" (one warning) before it is replaced, so nothing it held is lost without a copy. Returns what it wrote:
+// the merged progress.
+[[nodiscard]] std::expected<Progress, std::string> save_progress_file(const std::filesystem::path& path,
+                                                                      const Progress& progress);
 
 } // namespace taw

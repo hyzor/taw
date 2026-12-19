@@ -124,11 +124,6 @@ std::optional<std::uint32_t> header_revision(std::span<const std::byte> bytes, s
 
 } // namespace
 
-bool ghost_beats(double seconds, std::uint32_t falls, const GhostRun& best) noexcept
-{
-    return seconds < best.seconds || (seconds == best.seconds && falls < best.falls);
-}
-
 std::optional<GhostPose> ghost_pose(std::span<const GhostSample> samples, double seconds) noexcept
 {
     if (samples.empty()) {
@@ -275,7 +270,8 @@ std::expected<GhostRun, std::string> parse_ghost(std::span<const std::byte> byte
     if (!seconds || !falls || !interval || !checkpoints) {
         return truncated();
     }
-    if (!std::isfinite(*seconds) || *seconds < 0.0 || *seconds > kGhostMaxSeconds) {
+    // The recorder's slack: a run clock summed to 600 s lands a hair past it.
+    if (!std::isfinite(*seconds) || *seconds < 0.0 || *seconds > kGhostMaxSeconds + kSampleSlack) {
         return std::unexpected(std::string{"finish time out of range"});
     }
     if (*interval != kGhostSampleSeconds) {
@@ -357,18 +353,18 @@ std::expected<std::optional<GhostRun>, std::string> load_ghost_file(const std::f
 std::expected<bool, std::string> save_ghost_file(const std::filesystem::path& path, const GhostRun& run,
                                                  std::string_view course_id, std::uint32_t revision)
 {
-    if (auto existing = load_ghost_file(path, course_id, revision); existing && existing->has_value() &&
-                                                                    !ghost_beats(run.seconds, run.falls, **existing)) {
-        return false;
-    }
-    // A ghost a newer build recorded on a later revision is kept for it, as progress.toml keeps its best.
+    // A ghost a newer build recorded on a later revision is kept for it, as progress.toml keeps its best; a file that
+    // can't be read might be one, so it is left alone too.
     std::error_code ignored;
     if (std::filesystem::exists(path, ignored)) {
-        if (auto bytes = kiln::read_file(path, kMaxGhostBytes); bytes) {
-            if (const auto file_revision = header_revision(*bytes, course_id);
-                file_revision.has_value() && *file_revision > revision) {
-                return false;
-            }
+        auto bytes = kiln::read_file(path, kMaxGhostBytes);
+        if (!bytes) {
+            return std::unexpected(std::format("not saving over unreadable '{}': {}", kiln::to_utf8(path),
+                                               bytes.error()));
+        }
+        if (const auto file_revision = header_revision(*bytes, course_id);
+            file_revision.has_value() && *file_revision > revision) {
+            return false;
         }
     }
     std::error_code error;

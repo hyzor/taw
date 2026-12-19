@@ -46,15 +46,11 @@ struct GhostPose {
 // A recorded run: sample i is the pose kGhostSampleSeconds × i after the first push.
 struct GhostRun {
     double seconds = 0.0;    // the run's finish time
-    std::uint32_t falls = 0; // and falls: a ghost is replaced only by a better run (time, then falls)
+    std::uint32_t falls = 0; // and falls: a ghost shows only while both match the saved best
     std::vector<GhostSample> samples;
     // When the run first reached each checkpoint (course order; negative: never), for the splits (PLAN 10.8).
     std::vector<double> checkpoint_seconds;
 };
-
-// True when a run of `seconds`/`falls` beats `best` (lower time, or the same time with fewer falls), as
-// Progress::record_finish() judges a best.
-[[nodiscard]] bool ghost_beats(double seconds, std::uint32_t falls, const GhostRun& best) noexcept;
 
 // The pose at `seconds` on the run clock: samples interpolated (position lerp, rotation slerp), none blended across a
 // cut (the pose holds until the jump), clamped to the first and last sample. None without samples.
@@ -101,9 +97,9 @@ private:
                                                                                   std::string_view course_id,
                                                                                   std::uint32_t revision);
 
-// Writes `run` to `path` atomically (creating its directory), unless the file there already holds a ghost of this
-// course that `run` doesn't beat, or one recorded on a later revision (a newer build's): a second running instance's slower "best" must not replace a better
-// ghost (as progress.toml's merge keeps the better best). Returns whether it wrote.
+// Writes `run` to `path` atomically (creating its directory). The caller saves only the saved best's run (progress.toml
+// as just written decides, so another instance's better best keeps its ghost). Leaves alone, returning false, a ghost
+// recorded on a later revision (a newer build's); fails, writing nothing, when the file there can't be read.
 [[nodiscard]] std::expected<bool, std::string> save_ghost_file(const std::filesystem::path& path, const GhostRun& run,
                                                                std::string_view course_id, std::uint32_t revision);
 
