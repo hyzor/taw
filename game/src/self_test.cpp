@@ -2563,6 +2563,20 @@ void test_progress(Checker& c)
             "a best without a revision counts as revision 1");
     c.check(!course0("best_revision = 0\n") && !course0("best_revision = \"2\"\n"),
             "a best_revision that isn't a positive integer fails to parse");
+    // toml++'s value<T>() converts across types; progress keys take only their own (best_seconds: any number).
+    c.check(!course0("best_revision = true\n") && !course0("best_revision = 1.0\n"),
+            "best_revision rejects a boolean and a float");
+    const auto keys = [&](std::string_view body) {
+        return parse_progress(std::format("[{}]\n{}", kCourses[0].id, body));
+    };
+    c.check(!keys("best_seconds = 30.0\nbest_falls = true\n") && !keys("best_seconds = 30.0\nbest_falls = 1.0\n"),
+            "best_falls rejects a boolean and a float");
+    c.check(!keys("finished = 1\n") && !keys("best_seconds = true\n"),
+            "finished rejects an integer, best_seconds a boolean");
+    auto integer_seconds = keys("best_seconds = 40\nbest_falls = 2\n");
+    c.check(integer_seconds && integer_seconds->course(0).best_seconds.value_or(0.0) == 40.0 &&
+                integer_seconds->course(0).best_falls == 2,
+            "an integer best_seconds still reads as a time");
 
     // A file whose best was dropped still unlocks: a stale instance's save keeps the course finished.
     const fs::path cleared = root / "cleared.toml";

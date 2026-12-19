@@ -91,21 +91,22 @@ std::expected<Progress, std::string> parse_progress(std::string_view text)
         }
         CourseProgress course;
         if (const toml::node* finished = (*table)["finished"].node()) {
-            const auto value = finished->value<bool>();
+            const auto value = finished->value_exact<bool>();
             if (!value) {
                 return std::unexpected(std::format("'{}': 'finished' must be a boolean", kCourses[i].id));
             }
             course.finished = *value;
         }
         if (const toml::node* seconds = (*table)["best_seconds"].node()) {
-            const auto value = seconds->value<double>();
+            // Any number (an integer reads exactly as a double), but not a boolean: value<double>() converts those.
+            const auto value = seconds->is_number() ? seconds->value<double>() : std::nullopt;
             if (!value || !std::isfinite(*value) || *value < 0.0) {
                 return std::unexpected(std::format("'{}': 'best_seconds' must be a non-negative number", kCourses[i].id));
             }
             course.best_seconds = value;
         }
         if (const toml::node* falls = (*table)["best_falls"].node()) {
-            const auto value = falls->value<std::int64_t>();
+            const auto value = falls->value_exact<std::int64_t>(); // value<>() would take true or 1.0
             if (!value || *value < 0 || std::cmp_greater(*value, std::numeric_limits<std::uint32_t>::max())) {
                 return std::unexpected(std::format("'{}': 'best_falls' must be a non-negative integer", kCourses[i].id));
             }
@@ -113,7 +114,7 @@ std::expected<Progress, std::string> parse_progress(std::string_view text)
         }
         std::int64_t revision = 1;
         if (const toml::node* node = (*table)["best_revision"].node()) {
-            const auto value = node->value<std::int64_t>();
+            const auto value = node->value_exact<std::int64_t>();
             if (!value || *value < 1 || std::cmp_greater(*value, std::numeric_limits<std::uint32_t>::max())) {
                 return std::unexpected(std::format("'{}': 'best_revision' must be a positive integer", kCourses[i].id));
             }
