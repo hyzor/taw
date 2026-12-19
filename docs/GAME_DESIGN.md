@@ -339,7 +339,10 @@ with wood texture applied.
 - **Medals** (G-099, PLAN 10.5): every course has a gold, silver and bronze time. **Gold** is hard: reached
   by taking the shortcuts, or by a near-perfect run without them. **Silver** is a normal, clean run.
   **Bronze** is what most players reach on a first finish or two, without the shortcuts, a fall included.
-- **Persistence:** unlocked courses, best times/falls, marble seed/palette, settings. Local file, no
+- **Race ghost** (G-107, PLAN 10.7): the best run replays as a faded copy of the player's marble on the run
+  clock, so a retry races a line, not a number. Best runs only; `G` and the menu toggle it. Splits against
+  the ghost's checkpoint times follow (PLAN 10.8).
+- **Persistence:** unlocked courses, best times/falls, marble seed/palette, settings, the best run's ghost. Local file, no
   account, no network.
 - **Accessibility and options, designed in, not bolted on:** remappable keys, gamepad, camera distance/
   pitch options, reduced motion for camera smoothing, colour-blind-safe distinction for moving pieces

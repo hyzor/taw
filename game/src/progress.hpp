@@ -1,7 +1,7 @@
 #pragma once
 
 // Saved progress (PLAN 10.3e): per-course bests (time, then falls), which courses are finished (unlocking the next),
-// and the last course played. Human-readable `progress.toml` in the preference directory beside the pipeline cache,
+// the last course played and whether the race ghost shows (PLAN 10.7). Human-readable `progress.toml` in the preference directory beside the pipeline cache,
 // written atomically (a crash mid-write never loses it). A file that fails to parse is renamed `progress.toml.bad`
 // with one warning and the game starts fresh. No preference directory: the game plays as now and saves nothing.
 // Each best is saved with its course's revision (courses.hpp); one set on another revision is dropped on load.
@@ -65,15 +65,20 @@ public:
 
     void set_last_course(std::size_t index) noexcept { last_course_ = index; }
 
+    // The race ghost (PLAN 10.7, G and the menu toggle it): on unless turned off. Saving writes this session's value.
+    [[nodiscard]] bool ghost() const noexcept { return ghost_; }
+    void set_ghost(bool on) noexcept { ghost_ = on; }
+
     friend std::expected<Progress, std::string> parse_progress(std::string_view text);
 
 private:
     std::array<CourseProgress, kCourses> courses_{};
     std::optional<std::size_t> last_course_;
+    bool ghost_ = true;
     std::vector<UnknownCourse> unknown_courses_;
 };
 
-// The progress file's text (pure): `last_course`, one table per shipped course, then any unknown courses.
+// The progress file's text (pure): `last_course`, `ghost`, one table per shipped course, then any unknown courses.
 [[nodiscard]] std::string serialize_progress(const Progress& progress);
 
 // Parses serialize_progress()'s text. A last_course naming no shipped course is ignored; wrong types in a shipped

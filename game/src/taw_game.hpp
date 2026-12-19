@@ -5,6 +5,7 @@
 #include "benchmark.hpp"
 #include "courses.hpp"
 #include "debug_panel.hpp"
+#include "ghost.hpp"
 #include "level.hpp"
 #include "menu.hpp"
 #include "probe_anchor.hpp"
@@ -67,6 +68,7 @@ enum class Action {
     Screenshot,       // F12: the current frame to screenshots/manual/ (shots.hpp)
     ToggleDebug,      // F1: the debug panel (debug_panel.hpp)
     ToggleHud,        // H: hide/show the HUD (clean F12 shots)
+    ToggleGhost,      // G: the race ghost on/off (PLAN 10.7; the menu toggles it too)
     Quit,
     Count,
 };
@@ -152,6 +154,16 @@ private:
     // course played), and writes it on a finish and whenever a shipped course is entered.
     void load_progress();
     void save_progress_now();
+    // The race ghost (PLAN 10.7): the setting flipped and saved (G, the menu); the course's ghost loaded on entry; the
+    // finished run saved as the ghost when it set the best; the ghost's pose for this tick.
+    void toggle_ghost();
+    void load_ghost();
+    void restart_ghost(); // a new run: recording empty, the ghost back at its start
+    void save_ghost();
+    void update_ghost(double dt);
+    [[nodiscard]] std::optional<std::filesystem::path> ghost_path() const;
+    // The ghost's draw for this frame, if it shows: a faded copy of the marble's (glass.frag's opacity).
+    [[nodiscard]] std::optional<kiln::MeshDraw> ghost_draw(float alpha);
     [[nodiscard]] std::expected<void, std::string> load_test_scene(kiln::UploadBatch& upload,
                                                                    const Materials& materials);
     // The level's steel pegs: one entity per peg (metal.frag turns its marks around each peg's own axis), one body.
@@ -288,6 +300,16 @@ private:
     std::optional<std::filesystem::path> progress_path_;
     bool new_best_ = false; // the finish this run set a new best (the finish card's "New record!")
     std::optional<double> previous_best_; // the course's best before this run's finish (the card's "(Best ...)")
+    // The race ghost (PLAN 10.7): this run's recording, the course's saved best run, the ghost's own clock (the run's
+    // while it runs, going on after the finish so the ghost completes its line), its pose at the last two ticks
+    // (interpolated per frame like the scene's entities) and its model as last rendered (TAA motion vectors).
+    GhostRecorder ghost_recorder_;
+    std::optional<GhostRun> ghost_;
+    double ghost_seconds_ = 0.0;
+    GhostPose ghost_previous_pose_;
+    GhostPose ghost_pose_;
+    std::optional<glm::mat4> ghost_previous_model_;
+    std::optional<glm::mat4> ghost_rendered_model_; // this frame's, committed with motion_history_
     std::optional<kiln::physics::World> physics_; // created at load
     kiln::physics::BodyId marble_body_;
     float marble_mass_ = 0.0f;

@@ -13,7 +13,8 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Current step:** Step 10. Levels 3 (rework, 10.1c, #109), 4 ("Full Tilt", 10.4, #112) and 5 ("Halfpipe", 10.6,
-#113) are merged and wait for the user's playtest; medal times (10.5) follow once the courses are stable. Still
+#113) are merged and wait for the user's playtest; medal times (10.5) follow once the courses are stable. Next:
+the ghost of the best run (10.7, in progress), then splits (10.8). Still
 open from done work: the Windows real-GPU runs of 10.2g, 10.2k and 10.3b–d. Track A (audio): A.1 and A.2 in progress.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
@@ -215,6 +216,52 @@ second capture on their own (the same view with them off), and 10.2k's TAA cost 
 - Every course gets a gold, silver and bronze time (level file keys), shown on the finish card and in the
   course menu, the best medal saved with the best time. Gold needs the shortcuts (GAME_DESIGN §9).
 - Times are set from playtests once each course is stable, so this follows the level reworks.
+
+#### 10.7 Ghost of the best run · 🚧 in progress (plan reviewed 2026-12-19)
+- **Goal:** on a shipped course with a saved best, a ghost marble replays that best run beside the player, on the
+  run clock, so the player races their own line instead of a number. First of two replay features; splits (10.8)
+  reuse its recording.
+- **Recording** (`game/src/ghost.hpp/.cpp`, pure data like `run.hpp`): from the first push to the finish, every
+  8th tick (30 Hz) stores the marble's position and rotation (the swirl turns with it), and a *cut* flag on the
+  first sample after a respawn so playback jumps rather than gliding through the air. The buffer is reserved at
+  course load for 10 minutes (about 18,000 samples, ~0.5 MB); a run longer than that stops recording and saves no
+  ghost. No allocation per tick.
+- **Which run:** the run that sets the course's best (time, then falls, as `Progress`), so the ghost always
+  matches the best shown in the menu and on the finish card. A slower finish keeps the old ghost.
+- **Saved** as `ghosts/<course id>.ghost` beside `progress.toml`, written atomically (`kiln::write_file_atomic`)
+  at the finish that sets the best. Small versioned binary: magic, format version, course id, course revision,
+  sample rate, finish time, sample count, samples (little-endian floats). A wrong magic, version or revision, or
+  a truncated file is ignored with one log line (no ghost, the game plays on); a course revision bump (10.3g)
+  thus drops old ghosts with the bests. Loaded on course entry. The header leaves room for the checkpoint
+  times splits need.
+- **Playback:** while Running, the ghost sits at the recording's time = the run clock (position lerp, rotation
+  slerp between samples, no blend across a cut); in Ready it waits at its first sample; after its own finish
+  time it rests on its last sample. It ignores movers and physics (no body, no sound, no impact), so it can pass
+  through a mover that the live run meets in a different phase (movers run from the restart, the clock from the
+  first push); that is accepted, not corrected.
+- **Look** (user decision 2026-12-19): a transparent copy of the player's marble, same seed and swirl, like a
+  ghost. A second draw of the marble mesh with the glass material and a new opacity in its params: `glass.frag`
+  blends its result with the unrefracted scene behind the pixel (the scene copy it already reads), so the ghost
+  fades out while keeping the marble's look. Opacity starts near 0.35 and is set from screenshots. It is drawn
+  only in the transparent pass: no sun shadow, not in the reflection probe or SSR, so it never darkens the
+  player's landing and adds little cost.
+- **Toggle** (user decision 2026-12-19): `G` and a menu entry ("Ghost: on/off"), saved in `progress.toml`
+  (default on). No ghost in
+  `--playground`, `--test-scene`, benchmark or screenshot runs.
+- **Files:** `game/src/ghost.hpp/.cpp` (new), `game/src/taw_game.hpp/.cpp` (record, save, load, draw),
+  `game/src/menu.hpp/.cpp` (toggle), `game/shaders/glass.frag` and `marble_look.hpp` (opacity), `game/src/progress.hpp/.cpp` (the setting), `game/CMakeLists.txt`,
+  `game/src/self_test.cpp`; README (G key), GAME_DESIGN §9, HANDBOOK (a `G-` entry for the decision).
+- **Tests:** self tests for sampling and cuts, interpolation and clamping, the 10-minute cap, the file round trip
+  and each rejection (magic, version, revision, truncation), only a new best replacing the ghost, and a game run
+  that finishes a course and then shows a ghost on the restart. Screenshots of the ghost beside the marble on
+  levels 1 and 5, in sun and in shade.
+- **Done when:** the verify wrapper passes, the self tests above pass, the screenshots show a ghost that is
+  readable and distinct from the marble, and the user has raced a ghost on Linux (Windows run with the other
+  10.3 runs).
+
+#### 10.8 Splits · ⏳ planned (after 10.7)
+- At each checkpoint and at the finish, the HUD shows the difference against the best run's time there
+  (green ahead, red behind), from checkpoint times saved with the ghost. Specified when 10.7 is done.
 
 ### Step 11: Look pass · ⏳ planned (not yet specified)
 Styling deferred here by earlier steps: the game UI's wood-and-slate look and the finish moment (GAME_DESIGN §8),

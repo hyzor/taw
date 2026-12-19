@@ -85,6 +85,7 @@ std::string serialize_progress(const Progress& progress)
     if (const auto last = progress.last_course(); last.has_value()) {
         text += std::format("last_course = \"{}\"\n", kCourses[*last].id);
     }
+    text += std::format("ghost = {}\n", progress.ghost() ? "true" : "false");
     for (std::size_t i = 0; i < kCourses.size(); ++i) {
         const CourseProgress& course = progress.course(i);
         text += std::format("\n[{}]\nfinished = {}\n", kCourses[i].id, course.finished ? "true" : "false");
@@ -123,6 +124,13 @@ std::expected<Progress, std::string> parse_progress(std::string_view text)
         if (const auto index = find_course(*last); index.has_value()) {
             progress.set_last_course(*index);
         }
+    }
+    if (const toml::node* ghost_node = parsed["ghost"].node()) {
+        const auto ghost = ghost_node->value_exact<bool>();
+        if (!ghost) {
+            return std::unexpected(std::string{"'ghost' must be a boolean"});
+        }
+        progress.set_ghost(*ghost);
     }
     // Courses are value members only, but record_finish needs mutable access: rebuild through a copy.
     std::array<CourseProgress, Progress::kCourses> courses{};
@@ -181,12 +189,13 @@ std::expected<Progress, std::string> parse_progress(std::string_view text)
     if (auto last = progress.last_course(); last.has_value()) {
         result.set_last_course(*last);
     }
+    result.set_ghost(progress.ghost());
     // Tables for courses this build doesn't ship ride along (fields only): dropping them here would lose a newer
     // course's finish the next time an older build saves this file over theirs (A-099). Ill-typed fields are
     // skipped rather than failing the parse: an unknown record must never make a known-good file unreadable.
     for (const auto& [key, node] : parsed) {
         const std::string_view id = key.str();
-        if (id == "last_course" || find_course(id).has_value() || !node.is_table()) {
+        if (id == "last_course" || id == "ghost" || find_course(id).has_value() || !node.is_table()) {
             continue;
         }
         // Only a bare-key id (every course id is a level file stem) can be written back as a [table] header.

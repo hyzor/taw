@@ -58,7 +58,7 @@ std::string course_label(const MenuCourse& menu_course, std::size_t index, std::
 void CourseMenu::move(int delta, std::size_t courses, const Progress& progress) noexcept
 {
     const auto selectable = [&](std::size_t entry) {
-        // Resume (0), Restart (courses+1) and Quit (courses+2) always; a course only when unlocked.
+        // Resume (0), Restart (courses+1), Ghost (courses+2) and Quit (courses+3) always; a course only when unlocked.
         return entry == 0 || entry > courses || progress.unlocked(entry - 1);
     };
     const int count = static_cast<int>(entry_count(courses));
@@ -86,6 +86,9 @@ CourseMenu::Choice CourseMenu::activate(std::size_t courses) const noexcept
     if (selected_ == courses + 1) {
         return {.kind = Kind::Restart};
     }
+    if (selected_ == courses + 2) {
+        return {.kind = Kind::Ghost};
+    }
     return {.kind = Kind::Quit};
 }
 
@@ -99,13 +102,17 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std
         return;
     }
 
-    std::array<std::string, 8> labels{};
+    std::array<std::string, entry_count(kCourses.size())> labels{};
+    if (rows > labels.size()) {
+        return; // more courses than the shipped catalog: not a list this menu draws
+    }
     labels[0] = "Resume";
     for (std::size_t i = 0; i < courses; ++i) {
         labels[1 + i] = course_label(course_list[i], i, current, progress);
     }
     labels[1 + courses] = "Restart course";
-    labels[2 + courses] = "Quit";
+    labels[2 + courses] = progress.ghost() ? "Ghost: on" : "Ghost: off";
+    labels[3 + courses] = "Quit";
 
     float content_width = ui.text_width("Taw");
     for (std::size_t i = 0; i < rows; ++i) {

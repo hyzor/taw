@@ -184,6 +184,7 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::Screenshot, kiln::Key::F12);
     actions_.bind(Action::ToggleDebug, kiln::Key::F1);
     actions_.bind(Action::ToggleHud, kiln::Key::H);
+    actions_.bind(Action::ToggleGhost, kiln::Key::G);
     actions_.bind(Action::Quit, kiln::Key::Escape);
 
     marble_ = scene_.create(kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
@@ -611,6 +612,8 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
         progress_.set_last_course(*course_index_); // a shipped course was entered (PLAN 10.3e)
         save_progress_now();
     }
+    ghost_recorder_.reserve(checkpoints_.size()); // once: later courses reuse the buffer
+    load_ghost();
     return {};
 }
 
@@ -772,7 +775,127 @@ void TawGame::restart_run()
     previous_best_.reset();
     respawn(spawn_position_);
     reset_movers();
+    restart_ghost();
     kiln::log::info("Run restarted");
+}
+
+void TawGame::toggle_ghost()
+{
+    progress_.set_ghost(!progress_.ghost());
+    save_progress_now();
+    kiln::log::info("Ghost {}", progress_.ghost() ? "on" : "off");
+}
+
+std::optional<std::filesystem::path> TawGame::ghost_path() const
+{
+    if (!progress_path_.has_value() || !course_index_.has_value()) {
+        return std::nullopt;
+    }
+    return progress_path_->parent_path() / "ghosts" / (std::string{kCourses[*course_index_].id} + ".ghost");
+}
+
+void TawGame::load_ghost()
+{
+    ghost_.reset();
+    if (const auto path = ghost_path(); path.has_value() && course_index_.has_value()) {
+        const Course& course = kCourses[*course_index_];
+        auto loaded = load_ghost_file(*path, course.id, course.revision);
+        if (!loaded) {
+            kiln::log::warn("Ghost: {}; no ghost on this course until a new best", loaded.error());
+        } else if (loaded->has_value()) {
+            ghost_ = std::move(**loaded);
+            kiln::log::info("Ghost: best run loaded ({:.2f} s, {} fall(s), {} samples)", ghost_->seconds,
+                            ghost_->falls, ghost_->samples.size());
+        }
+    }
+    restart_ghost();
+}
+
+void TawGame::restart_ghost()
+{
+    ghost_recorder_.restart(checkpoints_.size());
+    ghost_seconds_ = 0.0;
+    update_ghost(0.0);
+    ghost_previous_pose_ = ghost_pose_;
+    ghost_previous_model_.reset();
+}
+
+void TawGame::save_ghost()
+{
+    const auto path = ghost_path();
+    if (!path.has_value() || !course_index_.has_value()) {
+        return;
+    }
+    if (ghost_recorder_.overflowed()) {
+        kiln::log::info("Ghost: the run was longer than {:.0f} s; not saved", kGhostMaxSeconds);
+        return;
+    }
+    ghost_recorder_.finish(run_.seconds(), run_.falls());
+    const Course& course = kCourses[*course_index_];
+    auto saved = save_ghost_file(*path, ghost_recorder_.run(), course.id, course.revision);
+    if (!saved) {
+        kiln::log::warn("Ghost: {}", saved.error());
+        return;
+    }
+    if (*saved) {
+        ghost_ = ghost_recorder_.run(); // a copy, once per new best
+        kiln::log::info("Ghost: this run is the new ghost ({} samples)", ghost_->samples.size());
+    } else {
+        kiln::log::info("Ghost: a better run is already saved; kept");
+    }
+}
+
+void TawGame::update_ghost(double dt)
+{
+    switch (run_.state()) {
+    case RunState::Ready:
+        ghost_seconds_ = 0.0;
+        break;
+    case RunState::Running:
+        ghost_seconds_ = run_.seconds();
+        break;
+    case RunState::Finished:
+        ghost_seconds_ += dt; // the ghost finishes its own line after the player's finish
+        break;
+    }
+    ghost_previous_pose_ = ghost_pose_;
+    if (!ghost_.has_value()) {
+        return;
+    }
+    if (const std::optional<GhostPose> pose = ghost_pose(ghost_->samples, ghost_seconds_)) {
+        ghost_pose_ = *pose;
+    }
+    // A respawn in the recording is a jump: cut there, never glide or streak across the course.
+    constexpr float kJump = 2.0f;
+    if (glm::distance(ghost_previous_pose_.position, ghost_pose_.position) > kJump) {
+        ghost_previous_pose_ = ghost_pose_;
+        ghost_previous_model_.reset();
+    }
+}
+
+std::optional<kiln::MeshDraw> TawGame::ghost_draw(float alpha)
+{
+    ghost_rendered_model_.reset();
+    if (!ghost_.has_value() || !progress_.ghost() || benchmark_.has_value()) {
+        return std::nullopt;
+    }
+    const glm::mat4 model = kiln::model_matrix(kiln::Transform{
+        .position = glm::mix(ghost_previous_pose_.position, ghost_pose_.position, alpha),
+        .rotation = glm::slerp(ghost_previous_pose_.rotation, ghost_pose_.rotation, alpha),
+        .scale = glm::vec3{kMarbleRadius}});
+    ghost_rendered_model_ = model;
+    return kiln::MeshDraw{.model = model,
+                          .mesh = marble_renderer_.mesh,
+                          .color = glm::vec4{glm::vec3{marble_renderer_.color}, kGhostOpacity},
+                          .roughness = marble_renderer_.roughness,
+                          .metallic = marble_renderer_.metallic,
+                          .material = marble_renderer_.material,
+                          .params = marble_renderer_.params,
+                          .casts_shadow = false,
+                          .dynamic = true,
+                          .previous_model = ghost_previous_model_.value_or(model),
+                          // One past the scene's renderers: its own motion identity.
+                          .renderer_index = static_cast<std::uint32_t>(scene_.mesh_renderers().size())};
 }
 
 void TawGame::load_progress()
@@ -1167,6 +1290,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 menu_.close();
                 restart_run();
                 break;
+            case CourseMenu::Kind::Ghost:
+                toggle_ghost(); // the menu stays open on the flipped entry
+                break;
             case CourseMenu::Kind::Quit:
                 ctx.control.request_quit();
                 return;
@@ -1234,6 +1360,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
     if (input && actions_.pressed(ctx.keyboard, Action::ToggleHud)) {
         hud_visible_ = !hud_visible_;
     }
+    if (input && actions_.pressed(ctx.keyboard, Action::ToggleGhost)) {
+        toggle_ghost();
+    }
     if (input && actions_.pressed(ctx.keyboard, Action::Screenshot)) {
         manual_shot_wanted_ = true; // the next rendered frame is captured (render())
     }
@@ -1288,6 +1417,11 @@ void TawGame::tick(const kiln::TickContext& ctx)
     run_.tick(ctx.dt);
 
     const glm::vec3 position = scene_.transform(marble_).position;
+    if (run_.state() == RunState::Running && course_index_.has_value()) {
+        // Only shipped courses have ghosts (and a recorder reserved at their load). Before the fall check: a fall's last samples show the marble dropping, the respawn's first is a cut.
+        ghost_recorder_.record(run_.seconds(), position, scene_.transform(marble_).rotation);
+    }
+    update_ghost(ctx.dt);
     // A benchmark view holds the marble where the view puts it, even below the kill height: no respawn.
     if (!held_marble_.has_value() && (position.y < kill_height_ || parked_marble_.has_value())) {
         if (finished) {
@@ -1302,6 +1436,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
                             position.z);
             run_.fell();
             respawn(respawn_position());
+            ghost_recorder_.cut();
         }
     } else {
         if (!finished) {
@@ -1316,6 +1451,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 continue;
             }
             checkpoints_taken_ |= 1U << index; // the flag turns green, even for a pad behind the respawn point
+            ghost_recorder_.reach_checkpoint(index, run_.seconds());
             if (run_.reach_checkpoint(index)) {
                 kiln::log::info("Checkpoint {} of {}", i + 1, checkpoints_.size());
             }
@@ -1326,6 +1462,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 previous_best_ = progress_.course(*course_index_).best_seconds;
                 new_best_ = progress_.record_finish(*course_index_, run_.seconds(), run_.falls());
                 save_progress_now(); // on the finishing tick (PLAN 10.3e)
+                if (new_best_) {
+                    save_ghost(); // the ghost is always the best's run (PLAN 10.7)
+                }
             }
             kiln::log::info("Level complete: '{}' in {:.2f} s, {} fall(s)", level_name_, run_.seconds(), run_.falls());
         }
@@ -1455,6 +1594,7 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
         previous_view_projection_.reset();
         previous_jitter_.reset();
         motion_history_.reset(); // teleports never streak: every object's previous model is its current one
+        ghost_previous_model_.reset();
         taa_frame_ = 0;
     }
     const glm::mat4 unjittered_view_projection = frame_data.view_projection;
@@ -1509,6 +1649,11 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
             renderer_.set_frame_data(*frame, frame_data);
         }
     }
+    // The ghost joins after the shadow map and the probe, so it casts no shadow, tints no sun transmittance and
+    // shows in no reflection; first in the list, so the marble's transparent draw (no depth write) covers it.
+    if (const std::optional<kiln::MeshDraw> ghost = ghost_draw(ctx.alpha)) {
+        draws.insert(draws.begin(), *ghost);
+    }
     renderer_.begin_scene(*frame, glm::vec4{0.0f, 0.0f, 0.0f, 1.0f}); // fully covered by the sky
     renderer_.draw_sky(*frame);
     renderer_.draw_meshes(*frame, draws); // opaque: wood, spheres
@@ -1553,6 +1698,7 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
         return false; // a failed submit drew nothing
     }
     motion_history_.commit(); // this frame was submitted: its models are the next frame's previous ones
+    ghost_previous_model_ = ghost_rendered_model_;
     return true;
 }
 

@@ -1,10 +1,12 @@
 #include "self_test.hpp"
 
 #include "benchmark.hpp"
+#include "ghost.hpp"
 #include "hud.hpp"
 #include "level.hpp"
 #include "marble.hpp"
 #include "marble_look.hpp"
+#include "menu.hpp"
 #include "metal.hpp"
 #include "probe_anchor.hpp"
 #include "progress.hpp"
@@ -242,10 +244,11 @@ std::optional<GlassTestResources> create_glass_test_resources(const kiln::GpuCon
 }
 
 // Renders the backdrop (brightness `backdrop`) and, if `glass_params` is set, the glass sphere through the
-// transparent pass. Returns every pixel, row after row; empty on failure.
+// transparent pass, at `opacity` (the race ghost's fade, PLAN 10.7). Returns every pixel, row after row; empty on
+// failure.
 std::vector<glm::vec4> render_glass(const kiln::GpuContext& gpu, Checker& c, GlassTestResources& r, float backdrop,
                                     std::optional<glm::vec4> glass_params, bool backdrop_present = true,
-                                    float backdrop_offset_x = 0.0f)
+                                    float backdrop_offset_x = 0.0f, float opacity = 1.0f)
 {
     const glm::mat4 backdrop_model =
         glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{backdrop_offset_x, 0.0f, kBackdropZ - 0.5f}),
@@ -253,6 +256,7 @@ std::vector<glm::vec4> render_glass(const kiln::GpuContext& gpu, Checker& c, Gla
     const std::array draws{
         kiln::MeshDraw{.model = glm::mat4{1.0f},
                        .mesh = r.sphere,
+                       .color = glm::vec4{1.0f, 1.0f, 1.0f, opacity},
                        .material = r.glass,
                        .params = glass_params.value_or(glm::vec4{0.0f})},
         // Scaled to nothing when absent: the scene copy then holds only the clear colour at sky depth.
@@ -362,6 +366,22 @@ void test_glass(const kiln::GpuContext& gpu, Checker& c)
     kiln::log::info("         IOR 1.5, centre: {}, expected {}", format_vec(a, centre), format_vec(b, expected_centre));
     c.check(close(centre, expected_centre, 1e-3f),
             "with IOR 1.5 the centre shows the point straight behind (through two surfaces, plus F0 reflection)");
+    // The ghost's fade (PLAN 10.7): opacity 0 is the backdrop alone, a half blends the glass and the backdrop.
+    const std::vector<glm::vec4> faded = render_glass(gpu, c, r, 1.0f, glass_params(1, kGlassIor, 0.0f), true, 0.0f, 0.5f);
+    const std::vector<glm::vec4> gone = render_glass(gpu, c, r, 1.0f, glass_params(1, kGlassIor, 0.0f), true, 0.0f, 0.0f);
+    if (faded.empty() || gone.empty()) {
+        return;
+    }
+    float gone_worst = 0.0f;
+    for (std::size_t i = 0; i < kPixelCount; ++i) {
+        const float error = glm::length(glm::vec3{gone[i]} - glm::vec3{backdrop[i]});
+        gone_worst = std::isfinite(error) ? std::max(gone_worst, error) : std::numeric_limits<float>::infinity();
+    }
+    const glm::vec3 expected_faded = glm::mix(glm::vec3{backdrop[kCentre]}, centre, 0.5f);
+    kiln::log::info("         opacity 0: worst difference from the backdrop {:.2e}; 0.5, centre {}, expected {}",
+                    gone_worst, format_vec(a, glm::vec3{faded[kCentre]}), format_vec(b, expected_faded));
+    c.check(gone_worst < 1e-4f && close(glm::vec3{faded[kCentre]}, expected_faded, 1e-3f),
+            "glass opacity fades the marble into the scene behind it (0: gone, 0.5: half the glass)");
     const glm::vec3 black_centre{black[kCentre]};
     kiln::log::info("         black backdrop, centre: {}", format_vec(a, black_centre));
     c.check(close(black_centre, glm::vec3{kF0}, 1e-3f), "Fresnel at normal incidence is 0.04 (IOR 1.5)");
@@ -2706,6 +2726,142 @@ void test_progress(Checker& c)
     fs::remove_all(root, ignored);
 }
 
+// The race ghost (PLAN 10.7): recording on the run clock, playback, the file format and its rejections, the
+// better-run rule on save, the progress setting and the menu entry.
+void test_ghost(Checker& c)
+{
+    kiln::log::info("Self test: race ghost (recording, playback, ghost files)");
+    constexpr double kDt = 1.0 / 240.0;
+    GhostRecorder recorder;
+    recorder.reserve(2);
+    double seconds = 0.0;
+    const glm::quat upright{1.0f, 0.0f, 0.0f, 0.0f};
+    for (int tick = 0; tick < 240; ++tick) {
+        seconds += kDt; // as Run::tick() sums the clock
+        recorder.record(seconds, glm::vec3{static_cast<float>(seconds), 0.0f, 0.0f}, upright);
+    }
+    const std::vector<GhostSample>& samples = recorder.run().samples;
+    bool on_time = samples.size() == 31;
+    for (std::size_t i = 1; on_time && i < samples.size(); ++i) {
+        on_time = std::abs(samples[i].position.x - (static_cast<float>(i) / 30.0f)) < 1e-5f && !samples[i].cut;
+    }
+    c.check(on_time, "the recorder takes one sample every 8th tick from the first push (31 in a second)");
+
+    recorder.cut();
+    for (int tick = 0; tick < 8; ++tick) {
+        seconds += kDt;
+        recorder.record(seconds, glm::vec3{100.0f, 0.0f, 0.0f}, upright);
+    }
+    c.check(recorder.run().samples.size() == 32 && recorder.run().samples.back().cut &&
+                !recorder.run().samples[30].cut,
+            "a respawn makes the next sample a cut");
+    recorder.reach_checkpoint(1, 0.5);
+    recorder.reach_checkpoint(1, 0.9);
+    recorder.reach_checkpoint(5, 0.9); // past the course's checkpoints: ignored
+    c.check(recorder.run().checkpoint_seconds.size() == 2 && recorder.run().checkpoint_seconds[0] < 0.0 &&
+                recorder.run().checkpoint_seconds[1] == 0.5,
+            "a checkpoint keeps the time it was first reached");
+
+    const std::array<GhostSample, 3> line{GhostSample{.position = {0.0f, 0.0f, 0.0f}},
+                                          GhostSample{.position = {1.0f, 0.0f, 0.0f},
+                                                      .rotation = glm::angleAxis(1.0f, glm::vec3{0.0f, 1.0f, 0.0f})},
+                                          GhostSample{.position = {9.0f, 0.0f, 0.0f}, .cut = true}};
+    const auto half = ghost_pose(line, kGhostSampleSeconds * 0.5);
+    const auto before = ghost_pose(line, -1.0);
+    const auto falling = ghost_pose(line, kGhostSampleSeconds * 1.5);
+    const auto after = ghost_pose(line, 99.0);
+    c.check(half && std::abs(half->position.x - 0.5f) < 1e-5f &&
+                std::abs(glm::angle(half->rotation) - 0.5f) < 1e-4f && before && before->position.x == 0.0f &&
+                falling && falling->position.x == 1.0f && after && after->position.x == 9.0f &&
+                !ghost_pose(std::span<const GhostSample>{}, 0.0).has_value(),
+            "playback interpolates, holds before a cut, and clamps to the first and last sample");
+
+    GhostRecorder long_run;
+    long_run.reserve(0);
+    long_run.record(kGhostMaxSeconds + 1.0, glm::vec3{0.0f}, upright);
+    c.check(long_run.overflowed() && long_run.run().samples.size() == kGhostMaxSamples,
+            "a run past the 10-minute cap stops recording and is marked overflowed");
+    long_run.restart(0);
+    c.check(!long_run.overflowed() && long_run.run().samples.empty() &&
+                long_run.run().samples.capacity() >= kGhostMaxSamples,
+            "restart empties the recording and keeps its capacity");
+
+    recorder.finish(31.0 / 30.0, 1);
+    const GhostRun& run = recorder.run();
+    const std::vector<std::byte> bytes = serialize_ghost(run, "level1", 3);
+    const auto parsed = parse_ghost(bytes, "level1", 3);
+    bool same = parsed.has_value() && parsed->seconds == run.seconds && parsed->falls == run.falls &&
+                parsed->checkpoint_seconds == run.checkpoint_seconds && parsed->samples.size() == run.samples.size();
+    for (std::size_t i = 0; same && i < run.samples.size(); ++i) {
+        same = parsed->samples[i].position == run.samples[i].position && parsed->samples[i].cut == run.samples[i].cut &&
+               std::abs(glm::dot(parsed->samples[i].rotation, run.samples[i].rotation) - 1.0f) < 1e-6f;
+    }
+    c.check(same, "a ghost round-trips through its file format");
+
+    const auto with_byte = [&](std::size_t index, std::byte value) {
+        std::vector<std::byte> copy = bytes;
+        if (index < copy.size()) {
+            copy[index] = value;
+        }
+        return copy;
+    };
+    const std::vector<std::byte> bad_magic = with_byte(0, std::byte{'X'});
+    const std::vector<std::byte> bad_version = with_byte(4, std::byte{9});
+    const std::span<const std::byte> short_file = std::span{bytes}.first(bytes.size() - 1);
+    std::vector<std::byte> long_file = bytes;
+    long_file.push_back(std::byte{0});
+    GhostRun broken = run;
+    broken.samples[3].position.y = std::numeric_limits<float>::quiet_NaN();
+    c.check(!parse_ghost(bad_magic, "level1", 3) && !parse_ghost(bad_version, "level1", 3) &&
+                !parse_ghost(bytes, "level2", 3) && !parse_ghost(bytes, "level1", 4) &&
+                !parse_ghost(short_file, "level1", 3) && !parse_ghost(long_file, "level1", 3) &&
+                !parse_ghost(serialize_ghost(broken, "level1", 3), "level1", 3) &&
+                !parse_ghost(std::span<const std::byte>{}, "level1", 3),
+            "a ghost file with the wrong magic, version, course or revision, cut short, too long or not a pose is "
+            "rejected");
+
+    namespace fs = std::filesystem;
+    std::error_code ignored;
+    const fs::path root = fs::temp_directory_path() /
+                          std::format("taw-ghost-test-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+    const fs::path file = root / "ghosts" / "level1.ghost";
+    const auto missing = load_ghost_file(file, "level1", 3);
+    GhostRun slower = run;
+    slower.seconds = run.seconds + 1.0;
+    GhostRun faster = run; // the same time with fewer falls: better
+    faster.falls = 0;
+    const auto first = save_ghost_file(file, run, "level1", 3);
+    const auto slow = save_ghost_file(file, slower, "level1", 3);
+    const auto kept = load_ghost_file(file, "level1", 3);
+    const auto fast = save_ghost_file(file, faster, "level1", 3);
+    const auto replaced = load_ghost_file(file, "level1", 3);
+    const auto other_revision = save_ghost_file(file, slower, "level1", 4);
+    c.check(missing && !missing->has_value() && first && *first && slow && !*slow && kept && kept->has_value() &&
+                (*kept)->seconds == run.seconds && fast && *fast && replaced && replaced->has_value() &&
+                (*replaced)->falls == 0 && other_revision && *other_revision,
+            "saving a ghost replaces only a worse one (or one of another revision); no file loads as none");
+    fs::remove_all(root, ignored);
+
+    Progress settings;
+    c.check(settings.ghost(), "the ghost is on by default");
+    settings.set_ghost(false);
+    const auto reread = parse_progress(serialize_progress(settings));
+    c.check(reread && !reread->ghost() && !parse_progress("ghost = 1\n") && parse_progress("")->ghost(),
+            "the ghost setting round-trips through progress.toml and must be a boolean");
+
+    CourseMenu menu;
+    const std::size_t courses = kCourses.size();
+    Progress all;
+    for (std::size_t i = 0; i < courses; ++i) {
+        (void)all.record_finish(i, 10.0, 0);
+    }
+    for (std::size_t step = 0; step < courses + 2; ++step) {
+        menu.move(1, courses, all);
+    }
+    c.check(CourseMenu::entry_count(courses) == courses + 4 && menu.activate(courses).kind == CourseMenu::Kind::Ghost,
+            "the menu lists a Ghost toggle after Restart course");
+}
+
 } // namespace
 
 bool run_game_self_test(const kiln::GpuContext& gpu)
@@ -2714,6 +2870,7 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
     test_run(checker);
     test_hud_format(checker);
     test_progress(checker);
+    test_ghost(checker);
     test_checkpoints(checker);
     test_probe_anchor(checker);
     test_rolling_sound(checker);
@@ -3004,6 +3161,38 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                 c.check(paused && game.flag_seconds_ > flag_before && game.mover_ticks_ > movers_before &&
                             !control.quit_requested(),
                         "the open menu pauses the clock and movers; closing it resumes");
+
+                // The race ghost (PLAN 10.7): a finished first run on course 1 is its best, so it is saved as the
+                // course's ghost and replayed on the restart; turning the ghost off hides it.
+                bool ghost_ok = game.change_course(0, control) && game.goal_.has_value() && !game.ghost_.has_value();
+                std::uint64_t ghost_tick = 1000;
+                if (ghost_ok) {
+                    game.run_.pushed();
+                    for (int i = 0; i < 40; ++i) {
+                        game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = ghost_tick++, .control = control});
+                    }
+                    game.respawn(*game.goal_ + glm::vec3{0.0f, kMarbleRadius, 0.0f});
+                    for (int i = 0; i < 4 && game.run_.state() != RunState::Finished; ++i) {
+                        game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = ghost_tick++, .control = control});
+                    }
+                    ghost_ok = game.run_.state() == RunState::Finished && game.ghost_.has_value() &&
+                               game.ghost_->samples.size() >= 5 &&
+                               std::filesystem::exists(switch_root / "ghosts" / "level1.ghost");
+                }
+                c.check(ghost_ok, "a course's first finish saves its run as the course's ghost");
+                bool replayed = false;
+                if (ghost_ok) {
+                    game.restart_run();
+                    game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = ghost_tick++, .control = control});
+                    const bool shown = game.ghost_draw(1.0f).has_value();
+                    game.toggle_ghost();
+                    const bool hidden = !game.ghost_draw(1.0f).has_value();
+                    game.toggle_ghost();
+                    // Loaded back from the file on course entry.
+                    const bool reloaded = game.change_course(0, control) && game.ghost_.has_value();
+                    replayed = shown && hidden && reloaded && game.ghost_draw(1.0f).has_value();
+                }
+                c.check(replayed, "the restart replays the ghost, G hides it, and it loads back on course entry");
             }
         }
         std::filesystem::remove_all(switch_root, ignored);
