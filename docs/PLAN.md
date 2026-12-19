@@ -1467,7 +1467,8 @@ in levels 1–3, saving the marble seed or settings (with the menu that changes 
   shuttle tours on wide decks and read slow in playtest; v4 inverts the balance, G-100 to G-102.)
 - Sections, teach → test → twist: a descent (16.7°) into a 1.2 m bridge, a hole and a gate; one short
   shuttle (period 6.5 s) over a 6 m void; a one-arm spinner at 72°/s on a 5×5 m pad; the lift, up 2 m to
-  the checkpoint deck; a 18.8° descent into a two-gate chicane (1.1 m gates), a hole with a straight-line
+  the upper deck; a 18.8° descent to a centred checkpoint pad at the chicane's start, then the two-gate
+  chicane (1.1 m gates), a hole with a straight-line
   shortcut over it, and a 1.6 m gap jump; a gated 1.6 m bridge with a bump, then a banked corner turning
   east; a two-arm spinner at 90°/s; a sideways shuttle (3.4 m north, period 7 s) to the final deck; a
   22.6° climb to a small goal pad. Mover phases staggered so a clean run flows; a fall's worst wait is

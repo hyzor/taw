@@ -8,8 +8,8 @@
 #   0. A descent into the course: a 1.2 m bridge, a hole, a gate — at speed from the first ramp.
 #   1. One short shuttle over a drop (the only forward shuttle; quick cycle).
 #   2. One-armed spinner, fast (72 degrees/s), on a 5 x 5 m pad.
-#   3. The lift, up 2 m to the checkpoint deck.
-#   4. A 19 degree descent into a gate chicane, a hole, and a 1.6 m gap jump at the bottom.
+#   3. The lift, up 2 m to the upper deck.
+#   4. A 19 degree descent to the checkpoint pad, then a gate chicane, a hole, and a 1.6 m gap jump.
 #   5. A gated 1.6 m bridge with a bump, then a banked corner turning you right.
 #   6. Two-armed spinner, faster still (90 degrees/s), crossed eastward.
 #   7. A sideways shuttle carries you north; roll off east onto the final deck.
@@ -125,7 +125,7 @@ arms = 1
 position = [0.0, -1.5, -41.5]
 size = [2.6, 0.3, 3.0]
 
-# ---- 3. The lift, up to the checkpoint --------------------------------------------------------------------------
+# ---- 3. The lift, up to the upper deck --------------------------------------------------------------------------
 
 # Up 2 m. Period 7 s, dwell 1.25 s (peak 1.3 m/s, 2.4 m/s2).
 [[mover]]
@@ -136,19 +136,16 @@ period = 7.0
 dwell = 1.25
 phase = 2.0
 
-# The checkpoint deck: top at y = 0.5, z = -46..-49, 2.6 m wide. One checkpoint, halfway;
-# sparse as always, so the whole second half is retested from here.
+# The upper deck: top at y = 0.5, z = -46..-49, 2.6 m wide. The checkpoint is not here; it sits
+# further on, at the bottom of the descent (§4).
 [[platform]]
 position = [0.0, 0.5, -47.5]
 size = [2.6, 0.3, 3.0]
 
-[[checkpoint]]
-position = [-0.5, 0.5, -47.8]
-
 # ---- 4. Descent, chicane, hole, gap: the speed section ----------------------------------------------------------
 
-# Descent: 1.7 m over 5 m (18.8 degrees), 2 m wide, straight off the checkpoint deck. You
-# arrive at the chicane at about 4-5 m/s; the gates are the braking question.
+# Descent: 1.7 m over 5 m (18.8 degrees), 2 m wide, straight off the upper deck. You arrive
+# at the checkpoint pad at about 4-5 m/s; the gates beyond it are the braking question.
 [[ramp]]
 position = [0.0, -1.2, -54.0]
 width = 2.0
@@ -162,6 +159,13 @@ direction = "back"
 [[platform]]
 position = [0.0, -1.2, -57.5]
 size = [3.2, 0.3, 7.0]
+
+# The checkpoint: centred on the pad's start, where the descent lands. The pole has no collision
+# (PLAN 10.3a), so the marble rolls straight through the pad at speed and takes it on the way
+# into the chicane; a fall in the speed section respawns here, at the top of it. One checkpoint,
+# about halfway: sparse as always.
+[[checkpoint]]
+position = [0.0, -1.2, -55.0]
 
 [[block]]
 position = [-1.175, -1.2, -56.5]

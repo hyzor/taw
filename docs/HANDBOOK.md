@@ -220,6 +220,12 @@ exactly three movers (one short shuttle, one lift, one sideways shuttle) and spi
 long shuttle and its bridge shortcut are deleted (the speed sections replace them). Supersedes the level-4 shape
 in G-100/G-101; G-101's sparse-checkpoint rule stands.
 
+### G-103 · 2026-12-19 · Level 4's checkpoint sits further on, centred on the track (its pole does not collide)
+**Decision (user):** move level 4's single checkpoint from the lift deck to the start of the chicane pad, where the
+18.8° descent lands (~52% of the course), and centre it on the pad. A checkpoint pole has no collision (10.3a), so
+there is no reason to push the pad aside — the marble rolls through it at speed and takes it on the descent landing;
+a fall in the speed section respawns at the top of it. Supersedes G-102's checkpoint placement only.
+
 ---
 
 ## Architecture and tooling decisions
