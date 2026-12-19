@@ -697,6 +697,7 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     taa_reset_ = true;
     run_.restart();
     new_best_ = false;
+    run_tuned_ = false;
     previous_best_.reset();
     parked_marble_.reset();
     mover_ticks_ = 0;
@@ -772,6 +773,7 @@ void TawGame::restart_run()
     run_.restart(); // first: the restarted run has no checkpoint, so the marble goes back to the start
     checkpoints_taken_ = 0;
     new_best_ = false;
+    run_tuned_ = false;
     previous_best_.reset();
     respawn(spawn_position_);
     reset_movers();
@@ -1320,6 +1322,10 @@ void TawGame::tick(const kiln::TickContext& ctx)
         return;
     }
     const bool input = !view_run;
+    // Before the step: a value tuned while the menu was open counts from the first tick it can act (G-108).
+    if (marble_tuning_ != MarbleTuning{} && run_.state() != RunState::Finished) {
+        run_tuned_ = true;
+    }
     if (input && actions_.pressed(ctx.keyboard, Action::NextMarble)) {
         marble_seed_ = (marble_seed_ + 1) & kMaxMarbleSeed;
         apply_marble_seed();
@@ -1458,7 +1464,10 @@ void TawGame::tick(const kiln::TickContext& ctx)
         }
         if (goal_ && on_pad(*goal_, position, kMarbleRadius) && run_.finish()) {
             finish_seconds_ = 0.0;
-            if (course_index_.has_value() && !options_.benchmark && !options_.screenshots) {
+            if (run_tuned_) {
+                previous_best_ = course_index_ ? progress_.course(*course_index_).best_seconds : std::nullopt;
+                kiln::log::info("Finish not saved: the marble was tuned in the debug panel during the run");
+            } else if (course_index_.has_value() && !options_.benchmark && !options_.screenshots) {
                 previous_best_ = progress_.course(*course_index_).best_seconds;
                 new_best_ = progress_.record_finish(*course_index_, run_.seconds(), run_.falls());
                 save_progress_now(); // on the finishing tick (PLAN 10.3e)
@@ -1678,6 +1687,7 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
                 .enter_next = course_index_.has_value() && *course_index_ + 1 < kCourses.size(),
                 .previous_best = previous_best_,
                 .new_best = new_best_,
+                .tuned = run_tuned_,
             };
             // Without checkpoints a fall goes back to the start: falls don't count there (only the time does).
             draw_hud(*ui_, level_name_, run_, !checkpoints_.empty(), finish);

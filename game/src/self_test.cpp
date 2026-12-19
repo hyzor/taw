@@ -2598,7 +2598,7 @@ void test_progress(Checker& c)
             "best_falls rejects a boolean and a float");
     c.check(!keys("finished = 1\n") && !keys("best_seconds = true\n"),
             "finished rejects an integer, best_seconds a boolean");
-    auto integer_seconds = keys("best_seconds = 40\nbest_falls = 2\n");
+    auto integer_seconds = keys(std::format("best_seconds = 40\nbest_falls = 2\nbest_revision = {}\n", revision));
     c.check(integer_seconds && integer_seconds->course(0).best_seconds.value_or(0.0) == 40.0 &&
                 integer_seconds->course(0).best_falls == 2,
             "an integer best_seconds still reads as a time");
@@ -3193,6 +3193,29 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                     replayed = shown && hidden && reloaded && game.ghost_draw(1.0f).has_value();
                 }
                 c.check(replayed, "the restart replays the ghost, G hides it, and it loads back on course entry");
+
+                // Tuned runs (G-108): marble dynamics changed in the debug panel make the run save nothing, even
+                // when it beats the best, and even when the value is put back before the finish.
+                bool tuned_ok = replayed && game.progress_.course(0).best_seconds.has_value();
+                if (tuned_ok) {
+                    const double best = *game.progress_.course(0).best_seconds;
+                    const auto ghost_samples = game.ghost_->samples.size();
+                    game.restart_run();
+                    game.marble_tuning_.push_acceleration *= 2.0f;
+                    game.run_.pushed();
+                    game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = ghost_tick++, .control = control});
+                    game.marble_tuning_ = MarbleTuning{};
+                    game.respawn(*game.goal_ + glm::vec3{0.0f, kMarbleRadius, 0.0f});
+                    for (int i = 0; i < 4 && game.run_.state() != RunState::Finished; ++i) {
+                        game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = ghost_tick++, .control = control});
+                    }
+                    const bool faster = game.run_.state() == RunState::Finished && game.run_.seconds() < best;
+                    tuned_ok = faster && game.run_tuned_ && !game.new_best_ &&
+                               game.progress_.course(0).best_seconds == best && game.ghost_->samples.size() == ghost_samples;
+                    game.restart_run();
+                    tuned_ok = tuned_ok && !game.run_tuned_;
+                }
+                c.check(tuned_ok, "a run with tuned marble dynamics saves no best or ghost; the restart clears the mark");
             }
         }
         std::filesystem::remove_all(switch_root, ignored);

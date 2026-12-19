@@ -14,17 +14,19 @@ namespace taw {
 struct Course {
     std::string_view id;   // the level file's stem: also its progress key (PLAN 10.3e)
     std::string_view file; // in the levels directory next to the executable
-    // The layout's revision: bump it when a redesign makes old times incomparable. A saved best set on another
-    // revision is dropped when progress loads (the course stays finished, so nothing relocks).
+    // The layout's revision: bump it when a redesign makes old times incomparable, or to wipe every record (a best
+    // and the ghost set on another revision are dropped when they load; the course stays finished, so nothing
+    // relocks).
     std::uint32_t revision = 1;
 };
 
 inline constexpr std::array<Course, 5> kCourses{{
-    {.id = "level1", .file = "level1.toml"},
-    {.id = "level2", .file = "level2.toml"},
-    {.id = "level3", .file = "level3.toml", .revision = 2}, // 2: the 10.1c rework (PR #109)
-    {.id = "level4", .file = "level4.toml", .revision = 2}, // 2: the v3 "Full Tilt" rework (speed sections first)
-    {.id = "level5", .file = "level5.toml"},
+    // Every revision +1 on 2026-12-19: every record wiped (user decision, G-108).
+    {.id = "level1", .file = "level1.toml", .revision = 2},
+    {.id = "level2", .file = "level2.toml", .revision = 2},
+    {.id = "level3", .file = "level3.toml", .revision = 3}, // 2: the 10.1c rework (PR #109)
+    {.id = "level4", .file = "level4.toml", .revision = 3}, // 2: the v3 "Full Tilt" rework (speed sections first)
+    {.id = "level5", .file = "level5.toml", .revision = 2},
 }};
 
 // The index of the course with this id (a level file's stem), if any.

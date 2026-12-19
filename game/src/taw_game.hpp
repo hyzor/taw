@@ -299,6 +299,9 @@ private:
     Progress progress_;
     std::optional<std::filesystem::path> progress_path_;
     bool new_best_ = false; // the finish this run set a new best (the finish card's "New record!")
+    // The marble's dynamics differed from the shipped tuning at some tick of this run (debug panel, G-108): its finish
+    // saves no best, ghost or unlock. Cleared by a restart or course load; set again next tick while still tuned.
+    bool run_tuned_ = false;
     std::optional<double> previous_best_; // the course's best before this run's finish (the card's "(Best ...)")
     // The race ghost (PLAN 10.7): this run's recording, the course's saved best run, the ghost's own clock (the run's
     // while it runs, going on after the finish so the ghost completes its line), its pose at the last two ticks

@@ -263,6 +263,13 @@ and after the shadow map and the reflection probe so it casts no shadow and neve
 (position and rotation, a cut flag on respawn, ~0.5 MB for the 10-minute cap) are robust and sub-centimetre at
 normal speeds. Movers are not synchronised: the ghost may pass through one met in another phase (PLAN 10.7).
 
+### G-108 · 2026-12-19 · Records wiped; runs with tuned marble dynamics save nothing
+**Decision (user):** every course's revision went up by one, so every saved best and ghost is dropped on the next
+load (courses stay finished: nothing relocks). From now on, a run during which the debug panel's marble tuning
+(push, top speed, assist, reverse, brakes, rolling resistance) differs from the shipped values is marked tuned
+for the rest of the run, even if the value is put back: its finish records no best, ghost or unlock, and the
+finish card says "Tuned run: not saved". Camera and sound tuning don't mark a run: they can't make it faster.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)

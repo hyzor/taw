@@ -342,6 +342,8 @@ with wood texture applied.
 - **Race ghost** (G-107, PLAN 10.7): the best run replays as a faded copy of the player's marble on the run
   clock, so a retry races a line, not a number. Best runs only; `G` and the menu toggle it. Splits against
   the ghost's checkpoint times follow (PLAN 10.8).
+- **Fair records** (G-108): a run with the marble's dynamics tuned in the debug panel saves nothing (no best,
+  ghost or unlock), so every record is set with the shipped feel.
 - **Persistence:** unlocked courses, best times/falls, marble seed/palette, settings, the best run's ghost. Local file, no
   account, no network.
 - **Accessibility and options, designed in, not bolted on:** remappable keys, gamepad, camera distance/

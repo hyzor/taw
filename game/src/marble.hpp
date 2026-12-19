@@ -69,6 +69,9 @@ struct MarbleTuning {
     float push_top_speed = kPushTopSpeed;
     float assist_acceleration = kAssistAcceleration;
     float reverse_acceleration = kReverseAcceleration;
+
+    // A run with any value off its shipped default doesn't count (G-108): TawGame compares against MarbleTuning{}.
+    [[nodiscard]] bool operator==(const MarbleTuning&) const = default;
 };
 
 // Adds the marble at rest with its centre at `centre`.

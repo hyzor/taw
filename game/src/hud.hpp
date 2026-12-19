@@ -38,6 +38,8 @@ struct HudFinish {
     bool enter_next = false;
     std::optional<double> previous_best;
     bool new_best = false;
+    // The marble's dynamics were tuned in the debug panel during the run: nothing was saved (G-108).
+    bool tuned = false;
 };
 
 // Draws the HUD in `ui`'s units: the top-left panel while the run is ready or running, the finish card once it is

@@ -66,7 +66,7 @@ performance numbers, tabulated) · [AGENTS.md](AGENTS.md) (working rules for con
 | `R` | Restart the run: back to the start, time and falls to 0 (falling off respawns, the clock keeps running; after the finish nothing respawns until `R` or `Enter`) |
 | `N` | Next marble (steps the marble's seed) |
 | `F` | Toggle the fly camera (debug): `W`/`S` forward/back, `A`/`D` strafe, `Q`/`E` down/up, arrow keys turn, `Shift` faster |
-| `F1` | Debug panel: frame stats, marble state and live tuning (not saved) |
+| `F1` | Debug panel: frame stats, marble state and live tuning (not saved). A run with tuned marble dynamics saves no best or ghost |
 | `G` | Race ghost on/off: a faded marble replays the course's best run on the run clock (saved; also in the `Esc` menu) |
 | `H` | Hide/show the HUD (top-left course name, time and falls, and the finish card; for clean `F12` shots). Benchmark and screenshot runs never show it |
 | `F11` or `Alt+Enter` | Toggle fullscreen (borderless, at the display's size; `--fullscreen` starts that way) |
