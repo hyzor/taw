@@ -278,7 +278,9 @@ int main(int argc, char** argv) try
         const bool taw_passed = taw::run_game_self_test(**gpu);
         const bool presentation_passed = kiln::run_presentation_self_test(**gpu, *window);
         const bool debug_ui_passed = kiln::run_debug_ui_self_test(**gpu, *window);
-        return kiln_passed && physics_passed && audio_passed && taw_passed && presentation_passed && debug_ui_passed
+        const bool ui_passed = taw::run_ui_self_test(**gpu, *window);
+        return kiln_passed && physics_passed && audio_passed && taw_passed && presentation_passed && debug_ui_passed &&
+                       ui_passed
                    ? 0
                    : 1;
     }

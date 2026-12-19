@@ -102,6 +102,13 @@ FetchContent_Declare(tomlplusplus
     GIT_SHALLOW    TRUE
     SYSTEM)
 
+# --- stb: single-header utilities (stb_truetype for the game's own UI, PLAN 10.3c) ---
+# Only fetched here; Kiln includes the header directly and compiles its implementation in kiln/src/ui/ui.cpp.
+FetchContent_Declare(stb
+    GIT_REPOSITORY https://github.com/nothings/stb.git
+    GIT_TAG        21866938dc8288aec83f31bb02e655a0d3847cd7
+    SYSTEM)
+
 # --- Dear ImGui: the debug menu (kiln/src/debug_ui, HANDBOOK A-094) -------------------
 # It has no CMake build of its own: only fetched here, then built below as kiln_imgui from its core and the two
 # backends Kiln uses (SDL3, Vulkan through volk).
@@ -111,7 +118,7 @@ FetchContent_Declare(imgui
     GIT_SHALLOW    TRUE
     SYSTEM)
 
-set(KILN_DEPENDENCIES VulkanHeaders volk vk_bootstrap VulkanMemoryAllocator SDL3 glm JoltPhysics tomlplusplus imgui)
+set(KILN_DEPENDENCIES VulkanHeaders volk vk_bootstrap VulkanMemoryAllocator SDL3 glm JoltPhysics tomlplusplus stb imgui)
 
 # --- Tracy (profile builds only) ---------------------------------------------------
 if(KILN_PROFILE)

@@ -20,6 +20,7 @@
 #include <kiln/render/renderer.hpp>
 #include <kiln/render/scene_draws.hpp>
 #include <kiln/scene/scene.hpp>
+#include <kiln/ui/ui.hpp>
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -62,6 +63,7 @@ enum class Action {
     ToggleFullscreen, // F11; Alt+Enter is checked as a chord in tick() (the action map binds single keys)
     Screenshot,       // F12: the current frame to screenshots/manual/ (shots.hpp)
     ToggleDebug,      // F1: the debug panel (debug_panel.hpp)
+    ToggleHud,        // H: hide/show the HUD (clean F12 shots)
     Quit,
     Count,
 };
@@ -240,6 +242,10 @@ private:
     // The title bar's text, kept to skip unchanged updates (SDL copies the title on every change, HANDBOOK F-032).
     std::array<char, 128> title_{};
     std::size_t title_length_ = 0;
+    // The game's own UI (PLAN 10.3c): the HUD overlay, created at load from the shipped font.
+    [[nodiscard]] std::expected<void, std::string> load_ui();
+    std::unique_ptr<kiln::Ui> ui_;
+    bool hud_visible_ = true; // H toggles; off in benchmark and screenshot runs
     std::optional<kiln::physics::World> physics_; // created at load
     kiln::physics::BodyId marble_body_;
     float marble_mass_ = 0.0f;

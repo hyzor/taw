@@ -1,6 +1,7 @@
 add_executable(taw
     src/benchmark.cpp
     src/debug_panel.cpp
+    src/hud.cpp
     src/level.cpp
     src/marble.cpp
     src/metal.cpp
@@ -71,6 +72,23 @@ foreach(clip ${TAW_AUDIO_SOURCES})
 endforeach()
 add_custom_target(taw_audio DEPENDS ${TAW_AUDIO_OUTPUTS})
 add_dependencies(taw taw_audio)
+
+# Font (PLAN 10.3c), copied next to the executable (<build>/fonts) with its licence.
+set(TAW_FONT_SOURCES assets/fonts/FiraSans-Regular.ttf assets/fonts/OFL.txt)
+set(TAW_FONT_OUTPUTS)
+foreach(asset ${TAW_FONT_SOURCES})
+    get_filename_component(name ${asset} NAME)
+    set(output ${PROJECT_BINARY_DIR}/fonts/${name})
+    add_custom_command(
+        OUTPUT ${output}
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/${asset} ${output}
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${asset}
+        COMMENT "Copying font asset ${name}"
+        VERBATIM)
+    list(APPEND TAW_FONT_OUTPUTS ${output})
+endforeach()
+add_custom_target(taw_fonts DEPENDS ${TAW_FONT_OUTPUTS})
+add_dependencies(taw taw_fonts)
 
 # Verification tests (PLAN Track X.1): the checks tools/verify.sh used to make by grepping run logs, now CTest
 # tests driven by cmake/run_check.cmake, so they are identical on every OS (`ctest --preset <preset>`, and

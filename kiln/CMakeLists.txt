@@ -45,7 +45,8 @@ add_library(kiln STATIC
     src/render/upload.cpp
     src/render/vma.cpp
     src/render/vulkan.cpp
-    src/scene/scene.cpp)
+    src/scene/scene.cpp
+    src/ui/ui.cpp)
 add_library(kiln::kiln ALIAS kiln)
 
 configure_file(src/kiln_config.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/kiln_config.hpp @ONLY)
@@ -53,6 +54,8 @@ configure_file(src/kiln_config.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/kiln
 target_include_directories(kiln
     PUBLIC  include
     PRIVATE src ${CMAKE_CURRENT_BINARY_DIR}/generated)
+# stb_truetype (PLAN 10.3c): font rasterisation for the game's own UI; header-only, SYSTEM so its code is quiet.
+target_include_directories(kiln SYSTEM PRIVATE ${stb_SOURCE_DIR})
 
 target_link_libraries(kiln
     PUBLIC
@@ -110,4 +113,6 @@ kiln_add_shaders(kiln SOURCES
     shaders/sun_mesh.vert
     shaders/sun_transmittance_test.frag
     shaders/taa_resolve.frag
-    shaders/tonemap.frag)
+    shaders/tonemap.frag
+    shaders/ui.frag
+    shaders/ui.vert)

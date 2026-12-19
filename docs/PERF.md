@@ -53,6 +53,7 @@ empty no-overlay path, measured 0.000 ms closed).
 | Date | Step | Config | overlay (ms) | Notes |
 |---|---|---|---|---|
 | 2026-12-18 | 10.3b | debug panel open (`--debug-menu`), all sections collapsed except defaults | 0.022 | ImGui frame + font-atlas draw, 6 samples after settle |
+| 2026-12-18 | 10.3c | HUD shown (course name, time, falls) | 0.004 | one batched draw of ~40 quads; closed/hidden measured 0.000 ms |
 
 ## Benchmark runs
 
