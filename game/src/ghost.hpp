@@ -28,7 +28,9 @@ inline constexpr std::size_t kGhostMaxSamples = static_cast<std::size_t>(kGhostM
 // Checkpoints a ghost file may list (the run's checkpoint bitmask has 32 bits).
 inline constexpr std::size_t kGhostMaxCheckpoints = 32;
 // How much of the glass the ghost keeps (glass.frag's opacity, MeshDraw::color alpha): the rest is the scene behind it.
-inline constexpr float kGhostOpacity = 0.35f;
+inline constexpr float kGhostOpacity = 0.5f;
+// The ghost's glass tint (MeshDraw::color rgb): a cool blue, so it never reads as the player's marble.
+inline constexpr glm::vec3 kGhostTint{0.35f, 0.6f, 1.0f};
 
 struct GhostSample {
     glm::vec3 position{0.0f};

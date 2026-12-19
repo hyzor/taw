@@ -240,9 +240,10 @@ second capture on their own (the same view with them off), and 10.2k's TAA cost 
   through a mover that the live run meets in a different phase (movers run from the restart, the clock from the
   first push); that is accepted, not corrected.
 - **Look** (user decision 2026-12-19): a transparent copy of the player's marble, same seed and swirl, like a
-  ghost. A second draw of the marble mesh with the glass material and a new opacity in its params: `glass.frag`
+  ghost. A second draw of the marble mesh with the glass material, its opacity and tint in the draw colour: `glass.frag`
   blends its result with the unrefracted scene behind the pixel (the scene copy it already reads), so the ghost
-  fades out while keeping the marble's look. Opacity starts near 0.35 and is set from screenshots. It is drawn
+  fades out while keeping the marble's look, at opacity 0.5 with a cool blue tint (the draw colour's rgb; user
+  decision 2026-12-19 after trying 0.35 untinted, too faded). It is drawn
   only in the transparent pass: no sun shadow, not in the reflection probe or SSR, so it never darkens the
   player's landing and adds little cost.
 - **Toggle** (user decision 2026-12-19): `G` and a menu entry ("Ghost: on/off"), saved in `progress.toml`

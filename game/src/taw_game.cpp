@@ -900,7 +900,7 @@ std::optional<kiln::MeshDraw> TawGame::ghost_draw(float alpha)
     ghost_rendered_model_ = model;
     return kiln::MeshDraw{.model = model,
                           .mesh = marble_renderer_.mesh,
-                          .color = glm::vec4{glm::vec3{marble_renderer_.color}, kGhostOpacity},
+                          .color = glm::vec4{glm::vec3{marble_renderer_.color} * kGhostTint, kGhostOpacity},
                           .roughness = marble_renderer_.roughness,
                           .metallic = marble_renderer_.metallic,
                           .material = marble_renderer_.material,
