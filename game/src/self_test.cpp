@@ -641,6 +641,8 @@ void test_level_parsing(Checker& c)
         c.expect(shipped3, "level3.toml loads");
         auto shipped4 = load_level(*dir / "level4.toml");
         c.expect(shipped4, "level4.toml loads");
+        auto shipped5 = load_level(*dir / "level5.toml");
+        c.expect(shipped5, "level5.toml loads");
         auto benchmark = load_level(*dir / "benchmark.toml");
         if (const Level* b = c.expect(benchmark, "benchmark.toml loads")) {
             c.check(!b->views.empty() && !b->pegs.empty() && !b->movers.empty() && !b->spinners.empty() &&

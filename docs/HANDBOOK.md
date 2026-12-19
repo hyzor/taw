@@ -226,6 +226,15 @@ in G-100/G-101; G-101's sparse-checkpoint rule stands.
 there is no reason to push the pad aside — the marble rolls through it at speed and takes it on the descent landing;
 a fall in the speed section respawns at the top of it. Supersedes G-102's checkpoint placement only.
 
+### G-104 · 2026-12-19 · Level 5 is the downhill course: descents, steel pegs, spinners and ramp-built halfpipes
+**Decision (user):** course 5 ("Halfpipe", PLAN 10.6) is built around descending ramps and long fast sections,
+steel pegs, spinners (63°/s one-arm, then 90°/s two-arm), exactly one checkpoint just past halfway where the long
+descent lands, and halfpipes built with ramps: a longitudinal trough (opposing ramp walls either side of a flat)
+and a transverse dip (down, across, up). Supersedes the "Roundabout" placeholder for course 5 in GAME_DESIGN §7
+(spinner + pegs + rails and a banked turn): the pegs and spinners stay, the rails/banked-turn idea gives way to
+the ramp troughs. Built from latest `main`; playtest tuning (peg spacing at speed, trough walls, the dip)
+still to come, so the numbers above are starting points, not verdicts.
+
 ---
 
 ## Architecture and tooling decisions
