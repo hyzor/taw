@@ -17,6 +17,7 @@
 #include <kiln/platform/window.hpp>
 #include <kiln/procgen/icosphere.hpp>
 #include <kiln/procgen/rounded_prism.hpp>
+#include <kiln/render/gpu_context.hpp>
 #include <kiln/render/scene_draws.hpp>
 #include <kiln/render/upload.hpp>
 
@@ -219,6 +220,7 @@ std::expected<void, std::string> TawGame::load()
         return std::unexpected("metal material: " + metal.error());
     }
     const Materials materials{.wood = *wood, .metal = *metal};
+    materials_ = materials; // course switching rebuilds scenes with these (PLAN 10.3d)
     // Glass casts no shadow map shadow: it shades the sun as a SunOccluder (render()).
     // Dynamic: it moves, so TAA reprojects it by its own motion (PLAN 10.2k slice 3).
     marble_renderer_ =
@@ -268,6 +270,7 @@ std::expected<void, std::string> TawGame::load()
     } else {
         kiln::log::warn("{}; running without the debug panel", ui.error());
     }
+    load_course_names();
     return {};
 }
 
@@ -482,19 +485,8 @@ std::expected<void, std::string> TawGame::start_view_run()
     return {};
 }
 
-std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& upload, const Materials& materials)
+std::expected<TawGame::PreparedCourse, std::string> TawGame::prepare_course(const std::filesystem::path& path)
 {
-    const std::uint32_t wood_material = materials.wood;
-    std::filesystem::path path = options_.level_path;
-    if (path.empty()) {
-        auto directory = levels_directory();
-        if (!directory) {
-            return std::unexpected("levels directory: " + directory.error());
-        }
-        path = *directory / options_.shipped_level;
-    }
-    level_file_ = path;
-    level_id_ = shot_directory_name(kiln::to_utf8(path.stem())); // a plain name: never ".." or a separator
     auto level = taw::load_level(path);
     if (!level) {
         return std::unexpected("level: " + level.error());
@@ -502,7 +494,31 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
     // The goal's flag pole is a steel peg: built, collided with and knocked like the level's own. (Checkpoints' poles
     // have no collision: load_pads() only draws them.)
     level->pegs.push_back(flag_pole(level->goal));
-    const LevelGeometry geometry = build_level(*level);
+    LevelGeometry geometry = build_level(*level);
+    return PreparedCourse{.level = std::move(*level), .geometry = std::move(geometry), .file = path};
+}
+
+std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& upload, PreparedCourse& prepared)
+{
+    const std::uint32_t wood_material = materials_.wood;
+    const std::filesystem::path& path = prepared.file;
+    level_file_ = path;
+    level_id_ = shot_directory_name(kiln::to_utf8(path.stem())); // a plain name: never ".." or a separator
+    const Level* level = &prepared.level;
+    const LevelGeometry& geometry = prepared.geometry;
+    // A course index only when the file is the shipped course's own (a custom --level file that merely shares its
+    // stem stays unindexed, so picking the shipped course still loads the shipped file).
+    course_index_.reset();
+    if (auto directory = levels_directory(); directory) {
+        std::error_code ignored;
+        const auto loaded = std::filesystem::weakly_canonical(prepared.file, ignored);
+        for (std::size_t i = 0; i < kCourses.size(); ++i) {
+            if (loaded == std::filesystem::weakly_canonical(*directory / kCourses[i].file, ignored)) {
+                course_index_ = i;
+                break;
+            }
+        }
+    }
     auto mesh = renderer_.meshes().add(upload, geometry.mesh);
     if (!mesh) {
         return std::unexpected("level mesh: " + mesh.error());
@@ -563,7 +579,7 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
         kiln::log::info("  spinner {}: {} arm(s) of {:.1f} m at {:.0f} deg/s: tip {:.2f} m/s, a pass every {:.2f} s", i,
                         spinner.arms, spinner.length, spinner.speed, peaks.tip_speed, peaks.pass_interval);
     }
-    if (auto pegs = load_pegs(upload, *level, geometry, materials.metal); !pegs) {
+    if (auto pegs = load_pegs(upload, *level, geometry, materials_.metal); !pegs) {
         return pegs;
     }
     spawn_position_ = level->start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
@@ -571,7 +587,7 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
     level_name_ = level->name.empty() ? path.stem().string() : level->name;
     goal_ = level->goal;
     checkpoints_ = level->checkpoints;
-    if (auto pads = load_pads(upload, *level, materials); !pads) {
+    if (auto pads = load_pads(upload, *level, materials_); !pads) {
         return pads;
     }
     kill_height_ = geometry.kill_height;
@@ -591,6 +607,159 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
                     mesh->vertex_count,
                     mesh->index_count / 3, geometry.shapes.size(), size.x, size.y, size.z, kill_height_);
     return {};
+}
+
+std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& upload, const Materials& materials)
+{
+    (void)materials; // build_course_scene reads materials_
+    std::filesystem::path path = options_.level_path;
+    if (path.empty()) {
+        auto directory = levels_directory();
+        if (!directory) {
+            return std::unexpected("levels directory: " + directory.error());
+        }
+        path = *directory / options_.shipped_level;
+    }
+    auto prepared = prepare_course(path);
+    if (!prepared) {
+        return std::unexpected(std::move(prepared.error()));
+    }
+    return build_course_scene(upload, *prepared);
+}
+
+bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
+{
+    if (const VkResult r = vkDeviceWaitIdle(renderer_.gpu().device()); r != VK_SUCCESS) {
+        error = std::format("vkDeviceWaitIdle failed ({})", static_cast<int>(r));
+        return false;
+    }
+    // Everything the old course owned goes: bodies, entities, meshes and marble alike. Materials, pipelines,
+    // environment, UI and audio stay (PLAN 10.3d).
+    movers_.clear();
+    spinners_.clear();
+    flags_.clear();
+    checkpoint_flags_.clear();
+    goal_pad_.reset();
+    checkpoints_taken_ = 0;
+    pegs_.clear();
+    walnut_.clear();
+    walnut_blocks_ = 0;
+    scene_.clear();
+    physics_.reset();
+    auto world = kiln::physics::World::create();
+    if (!world) {
+        error = "physics: " + world.error();
+        return false;
+    }
+    physics_ = std::move(*world);
+    renderer_.meshes().reset();
+
+    kiln::UploadBatch upload{renderer_.gpu()};
+    auto marble_mesh = renderer_.meshes().add(upload, kiln::procgen::icosphere(kMarbleSubdivisions));
+    if (!marble_mesh) {
+        error = "marble mesh: " + marble_mesh.error();
+        return false;
+    }
+    marble_renderer_.mesh = *marble_mesh;
+    marble_ = scene_.create(kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
+    scene_.set_mesh_renderer(marble_, marble_renderer_);
+    apply_marble_seed();
+
+    if (auto built = build_course_scene(upload, prepared); !built) {
+        error = built.error();
+        return false;
+    }
+    if (auto uploaded = upload.submit(); !uploaded) {
+        error = "mesh upload: " + uploaded.error();
+        return false;
+    }
+    motion_history_.resize(scene_.mesh_renderers().size());
+    auto body = add_marble(physics(), spawn_position_);
+    if (!body) {
+        error = "marble body: " + body.error();
+        return false;
+    }
+    marble_body_ = *body;
+    marble_mass_ = physics().mass(marble_body_);
+    scene_.teleport(marble_, kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
+    follow_camera_.place(spawn_position_);
+    flying_ = false; // the follow camera is placed for the new course; a fly camera from the old one would keep its pose
+    probe_anchor_.place(spawn_position_, follow_camera_.settings().yaw);
+    probe_force_capture_ = true;
+    taa_reset_ = true;
+    run_.restart();
+    mover_ticks_ = 0;
+    flag_seconds_ = 0.0;
+    finish_seconds_ = 0.0;
+    reset_movers();
+    camera_defaults_ = follow_camera_.settings();
+    if (rolling_sound_ != nullptr) {
+        rolling_sound_->set_gain(0.0f); // one-shot sounds stop with the course; the loop follows the new marble
+    }
+    update_title();
+    return true;
+}
+
+bool TawGame::change_course(std::size_t index, kiln::LoopControl& control)
+{
+    auto directory = levels_directory();
+    if (!directory) {
+        menu_.set_error("levels directory: " + directory.error());
+        return false;
+    }
+    const std::filesystem::path previous_file = level_file_;
+    auto prepared = prepare_course(*directory / kCourses[index].file);
+    if (!prepared) {
+        // Nothing was torn down: the current course stays exactly as it was.
+        menu_.set_error(prepared.error());
+        kiln::log::warn("Course menu: {}", prepared.error());
+        return false;
+    }
+    std::string error;
+    if (rebuild_course(*prepared, error)) {
+        course_index_ = index;
+        menu_.clear_error();
+        kiln::log::info("Course loaded: '{}'", level_name_);
+        return true;
+    }
+    kiln::log::error("Loading course {} failed: {}", index, error);
+    if (!previous_file.empty()) {
+        if (auto previous = prepare_course(previous_file); previous) {
+            std::string restore_error;
+            if (rebuild_course(*previous, restore_error)) {
+                menu_.set_error(std::format("Couldn't load that course ({}); back on '{}'", error, level_name_));
+                return false;
+            }
+            kiln::log::error("Restoring the previous course failed: {}", restore_error);
+        }
+    }
+    kiln::log::error("No course could be loaded; quitting");
+    control.request_quit();
+    return false;
+}
+
+void TawGame::load_course_names()
+{
+    course_names_.clear();
+    const auto directory = levels_directory();
+    for (const Course& course : kCourses) {
+        std::string name{course.id};
+        if (directory) {
+            if (auto level = load_level(*directory / course.file); level && !level->name.empty()) {
+                name = level->name;
+            }
+        }
+        course_names_.push_back(std::move(name));
+    }
+}
+
+void TawGame::restart_run()
+{
+    run_.restart(); // first: the restarted run has no checkpoint, so the marble goes back to the start
+    checkpoints_taken_ = 0;
+    respawn(spawn_position_);
+    reset_movers();
+    kiln::log::info("Run restarted");
 }
 
 std::expected<void, std::string> TawGame::load_pads(kiln::UploadBatch& upload, const Level& level,
@@ -902,12 +1071,71 @@ void TawGame::tick(const kiln::TickContext& ctx)
 {
     scene_.begin_tick();
 
+    // A benchmark or screenshot run takes no input but Quit: its views and the marble's rest must not be disturbed.
+    const bool view_run = benchmark_.has_value();
+    // Esc: in a view run it quits (as before); in play it opens/resumes the course menu instead (PLAN 10.3d).
     if (actions_.pressed(ctx.keyboard, Action::Quit)) {
-        ctx.control.request_quit();
+        if (view_run) {
+            ctx.control.request_quit();
+            return;
+        }
+        menu_.toggle();
+    }
+    // Paused under the menu: no physics, movers or clock tick, and the rolling loop is muted. Only the menu (and
+    // the debug panel's F1) reads input here.
+    if (menu_.open()) {
+        if (debug_ui_ && actions_.pressed(ctx.keyboard, Action::ToggleDebug)) {
+            debug_ui_->set_open(!debug_ui_->open());
+        }
+        // Alt+Enter is the fullscreen chord, latched the same tick its Return press lands: it must toggle fullscreen
+        // here too, never activate the selected entry.
+        if ((actions_.pressed(ctx.keyboard, Action::ToggleFullscreen) || ctx.keyboard.alt_enter_pressed()) &&
+            !window_.set_fullscreen(!window_.fullscreen_wanted())) {
+            kiln::log::warn("Fullscreen toggle failed");
+        }
+        if (ctx.keyboard.pressed(kiln::Key::Up)) {
+            menu_.move(-1, kCourses.size());
+        }
+        if (ctx.keyboard.pressed(kiln::Key::Down)) {
+            menu_.move(1, kCourses.size());
+        }
+        if (ctx.keyboard.pressed(kiln::Key::Return) && !ctx.keyboard.alt_enter_pressed()) {
+            const CourseMenu::Choice choice = menu_.activate(kCourses.size());
+            switch (choice.kind) {
+            case CourseMenu::Kind::Resume:
+                menu_.close();
+                break;
+            case CourseMenu::Kind::Restart:
+                menu_.close();
+                restart_run();
+                break;
+            case CourseMenu::Kind::Quit:
+                ctx.control.request_quit();
+                return;
+            case CourseMenu::Kind::Course: {
+                const bool already = course_index_.has_value() && *course_index_ == choice.course;
+                if (already || change_course(choice.course, ctx.control)) {
+                    menu_.close();
+                }
+                break;
+            }
+            }
+        }
+        if (rolling_sound_ != nullptr) {
+            rolling_sound_->set_gain(0.0f);
+        }
         return;
     }
-    // A benchmark run takes no input but Quit: its views and the marble's rest must not be disturbed.
-    const bool input = !benchmark_.has_value();
+    // Finished: Enter loads the next course (after the last, the menu is for picking one; PLAN 10.3d). A failed
+    // load opens the menu on its error instead of failing silently.
+    if (!view_run && run_.state() == RunState::Finished && ctx.keyboard.pressed(kiln::Key::Return) &&
+        !ctx.keyboard.alt_enter_pressed() && course_index_.has_value() && *course_index_ + 1 < kCourses.size()) {
+        if (!change_course(*course_index_ + 1, ctx.control)) {
+            menu_.open_keep_error();
+        }
+        return;
+    }
+    const bool input = !view_run;
     if (input && actions_.pressed(ctx.keyboard, Action::NextMarble)) {
         marble_seed_ = (marble_seed_ + 1) & kMaxMarbleSeed;
         apply_marble_seed();
@@ -952,11 +1180,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
         manual_shot_wanted_ = true; // the next rendered frame is captured (render())
     }
     if (input && actions_.pressed(ctx.keyboard, Action::Reset)) {
-        run_.restart(); // first: the restarted run has no checkpoint, so the marble goes back to the start
-        checkpoints_taken_ = 0;
-        respawn(spawn_position_);
-        reset_movers();
-        kiln::log::info("Run restarted");
+        restart_run();
     }
 
     // The arrow keys roll the marble in screen directions (G-014). Not while flying: then the arrows turn the camera.
@@ -1221,7 +1445,11 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
             ctx.control.mark_one_off(); // rare height change: the font atlas rebuild allocates
         }
         if (hud_visible_) {
-            draw_hud(*ui_, level_name_, run_);
+            const bool enter_next = course_index_.has_value() && *course_index_ + 1 < kCourses.size();
+            draw_hud(*ui_, level_name_, run_, enter_next);
+        }
+        if (menu_.open()) {
+            menu_.draw(*ui_, course_names_, course_index_);
         }
         if (!ui_->empty()) {
             overlays[overlay_count++] = ui_->overlay();

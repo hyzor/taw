@@ -20,10 +20,12 @@ namespace taw {
 inline constexpr std::string_view kHudFontFile = "FiraSans-Regular.ttf";
 
 // The run's HUD status line: "12.3 s · 2 falls" while running (tenths rounded down, as the title bar), or on finish
-// "Finished in 41.23 s · 1 fall · R to retry". Written into `buffer` (truncated if it doesn't fit; no heap).
-[[nodiscard]] std::string_view format_hud_status(std::span<char> buffer, const Run& run);
+// "Finished in 41.23 s · 1 fall · R to retry" (plus "· Enter: next course" when `enter_next`). Written into `buffer`
+// (truncated if it doesn't fit; no heap).
+[[nodiscard]] std::string_view format_hud_status(std::span<char> buffer, const Run& run, bool enter_next = false);
 
-// Draws the HUD at the target's top-left in `ui`'s units. Call after ui.begin_frame() with the course name and run.
-void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run);
+// Draws the HUD at the target's top-left in `ui`'s units. Call after ui.begin_frame() with the course name and run;
+// `enter_next` adds the finish line's next-course hint (there is a next course to enter).
+void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, bool enter_next = false);
 
 } // namespace taw

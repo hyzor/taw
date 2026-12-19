@@ -4,6 +4,7 @@ add_executable(taw
     src/hud.cpp
     src/level.cpp
     src/marble.cpp
+    src/menu.cpp
     src/metal.cpp
     src/main.cpp
     src/run.cpp

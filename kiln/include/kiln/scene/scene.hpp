@@ -56,6 +56,10 @@ public:
     // the arrays would otherwise invalidate.
     [[nodiscard]] Entity create(Transform transform = {});
 
+    // Forgets every entity (both transform history and mesh renderers), e.g. on a level change (PLAN 10.3d). The
+    // next create() is index 0 again.
+    void clear() noexcept;
+
     [[nodiscard]] std::size_t size() const noexcept { return current_.size(); }
 
     // Current (latest tick) transform; mutate this during ticks.

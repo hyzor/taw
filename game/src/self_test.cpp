@@ -10,6 +10,7 @@
 #include "run.hpp"
 #include "shots.hpp"
 #include "sounds.hpp"
+#include "taw_game.hpp"
 
 #include <kiln/core/file.hpp>
 #include <kiln/core/log.hpp>
@@ -2449,8 +2450,10 @@ void test_hud_format(Checker& c)
     run.fell();
     c.check(format_hud_status(buffer, run) == "12.4 s · 1 fall", "running: tenths rounded down, singular fall");
     run.finish();
-    c.check(format_hud_status(buffer, run) == "Finished in 12.50 s · 1 fall · R to retry",
-            "finished: hundredths and the retry hint");
+    c.check(format_hud_status(buffer, run) == "Finished in 12.50 s · 1 fall · R to retry" &&
+                format_hud_status(buffer, run, true) ==
+                    "Finished in 12.50 s · 1 fall · R to retry · Enter: next course",
+            "finished: hundredths, the retry hint and Enter for the next course");
     run.restart();
     c.check(format_hud_status(buffer, run) == "0.0 s · 0 falls", "restart clears the HUD line");
 }
@@ -2668,6 +2671,61 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
     ui_created = std::unexpected(std::string{"destroyed"});
     c.check(draw_frames(false, 1), "the renderer goes on after the UI is destroyed");
     renderer_created = std::unexpected(std::string{"destroyed"});
+
+    // Course switching (PLAN 10.3d): every shipped course loads in turn, twice, in one process; a course that
+    // can't be prepared leaves the current one untouched; the open menu pauses the clock and the movers.
+    {
+        auto renderer2_created = kiln::Renderer::create(
+            gpu, window, {.present_mode = kiln::PresentMode::Fifo, .taa_samples = 1});
+        std::unique_ptr<kiln::Renderer>* renderer2_ptr = c.expect(renderer2_created, "switching renderer created");
+        if (renderer2_ptr != nullptr) {
+            kiln::Renderer& renderer2 = **renderer2_ptr;
+            TawGame game{renderer2, window, GameOptions{}};
+            auto loaded = game.load();
+            const bool load_ok = loaded.has_value();
+            c.check(load_ok, "course 1 loads");
+            if (!load_ok) {
+                kiln::log::error("Course switching test: {}", loaded.error());
+            }
+            if (load_ok) {
+                kiln::LoopControl control;
+                bool switched = game.course_index_.has_value() && *game.course_index_ == 0;
+                for (int round = 0; round < 2 && switched; ++round) {
+                    for (std::size_t i = 0; i < kCourses.size(); ++i) {
+                        switched = game.change_course(i, control) && game.course_index_.has_value() &&
+                                   *game.course_index_ == i && game.scene_.size() > 0 && game.physics().active(game.marble_body_);
+                        if (!switched) {
+                            break;
+                        }
+                    }
+                }
+                c.check(switched && !control.quit_requested(),
+                        "every course loads in turn in one process, twice (validation and leak checks cover it)");
+
+                auto bad = TawGame::prepare_course(std::filesystem::path{"/nonexistent-taw-course.toml"});
+                c.check(!bad && game.course_index_.has_value() && *game.course_index_ == kCourses.size() - 1 &&
+                            game.physics().active(game.marble_body_),
+                        "a course that can't be prepared keeps the current one untouched");
+
+                kiln::Keyboard paused_keyboard;
+                game.menu_.open_menu();
+                const double flag_before = game.flag_seconds_;
+                const std::uint64_t movers_before = game.mover_ticks_;
+                for (std::uint64_t tick = 0; tick < 60; ++tick) {
+                    game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = tick, .control = control});
+                }
+                const bool paused = game.flag_seconds_ == flag_before && game.mover_ticks_ == movers_before;
+                game.menu_.close();
+                for (std::uint64_t tick = 60; tick < 120; ++tick) {
+                    game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = tick, .control = control});
+                }
+                c.check(paused && game.flag_seconds_ > flag_before && game.mover_ticks_ > movers_before &&
+                            !control.quit_requested(),
+                        "the open menu pauses the clock and movers; closing it resumes");
+            }
+        }
+        renderer2_created = std::unexpected(std::string{"destroyed"});
+    }
 
     if (c.failures() == 0) {
         kiln::log::info("Self test: game UI passed");

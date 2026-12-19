@@ -32,7 +32,7 @@ const char* falls_word(std::uint32_t falls) noexcept
 
 } // namespace
 
-std::string_view format_hud_status(std::span<char> buffer, const Run& run)
+std::string_view format_hud_status(std::span<char> buffer, const Run& run, bool enter_next)
 {
     if (buffer.empty()) {
         return {};
@@ -47,18 +47,24 @@ std::string_view format_hud_status(std::span<char> buffer, const Run& run)
                                   run.falls(), falls_word(run.falls()));
         break;
     case RunState::Finished:
-        result = std::format_to_n(buffer.data(), size, "Finished in {:.2f} s · {} {} · R to retry", run.seconds(),
-                                  run.falls(), falls_word(run.falls()));
+        if (enter_next) {
+            result = std::format_to_n(buffer.data(), size,
+                                      "Finished in {:.2f} s · {} {} · R to retry · Enter: next course", run.seconds(),
+                                      run.falls(), falls_word(run.falls()));
+        } else {
+            result = std::format_to_n(buffer.data(), size, "Finished in {:.2f} s · {} {} · R to retry", run.seconds(),
+                                      run.falls(), falls_word(run.falls()));
+        }
         break;
     }
     const std::string_view written{buffer.data(), static_cast<std::size_t>(result.out - buffer.data())};
     return result.size > size ? kiln::utf8::drop_split_character(written) : written;
 }
 
-void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run)
+void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, bool enter_next)
 {
-    std::array<char, 128> status_buffer{};
-    const std::string_view status = format_hud_status(status_buffer, run);
+    std::array<char, 160> status_buffer{};
+    const std::string_view status = format_hud_status(status_buffer, run, enter_next);
     const float content_width = std::max(ui.text_width(course_name), ui.text_width(status));
     const float line = ui.line_height();
     ui.panel(kMargin, kMargin, content_width + (2.0f * kPadX), (2.0f * line) + kLineGap + (2.0f * kPadY), kPanelColor);

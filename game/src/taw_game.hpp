@@ -3,8 +3,10 @@
 // Taw's game state and per-tick logic. Driven by kiln::run_game_loop().
 
 #include "benchmark.hpp"
+#include "courses.hpp"
 #include "debug_panel.hpp"
 #include "level.hpp"
+#include "menu.hpp"
 #include "probe_anchor.hpp"
 #include "run.hpp"
 #include "sounds.hpp"
@@ -91,6 +93,8 @@ struct GameOptions {
 };
 
 class TawGame {
+    friend bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window); // course switching and pause
+
 public:
     // `window` shows the run's time and falls in its title bar.
     TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions options);
@@ -121,6 +125,27 @@ private:
     // Scene contents, after the materials exist: the level file's merged mesh, or the lighting test scene.
     [[nodiscard]] std::expected<void, std::string> load_level_scene(kiln::UploadBatch& upload,
                                                                     const Materials& materials);
+    // A course parsed and built on the CPU, ready to upload: prepared before any teardown (PLAN 10.3d).
+    struct PreparedCourse {
+        Level level;
+        LevelGeometry geometry;
+        std::filesystem::path file;
+    };
+    [[nodiscard]] static std::expected<PreparedCourse, std::string> prepare_course(
+        const std::filesystem::path& path);
+    // Builds `prepared` into the scene and physics world (the marble body is added by rebuild_course()/load()).
+    [[nodiscard]] std::expected<void, std::string> build_course_scene(kiln::UploadBatch& upload,
+                                                                      PreparedCourse& prepared);
+    // Course switching (PLAN 10.3d): tears the current course down and builds `prepared` in its place. On failure
+    // after teardown, the previous course is built back; only a double failure quits (through `control`).
+    bool rebuild_course(PreparedCourse& prepared, std::string& error);
+    // Loads course `index` (kCourses) in-process through prepare_course + rebuild_course. A prepare failure shows
+    // in the menu and keeps the current course untouched. Returns true on success.
+    bool change_course(std::size_t index, kiln::LoopControl& control);
+    // The course names for the menu (from the level files; the stem when one can't be read).
+    void load_course_names();
+    // A full restart: back to the start, checkpoints cleared, movers reset (R, and the menu's Restart course).
+    void restart_run();
     [[nodiscard]] std::expected<void, std::string> load_test_scene(kiln::UploadBatch& upload,
                                                                    const Materials& materials);
     // The level's steel pegs: one entity per peg (metal.frag turns its marks around each peg's own axis), one body.
@@ -246,6 +271,12 @@ private:
     [[nodiscard]] std::expected<void, std::string> load_ui();
     std::unique_ptr<kiln::Ui> ui_;
     bool hud_visible_ = true; // H toggles; off in benchmark and screenshot runs
+    // The course menu and switching (PLAN 10.3d): the menu's state, the shipped courses' names for it, the course
+    // being played (none for --playground/--test-scene/benchmark views), and the materials the scenes draw with.
+    CourseMenu menu_;
+    std::vector<std::string> course_names_;
+    std::optional<std::size_t> course_index_;
+    Materials materials_{};
     std::optional<kiln::physics::World> physics_; // created at load
     kiln::physics::BodyId marble_body_;
     float marble_mass_ = 0.0f;

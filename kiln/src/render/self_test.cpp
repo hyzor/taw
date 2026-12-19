@@ -6071,6 +6071,10 @@ void test_frame_arena_and_scene(Checker& c)
     c.check(scene.mesh_renderers().size() == 1 && scene.mesh_renderer_entities()[0] == b &&
                 scene.mesh_renderers()[0].mesh.index_count == 6 && a != b,
             "set_mesh_renderer adds a component once and then replaces it");
+    scene.clear();
+    const Entity recreated = scene.create();
+    c.check(scene.size() == 1 && scene.mesh_renderers().empty() && recreated.index == 0,
+            "clear() forgets every entity and renderer (course switching, PLAN 10.3d)");
 }
 
 // Where test_heap_tracking() stores its pointers so the allocations can't be omitted.
