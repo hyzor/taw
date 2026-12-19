@@ -2542,6 +2542,36 @@ void test_progress(Checker& c)
                 merged_loaded->course(0).best_seconds.value_or(0.0) == 40.0 &&
                 merged_loaded->last_course().value_or(99) == 0,
             "a stale instance's save merges instead of clobbering a newer finish");
+
+    // Course revisions: a best counts only on the layout it was set on (courses.hpp).
+    const std::uint32_t revision = kCourses[0].revision;
+    const auto course0 = [&](std::string_view extra) {
+        return parse_progress(std::format("[{}]\nfinished = true\nbest_seconds = 30.0\nbest_falls = 1\n{}",
+                                          kCourses[0].id, extra));
+    };
+    c.check(serialize_progress(whole).find(std::format("best_revision = {}", revision)) != std::string::npos,
+            "a best is saved with its course's revision");
+    auto same = course0(std::format("best_revision = {}\n", revision));
+    c.check(same && same->course(0).best_seconds.value_or(0.0) == 30.0 && same->course(0).best_falls == 1,
+            "a best from the course's revision is kept");
+    auto stale = course0(std::format("best_revision = {}\n", revision + 1));
+    c.check(stale && stale->course(0).finished && !stale->course(0).best_seconds.has_value() &&
+                stale->course(0).best_falls == 0 && stale->unlocked(1),
+            "a best from another revision is dropped; the course stays finished and the next unlocked");
+    auto legacy = course0("");
+    c.check(legacy && legacy->course(0).best_seconds.has_value() == (revision == 1),
+            "a best without a revision counts as revision 1");
+    c.check(!course0("best_revision = 0\n") && !course0("best_revision = \"2\"\n"),
+            "a best_revision that isn't a positive integer fails to parse");
+
+    // A file whose best was dropped still unlocks: a stale instance's save keeps the course finished.
+    const fs::path cleared = root / "cleared.toml";
+    { std::ofstream{cleared} << std::format("[{}]\nfinished = true\nbest_seconds = 30.0\nbest_falls = 0\n"
+                                            "best_revision = {}\n", kCourses[0].id, revision + 1); }
+    auto cleared_saved = save_progress_file(cleared, Progress{}) ? load_progress_file(cleared)
+                                                                 : std::unexpected(std::string{"save failed"});
+    c.check(cleared_saved && cleared_saved->course(0).finished && !cleared_saved->course(0).best_seconds.has_value(),
+            "merging a file whose best was dropped keeps the course finished");
     fs::remove_all(root, ignored);
 }
 

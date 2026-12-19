@@ -4,6 +4,7 @@
 // and the last course played. Human-readable `progress.toml` in the preference directory beside the pipeline cache,
 // written atomically (a crash mid-write never loses it). A file that fails to parse is renamed `progress.toml.bad`
 // with one warning and the game starts fresh. No preference directory: the game plays as now and saves nothing.
+// Each best is saved with its course's revision (courses.hpp); one set on another revision is dropped on load.
 
 #include "courses.hpp"
 
@@ -41,6 +42,9 @@ public:
     // Returns true when it became the new best.
     bool record_finish(std::size_t index, double seconds, std::uint32_t falls) noexcept;
 
+    // Marks a course finished without a best (a merge of a file whose best was dropped for an old revision).
+    void mark_finished(std::size_t index) noexcept { courses_[index].finished = true; }
+
     void set_last_course(std::size_t index) noexcept { last_course_ = index; }
 
     friend std::expected<Progress, std::string> parse_progress(std::string_view text);
@@ -54,6 +58,7 @@ private:
 [[nodiscard]] std::string serialize_progress(const Progress& progress);
 
 // Parses serialize_progress()'s text. Unknown courses and a last_course naming none are ignored; wrong types fail.
+// A best whose `best_revision` (1 when absent: files from before revisions) isn't the course's revision is dropped.
 [[nodiscard]] std::expected<Progress, std::string> parse_progress(std::string_view text);
 
 // Loads `path`: a missing file is a fresh start; an unparsable one is renamed path + ".bad" (one warning) and fresh.

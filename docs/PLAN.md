@@ -1435,6 +1435,13 @@ playtested by the user)
 - **Files:** `kiln/{include,src}/kiln/ui/ui.*`, `game/src/hud.{hpp,cpp}`, `game/src/menu.cpp`,
   `game/src/taw_game.cpp`, `game/src/self_test.cpp` (HUD formatting, finish card pixels).
 
+**10.3g Course revisions: a redesign resets the course's best** · ✅ done (2026-12-19; user request)
+- Each course in `game/src/courses.hpp` has a `revision` (default 1). `progress.toml` saves `best_revision` with
+  every best; on load, a best from another revision (or none: 1) is dropped, with an info line, and the course stays
+  finished, so nothing relocks. Saving also merges a finished course without a best, so a second instance can't
+  relock it. Level 3 is revision 2 (the 10.1c rework, PR #109). Medal times (10.5) follow the same revision.
+- **Files:** `game/src/courses.hpp`, `game/src/progress.{hpp,cpp}`, `game/src/self_test.cpp`.
+
 **Done when** (whole step): a fall after a checkpoint respawns there in the playground; `F1` opens the debug menu
 and its tuning values act live; the HUD shows time and
 falls in fullscreen at any resolution; `Esc` pauses into a menu from which any unlocked course can be played without
