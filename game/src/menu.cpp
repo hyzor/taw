@@ -23,19 +23,48 @@ constexpr glm::vec4 kTextColor{0.72f, 0.71f, 0.67f, 1.0f};
 constexpr glm::vec4 kSelectedColor{0.95f, 0.93f, 0.88f, 1.0f};
 constexpr glm::vec4 kSelectedBackground{0.30f, 0.32f, 0.38f, 0.85f};
 constexpr glm::vec4 kErrorColor{0.85f, 0.35f, 0.30f, 1.0f};
+constexpr glm::vec4 kLockedColor{0.45f, 0.45f, 0.44f, 0.55f};
 
 std::string_view current_suffix(std::size_t index, std::optional<std::size_t> current) noexcept
 {
     return current.has_value() && *current == index ? "  · playing" : "";
 }
 
+std::string course_label(std::string_view name, std::size_t index, std::optional<std::size_t> current,
+                         const Progress& progress)
+{
+    const bool locked = !progress.unlocked(index);
+    const CourseProgress& course = progress.course(index);
+    std::string label{name};
+    if (locked) {
+        label += " · locked";
+    } else if (course.best_seconds.has_value()) {
+        label += std::format(" · {:.2f} s · {} {}", *course.best_seconds, course.best_falls,
+                             course.best_falls == 1 ? "fall" : "falls");
+    }
+    label += current_suffix(index, current);
+    return label;
+}
+
 } // namespace
 
-void CourseMenu::move(int delta, std::size_t courses) noexcept
+void CourseMenu::move(int delta, std::size_t courses, const Progress& progress) noexcept
 {
-    const auto count = static_cast<int>(entry_count(courses));
-    int next = static_cast<int>(selected_) + delta;
-    next = (next % count + count) % count;
+    const auto selectable = [&](std::size_t entry) {
+        // Resume (0), Restart (courses+1) and Quit (courses+2) always; a course only when unlocked.
+        return entry == 0 || entry > courses || progress.unlocked(entry - 1);
+    };
+    const int count = static_cast<int>(entry_count(courses));
+    int next = static_cast<int>(selected_);
+    for (int step = 0; step < count; ++step) {
+        next = (next + delta) % count;
+        if (next < 0) {
+            next += count;
+        }
+        if (selectable(static_cast<std::size_t>(next))) {
+            break;
+        }
+    }
     selected_ = static_cast<std::size_t>(next);
 }
 
@@ -54,7 +83,7 @@ CourseMenu::Choice CourseMenu::activate(std::size_t courses) const noexcept
 }
 
 void CourseMenu::draw(kiln::Ui& ui, std::span<const std::string> course_names,
-                      std::optional<std::size_t> current) const
+                      std::optional<std::size_t> current, const Progress& progress) const
 {
     const std::size_t courses = course_names.size();
     const std::size_t rows = entry_count(courses);
@@ -66,7 +95,7 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const std::string> course_names,
     std::array<std::string, 8> labels{};
     labels[0] = "Resume";
     for (std::size_t i = 0; i < courses; ++i) {
-        labels[1 + i] = std::format("{}{}", course_names[i], current_suffix(i, current));
+        labels[1 + i] = course_label(course_names[i], i, current, progress);
     }
     labels[1 + courses] = "Restart course";
     labels[2 + courses] = "Quit";
@@ -91,7 +120,9 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const std::string> course_names,
         if (i == selected_) {
             ui.panel(x + kPadX * 0.5f, row_y - 2.0f, width - kPadX, line + 4.0f, kSelectedBackground);
         }
-        ui.text(x + kPadX, row_y, labels[i], i == selected_ ? kSelectedColor : kTextColor);
+        const bool locked = i >= 1 && i <= courses && !progress.unlocked(i - 1);
+        const glm::vec4 color = locked ? kLockedColor : (i == selected_ ? kSelectedColor : kTextColor);
+        ui.text(x + kPadX, row_y, labels[i], color);
         row_y += line + kRowGap;
     }
     if (!error_.empty()) {

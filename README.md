@@ -66,7 +66,7 @@ performance numbers, tabulated) · [AGENTS.md](AGENTS.md) (working rules for con
 | `H` | Hide/show the HUD (top-left course name, time and falls; for clean `F12` shots). Benchmark and screenshot runs never show it |
 | `F11` or `Alt+Enter` | Toggle fullscreen (borderless, at the display's size; `--fullscreen` starts that way) |
 | `F12` | Screenshot to `screenshots/manual/` (the newest 20 are kept); the log gives the camera pose to reproduce it |
-| `Esc` | Open/close the course menu (pauses the game; `↑`/`↓` + `Enter` choose; Quit is in the menu). In benchmark/screenshot runs `Esc` quits |
+| `Esc` | Open/close the course menu (pauses the game; `↑`/`↓` + `Enter` choose; Quit is in the menu; locked courses can't be picked). In benchmark/screenshot runs `Esc` quits |
 | `Enter` | On finishing a course: next course. In the menu: choose the selected entry |
 
 ## Tech stack
@@ -139,6 +139,8 @@ and key at fault.
 
 Compiled shaders are loaded from `shaders/` next to the executable. The pipeline cache is kept in the per-user data
 directory (`~/.local/share/Taw/pipeline_cache.bin` on Linux, `%APPDATA%\Taw\` on Windows); deleting it is safe.
+Saved progress (best times, unlocks, last course) is `progress.toml` in the same directory; an unparsable file is
+renamed `progress.toml.bad` and play starts fresh.
 
 Presets: `debug` (validation layers, sanitizers), `release` (optimized, LTO), `profile` (release + Tracy + symbols).
 The first configure downloads the dependencies and takes a minute or two; `ccache` speeds up rebuilds if installed.

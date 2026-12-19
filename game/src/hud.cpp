@@ -61,15 +61,41 @@ std::string_view format_hud_status(std::span<char> buffer, const Run& run, bool 
     return result.size > size ? kiln::utf8::drop_split_character(written) : written;
 }
 
-void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, bool enter_next)
+std::string_view format_hud_best(std::span<char> buffer, const CourseProgress& best, bool new_best)
+{
+    if (buffer.empty() || !best.best_seconds.has_value()) {
+        return {};
+    }
+    const auto size = static_cast<std::ptrdiff_t>(buffer.size());
+    const auto result =
+        new_best ? std::format_to_n(buffer.data(), size, "Best {:.2f} s · {} {} · New best", *best.best_seconds,
+                                    best.best_falls, falls_word(best.best_falls))
+                 : std::format_to_n(buffer.data(), size, "Best {:.2f} s · {} {}", *best.best_seconds, best.best_falls,
+                                    falls_word(best.best_falls));
+    const std::string_view written{buffer.data(), static_cast<std::size_t>(result.out - buffer.data())};
+    return result.size > size ? kiln::utf8::drop_split_character(written) : written;
+}
+
+void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, bool enter_next, const CourseProgress* best,
+              bool new_best)
 {
     std::array<char, 160> status_buffer{};
     const std::string_view status = format_hud_status(status_buffer, run, enter_next);
-    const float content_width = std::max(ui.text_width(course_name), ui.text_width(status));
+    std::array<char, 96> best_buffer{};
+    const std::string_view best_line =
+        best != nullptr ? format_hud_best(best_buffer, *best, new_best) : std::string_view{};
+    const bool has_best = !best_line.empty();
+    const float content_width =
+        std::max({ui.text_width(course_name), ui.text_width(status), has_best ? ui.text_width(best_line) : 0.0f});
     const float line = ui.line_height();
-    ui.panel(kMargin, kMargin, content_width + (2.0f * kPadX), (2.0f * line) + kLineGap + (2.0f * kPadY), kPanelColor);
+    const float lines = has_best ? 3.0f : 2.0f;
+    ui.panel(kMargin, kMargin, content_width + (2.0f * kPadX),
+             (lines * line) + ((lines - 1.0f) * kLineGap) + (2.0f * kPadY), kPanelColor);
     ui.text(kMargin + kPadX, kMargin + kPadY, course_name, kTitleColor);
     ui.text(kMargin + kPadX, kMargin + kPadY + line + kLineGap, status, kStatusColor);
+    if (has_best) {
+        ui.text(kMargin + kPadX, kMargin + kPadY + (2.0f * (line + kLineGap)), best_line, kStatusColor);
+    }
 }
 
 } // namespace taw

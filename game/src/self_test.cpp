@@ -7,6 +7,7 @@
 #include "marble_look.hpp"
 #include "metal.hpp"
 #include "probe_anchor.hpp"
+#include "progress.hpp"
 #include "run.hpp"
 #include "shots.hpp"
 #include "sounds.hpp"
@@ -2458,6 +2459,66 @@ void test_hud_format(Checker& c)
     c.check(format_hud_status(buffer, run) == "0.0 s · 0 falls", "restart clears the HUD line");
 }
 
+void test_progress(Checker& c)
+{
+    kiln::log::info("Taw self test: saved progress (bests, unlocks, file round trip)");
+    Progress progress;
+    c.check(progress.unlocked(0) && !progress.unlocked(1) && !progress.unlocked(2),
+            "only the first course starts unlocked");
+    c.check(progress.record_finish(0, 41.234, 2) && progress.course(0).finished &&
+                progress.course(0).best_seconds.value_or(0.0) == 41.234 && progress.course(0).best_falls == 2,
+            "a first finish records the best");
+    c.check(progress.unlocked(1) && !progress.unlocked(2), "finishing a course unlocks the next");
+    c.check(!progress.record_finish(0, 42.0, 0) && progress.course(0).best_falls == 2,
+            "a slower finish doesn't replace the best");
+    c.check(!progress.record_finish(0, 41.234, 3) && progress.course(0).best_falls == 2,
+            "an equal time with more falls doesn't replace the best");
+    c.check(progress.record_finish(0, 41.234, 1) && progress.course(0).best_falls == 1,
+            "an equal time with fewer falls does");
+    c.check(progress.record_finish(0, 40.0, 9) && progress.course(0).best_falls == 9,
+            "a faster time at any falls does");
+
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() /
+                          std::format("taw-progress-test-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+    std::error_code ignored;
+    if (!fs::create_directory(root, ignored) || ignored) {
+        c.check(false, "progress test fixture directory claimed");
+        return;
+    }
+    const fs::path file = root / "progress.toml";
+    (void)progress.record_finish(1, 55.5, 0);
+    progress.set_last_course(1);
+    const bool saved = save_progress_file(file, progress).has_value();
+    auto loaded = load_progress_file(file);
+    const bool round_trip = saved && loaded && loaded->course(0).best_falls == 9 && loaded->course(0).finished &&
+                            loaded->course(1).best_seconds.value_or(0.0) == 55.5 &&
+                            loaded->last_course().value_or(99) == 1 && loaded->unlocked(2);
+    c.check(round_trip, "progress round-trips through progress.toml (bests, unlocks, last course)");
+
+    Progress precise;
+    (void)precise.record_finish(0, 241.0 / 240.0, 5);
+    const fs::path precise_file = root / "precise.toml";
+    auto precise_loaded = save_progress_file(precise_file, precise) ? load_progress_file(precise_file) : std::unexpected(std::string{"save failed"});
+    c.check(precise_loaded && precise_loaded->record_finish(0, 241.0 / 240.0, 4),
+            "a non-millisecond-aligned best round-trips exactly (equal time, fewer falls still wins after reload)");
+
+    const fs::path missing = root / "absent" / "progress.toml";
+    auto fresh = load_progress_file(missing);
+    c.check(fresh && !fresh->course(0).finished && !fresh->last_course().has_value(),
+            "a missing progress file starts fresh");
+
+    const fs::path corrupt = root / "corrupt.toml";
+    { std::ofstream{corrupt} << "this is not [valid toml"; }
+    auto recovered = load_progress_file(corrupt);
+    c.check(recovered && !fs::exists(corrupt) && fs::exists(fs::path{corrupt.string() + ".bad"}),
+            "an unparsable progress file is renamed .bad and starts fresh");
+
+    const fs::path no_dir = root / "nope" / "progress.toml";
+    c.check(!save_progress_file(no_dir, progress).has_value(), "saving into a missing directory fails cleanly");
+    fs::remove_all(root, ignored);
+}
+
 } // namespace
 
 bool run_game_self_test(const kiln::GpuContext& gpu)
@@ -2465,6 +2526,7 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
     Checker checker;
     test_run(checker);
     test_hud_format(checker);
+    test_progress(checker);
     test_checkpoints(checker);
     test_probe_anchor(checker);
     test_rolling_sound(checker);
@@ -2675,55 +2737,97 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
     // Course switching (PLAN 10.3d): every shipped course loads in turn, twice, in one process; a course that
     // can't be prepared leaves the current one untouched; the open menu pauses the clock and the movers.
     {
+        // TawGame::load() itself saves on course entry, so keep the user's real progress file aside and put it
+        // back untouched afterwards; the test's own saves go to a temp file (set after load below).
+        auto prefs = kiln::pref_path("Taw");
+        std::optional<std::filesystem::path> user_progress;
+        std::optional<std::vector<std::byte>> user_progress_bytes;
+        bool had_user_progress = false;
+        if (prefs) {
+            user_progress = *prefs / "progress.toml";
+            std::error_code ignored;
+            had_user_progress = std::filesystem::exists(*user_progress, ignored);
+            if (had_user_progress) {
+                if (auto bytes = kiln::read_file(*user_progress, std::size_t{1} << 20); bytes) {
+                    user_progress_bytes = std::move(*bytes);
+                }
+            }
+        }
+        // An existing file we couldn't read must never be deleted by cleanup (nor written by load()): skip the test.
+        const bool backup_usable = !had_user_progress || user_progress_bytes.has_value();
         auto renderer2_created = kiln::Renderer::create(
             gpu, window, {.present_mode = kiln::PresentMode::Fifo, .taa_samples = 1});
         std::unique_ptr<kiln::Renderer>* renderer2_ptr = c.expect(renderer2_created, "switching renderer created");
         if (renderer2_ptr != nullptr) {
             kiln::Renderer& renderer2 = **renderer2_ptr;
-            TawGame game{renderer2, window, GameOptions{}};
-            auto loaded = game.load();
-            const bool load_ok = loaded.has_value();
-            c.check(load_ok, "course 1 loads");
-            if (!load_ok) {
-                kiln::log::error("Course switching test: {}", loaded.error());
-            }
-            if (load_ok) {
-                kiln::LoopControl control;
-                bool switched = game.course_index_.has_value() && *game.course_index_ == 0;
-                for (int round = 0; round < 2 && switched; ++round) {
-                    for (std::size_t i = 0; i < kCourses.size(); ++i) {
-                        switched = game.change_course(i, control) && game.course_index_.has_value() &&
-                                   *game.course_index_ == i && game.scene_.size() > 0 && game.physics().active(game.marble_body_);
-                        if (!switched) {
-                            break;
+            if (!backup_usable) {
+                kiln::log::warn("Progress test: existing progress.toml unreadable; switching test skipped");
+            } else {
+                TawGame game{renderer2, window, GameOptions{}};
+                auto loaded = game.load();
+                const bool load_ok = loaded.has_value();
+                c.check(load_ok, "course 1 loads");
+                if (!load_ok) {
+                    kiln::log::error("Course switching test: {}", loaded.error());
+                }
+                if (load_ok) {
+                    // Isolate saves: the switching test must never write the user's real progress.toml.
+                    const std::filesystem::path switch_root =
+                        std::filesystem::temp_directory_path() /
+                        std::format("taw-switch-test-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+                    std::error_code ignored;
+                    std::filesystem::create_directories(switch_root, ignored);
+                    game.progress_path_ = switch_root / "progress.toml";
+                    game.progress_ = Progress{};
+                    kiln::LoopControl control;
+                    bool switched = game.course_index_.has_value(); // wherever the last course played left it
+                    for (int round = 0; round < 2 && switched; ++round) {
+                        for (std::size_t i = 0; i < kCourses.size(); ++i) {
+                            switched = game.change_course(i, control) && game.course_index_.has_value() &&
+                                       *game.course_index_ == i && game.scene_.size() > 0 && game.physics().active(game.marble_body_);
+                            if (!switched) {
+                                break;
+                            }
                         }
                     }
-                }
-                c.check(switched && !control.quit_requested(),
-                        "every course loads in turn in one process, twice (validation and leak checks cover it)");
+                    c.check(switched && !control.quit_requested(),
+                            "every course loads in turn in one process, twice (validation and leak checks cover it)");
 
-                auto bad = TawGame::prepare_course(std::filesystem::path{"/nonexistent-taw-course.toml"});
-                c.check(!bad && game.course_index_.has_value() && *game.course_index_ == kCourses.size() - 1 &&
-                            game.physics().active(game.marble_body_),
-                        "a course that can't be prepared keeps the current one untouched");
+                    auto bad = TawGame::prepare_course(std::filesystem::path{"/nonexistent-taw-course.toml"});
+                    c.check(!bad && game.course_index_.has_value() && *game.course_index_ == kCourses.size() - 1 &&
+                                game.physics().active(game.marble_body_),
+                            "a course that can't be prepared keeps the current one untouched");
 
-                kiln::Keyboard paused_keyboard;
-                game.menu_.open_menu();
-                const double flag_before = game.flag_seconds_;
-                const std::uint64_t movers_before = game.mover_ticks_;
-                for (std::uint64_t tick = 0; tick < 60; ++tick) {
-                    game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = tick, .control = control});
+                    kiln::Keyboard paused_keyboard;
+                    game.menu_.open_menu();
+                    const double flag_before = game.flag_seconds_;
+                    const std::uint64_t movers_before = game.mover_ticks_;
+                    for (std::uint64_t tick = 0; tick < 60; ++tick) {
+                        game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = tick, .control = control});
+                    }
+                    const bool paused = game.flag_seconds_ == flag_before && game.mover_ticks_ == movers_before;
+                    game.menu_.close();
+                    for (std::uint64_t tick = 60; tick < 120; ++tick) {
+                        game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = tick, .control = control});
+                    }
+                    c.check(paused && game.flag_seconds_ > flag_before && game.mover_ticks_ > movers_before &&
+                                !control.quit_requested(),
+                            "the open menu pauses the clock and movers; closing it resumes");
+                    std::filesystem::remove_all(switch_root, ignored);
                 }
-                const bool paused = game.flag_seconds_ == flag_before && game.mover_ticks_ == movers_before;
-                game.menu_.close();
-                for (std::uint64_t tick = 60; tick < 120; ++tick) {
-                    game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = tick, .control = control});
-                }
-                c.check(paused && game.flag_seconds_ > flag_before && game.mover_ticks_ > movers_before &&
-                            !control.quit_requested(),
-                        "the open menu pauses the clock and movers; closing it resumes");
             }
-        }
+            if (user_progress.has_value()) {
+                if (user_progress_bytes.has_value()) {
+                    if (auto restored = kiln::write_file_atomic(*user_progress, *user_progress_bytes); !restored) {
+                        kiln::log::warn("Progress test: restoring the user's progress.toml failed: {}", restored.error());
+                    }
+                } else if (!had_user_progress) {
+                    std::error_code ignored;
+                    std::filesystem::remove(*user_progress, ignored);
+                }
+                // Existed but unreadable: the switching test was skipped, so the file is untouched.
+            }
+            }
         renderer2_created = std::unexpected(std::string{"destroyed"});
     }
 

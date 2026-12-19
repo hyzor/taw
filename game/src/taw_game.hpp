@@ -8,6 +8,7 @@
 #include "level.hpp"
 #include "menu.hpp"
 #include "probe_anchor.hpp"
+#include "progress.hpp"
 #include "run.hpp"
 #include "sounds.hpp"
 
@@ -146,6 +147,10 @@ private:
     void load_course_names();
     // A full restart: back to the start, checkpoints cleared, movers reset (R, and the menu's Restart course).
     void restart_run();
+    // Saved progress (PLAN 10.3e): loads progress.toml at start (and points a shipped-course start at the last
+    // course played), and writes it on a finish and whenever a shipped course is entered.
+    void load_progress();
+    void save_progress_now();
     [[nodiscard]] std::expected<void, std::string> load_test_scene(kiln::UploadBatch& upload,
                                                                    const Materials& materials);
     // The level's steel pegs: one entity per peg (metal.frag turns its marks around each peg's own axis), one body.
@@ -277,6 +282,10 @@ private:
     std::vector<std::string> course_names_;
     std::optional<std::size_t> course_index_;
     Materials materials_{};
+    // Saved progress (PLAN 10.3e): none saved without a preference directory or outside the shipped courses.
+    Progress progress_;
+    std::optional<std::filesystem::path> progress_path_;
+    bool new_best_ = false; // the finish this run set a new best (the HUD's "New best")
     std::optional<kiln::physics::World> physics_; // created at load
     kiln::physics::BodyId marble_body_;
     float marble_mass_ = 0.0f;

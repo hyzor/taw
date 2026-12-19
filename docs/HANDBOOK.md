@@ -548,6 +548,14 @@ mesh is re-added) and uploads the new course; materials, pipelines, environment,
 teardown fails, the previous course (its file kept) is built back the same way; only a double failure quits. The probe
 recaptures and TAA history resets as on any cut.
 
+### A-097 · 2026-12-18 · Progress is a small hand-serialised progress.toml, written on finishes and course entry
+**Decision (PLAN 10.3e):** `game/src/progress` keeps per-course finished/best (time, then falls) and the last course in
+`progress.toml` (preference directory, beside the pipeline cache), written atomically on the finishing tick and when a
+shipped course is entered, never in the steady-state loop; the text is formatted by hand (toml++ is built with
+formatters off, A-045) and parsed back with toml++. An unparsable file is renamed `.bad` with one warning and play
+starts fresh; without a preference directory or outside the shipped courses nothing is saved. Course 1 is always
+unlocked, course n once n−1 is finished; the game starts on the last course played when it is unlocked.
+
 ### A-095 · 2026-12-18 · Our own UI rasterises Fira Sans with stb_truetype, in Kiln's `ui` module
 **Decision:** the player-facing UI (PLAN 10.3c: HUD now, menus in 10.3d) is `kiln::Ui`, a batch of screen-space
 quads in a fixed per-frame GPU buffer (`1 unit = 1/1080 of the target height`), drawn by one pipeline, one draw in
