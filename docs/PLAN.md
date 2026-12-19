@@ -13,8 +13,9 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Current step:** Step 10.3 (checkpoints, a debug menu, a rudimentary game UI, and level progression; plan reviewed
-2026-12-18, PR #100): 10.3a (checkpoint pads), 10.3b (debug menu), 10.3c (game UI and HUD), 10.3d (course menu and
-switching), 10.3e (saved progress) and 10.3f (finish card, quieter HUD) implemented, pending the user's playtest. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
+2026-12-18, PR #100): all six pieces, 10.3a (checkpoint pads) to 10.3f (finish card, quieter HUD, #107), playtested by
+the user on Linux (2026-12-19). Open before the step is done: 10.3b (debug menu), 10.3c (game UI and HUD) and 10.3d
+(course menu and switching) on the Windows machine's real GPU. Step 10.2 (moving platforms and obstacles) is ✅ done: its last piece, 10.2e (rails and banked platforms),
 merged as PR #97. Still open from 10.2: the user's playtest of 10.2l (FIFO without blocking input, merged #94) and
 a run of 10.2k (TAA) on the Windows machine's real GPU. Track C.7 (faster Windows CI) is ✅ done (#99). Track A
 (audio): A.1 (rolling) and A.2 (impacts) in progress.
@@ -1242,7 +1243,7 @@ second; a keyboard-only game needs few widgets, and our own lets panels use the 
 (HTML/CSS-like) was looked at for the game UI and judged heavier than a few menus need. Step 11 styles the game UI;
 this step makes it work.
 
-**10.3a Checkpoint pads and flags** · 🚧 implemented (2026-12-18), pending the user's playtest
+**10.3a Checkpoint pads and flags** · ✅ done (2026-12-19; playtested by the user)
 - **Level data:** `[[checkpoint]]` with `position` (centre of the pad's top surface, on the track like `[start]`),
   up to 16 per level, in course order. Parsed with the same strictness as other pieces.
 - **Look** (user direction 2026-12-18, after the first try: a cherry square read too much like the goal, and taking
@@ -1282,7 +1283,7 @@ this step makes it work.
   see the goal may measure slightly differently from before this change.
 - No shipped level gets checkpoints yet: levels 1–3 are 48–63 m, and 10.4's level 4 is the first that wants them.
 
-**10.3b Debug menu (Dear ImGui) and the UI pass** · 🚧 implemented (2026-12-18), pending the user's playtest
+**10.3b Debug menu (Dear ImGui) and the UI pass** · 🚧 playtested on Linux (2026-12-19); the run on the Windows machine's real GPU is still open
 - **Result:** Dear ImGui v1.93.1 (`kiln_imgui`, A-094); `kiln::DebugUi` and `Renderer::end_frame()` overlays; `F1`
   and `--debug-menu` toggle/build `game/src/debug_panel.{hpp,cpp}` (frame stats, marble state, seed, checkpoint,
   live marble/camera/sound tuning, not saved). Self tests cover create/destroy, open/closed overlays and a swapchain
@@ -1311,7 +1312,7 @@ this step makes it work.
   `game/src/debug_panel.{hpp,cpp}` (new), `game/src/taw_game.{hpp,cpp}`, `game/CMakeLists.txt`, README (F1),
   HANDBOOK (dependency).
 
-**10.3c Game UI and the HUD (our own)** · 🚧 implemented (2026-12-18), pending the user's playtest
+**10.3c Game UI and the HUD (our own)** · 🚧 playtested on Linux (2026-12-19); the run on the Windows machine's real GPU is still open
 - **Result:** Kiln `ui` module (`kiln::Ui`) with stb_truetype (pinned, A-095) and the shipped Fira Sans Regular
   (SIL OFL 1.1, `game/assets/fonts/` with its licence). Hud in `game/src/hud.{hpp,cpp}`: top-left panel with the
   course name and the run's time (tenths) and falls, on finish "Finished in … · R to retry"; `H` toggles it for clean
@@ -1346,7 +1347,7 @@ this step makes it work.
   (new), `game/src/taw_game.{hpp,cpp}`, `game/CMakeLists.txt`, `game/assets/fonts/`, README (keys, font credit),
   HANDBOOK (dependency).
 
-**10.3d Course menu and switching courses in-process** · 🚧 implemented (2026-12-18), pending the user's playtest
+**10.3d Course menu and switching courses in-process** · 🚧 playtested on Linux (2026-12-19); the run on the Windows machine's real GPU is still open
 - **Result:** `game/src/courses.hpp` (the three shipped courses), `game/src/menu.{hpp,cpp}` (centred panel: Resume,
   courses with the current one marked "playing", Restart course, Quit; up/down wraps, Enter chooses, Esc resumes).
   `Esc` opens the menu instead of quitting (view runs still quit on `Esc`); while open the game is paused (no physics,
@@ -1380,7 +1381,7 @@ this step makes it work.
   `game/src/main.cpp`, `game/src/self_test.cpp`, Kiln only if the scene or physics world lacks a clear/recreate
   path (checked first; then a small engine addition with its own self test), README (keys).
 
-**10.3e Saved progress: bests and unlocks** · 🚧 implemented (2026-12-18), pending the user's playtest
+**10.3e Saved progress: bests and unlocks** · ✅ done (2026-12-19; playtested by the user)
 - **Result:** `game/src/progress.{hpp,cpp}`: `progress.toml` in the preference directory (beside the pipeline cache),
   written atomically on each finish (the finishing tick) and whenever a shipped course is entered; an unparsable file
   is renamed `.bad` with one warning and play starts fresh. Best is time, then falls. The menu greys locked courses
@@ -1410,8 +1411,8 @@ this step makes it work.
   `game/src/menu.cpp`, `game/src/hud.cpp`, `game/src/main.cpp`, `game/CMakeLists.txt`, `game/src/self_test.cpp`,
   README (where progress is saved).
 
-**10.3f Finish card, quieter HUD and menu sections** · 🚧 implemented (2026-12-19, from the user's 10.3 playtest),
-pending the user's playtest
+**10.3f Finish card, quieter HUD and menu sections** · ✅ done (2026-12-19, PR #107; from the user's 10.3 playtest,
+playtested by the user)
 - **Finish:** the follow camera stops on the finishing tick (no further framing or zoom; drawn at alpha 1), the arrows
   no longer roll the marble, and a fall after the finish doesn't respawn (the marble is parked below the course) until
   R restarts or Enter loads the next course.
