@@ -7,11 +7,14 @@
 #     errors or warnings in Debug, zero steady-state heap allocations in Release game runs) - the checks
 #     live in cmake/run_check.cmake, so they are the same on every OS (docs/plan-history.md Track X.1)
 #
-# Usage: tools/verify.sh [--debug-only] [--no-tidy] [seconds to run the game, default 5]
+# Usage: tools/verify.sh [--debug-only] [--no-tidy] [--windowed] [seconds to run the game, default 5]
 #   --debug-only  skip the Release build and Release tests (CI runs Release elsewhere)
 #   --no-tidy     skip clang-tidy (CI runs it in its own job)
-# Needs a display, or SDL_VIDEO_DRIVER=offscreen (used in CI with Mesa's lavapipe software Vulkan driver).
-# The Windows counterpart is tools/verify.ps1, with the same behaviour.
+#   --windowed    show the game windows (default: SDL's offscreen video driver, so test runs open no window
+#                 and don't take focus; the GPU still renders through VK_EXT_headless_surface, as in CI)
+# An SDL_VIDEO_DRIVER already set in the environment is kept.
+# The Windows counterpart is tools/verify.ps1, with the same behaviour except the offscreen default: Windows Vulkan
+# drivers advertise no VK_EXT_headless_surface (HANDBOOK F-041), so verify.ps1 runs windowed.
 
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -19,14 +22,19 @@ cd "$(dirname "$0")/.."
 run_seconds=5
 presets=(debug release)
 run_tidy=1
+windowed=0
 for arg in "$@"; do
     case "$arg" in
         --debug-only) presets=(debug) ;;
         --no-tidy) run_tidy=0 ;;
+        --windowed) windowed=1 ;;
         [0-9]*) run_seconds="$arg" ;;
         *) echo "unknown option: $arg" >&2; exit 2 ;;
     esac
 done
+if [[ $windowed -eq 0 && -z "${SDL_VIDEO_DRIVER:-}" ]]; then
+    export SDL_VIDEO_DRIVER=offscreen
+fi
 logs="$(mktemp -d)"
 failures=0
 # Keep the logs when something failed, so the full diagnostics (sanitizer stack traces, validation messages)

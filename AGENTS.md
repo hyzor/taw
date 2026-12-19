@@ -235,6 +235,7 @@ for what "done" means across systems):
 
 ```sh
 tools/verify.sh        # Linux: builds Debug + Release, runs clang-tidy, self tests and a game run, checks leaks and validation
+                       # (offscreen: no game windows; --windowed shows them)
 ```
 ```powershell
 tools\verify.ps1       # Windows: the same steps with the windows-* presets
