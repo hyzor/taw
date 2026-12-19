@@ -11,6 +11,7 @@ This project is largely LLM-driven: these rules keep it coherent, fast and maint
 | [docs/plan-history.md](docs/plan-history.md) | Completed steps and tracks, archived out of PLAN.md | **Archive.** Verbatim history; correct it only to fix errors. |
 | [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md) | Game design, level design, aesthetics: pillars, difficulty, piece catalogue, course roster | **Live document.** Update it when a playtest changes difficulty, a piece or course is added, or a design decision is made. |
 | [docs/HANDBOOK.md](docs/HANDBOOK.md) | Timestamped log of decisions and findings | **Append-only, selective.** Only decisions and findings that matter later (see Workflow step 4). |
+| [docs/BUGS.md](docs/BUGS.md) | Deferred Minor/Trivial review findings, one line each | **Live list.** Add a line when deferring a finding; delete it in the PR that fixes it. |
 | [README.md](README.md) | Public overview, build instructions | Keep in sync with what actually works. |
 
 At the start of a session, read `docs/PLAN.md` (current step and status) and skim the recent `docs/HANDBOOK.md` entries.
@@ -46,7 +47,8 @@ piece catalogue, open questions) before proposing or tuning anything.
      comments with a fix, or reply explaining why not; don't ignore them. Change `.coderabbit.yaml` only through the
      `coderabbit config` CLI, which validates it against the schema.
    - **Review locally before every push** (HANDBOOK A-081): each GitHub review round waits on the whole CI pipeline,
-     so find the problems before pushing, not after. Before the first push and before every fix push:
+     so find the problems before pushing, not after. Before the first push and before every fix push
+     (step 3 only before the first):
      1. Review every code path the change touches yourself, not only the line a finding names: error paths,
         interruptions, limits, tests that could pass vacuously, and docs that must match the final behaviour.
      2. Run the OS's verify wrapper. On Linux, for C++ changes, also build with GCC as CI does: its
@@ -54,12 +56,13 @@ piece catalogue, open questions) before proposing or tuning anything.
         -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++`, then `cmake --build build/gcc-release`).
         Skip this step when the change is docs-only (only `*.md`/`docs/` changed): no code changed, and
         CI skips the build/tidy/runtime jobs for those anyway (HANDBOOK A-060). Steps 1 and 3 still apply.
-     3. Run `coderabbit review --base main --deep --agent -c AGENTS.md` (the full PR review policy, on the whole
-        branch, committed and uncommitted; a few minutes, run it in the background) and fix or answer its findings.
-        It skips untracked files, so `git add` new files first. Where the CLI isn't installed (e.g. a Windows
-        machine without it), say so in the PR.
-     4. If fixing its findings changed anything, run step 3 again on the result (fixes add text it hasn't seen),
-        and step 2 again if code changed.
+     3. Before the first push only: run `coderabbit review --base main --deep --agent -c AGENTS.md` (the full PR
+        review policy, on the whole branch, committed and uncommitted; a few minutes, run it in the background) and
+        fix or answer its findings. It skips untracked files, so `git add` new files first. Where the CLI isn't
+        installed (e.g. a Windows machine without it), say so in the PR. Fix pushes skip it (user decision
+        2026-12-19): CodeRabbit on GitHub reviews them anyway, and a local re-run of code already reviewed costs
+        minutes for little.
+     4. If fixing its findings changed code, run step 2 again.
      Then push one commit for the round. CodeRabbit on GitHub still reviews every push; this only means it should
      find little. `coderabbit usage` shows the review allowance (included reviews per hour).
    - **One push per review round** (Track C.7, user decision 2026-12-18): each push starts a new CI run and a
@@ -68,8 +71,8 @@ piece catalogue, open questions) before proposing or tuning anything.
        until it has posted, read its threads and every review body, then put all fixes, doc updates and
        measurements into one commit.
      - Severity decides what starts a round: Critical and Major findings and real bugs are fixed now. Minor and
-       Trivial ones are fixed when a push is happening anyway; otherwise reply with the reasoning and defer them
-       to a later PR, or decline them.
+       Trivial ones are fixed when a push is happening anyway; otherwise defer them to `docs/BUGS.md` (one line,
+       linking the thread; reply in the thread that it's deferred there), or decline them with the reasoning.
      - A PR is ready to merge once CI is green and no Critical or Major finding is open: say so to the user
        rather than starting another round for a lone nit.
    - **Waiting for reviews and CI without polling:** after opening or pushing to a PR, run in the background
@@ -235,6 +238,7 @@ for what "done" means across systems):
 
 ```sh
 tools/verify.sh        # Linux: builds Debug + Release, runs clang-tidy, self tests and a game run, checks leaks and validation
+                       # (offscreen: no game windows; --windowed shows them)
 ```
 ```powershell
 tools\verify.ps1       # Windows: the same steps with the windows-* presets

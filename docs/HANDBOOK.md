@@ -567,6 +567,17 @@ copied beside the executable); the Latin-1 atlas rebuilds when the target height
 per frame. Colours are linear (the swapchain is sRGB); panels and glyphs blend premultiplied. A missing font fails the
 load with a named error, like a missing level.
 
+### A-098 · 2026-12-19 · Local CodeRabbit review before the first push only; verify.sh runs offscreen
+**Decision:** supersedes part of [A-081](#a-081--2026-12-14--review-locally-before-every-pr-push): the local
+`coderabbit review --deep` runs before a PR's first push only, not before fix pushes. CodeRabbit on GitHub reviews
+every push anyway, and re-running it locally on code it has already reviewed cost minutes for little (user decision).
+The self-review still runs before every push, and the verify wrapper and the GCC build (Linux, C++ changes) before
+every push that changes code (docs-only pushes skip both). `tools/verify.sh` now runs the game on SDL's offscreen video
+driver by default (rendering on the machine's Vulkan driver through `VK_EXT_headless_surface`, which Mesa's RADV and
+lavapipe provide; `--windowed` opts out), so
+verification no longer opens windows or takes focus on the user's machine. `verify.ps1` stays windowed: Windows Vulkan
+drivers advertise no headless surface (F-041).
+
 ---
 
 ## Findings

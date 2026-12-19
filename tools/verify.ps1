@@ -12,8 +12,10 @@ Usage: tools/verify.ps1 [seconds] [-DebugOnly] [-NoTidy] [-DebugPreset windows-d
   -DebugOnly  skip the Release build and Release tests
   -NoTidy     skip clang-tidy (CI runs it in its own job)
 
-The Unix counterpart is tools/verify.sh, with the same behaviour. Run from a PowerShell with the toolchain
-on PATH (see README "Building on Windows"); a display is needed for the GPU tests.
+The Unix counterpart is tools/verify.sh, with the same behaviour except that verify.sh runs the game on SDL's
+offscreen video driver by default (no windows): Windows Vulkan drivers advertise no VK_EXT_headless_surface
+(HANDBOOK F-041), so here the test runs open windows. Run from a PowerShell with the toolchain on PATH (see
+README "Building on Windows"); a display is needed for the GPU tests.
 #>
 [CmdletBinding()]
 param(
