@@ -16,6 +16,10 @@
 namespace taw {
 namespace {
 
+// The largest progress file read back (load_progress_file): saves stay within it too, so a save can never
+// write a file the next load would reject (unknown tables make the serialized form larger than the input).
+inline constexpr std::size_t kMaxProgressBytes = std::size_t{1} << 20;
+
 // Shortest round-trippable decimal: a best saved at millisecond precision would lose an equal-time/fewer-falls
 // win after a reload (241/240 s saved as 1.004 compares slower than the same run).
 std::string format_seconds(double seconds)
@@ -64,6 +68,17 @@ bool Progress::record_finish(std::size_t index, double seconds, std::uint32_t fa
     return better;
 }
 
+void Progress::put_unknown_course(UnknownCourse course)
+{
+    for (UnknownCourse& existing : unknown_courses_) {
+        if (existing.id == course.id) {
+            existing = std::move(course);
+            return;
+        }
+    }
+    unknown_courses_.push_back(std::move(course));
+}
+
 std::string serialize_progress(const Progress& progress)
 {
     std::string text;
@@ -76,6 +91,18 @@ std::string serialize_progress(const Progress& progress)
         if (course.best_seconds.has_value()) {
             text += std::format("best_seconds = {}\nbest_falls = {}\nbest_revision = {}\n",
                                 format_seconds(*course.best_seconds), course.best_falls, kCourses[i].revision);
+        }
+    }
+    // Unknown courses ride back out field-for-field, in the order the file held them. best_falls always
+    // writes: a well-typed falls with no time is still part of the record (and 0 matches an absent falls).
+    for (const UnknownCourse& course : progress.unknown_courses()) {
+        text += std::format("\n[{}]\nfinished = {}\n", course.id, course.finished ? "true" : "false");
+        if (course.best_seconds.has_value()) {
+            text += std::format("best_seconds = {}\n", format_seconds(*course.best_seconds));
+        }
+        text += std::format("best_falls = {}\n", course.best_falls);
+        if (course.best_revision.has_value()) {
+            text += std::format("best_revision = {}\n", *course.best_revision);
         }
     }
     return text;
@@ -154,6 +181,51 @@ std::expected<Progress, std::string> parse_progress(std::string_view text)
     if (auto last = progress.last_course(); last.has_value()) {
         result.set_last_course(*last);
     }
+    // Tables for courses this build doesn't ship ride along (fields only): dropping them here would lose a newer
+    // course's finish the next time an older build saves this file over theirs (A-099). Ill-typed fields are
+    // skipped rather than failing the parse: an unknown record must never make a known-good file unreadable.
+    for (const auto& [key, node] : parsed) {
+        const std::string_view id = key.str();
+        if (id == "last_course" || find_course(id).has_value() || !node.is_table()) {
+            continue;
+        }
+        // Only a bare-key id (every course id is a level file stem) can be written back as a [table] header.
+        const bool bare = !id.empty() &&
+                          id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") ==
+                              std::string_view::npos;
+        if (!bare) {
+            continue;
+        }
+        const auto* table = node.as_table();
+        UnknownCourse unknown{.id = std::string{id}};
+        if (const toml::node* finished = (*table)["finished"].node()) {
+            if (const auto value = finished->value_exact<bool>()) {
+                unknown.finished = *value;
+            }
+        }
+        if (const toml::node* seconds = (*table)["best_seconds"].node()) {
+            const auto value = seconds->is_number() ? seconds->value<double>() : std::nullopt;
+            if (value && std::isfinite(*value) && *value >= 0.0) {
+                unknown.best_seconds = value;
+            }
+        }
+        if (const toml::node* falls = (*table)["best_falls"].node()) {
+            if (const auto value = falls->value_exact<std::int64_t>();
+                value && *value >= 0 && !std::cmp_greater(*value, std::numeric_limits<std::uint32_t>::max())) {
+                unknown.best_falls = static_cast<std::uint32_t>(*value);
+            }
+        }
+        if (const toml::node* revision_node = (*table)["best_revision"].node()) {
+            if (const auto value = revision_node->value_exact<std::int64_t>();
+                value && *value >= 1 && !std::cmp_greater(*value, std::numeric_limits<std::uint32_t>::max())) {
+                unknown.best_revision = static_cast<std::uint32_t>(*value);
+            }
+        }
+        if (unknown.best_seconds.has_value()) {
+            unknown.finished = true;
+        }
+        result.unknown_courses_.push_back(std::move(unknown));
+    }
     return result;
 }
 
@@ -167,7 +239,7 @@ std::expected<Progress, std::string> load_progress_file(const std::filesystem::p
     if (!present) {
         return Progress{};
     }
-    auto data = kiln::read_file(path, std::size_t{1} << 20);
+    auto data = kiln::read_file(path, kMaxProgressBytes);
     if (!data) {
         return std::unexpected(data.error());
     }
@@ -189,7 +261,7 @@ std::expected<void, std::string> save_progress_file(const std::filesystem::path&
     Progress merged = progress;
     std::error_code ignored;
     if (std::filesystem::exists(path, ignored)) {
-        auto data = kiln::read_file(path, std::size_t{1} << 20);
+        auto data = kiln::read_file(path, kMaxProgressBytes);
         if (!data) {
             return std::unexpected(std::format("not saving over unreadable '{}': {}", kiln::to_utf8(path),
                                                data.error()));
@@ -208,6 +280,34 @@ std::expected<void, std::string> save_progress_file(const std::filesystem::path&
                     merged.mark_finished(i);
                 }
             }
+            // Unknown courses merge by the same better-best rule, so this save can't drop a newer build's finish.
+            for (const UnknownCourse& other : existing->unknown_courses()) {
+                UnknownCourse keep = other;
+                for (const UnknownCourse& mine : merged.unknown_courses()) {
+                    if (mine.id == other.id) {
+                        keep = mine;
+                        keep.finished = keep.finished || other.finished;
+                        // Bests compare only within one revision (absent counts as 1, as on load): across revisions
+                        // the disk record stands, never a stale snapshot's faster obsolete-layout time — the owning
+                        // build would drop that best on reload and the current-layout best would be lost. Within a
+                        // revision the better best (lower time, then fewer falls) wins, via optional comparisons.
+                        const bool same_revision =
+                            keep.best_revision.value_or(1) == other.best_revision.value_or(1);
+                        const bool take_other =
+                            !same_revision ||
+                            (other.best_seconds.has_value() &&
+                             (!keep.best_seconds.has_value() || other.best_seconds < keep.best_seconds ||
+                              (other.best_seconds == keep.best_seconds && other.best_falls < keep.best_falls)));
+                        if (take_other) {
+                            keep.best_seconds = other.best_seconds;
+                            keep.best_falls = other.best_falls;
+                            keep.best_revision = other.best_revision;
+                        }
+                        break;
+                    }
+                }
+                merged.put_unknown_course(std::move(keep));
+            }
             const auto existing_last = existing->last_course();
             if (!merged.last_course().has_value() && existing_last.has_value()) {
                 merged.set_last_course(*existing_last);
@@ -215,6 +315,10 @@ std::expected<void, std::string> save_progress_file(const std::filesystem::path&
         }
     }
     const std::string text = serialize_progress(merged);
+    if (text.size() > kMaxProgressBytes) {
+        return std::unexpected(std::format("not saving {} bytes of progress over '{}': over the {}-byte read limit",
+                                           text.size(), kiln::to_utf8(path), kMaxProgressBytes));
+    }
     return kiln::write_file_atomic(path, {reinterpret_cast<const std::byte*>(text.data()), text.size()});
 }
 

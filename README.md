@@ -14,15 +14,16 @@ The marble and the levels are generated procedurally: no textures and no hand-ma
 
 > *A taw is the shooter marble, the one you play with. Glass marbles are made in a kiln.*
 
-**Status:** early development. Four hand-editable TOML courses (wooden platforms, ramps, narrow bridges and
+**Status:** early development. Five hand-editable TOML courses (wooden platforms, ramps, narrow bridges and
 walnut blocks, merged into one draw): Level 1 "First steps" (an easy introduction: bridges narrowing from
 1.6 m to 1.2 m, a wide slalom, a small drop, a speed bump and a hole to roll round), Level 2 "Switchbacks"
 (downhill gates, a hole, a gap and a steep climb), Level 3 "The Gauntlet" (longer: a block field, banked
-walls, a wall-ride and small risky shortcuts) and Level 4 "Full Tilt" (the fast timing course: descents,
+walls, a wall-ride and small risky shortcuts), Level 4 "Full Tilt" (the fast timing course: descents,
 gates, a gap and a gated bridge at speed, with a shuttle, a lift and two fast spinners woven in, and one
-checkpoint; pick them in
+checkpoint) and Level 5 "Halfpipe" (the downhill course: long descents, steel pegs at speed, two spinners
+and halfpipes built from opposing ramps plus a kicker jump over a gap, with one checkpoint mid-course); pick them in
 the course menu once unlocked, or play them with `--level game/levels/level2.toml`,
-`--level game/levels/level3.toml` or `--level game/levels/level4.toml`), and a playground (`--playground`): every piece laid out as
+`--level game/levels/level3.toml`, `--level game/levels/level4.toml` or `--level game/levels/level5.toml`), and a playground (`--playground`): every piece laid out as
 test stations (slope and bridge ladders, gates, bumps, a hole, jump lanes, a checkpoint, stairs, a steep climb, and
 cherry-wood movers: shuttles and a lift; a spinner; steel pegs; a railed bridge, angled rails and banked lanes) for
 trying the marble's physics and handling. Platforms can be banked (`bank`: degrees of tilt about their long axis);

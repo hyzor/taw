@@ -226,6 +226,31 @@ in G-100/G-101; G-101's sparse-checkpoint rule stands.
 there is no reason to push the pad aside — the marble rolls through it at speed and takes it on the descent landing;
 a fall in the speed section respawns at the top of it. Supersedes G-102's checkpoint placement only.
 
+### G-104 · 2026-12-19 · Level 5 is the downhill course: descents, steel pegs, spinners and ramp-built halfpipes
+**Decision (user):** course 5 ("Halfpipe", PLAN 10.6) is built around descending ramps and long fast sections,
+steel pegs, spinners (63°/s one-arm, then 90°/s two-arm), exactly one checkpoint just past halfway where the long
+descent lands, and halfpipes built with ramps: a longitudinal trough (opposing ramp walls either side of a flat)
+and a transverse dip (down, across, up). Supersedes the "Roundabout" placeholder for course 5 in GAME_DESIGN §7
+(spinner + pegs + rails and a banked turn): the pegs and spinners stay, the rails/banked-turn idea gives way to
+the ramp troughs. Built from latest `main`; playtest tuning (peg spacing at speed, trough walls, the dip)
+still to come, so the numbers above are starting points, not verdicts.
+
+### G-105 · 2026-12-19 · Level 5's finale grows a kicker jump; the course runs to ~130 m
+**Decision (user):** extend Halfpipe's ending (G-104): the final descent now feeds a run-up and a 21° kicker ramp
+that launches the marble over a 3.6 m gap to a landing 1.8 m below the lip — too slow off the lip (about 4.5 m/s
+needed, air assist included) and the marble falls back to the checkpoint; then a flat run-out, a last 5 m descent
+and the goal. Supersedes G-104's length (~105 m → ~130 m), final height (−3.35 → −5.5) and checkpoint share
+(just past halfway → ~44%, placement unchanged at the long descent's foot). Built into PR #113's fix round
+before its second CodeRabbit pass; jump numbers are playtest starting points like the rest of G-104.
+
+### G-106 · 2026-12-19 · Level 5's teach pegs asked nothing from the centre line; moved onto it
+**Finding (user playtest):** the opening peg teach sat at x = −1.0/+0.9/−0.8 on a 4 m pad, so rolling straight
+down the middle threaded between them with clearance to spare — pegs that never force a weave are decoration,
+and the first steel bounce of the course went untaught. **Fix:** the three pegs now alternate at x = ±0.6 (the
+§4 field's geometry): a centre line clips each peg (0.6 m centre distance against 0.15 m peg + 0.5 m marble),
+so the S-weave is mandatory from the first descent, still with wide bail-outs either side. Supersedes only the
+teach peg positions implied by G-104; the field's own numbers are unchanged.
+
 ---
 
 ## Architecture and tooling decisions
@@ -619,6 +644,17 @@ driver by default (rendering on the machine's Vulkan driver through `VK_EXT_head
 lavapipe provide; `--windowed` opts out), so
 verification no longer opens windows or takes focus on the user's machine. `verify.ps1` stays windowed: Windows Vulkan
 drivers advertise no headless surface (F-041).
+
+### A-099 · 2026-12-19 · Progress saves preserve course tables this build doesn't ship
+**Decision:** extending A-097's save merge across builds. `parse_progress` keeps a newer build's course tables
+(`UnknownCourse`: finished, best time/falls, best revision, fields only — ill-typed fields are skipped, never a
+parse failure), `serialize_progress` writes them back after the shipped courses, and `save_progress_file` merges
+them by the same better-best rule as catalog courses (within one revision only: across revisions the disk record
+stands, since a stale snapshot's faster obsolete-layout best would be dropped by the owning build on reload and
+take the current best with it; saves also stay inside the 1 MiB read limit). Without this, adding a course (level 5, PR #113) made every
+older build a downgrade hazard: it loaded a profile holding the new course's finish, ignored the unknown table,
+and its next save (course entry or finish) atomically replaced the file without it and without a `.bad` backup —
+the finish was unrecoverable. Extends, does not supersede, A-097's second-instance merge guarantee.
 
 ---
 
