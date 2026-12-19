@@ -243,6 +243,14 @@ and the goal. Supersedes G-104's length (~105 m → ~130 m), final height (−3.
 (just past halfway → ~44%, placement unchanged at the long descent's foot). Built into PR #113's fix round
 before its second CodeRabbit pass; jump numbers are playtest starting points like the rest of G-104.
 
+### G-106 · 2026-12-19 · Level 5's teach pegs asked nothing from the centre line; moved onto it
+**Finding (user playtest):** the opening peg teach sat at x = −1.0/+0.9/−0.8 on a 4 m pad, so rolling straight
+down the middle threaded between them with clearance to spare — pegs that never force a weave are decoration,
+and the first steel bounce of the course went untaught. **Fix:** the three pegs now alternate at x = ±0.6 (the
+§4 field's geometry): a centre line clips each peg (0.6 m centre distance against 0.15 m peg + 0.5 m marble),
+so the S-weave is mandatory from the first descent, still with wide bail-outs either side. Supersedes only the
+teach peg positions implied by G-104; the field's own numbers are unchanged.
+
 ---
 
 ## Architecture and tooling decisions

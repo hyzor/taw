@@ -53,22 +53,24 @@ rise = 1.8
 thickness = 0.3
 direction = "back"
 
-# Landing and peg teach: top at y = 2.2, z = -9..-15, 4 m wide. Three steel pegs (radius 0.15 m),
-# staggered so the line weaves left, right, left. Wide bail-outs on both sides: this is the teach, at
-# whatever speed the descent gave you (about 4-5 m/s). Steel bounces far livelier than wood and grips
-# less, so a clipped peg knocks you sideways rather than stopping you.
+# Landing and peg teach: top at y = 2.2, z = -9..-15, 4 m wide. Three steel pegs (radius 0.15 m) alternate
+# at x = -0.6 / +0.6, 1.8 m apart: a straight line down the middle clips each peg (0.6 m to a centre, 0.15 m
+# of peg and 0.5 m of marble leaves nothing), so the line must weave — the same geometry as the §4 field,
+# taught here at descent speed (about 4-5 m/s) with wide bail-outs on both sides. Steel bounces far livelier
+# than wood and grips less, so a clipped peg knocks you sideways rather than stopping you. (First version
+# sat at x = +/-0.8..1.0, where the centre line threaded between them untouched and the pegs asked nothing, G-106.)
 [[platform]]
 position = [0.0, 2.2, -12.0]
 size = [4.0, 0.3, 6.0]
 
 [[peg]]
-position = [-1.0, 2.2, -10.8]
+position = [-0.6, 2.2, -11.2]
 
 [[peg]]
-position = [0.9, 2.2, -12.9]
+position = [0.6, 2.2, -13.0]
 
 [[peg]]
-position = [-0.8, 2.2, -14.6]
+position = [-0.6, 2.2, -14.8]
 
 # ---- 1. Halfpipe one: the trough ------------------------------------------------------------------------------
 
