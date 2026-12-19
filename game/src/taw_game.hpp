@@ -91,6 +91,7 @@ struct GameOptions {
     std::optional<ShotRequest> shot;   // --screenshot: this one view instead of the level's (`screenshots` set too)
     std::filesystem::path shots_root = "screenshots"; // --shots: where screenshots go (shots.hpp)
     bool debug_menu = false; // --debug-menu: start with the debug panel open (not in a benchmark: it costs GPU time)
+    std::filesystem::path progress_dir; // where progress.toml lives; empty = the preference directory (tests: a temp dir)
 };
 
 class TawGame {

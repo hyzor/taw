@@ -771,12 +771,19 @@ void TawGame::restart_run()
 
 void TawGame::load_progress()
 {
-    auto prefs = kiln::pref_path("Taw");
-    if (!prefs) {
-        kiln::log::warn("Progress: {}; progress won't be saved", prefs.error());
-        return;
+    if (options_.benchmark || options_.screenshots) {
+        return; // view runs neither show nor save progress, so never read (or rename a corrupt) progress.toml
     }
-    progress_path_ = *prefs / "progress.toml";
+    std::filesystem::path dir = options_.progress_dir;
+    if (dir.empty()) {
+        auto prefs = kiln::pref_path("Taw");
+        if (!prefs) {
+            kiln::log::warn("Progress: {}; progress won't be saved", prefs.error());
+            return;
+        }
+        dir = *prefs;
+    }
+    progress_path_ = dir / "progress.toml";
     auto loaded = load_progress_file(*progress_path_);
     if (!loaded) {
         kiln::log::warn("Progress: {}; starting fresh, progress won't be saved", loaded.error());

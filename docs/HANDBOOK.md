@@ -554,7 +554,8 @@ recaptures and TAA history resets as on any cut.
 shipped course is entered, never in the steady-state loop; the text is formatted by hand (toml++ is built with
 formatters off, A-045) and parsed back with toml++. An unparsable file is renamed `.bad` with one warning and play
 starts fresh; without a preference directory or outside the shipped courses nothing is saved. Course 1 is always
-unlocked, course n once n−1 is finished; the game starts on the last course played when it is unlocked.
+unlocked, course n once n−1 is finished; the game starts on the last course played when it is unlocked. Saves re-read
+and merge the file first, so a second instance's stale snapshot can't clobber a newer finish.
 
 ### A-095 · 2026-12-18 · Our own UI rasterises Fira Sans with stb_truetype, in Kiln's `ui` module
 **Decision:** the player-facing UI (PLAN 10.3c: HUD now, menus in 10.3d) is `kiln::Ui`, a batch of screen-space

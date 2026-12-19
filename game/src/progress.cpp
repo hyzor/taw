@@ -22,7 +22,13 @@ std::string format_seconds(double seconds)
 {
     std::array<char, 32> buffer{};
     const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(), seconds);
-    return {buffer.data(), result.ptr};
+    std::string text{buffer.data(), result.ptr};
+    // A whole number prints without '.' or exponent ("40", "12345678901234567168"): TOML would read an integer,
+    // which can overflow int64. Keep it a float token.
+    if (text.find_first_of(".e") == std::string::npos) {
+        text += ".0";
+    }
+    return text;
 }
 
 } // namespace
@@ -152,7 +158,26 @@ std::expected<Progress, std::string> load_progress_file(const std::filesystem::p
 
 std::expected<void, std::string> save_progress_file(const std::filesystem::path& path, const Progress& progress)
 {
-    const std::string text = serialize_progress(progress);
+    Progress merged = progress;
+    std::error_code ignored;
+    if (std::filesystem::exists(path, ignored)) {
+        if (auto data = kiln::read_file(path, std::size_t{1} << 20); data) {
+            const std::string_view text{reinterpret_cast<const char*>(data->data()), data->size()};
+            if (auto existing = parse_progress(text); existing) {
+                for (std::size_t i = 0; i < kCourses.size(); ++i) {
+                    const CourseProgress& other = existing->course(i);
+                    if (other.finished && other.best_seconds.has_value()) {
+                        (void)merged.record_finish(i, *other.best_seconds, other.best_falls);
+                    }
+                }
+                const auto existing_last = existing->last_course();
+                if (!merged.last_course().has_value() && existing_last.has_value()) {
+                    merged.set_last_course(*existing_last);
+                }
+            }
+        }
+    }
+    const std::string text = serialize_progress(merged);
     return kiln::write_file_atomic(path, {reinterpret_cast<const std::byte*>(text.data()), text.size()});
 }
 

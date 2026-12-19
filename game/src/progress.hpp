@@ -59,7 +59,9 @@ private:
 // Loads `path`: a missing file is a fresh start; an unparsable one is renamed path + ".bad" (one warning) and fresh.
 [[nodiscard]] std::expected<Progress, std::string> load_progress_file(const std::filesystem::path& path);
 
-// Writes `progress` to `path` atomically (temp file + rename, kiln::write_file_atomic).
+// Writes `progress` to `path` atomically (temp file + rename, kiln::write_file_atomic), merged with whatever is
+// already there: a second running instance's stale snapshot must not clobber a newer finish (its entry save would
+// otherwise relock courses and lose bests). The passed-in progress's last course wins (it just entered it).
 [[nodiscard]] std::expected<void, std::string> save_progress_file(const std::filesystem::path& path,
                                                                   const Progress& progress);
 
