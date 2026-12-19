@@ -10,91 +10,151 @@
 #include <cmath>
 #include <cstddef>
 #include <format>
+#include <utility>
 
 namespace taw {
 namespace {
+
+using TextSize = kiln::Ui::TextSize;
+using Align = kiln::Ui::Align;
 
 // Layout in Kiln UI units (1 unit = 1/1080 of the window height, so the same proportions at every resolution).
 constexpr float kMargin = 24.0f;
 constexpr float kPadX = 18.0f;
 constexpr float kPadY = 12.0f;
 constexpr float kLineGap = 2.0f;
+// The finish card: roomier, its rows further apart, the "New record!" label a gap right of the time.
+constexpr float kCardPadX = 56.0f;
+constexpr float kCardPadY = 32.0f;
+constexpr float kCardRowGap = 10.0f;
+constexpr float kCardHintGap = 22.0f;
+constexpr float kRecordGap = 20.0f;
+constexpr float kHintSpacing = 48.0f;
 
-// Linear colours on the sRGB swapchain: a quiet dark slate panel and warm off-white text.
+// Linear colours on the sRGB swapchain: a quiet dark slate panel, warm off-white text and a clear green record.
 constexpr glm::vec4 kPanelColor{0.008f, 0.010f, 0.014f, 0.78f};
+constexpr glm::vec4 kCardColor{0.008f, 0.010f, 0.014f, 0.72f};
 constexpr glm::vec4 kTitleColor{0.86f, 0.84f, 0.78f, 1.0f};
 constexpr glm::vec4 kStatusColor{0.68f, 0.67f, 0.63f, 1.0f};
+constexpr glm::vec4 kRecordColor{0.22f, 0.78f, 0.28f, 1.0f};
 
-const char* falls_word(std::uint32_t falls) noexcept
+// What std::format_to_n wrote into `buffer`, without a UTF-8 character split by truncation.
+std::string_view written(std::span<char> buffer, const std::format_to_n_result<char*>& result)
 {
-    return falls == 1 ? "fall" : "falls";
+    const std::string_view text{buffer.data(), static_cast<std::size_t>(result.out - buffer.data())};
+    return std::cmp_greater(result.size, buffer.size()) ? kiln::utf8::drop_split_character(text) : text;
+}
+
+void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run)
+{
+    std::array<char, 32> time_buffer{};
+    const std::string_view time = format_hud_time(time_buffer, run);
+    std::array<char, 32> falls_buffer{};
+    const std::string_view falls = run.falls() > 0 ? format_hud_falls(falls_buffer, run.falls()) : std::string_view{};
+
+    const float line = ui.line_height();
+    const float time_line = ui.line_height(TextSize::Medium);
+    const float width = std::max({ui.text_width(course_name), ui.text_width(time, TextSize::Medium),
+                                  ui.text_width(falls)});
+    const float height = line + kLineGap + time_line + (falls.empty() ? 0.0f : kLineGap + line) + (2.0f * kPadY);
+    ui.panel(kMargin, kMargin, width + (2.0f * kPadX), height, kPanelColor);
+    float y = kMargin + kPadY;
+    ui.text(kMargin + kPadX, y, course_name, kStatusColor);
+    y += line + kLineGap;
+    ui.text(kMargin + kPadX, y, time, kTitleColor, Align::Left, TextSize::Medium);
+    y += time_line + kLineGap;
+    if (!falls.empty()) {
+        ui.text(kMargin + kPadX, y, falls, kStatusColor);
+    }
+}
+
+void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
+{
+    constexpr std::string_view kTitle = "Finish!";
+    constexpr std::string_view kRecord = "New record!";
+    constexpr std::string_view kRetry = "R to restart";
+    std::array<char, 32> time_buffer{};
+    const std::string_view time = format_hud_time(time_buffer, run);
+    // The falls, and the best to beat when this wasn't it: one quiet line under the time.
+    std::array<char, 32> falls_buffer{};
+    const std::string_view falls = format_hud_falls(falls_buffer, run.falls());
+    std::array<char, 64> detail_buffer{};
+    std::string_view detail = falls;
+    if (!finish.new_best && finish.best != nullptr && finish.best->best_seconds.has_value()) {
+        detail = written(detail_buffer, std::format_to_n(detail_buffer.data(),
+                                                         static_cast<std::ptrdiff_t>(detail_buffer.size()),
+                                                         "{}      Best {:.2f} s", falls, *finish.best->best_seconds));
+    }
+    // After the last course there is no next one: the menu (Esc) is where to pick another.
+    const std::string_view next = finish.enter_next ? "Enter for the next course" : "Esc for the menu";
+
+    const float title_line = ui.line_height(TextSize::Large);
+    const float time_line = ui.line_height(TextSize::Medium);
+    const float line = ui.line_height();
+    const float time_width = ui.text_width(time, TextSize::Medium);
+    const float record_width = finish.new_best ? kRecordGap + ui.text_width(kRecord, TextSize::Medium) : 0.0f;
+    const float hints_width = ui.text_width(kRetry) + kHintSpacing + ui.text_width(next);
+    const float content_width = std::max(
+        {ui.text_width(kTitle, TextSize::Large), time_width + record_width, ui.text_width(detail), hints_width});
+    const float width = content_width + (2.0f * kCardPadX);
+    const float height = title_line + kCardRowGap + time_line + kCardRowGap + line + kCardHintGap + line +
+                         (2.0f * kCardPadY);
+    const float centre = ui.width_units() * 0.5f;
+    const float x = centre - (width * 0.5f);
+    float y = (kiln::Ui::kHeightUnits - height) * 0.5f;
+
+    ui.panel(x, y, width, height, kCardColor);
+    y += kCardPadY;
+    ui.text(centre, y, kTitle, kTitleColor, Align::Center, TextSize::Large);
+    y += title_line + kCardRowGap;
+    // The time and its record label are centred as one group, the label beside the time.
+    const float time_x = centre - ((time_width + record_width) * 0.5f);
+    ui.text(time_x, y, time, kTitleColor, Align::Left, TextSize::Medium);
+    if (finish.new_best) {
+        ui.text(time_x + time_width + kRecordGap, y, kRecord, kRecordColor, Align::Left, TextSize::Medium);
+    }
+    y += time_line + kCardRowGap;
+    ui.text(centre, y, detail, kStatusColor, Align::Center);
+    y += line + kCardHintGap;
+    const float hints_x = centre - (hints_width * 0.5f);
+    ui.text(hints_x, y, kRetry, kTitleColor);
+    ui.text(hints_x + hints_width, y, next, kTitleColor, Align::Right);
 }
 
 } // namespace
 
-std::string_view format_hud_status(std::span<char> buffer, const Run& run, bool enter_next)
+std::string_view format_hud_time(std::span<char> buffer, const Run& run)
 {
     if (buffer.empty()) {
         return {};
     }
     const auto size = static_cast<std::ptrdiff_t>(buffer.size());
-    std::format_to_n_result<char*> result{};
-    switch (run.state()) {
-    case RunState::Ready:
-    case RunState::Running:
-        // Tenths, rounded down, so the shown time never runs ahead of the clock (as format_run_title()).
-        result = std::format_to_n(buffer.data(), size, "{:.1f} s · {} {}", std::floor(run.seconds() * 10.0) / 10.0,
-                                  run.falls(), falls_word(run.falls()));
-        break;
-    case RunState::Finished:
-        if (enter_next) {
-            result = std::format_to_n(buffer.data(), size,
-                                      "Finished in {:.2f} s · {} {} · R to retry · Enter: next course", run.seconds(),
-                                      run.falls(), falls_word(run.falls()));
-        } else {
-            result = std::format_to_n(buffer.data(), size, "Finished in {:.2f} s · {} {} · R to retry", run.seconds(),
-                                      run.falls(), falls_word(run.falls()));
-        }
-        break;
+    if (run.state() == RunState::Finished) {
+        return written(buffer, std::format_to_n(buffer.data(), size, "{:.2f} s", run.seconds()));
     }
-    const std::string_view written{buffer.data(), static_cast<std::size_t>(result.out - buffer.data())};
-    return result.size > size ? kiln::utf8::drop_split_character(written) : written;
+    // Tenths, rounded down, so the shown time never runs ahead of the clock (as format_run_title()).
+    return written(buffer,
+                   std::format_to_n(buffer.data(), size, "{:.1f} s", std::floor(run.seconds() * 10.0) / 10.0));
 }
 
-std::string_view format_hud_best(std::span<char> buffer, const CourseProgress& best, bool new_best)
+std::string_view format_hud_falls(std::span<char> buffer, std::uint32_t falls)
 {
-    if (buffer.empty() || !best.best_seconds.has_value()) {
+    if (buffer.empty()) {
         return {};
     }
     const auto size = static_cast<std::ptrdiff_t>(buffer.size());
-    const auto result =
-        new_best ? std::format_to_n(buffer.data(), size, "Best {:.2f} s · {} {} · New best", *best.best_seconds,
-                                    best.best_falls, falls_word(best.best_falls))
-                 : std::format_to_n(buffer.data(), size, "Best {:.2f} s · {} {}", *best.best_seconds, best.best_falls,
-                                    falls_word(best.best_falls));
-    const std::string_view written{buffer.data(), static_cast<std::size_t>(result.out - buffer.data())};
-    return result.size > size ? kiln::utf8::drop_split_character(written) : written;
+    if (falls == 0) {
+        return written(buffer, std::format_to_n(buffer.data(), size, "No falls"));
+    }
+    return written(buffer, std::format_to_n(buffer.data(), size, "{} {}", falls, falls == 1 ? "fall" : "falls"));
 }
 
-void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, bool enter_next, const CourseProgress* best,
-              bool new_best)
+void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, const HudFinish& finish)
 {
-    std::array<char, 160> status_buffer{};
-    const std::string_view status = format_hud_status(status_buffer, run, enter_next);
-    std::array<char, 96> best_buffer{};
-    const std::string_view best_line =
-        best != nullptr ? format_hud_best(best_buffer, *best, new_best) : std::string_view{};
-    const bool has_best = !best_line.empty();
-    const float content_width =
-        std::max({ui.text_width(course_name), ui.text_width(status), has_best ? ui.text_width(best_line) : 0.0f});
-    const float line = ui.line_height();
-    const float lines = has_best ? 3.0f : 2.0f;
-    ui.panel(kMargin, kMargin, content_width + (2.0f * kPadX),
-             (lines * line) + ((lines - 1.0f) * kLineGap) + (2.0f * kPadY), kPanelColor);
-    ui.text(kMargin + kPadX, kMargin + kPadY, course_name, kTitleColor);
-    ui.text(kMargin + kPadX, kMargin + kPadY + line + kLineGap, status, kStatusColor);
-    if (has_best) {
-        ui.text(kMargin + kPadX, kMargin + kPadY + (2.0f * (line + kLineGap)), best_line, kStatusColor);
+    if (run.state() == RunState::Finished) {
+        draw_finish(ui, run, finish);
+    } else {
+        draw_running(ui, course_name, run);
     }
 }
 

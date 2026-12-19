@@ -1235,8 +1235,10 @@ void TawGame::tick(const kiln::TickContext& ctx)
     }
 
     // The arrow keys roll the marble in screen directions (G-014). Not while flying: then the arrows turn the camera.
+    // Not after the finish either: the marble coasts to rest under the locked camera until R or Enter.
+    const bool finished = run_.state() == RunState::Finished;
     bool pushing = false;
-    if (!flying_ && input) {
+    if (!flying_ && input && !finished) {
         const glm::vec2 roll{actions_.axis(ctx.keyboard, Action::RollLeft, Action::RollRight),
                              actions_.axis(ctx.keyboard, Action::RollBack, Action::RollForward)};
         if (roll != glm::vec2{0.0f}) {
@@ -1281,11 +1283,22 @@ void TawGame::tick(const kiln::TickContext& ctx)
     const glm::vec3 position = scene_.transform(marble_).position;
     // A benchmark view holds the marble where the view puts it, even below the kill height: no respawn.
     if (!held_marble_.has_value() && position.y < kill_height_) {
-        kiln::log::info("Marble fell off at ({:.2f}, {:.2f}, {:.2f}): respawn", position.x, position.y, position.z);
-        run_.fell();
-        respawn(respawn_position());
+        if (finished) {
+            // After the finish the marble isn't respawned (R restarts, Enter goes on): it waits below the course,
+            // out of the locked camera's view, instead of falling forever.
+            physics().reset(marble_body_, position, scene_.transform(marble_).rotation);
+        } else {
+            kiln::log::info("Marble fell off at ({:.2f}, {:.2f}, {:.2f}): respawn", position.x, position.y,
+                            position.z);
+            run_.fell();
+            respawn(respawn_position());
+        }
     } else {
-        follow_camera_.update(position, static_cast<float>(ctx.dt), physics().linear_velocity(marble_body_));
+        if (!finished) {
+            // Once finished the follow camera stays where it was on the finishing tick (render() draws it at
+            // alpha 1): locked on the goal, no further framing or zoom.
+            follow_camera_.update(position, static_cast<float>(ctx.dt), physics().linear_velocity(marble_body_));
+        }
         probe_anchor_.update(position, static_cast<float>(ctx.dt));
         for (std::size_t i = 0; i < checkpoints_.size(); ++i) {
             const auto index = static_cast<std::uint32_t>(i);
@@ -1395,7 +1408,10 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
     }
 
     const glm::vec3 marble = scene_.interpolated(marble_, ctx.alpha).position;
-    const kiln::Camera camera = flying_ ? fly_camera_.interpolated(ctx.alpha) : follow_camera_.interpolated(ctx.alpha);
+    // After the finish the follow camera no longer ticks (fixed_update()): its current state, not a blend, is the view.
+    const float follow_alpha = run_.state() == RunState::Finished ? 1.0f : ctx.alpha;
+    const kiln::Camera camera =
+        flying_ ? fly_camera_.interpolated(ctx.alpha) : follow_camera_.interpolated(follow_alpha);
     if (handle_captures(camera, marble)) {
         ctx.control.mark_one_off(); // the PNG write, its path and log line allocate; a frame now and then, not each one
     }
@@ -1500,12 +1516,12 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
             ctx.control.mark_one_off(); // rare height change: the font atlas rebuild allocates
         }
         if (hud_visible_) {
-            const bool enter_next = course_index_.has_value() && *course_index_ + 1 < kCourses.size();
-            const CourseProgress* best = nullptr;
-            if (course_index_.has_value() && progress_.course(*course_index_).best_seconds.has_value()) {
-                best = &progress_.course(*course_index_);
-            }
-            draw_hud(*ui_, level_name_, run_, enter_next, best, new_best_);
+            const HudFinish finish{
+                .enter_next = course_index_.has_value() && *course_index_ + 1 < kCourses.size(),
+                .best = course_index_.has_value() ? &progress_.course(*course_index_) : nullptr,
+                .new_best = new_best_,
+            };
+            draw_hud(*ui_, level_name_, run_, finish);
         }
         if (menu_.open()) {
             menu_.draw(*ui_, course_names_, course_index_, progress_);

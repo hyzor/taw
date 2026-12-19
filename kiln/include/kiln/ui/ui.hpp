@@ -56,9 +56,13 @@ public:
     // A target height of 1080 units; positions are resolution-independent units of 1/1080 of the target height.
     static constexpr float kHeightUnits = 1080.0f;
 
+    // Text sizes, all packed into the one atlas: Normal covers Latin-1; Medium and Large (headings, the big numbers)
+    // cover printable ASCII only, other codepoints draw as '?'.
+    enum class TextSize : std::uint8_t { Normal, Medium, Large };
+
     [[nodiscard]] float width_units() const noexcept;
-    [[nodiscard]] float line_height() const noexcept;              // units
-    [[nodiscard]] float text_width(std::string_view text) const noexcept; // units
+    [[nodiscard]] float line_height(TextSize size = TextSize::Normal) const noexcept; // units
+    [[nodiscard]] float text_width(std::string_view text, TextSize size = TextSize::Normal) const noexcept; // units
     [[nodiscard]] std::uint32_t dropped_quads() const noexcept;    // quads dropped this frame after the batch filled
 
     // A solid rectangle in units, top-left origin.
@@ -66,7 +70,8 @@ public:
     // One line of text: x is the anchor (left, centre or right edge) and y the top of the line box; the baseline
     // sits `ascent` below it. Supports UTF-8; codepoints outside the packed Latin-1 range draw as '?'.
     enum class Align : std::uint8_t { Left, Center, Right };
-    void text(float x, float y, std::string_view text, const glm::vec4& color, Align align = Align::Left) noexcept;
+    void text(float x, float y, std::string_view text, const glm::vec4& color, Align align = Align::Left,
+              TextSize size = TextSize::Normal) noexcept;
 
 private:
     struct Impl;

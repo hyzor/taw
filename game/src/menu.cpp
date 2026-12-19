@@ -16,6 +16,9 @@ constexpr float kPadX = 28.0f;
 constexpr float kPadY = 20.0f;
 constexpr float kRowGap = 4.0f;
 constexpr float kErrorGap = 12.0f;
+// The course list is set apart from Resume above and Restart/Quit below: a gap with a thin line across its middle.
+constexpr float kSectionGap = 22.0f;
+constexpr float kSeparatorThickness = 1.5f;
 
 constexpr glm::vec4 kPanelColor{0.008f, 0.010f, 0.014f, 0.88f};
 constexpr glm::vec4 kTitleColor{0.86f, 0.84f, 0.78f, 1.0f};
@@ -24,6 +27,7 @@ constexpr glm::vec4 kSelectedColor{0.95f, 0.93f, 0.88f, 1.0f};
 constexpr glm::vec4 kSelectedBackground{0.30f, 0.32f, 0.38f, 0.85f};
 constexpr glm::vec4 kErrorColor{0.85f, 0.35f, 0.30f, 1.0f};
 constexpr glm::vec4 kLockedColor{0.45f, 0.45f, 0.44f, 0.55f};
+constexpr glm::vec4 kSeparatorColor{0.40f, 0.40f, 0.42f, 0.45f};
 
 std::string_view current_suffix(std::size_t index, std::optional<std::size_t> current) noexcept
 {
@@ -108,8 +112,10 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const std::string> course_names,
     content_width = std::max(content_width, error_width);
 
     const float width = content_width + (2.0f * kPadX);
+    // Separators after Resume and after the last course: one place when there are no courses.
+    const float separators = (courses > 0 ? 2.0f : 1.0f) * (kSectionGap - kRowGap);
     const float height = (2.0f * kPadY) + line + kRowGap + (static_cast<float>(rows) * (line + kRowGap)) -
-                         kRowGap + (error_.empty() ? 0.0f : kErrorGap + line);
+                         kRowGap + separators + (error_.empty() ? 0.0f : kErrorGap + line);
     const float x = (ui.width_units() - width) * 0.5f;
     const float y = (kiln::Ui::kHeightUnits - height) * 0.5f;
 
@@ -124,6 +130,13 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const std::string> course_names,
         const glm::vec4 color = locked ? kLockedColor : (i == selected_ ? kSelectedColor : kTextColor);
         ui.text(x + kPadX, row_y, labels[i], color);
         row_y += line + kRowGap;
+        if (i == 0 || i == courses) {
+            // Centred in the gap left by the row gap and the section gap together.
+            const float gap = kSectionGap - kRowGap;
+            ui.panel(x + kPadX, row_y - kRowGap + ((kSectionGap - kSeparatorThickness) * 0.5f), width - (2.0f * kPadX),
+                     kSeparatorThickness, kSeparatorColor);
+            row_y += gap;
+        }
     }
     if (!error_.empty()) {
         ui.text(x + kPadX, row_y - kRowGap + kErrorGap, error_, kErrorColor);
