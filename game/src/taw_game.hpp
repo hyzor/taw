@@ -146,6 +146,8 @@ private:
     // Loads course `index` (kCourses) in-process through prepare_course + rebuild_course. A prepare failure shows
     // in the menu and keeps the current course untouched. Returns true on success.
     bool change_course(std::size_t index, kiln::LoopControl& control);
+    // After a finish: there is a next course and it is unlocked (a tuned finish unlocks nothing, G-108).
+    [[nodiscard]] bool next_course_open() const noexcept;
     // The course names for the menu (from the level files; the stem when one can't be read).
     void load_menu_courses();
     // A full restart: back to the start, checkpoints cleared, movers reset (R, and the menu's Restart course).

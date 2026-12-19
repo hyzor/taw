@@ -2778,9 +2778,11 @@ void test_ghost(Checker& c)
 
     GhostRecorder long_run;
     long_run.reserve(0);
-    long_run.record(kGhostMaxSeconds + 1.0, glm::vec3{0.0f}, upright);
-    c.check(long_run.overflowed() && long_run.run().samples.size() == kGhostMaxSamples,
-            "a run past the 10-minute cap stops recording and is marked overflowed");
+    long_run.record(kGhostMaxSeconds, glm::vec3{0.0f}, upright);
+    const bool full_at_cap = !long_run.overflowed() && long_run.run().samples.size() == kGhostMaxSamples;
+    long_run.record(kGhostMaxSeconds + (1.0 / 240.0), glm::vec3{0.0f}, upright); // no sample due, still past the cap
+    c.check(full_at_cap && long_run.overflowed() && long_run.run().samples.size() == kGhostMaxSamples,
+            "a run of exactly 10 minutes records whole; one tick past the cap marks it overflowed");
     long_run.restart(0);
     c.check(!long_run.overflowed() && long_run.run().samples.empty() &&
                 long_run.run().samples.capacity() >= kGhostMaxSamples,

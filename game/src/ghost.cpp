@@ -152,6 +152,10 @@ void GhostRecorder::restart(std::size_t checkpoints) noexcept
 
 void GhostRecorder::record(double seconds, glm::vec3 position, glm::quat rotation) noexcept
 {
+    if (seconds > kGhostMaxSeconds + kSampleSlack) {
+        overflowed_ = true; // past the cap, whether or not a sample is due: parse_ghost() would reject its time
+        return;
+    }
     while (static_cast<double>(run_.samples.size()) * kGhostSampleSeconds <= seconds + kSampleSlack) {
         if (run_.samples.size() >= kGhostMaxSamples) {
             overflowed_ = true;

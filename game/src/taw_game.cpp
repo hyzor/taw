@@ -712,6 +712,11 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     return true;
 }
 
+bool TawGame::next_course_open() const noexcept
+{
+    return course_index_.has_value() && *course_index_ + 1 < kCourses.size() && progress_.unlocked(*course_index_ + 1);
+}
+
 bool TawGame::change_course(std::size_t index, kiln::LoopControl& control)
 {
     auto directory = levels_directory();
@@ -804,6 +809,11 @@ void TawGame::load_ghost()
         auto loaded = load_ghost_file(*path, course.id, course.revision);
         if (!loaded) {
             kiln::log::warn("Ghost: {}; no ghost on this course until a new best", loaded.error());
+        } else if (const CourseProgress& best = progress_.course(*course_index_);
+                   loaded->has_value() && (!best.best_seconds.has_value() || (*loaded)->seconds != *best.best_seconds ||
+                                           (*loaded)->falls != best.best_falls)) {
+            // Only the best's own run is its ghost: a failed save or another instance's run left another one there.
+            kiln::log::info("Ghost: the saved ghost isn't the course's best run; not shown until a new best");
         } else if (loaded->has_value()) {
             ghost_ = std::move(**loaded);
             kiln::log::info("Ghost: best run loaded ({:.2f} s, {} fall(s), {} samples)", ghost_->seconds,
@@ -836,7 +846,9 @@ void TawGame::save_ghost()
     const Course& course = kCourses[*course_index_];
     auto saved = save_ghost_file(*path, ghost_recorder_.run(), course.id, course.revision);
     if (!saved) {
+        // This session still races the new best; the stale file no longer matches it, so load_ghost() skips it.
         kiln::log::warn("Ghost: {}", saved.error());
+        ghost_ = ghost_recorder_.run();
         return;
     }
     if (*saved) {
@@ -1315,17 +1327,13 @@ void TawGame::tick(const kiln::TickContext& ctx)
     // Finished: Enter loads the next course (after the last, the menu is for picking one; PLAN 10.3d). A failed
     // load opens the menu on its error instead of failing silently.
     if (!view_run && run_.state() == RunState::Finished && ctx.keyboard.pressed(kiln::Key::Return) &&
-        !ctx.keyboard.alt_enter_pressed() && course_index_.has_value() && *course_index_ + 1 < kCourses.size()) {
+        !ctx.keyboard.alt_enter_pressed() && course_index_.has_value() && next_course_open()) {
         if (!change_course(*course_index_ + 1, ctx.control)) {
             menu_.open_keep_error();
         }
         return;
     }
     const bool input = !view_run;
-    // Before the step: a value tuned while the menu was open counts from the first tick it can act (G-108).
-    if (marble_tuning_ != MarbleTuning{} && run_.state() != RunState::Finished) {
-        run_tuned_ = true;
-    }
     if (input && actions_.pressed(ctx.keyboard, Action::NextMarble)) {
         marble_seed_ = (marble_seed_ + 1) & kMaxMarbleSeed;
         apply_marble_seed();
@@ -1374,6 +1382,11 @@ void TawGame::tick(const kiln::TickContext& ctx)
     }
     if (input && actions_.pressed(ctx.keyboard, Action::Reset)) {
         restart_run();
+    }
+    // After a restart, before the step: every tick that steps with tuned dynamics marks the run, a value tuned while
+    // the menu was open included (G-108).
+    if (marble_tuning_ != MarbleTuning{} && run_.state() != RunState::Finished) {
+        run_tuned_ = true;
     }
 
     // The arrow keys roll the marble in screen directions (G-014). Not while flying: then the arrows turn the camera.
@@ -1684,7 +1697,7 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
         const bool card_under_menu = menu_.open() && run_.state() == RunState::Finished;
         if (hud_visible_ && !card_under_menu) {
             const HudFinish finish{
-                .enter_next = course_index_.has_value() && *course_index_ + 1 < kCourses.size(),
+                .enter_next = next_course_open(),
                 .previous_best = previous_best_,
                 .new_best = new_best_,
                 .tuned = run_tuned_,
