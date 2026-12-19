@@ -56,8 +56,8 @@ std::string serialize_progress(const Progress& progress)
         const CourseProgress& course = progress.course(i);
         text += std::format("\n[{}]\nfinished = {}\n", kCourses[i].id, course.finished ? "true" : "false");
         if (course.best_seconds.has_value()) {
-            text += std::format("best_seconds = {}\nbest_falls = {}\n", format_seconds(*course.best_seconds),
-                            course.best_falls);
+            text += std::format("best_seconds = {}\nbest_falls = {}\nbest_revision = {}\n",
+                                format_seconds(*course.best_seconds), course.best_falls, kCourses[i].revision);
         }
     }
     return text;
@@ -111,8 +111,22 @@ std::expected<Progress, std::string> parse_progress(std::string_view text)
             }
             course.best_falls = static_cast<std::uint32_t>(*value);
         }
+        std::int64_t revision = 1;
+        if (const toml::node* node = (*table)["best_revision"].node()) {
+            const auto value = node->value<std::int64_t>();
+            if (!value || *value < 1 || std::cmp_greater(*value, std::numeric_limits<std::uint32_t>::max())) {
+                return std::unexpected(std::format("'{}': 'best_revision' must be a positive integer", kCourses[i].id));
+            }
+            revision = *value;
+        }
         if (course.best_seconds.has_value()) {
             course.finished = true;
+            if (std::cmp_not_equal(revision, kCourses[i].revision)) {
+                kiln::log::info("Progress: {}'s best was set on revision {}, the course is now revision {}; cleared",
+                                kCourses[i].id, revision, kCourses[i].revision);
+                course.best_seconds.reset();
+                course.best_falls = 0;
+            }
         }
         courses[i] = course;
     }
@@ -168,6 +182,8 @@ std::expected<void, std::string> save_progress_file(const std::filesystem::path&
                     const CourseProgress& other = existing->course(i);
                     if (other.finished && other.best_seconds.has_value()) {
                         (void)merged.record_finish(i, *other.best_seconds, other.best_falls);
+                    } else if (other.finished) {
+                        merged.mark_finished(i);
                     }
                 }
                 const auto existing_last = existing->last_course();

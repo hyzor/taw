@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string_view>
 
@@ -13,12 +14,15 @@ namespace taw {
 struct Course {
     std::string_view id;   // the level file's stem: also its progress key (PLAN 10.3e)
     std::string_view file; // in the levels directory next to the executable
+    // The layout's revision: bump it when a redesign makes old times incomparable. A saved best set on another
+    // revision is dropped when progress loads (the course stays finished, so nothing relocks).
+    std::uint32_t revision = 1;
 };
 
 inline constexpr std::array<Course, 3> kCourses{{
     {.id = "level1", .file = "level1.toml"},
     {.id = "level2", .file = "level2.toml"},
-    {.id = "level3", .file = "level3.toml"},
+    {.id = "level3", .file = "level3.toml", .revision = 2}, // 2: the 10.1c rework (PR #109)
 }};
 
 // The index of the course with this id (a level file's stem), if any.
