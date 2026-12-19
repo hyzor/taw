@@ -75,12 +75,14 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
     constexpr std::string_view kRetry = "R to restart";
     std::array<char, 32> time_buffer{};
     const std::string_view time = format_hud_time(time_buffer, run);
-    // The best as it was before this finish, beside the time: the record beaten, or the one still to beat.
+    // The best as it was before this finish, beside the time: the record beaten ("Previous best"), or the one still
+    // to beat ("Best").
     std::array<char, 40> best_buffer{};
     const std::string_view best =
         finish.previous_best.has_value()
             ? written(best_buffer, std::format_to_n(best_buffer.data(), static_cast<std::ptrdiff_t>(best_buffer.size()),
-                                                    "(Best {:.2f} s)", *finish.previous_best))
+                                                    "({} {:.2f} s)", finish.new_best ? "Previous best" : "Best",
+                                                    *finish.previous_best))
             : std::string_view{};
     std::array<char, 32> falls_buffer{};
     const std::string_view falls = format_hud_falls(falls_buffer, run.falls());
@@ -112,11 +114,11 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
         ui.text(centre, y, kRecord, kRecordColor, Align::Center, TextSize::Medium);
         y += medium_line + kCardRowGap;
     }
-    // The time and the previous best are centred as one group, the best smaller on the time's baseline.
+    // The time and the previous best are centred as one group, the smaller best centred on the time's line.
     const float time_x = centre - ((time_width + best_width) * 0.5f);
     ui.text(time_x, y, time, kTitleColor, Align::Left, TextSize::Medium);
     if (!best.empty()) {
-        ui.text(time_x + time_width + kBestGap, y + ui.ascent(TextSize::Medium) - ui.ascent(), best, kStatusColor);
+        ui.text(time_x + time_width + kBestGap, y + ((medium_line - line) * 0.5f), best, kStatusColor);
     }
     y += medium_line + kCardRowGap;
     ui.text(centre, y, falls, kStatusColor, Align::Center);

@@ -62,8 +62,6 @@ public:
 
     [[nodiscard]] float width_units() const noexcept;
     [[nodiscard]] float line_height(TextSize size = TextSize::Normal) const noexcept; // units
-    // From the top of the line box to the baseline: lines of different sizes share a baseline at equal y + ascent.
-    [[nodiscard]] float ascent(TextSize size = TextSize::Normal) const noexcept; // units
     [[nodiscard]] float text_width(std::string_view text, TextSize size = TextSize::Normal) const noexcept; // units
     [[nodiscard]] std::uint32_t dropped_quads() const noexcept;    // quads dropped this frame after the batch filled
 
