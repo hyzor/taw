@@ -193,6 +193,39 @@ them; silver is normal difficulty; bronze is what most players reach. Difficulty
 level 1, which stays easy, and new pieces arrive a few per course: level 3 adds banked walls only; movers, lifts,
 spinners, pegs and rails come from level 4. Medal times are set from playtests once a course is stable (PLAN 10.5).
 
+### G-100 · 2026-12-19 · Level 4 v1 playtest: a shortcut easier than the ride deletes the ride; open static, spin faster, go longer
+**Finding (user playtest of level 4 v1, ~65 m):** opening straight onto a shuttle reads wrong (the course's first ask
+should be plain rolling); the bare straight 1.2 m bridge beside the long shuttle was so easy the shuttle itself became
+pointless — a shortcut must cost more (falls, control) than waiting for the piece it skips; 45/60 °/s spinners read
+slow; the course was too short.
+**Decision:** level 4 v2 opens with a static warm-up (bridge, hole, gate), spinners run 54/72 °/s, the bridge is
+1.0 m, jogged, with a speed bump, a sideways shuttle and a second checkpoint were added (~89 m). Supersedes nothing;
+the shortcut rule extends G-099. (The checkpoint count and bridge width below were superseded the same day, G-101.)
+
+### G-101 · 2026-12-19 · Checkpoints are sparse: one per course; a shortcut still too easy at 1.0 m goes to 0.9 m kinked
+**Decision (user, on level 4 v2):** checkpoints stay sparse (GAME_DESIGN §5) — one per course, about halfway — not one
+per section; level 4's second checkpoint (15 m after the first) is removed, so the whole second half is retested from
+the halfway pad. The 1.0 m jogged bridge with a rest pad was still too easy beside the long shuttle, so it is now
+0.9 m (the table's floor), kinked half a metre at its midpoint with no rest pad and no bump. Supersedes G-100's
+checkpoint count and bridge width. (The bridge itself was deleted in the next rework, G-102; the sparse rule stands.)
+
+### G-102 · 2026-12-19 · Level 4 v2 still too slow, wide and mover-heavy: speed sections first, movers as punctuation
+**Finding (user playtest of level 4 v2, ~89 m):** still too short, not enough challenge or excitement — too many
+shuttles and lifts (5 movers doing the course's work), spinners too slow even at 54/72 °/s, platforms too wide
+(3.6 m decks), not enough speed overall. A timing course whose pieces are mostly rides reads slow however they are
+tuned.
+**Decision:** v4 ("Full Tilt", renamed from "Shuttle", ~110 m) inverts the balance: descents, a gate chicane, a hole,
+a gap jump, a gated bridge, a banked corner and a final climb carry the course at speed on 2.6–3.2 m decks, with
+exactly three movers (one short shuttle, one lift, one sideways shuttle) and spinners at 72/90 °/s woven in. The
+long shuttle and its bridge shortcut are deleted (the speed sections replace them). Supersedes the level-4 shape
+in G-100/G-101; G-101's sparse-checkpoint rule stands.
+
+### G-103 · 2026-12-19 · Level 4's checkpoint sits further on, centred on the track (its pole does not collide)
+**Decision (user):** move level 4's single checkpoint from the lift deck to the start of the chicane pad, where the
+18.8° descent lands (~52% of the course), and centre it on the pad. A checkpoint pole has no collision (10.3a), so
+there is no reason to push the pad aside — the marble rolls through it at speed and takes it on the descent landing;
+a fall in the speed section respawns at the top of it. Supersedes G-102's checkpoint placement only.
+
 ---
 
 ## Architecture and tooling decisions
