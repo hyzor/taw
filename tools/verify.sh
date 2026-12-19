@@ -12,7 +12,7 @@
 #   --no-tidy     skip clang-tidy (CI runs it in its own job)
 #   --windowed    show the game windows (default: SDL's offscreen video driver, so test runs open no window
 #                 and don't take focus; the GPU still renders through VK_EXT_headless_surface, as in CI)
-# An SDL_VIDEO_DRIVER already set in the environment is kept.
+# An SDL_VIDEO_DRIVER already set in the environment (even empty) is kept.
 # The Windows counterpart is tools/verify.ps1, with the same behaviour except the offscreen default: Windows Vulkan
 # drivers advertise no VK_EXT_headless_surface (HANDBOOK F-041), so verify.ps1 runs windowed.
 
@@ -32,7 +32,7 @@ for arg in "$@"; do
         *) echo "unknown option: $arg" >&2; exit 2 ;;
     esac
 done
-if [[ $windowed -eq 0 && -z "${SDL_VIDEO_DRIVER:-}" ]]; then
+if [[ $windowed -eq 0 && -z "${SDL_VIDEO_DRIVER+x}" ]]; then
     export SDL_VIDEO_DRIVER=offscreen
 fi
 logs="$(mktemp -d)"

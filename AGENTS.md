@@ -46,7 +46,8 @@ piece catalogue, open questions) before proposing or tuning anything.
      comments with a fix, or reply explaining why not; don't ignore them. Change `.coderabbit.yaml` only through the
      `coderabbit config` CLI, which validates it against the schema.
    - **Review locally before every push** (HANDBOOK A-081): each GitHub review round waits on the whole CI pipeline,
-     so find the problems before pushing, not after. Before the first push and before every fix push:
+     so find the problems before pushing, not after. Before the first push and before every fix push
+     (step 3 only before the first):
      1. Review every code path the change touches yourself, not only the line a finding names: error paths,
         interruptions, limits, tests that could pass vacuously, and docs that must match the final behaviour.
      2. Run the OS's verify wrapper. On Linux, for C++ changes, also build with GCC as CI does: its
@@ -54,12 +55,13 @@ piece catalogue, open questions) before proposing or tuning anything.
         -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++`, then `cmake --build build/gcc-release`).
         Skip this step when the change is docs-only (only `*.md`/`docs/` changed): no code changed, and
         CI skips the build/tidy/runtime jobs for those anyway (HANDBOOK A-060). Steps 1 and 3 still apply.
-     3. Run `coderabbit review --base main --deep --agent -c AGENTS.md` (the full PR review policy, on the whole
-        branch, committed and uncommitted; a few minutes, run it in the background) and fix or answer its findings.
-        It skips untracked files, so `git add` new files first. Where the CLI isn't installed (e.g. a Windows
-        machine without it), say so in the PR.
-     4. If fixing its findings changed anything, run step 3 again on the result (fixes add text it hasn't seen),
-        and step 2 again if code changed.
+     3. Before the first push only: run `coderabbit review --base main --deep --agent -c AGENTS.md` (the full PR
+        review policy, on the whole branch, committed and uncommitted; a few minutes, run it in the background) and
+        fix or answer its findings. It skips untracked files, so `git add` new files first. Where the CLI isn't
+        installed (e.g. a Windows machine without it), say so in the PR. Fix pushes skip it (user decision
+        2026-12-19): CodeRabbit on GitHub reviews them anyway, and a local re-run of code already reviewed costs
+        minutes for little.
+     4. If fixing its findings changed code, run step 2 again.
      Then push one commit for the round. CodeRabbit on GitHub still reviews every push; this only means it should
      find little. `coderabbit usage` shows the review allowance (included reviews per hour).
    - **One push per review round** (Track C.7, user decision 2026-12-18): each push starts a new CI run and a
