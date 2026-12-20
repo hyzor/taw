@@ -100,8 +100,15 @@ try {
     $devnotes = if ($env:DEVNOTES_HOME) { $env:DEVNOTES_HOME } else { Join-Path $PWD '..\DevNotes' }
     $syncPy = Join-Path (Join-Path $devnotes '_shared') 'sync.py'
     if (Test-Path $syncPy) {
-        $pythonExe = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' }
-            elseif (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { $null }
+        $pythonExe = $null
+        foreach ($candidate in @('python', 'python3')) {
+            if (-not (Get-Command $candidate -ErrorAction SilentlyContinue)) { continue }
+            & $candidate --version *> $null
+            if (Test-NativeOk) {
+                $pythonExe = $candidate
+                break
+            }
+        }
         if (-not $pythonExe) {
             Fail "python not found on PATH (needed for the DevNotes check)"
         } else {

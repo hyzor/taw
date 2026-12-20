@@ -77,7 +77,9 @@ fi
 echo "== Shared fragments (DevNotes)"
 devnotes="${DEVNOTES_HOME:-$PWD/../DevNotes}"
 if [[ -f "$devnotes/_shared/sync.py" ]]; then
-    if python3 "$devnotes/_shared/sync.py" --check "$PWD" >"$logs/devnotes.log" 2>&1; then
+    if ! command -v python3 >/dev/null 2>&1; then
+        fail "python3 not found on PATH (needed for the DevNotes check)"
+    elif python3 "$devnotes/_shared/sync.py" --check "$PWD" >"$logs/devnotes.log" 2>&1; then
         pass "DevNotes shared fragments in sync"
     else
         fail "DevNotes shared fragments drifted (full log: $logs/devnotes.log); re-render with $devnotes/_shared/sync.py"
