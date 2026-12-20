@@ -37,11 +37,15 @@ piece catalogue, open questions) before proposing or tuning anything.
    when reality differs from the plan, and move ideas between "Later" and the main steps as priorities change.
    When a (sub-)step is done, move its text verbatim to `docs/plan-history.md` and leave a one-line summary in
    PLAN, plus anything still open from it; done items leave "Later" too.
-4. **Log to `docs/HANDBOOK.md` only what matters later.** An entry is for a decision someone would otherwise
-   re-litigate or a finding that would cost time to rediscover: an architecture or design choice and why, a new
-   dependency, a library/driver quirk, a significant measured result. Keep entries short (a few lines: decision, why,
-   and what it supersedes). Not handbook material: implementation details (code comments), tuning values and
-   asset swaps (the code, PLAN or GAME_DESIGN), review fixes and step bookkeeping (commits and PRs).
+4. **Log to `docs/HANDBOOK.md` only meaningful decisions and findings.** The bar is high: add an entry only for
+   (a) an architecture or design decision someone would otherwise re-litigate, (b) a quirk or finding that would
+   cost real time to rediscover, or (c) a significant measured result that changes future work. When in doubt,
+   skip it — commits, code comments, PLAN and GAME_DESIGN carry the detail. Never handbook material: docs or
+   scaffolding syncs and shared-fragment renders, review fixes and step bookkeeping, per-playtest iterations
+   (level layout, checkpoint/bridge tuning, placement numbers), asset swaps, tuning values and implementation
+   details. Keep entries short (a few lines: decision or finding, why, and what it supersedes). Superseded or
+   overly detailed entries may be removed in a trim pass when a surviving entry absorbs their IDs (A-091
+   precedent).
    **Trials wait for a verdict:** when the user is trying something out (a new clip, a tuning value, a look),
    log nothing until they have tested it and decided; then log the outcome once, if it is worth logging at all.
    Never rewrite history: if a decision is reversed, add a new entry that supersedes the old one and links to it.
