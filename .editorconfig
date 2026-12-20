@@ -1,6 +1,14 @@
 # Editor settings matching AGENTS.md style (PLAN Track X.1).
 root = true
 
+# BEGIN SHARED: editorconfig-core source=DevNotes/_shared/scaffolding/editorconfig-core.ini
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+# END SHARED: editorconfig-core
+
 [*]
 end_of_line = lf
 charset = utf-8

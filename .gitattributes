@@ -3,9 +3,11 @@
 * text=auto eol=lf
 
 # Binary assets stay binary.
+# BEGIN SHARED: gitattributes-core source=DevNotes/_shared/scaffolding/gitattributes-core.txt
 *.png binary
 *.jpg binary
 *.jpeg binary
 *.ico binary
 *.spv binary
 *.wav binary
+# END SHARED: gitattributes-core
