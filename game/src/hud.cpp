@@ -142,10 +142,12 @@ void draw_finish(kiln::Ui& ui, const Run& run, bool counts_falls, const HudFinis
                                                     "({} {:.2f} s)", finish.new_best ? "Previous best" : "Best",
                                                     *finish.previous_best))
             : std::string_view{};
-    // The split against that best, between the time and the best (PLAN 10.8b).
+    // The split against that best, between the time and the best (PLAN 10.8b). Not on a record: its line above
+    // already says what it gained, to the millisecond.
     const std::optional<std::int64_t> split =
-        finish.previous_best.has_value() ? std::optional{split_hundredths(run.seconds(), *finish.previous_best)}
-                                         : std::nullopt;
+        finish.previous_best.has_value() && !finish.new_best
+            ? std::optional{split_hundredths(run.seconds(), *finish.previous_best)}
+            : std::nullopt;
     std::array<char, 32> split_buffer{};
     const std::string_view split_text = split.has_value() ? format_split(split_buffer, *split) : std::string_view{};
     std::array<char, 32> falls_buffer{};

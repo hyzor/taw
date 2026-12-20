@@ -1529,11 +1529,15 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 run_.state() == RunState::Finished) {
                 continue;
             }
-            if ((checkpoints_taken_ & (1U << index)) == 0 && ghost_.has_value() &&
-                i < ghost_->checkpoint_seconds.size() && ghost_->checkpoint_seconds[i] >= 0.0) {
-                // The first crossing this run, as the ghost's time is its first (PLAN 10.8b).
-                split_ = split_hundredths(run_.seconds(), ghost_->checkpoint_seconds[i]);
-                split_seconds_ = 0.0;
+            if ((checkpoints_taken_ & (1U << index)) == 0) {
+                // The first crossing this run, as the ghost's time is its first (PLAN 10.8b). One the ghost never
+                // took has no split, and an earlier checkpoint's still showing would read as this one's.
+                split_.reset();
+                if (ghost_.has_value() && i < ghost_->checkpoint_seconds.size() &&
+                    ghost_->checkpoint_seconds[i] >= 0.0) {
+                    split_ = split_hundredths(run_.seconds(), ghost_->checkpoint_seconds[i]);
+                    split_seconds_ = 0.0;
+                }
             }
             checkpoints_taken_ |= 1U << index; // the flags turn green, even for a line behind the respawn point
             ghost_recorder_.reach_checkpoint(index, run_.seconds());

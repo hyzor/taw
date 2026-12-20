@@ -227,8 +227,9 @@ second capture on their own (the same view with them off), and 10.2k's TAA cost 
 - Crossing checkpoint *i* when the loaded ghost has a time for it shows, under the clock in the top-left
   panel, the difference to the hundredth ("-1.23 s" green, "+0.45 s" red, "±0.00 s" neutral; ASCII signs: the
   HUD's font atlas has Latin-1, no U+2212) for 4 s. Both times are rounded as shown before subtracting. The
-  finish card shows the difference to the previous best beside it, coloured the same way (a record keeps its
-  "New record! −0.004 s" line). No ghost, or a ghost that never took that checkpoint: no split. Splits show
+  finish card shows the difference to the previous best beside it, coloured the same way, except on a record:
+  its "New record! -0.004 s" line already gives the gain (the split beside it repeated it, user playtest
+  2026-12-20). No ghost, or a ghost that never took that checkpoint: no split. Splits show
   whether the ghost is drawn or hidden (`G`), and in tuned runs (they still save nothing).
 - **Files:** `game/src/hud.hpp/.cpp` (split line, finish delta, `format_split()`), `game/src/taw_game.hpp/.cpp`
   (split state from the ghost's checkpoint times), `game/src/self_test.cpp`, GAME_DESIGN §9, README.

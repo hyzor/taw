@@ -3,7 +3,7 @@
 // The in-game HUD (PLAN 10.3c): while running, a small top-left panel with the course name, the clock, for a few
 // seconds after a checkpoint the split against the ghost (10.8b), and the falls (only once there are any, on a course
 // with checkpoints); on finish, a card in the middle of the screen with "Finish!", "New record!" and what it gained
-// under it when it is one, the time with its split and the previous best beside it, the falls (with checkpoints), and
+// under it when it is one, the time with the previous best (and, unless a record, its split) beside it, the falls (with checkpoints), and
 // the keys to go on. Built with Kiln's own UI overlay. Hidden in benchmark and screenshot runs and
 // toggled with H (clean F12 shots). The title bar keeps its own run text, falls included, for windowed play and logs.
 
@@ -72,7 +72,8 @@ struct HudFinish {
 // Draws the HUD in `ui`'s units: the top-left panel while the run is ready or running, the finish card once it is
 // finished. Call after ui.begin_frame(). `counts_falls` is false on a course without checkpoints: a fall there goes
 // back to the start, so neither the panel nor the card shows falls. `split` (split_hundredths()) is drawn under the
-// panel's clock while running; the card shows its own split against `finish.previous_best`.
+// panel's clock while running; the card shows its own split against `finish.previous_best`, except on a record
+// (`finish.new_best`: the record line already gives the gain).
 void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, bool counts_falls = true,
               const HudFinish& finish = {}, std::optional<std::int64_t> split = std::nullopt);
 

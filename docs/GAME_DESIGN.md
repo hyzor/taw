@@ -350,7 +350,8 @@ with wood texture applied.
   clock, so a retry races a line, not a number. Best runs only; `G` and the menu toggle it.
 - **Splits** (PLAN 10.8b): crossing a checkpoint the ghost took shows the difference to its time there under
   the clock for 4 s ("-1.23 s" green ahead, "+0.45 s" red behind, "±0.00 s" grey even), drawn ghost or
-  hidden; the finish card shows the split against the previous best beside the time. Both times are
+  hidden; the finish card shows the split against the previous best beside the time, except on a record,
+  whose "New record! -0.617 s" line already says it (user playtest 2026-12-20). Both times are
   compared as shown, to the hundredth, so a split never disagrees with the times on screen.
 - **Fair records** (G-108): a run with the marble's dynamics tuned in the debug panel saves nothing (no best,
   ghost or unlock), so every record is set with the shipped feel.
