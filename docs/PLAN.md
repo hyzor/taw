@@ -14,7 +14,8 @@ The marble and the levels are procedurally generated.
 
 **Current step:** Step 10. Levels 3 (rework, 10.1c, #109), 4 ("Full Tilt", 10.4, #112) and 5 ("Halfpipe", 10.6,
 #113) are merged and wait for the user's playtest; medal times (10.5) follow once the courses are stable. The ghost of
-the best run (10.7, #115) and the checkpoint and finish lines (10.8a, #116) are done; next: splits (10.8b). Still
+the best run (10.7, #115) and the checkpoint and finish lines (10.8a, #116) are done; splits (10.8b) are built and wait for the
+playtest. Still
 open from done work: the Windows real-GPU runs of 10.2g, 10.2k, 10.3b–d, 10.7 and 10.8a. Track A (audio): A.1 and A.2 in progress.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
@@ -222,9 +223,10 @@ second capture on their own (the same view with them off), and 10.2k's TAA cost 
   course menu, the best medal saved with the best time. Gold needs the shortcuts (GAME_DESIGN §9).
 - Times are set from playtests once each course is stable, so this follows the level reworks.
 
-#### 10.8b Splits · ⏳ planned (plan approved by the user 2026-12-20)
+#### 10.8b Splits · 🚧 in progress (plan approved by the user 2026-12-20; built, waits for the playtest)
 - Crossing checkpoint *i* when the loaded ghost has a time for it shows, under the clock in the top-left
-  panel, the difference to the hundredth ("−1.23 s" green, "+0.45 s" red, "±0.00 s" neutral) for 4 s. The
+  panel, the difference to the hundredth ("-1.23 s" green, "+0.45 s" red, "±0.00 s" neutral; ASCII signs: the
+  HUD's font atlas has Latin-1, no U+2212) for 4 s. Both times are rounded as shown before subtracting. The
   finish card shows the difference to the previous best beside it, coloured the same way (a record keeps its
   "New record! −0.004 s" line). No ghost, or a ghost that never took that checkpoint: no split. Splits show
   whether the ghost is drawn or hidden (`G`), and in tuned runs (they still save nothing).

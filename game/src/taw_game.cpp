@@ -696,6 +696,7 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     probe_force_capture_ = true;
     taa_reset_ = true;
     run_.restart();
+    split_.reset();
     new_best_ = false;
     run_tuned_ = false;
     previous_best_.reset();
@@ -777,6 +778,7 @@ void TawGame::restart_run()
 {
     run_.restart(); // first: the restarted run has no checkpoint, so the marble goes back to the start
     checkpoints_taken_ = 0;
+    split_.reset();
     new_best_ = false;
     run_tuned_ = false;
     previous_best_.reset();
@@ -1527,6 +1529,12 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 run_.state() == RunState::Finished) {
                 continue;
             }
+            if ((checkpoints_taken_ & (1U << index)) == 0 && ghost_.has_value() &&
+                i < ghost_->checkpoint_seconds.size() && ghost_->checkpoint_seconds[i] >= 0.0) {
+                // The first crossing this run, as the ghost's time is its first (PLAN 10.8b).
+                split_ = split_hundredths(run_.seconds(), ghost_->checkpoint_seconds[i]);
+                split_seconds_ = 0.0;
+            }
             checkpoints_taken_ |= 1U << index; // the flags turn green, even for a line behind the respawn point
             ghost_recorder_.reach_checkpoint(index, run_.seconds());
             if (run_.reach_checkpoint(index)) {
@@ -1562,6 +1570,12 @@ void TawGame::tick(const kiln::TickContext& ctx)
         last_marble_centre_.reset();
     } else if (!respawned) {
         last_marble_centre_ = position;
+    }
+    if (split_.has_value()) {
+        split_seconds_ += ctx.dt;
+        if (split_seconds_ >= kSplitShowSeconds) {
+            split_.reset();
+        }
     }
     update_lines(ctx.dt);
     flag_seconds_ += ctx.dt;
@@ -1775,7 +1789,7 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
                 .tuned = run_tuned_,
             };
             // Without checkpoints a fall goes back to the start: falls don't count there (only the time does).
-            draw_hud(*ui_, level_name_, run_, !checkpoints_.empty(), finish);
+            draw_hud(*ui_, level_name_, run_, !checkpoints_.empty(), finish, split_);
         }
         if (menu_.open()) {
             menu_.draw(*ui_, menu_courses_, course_index_, progress_, settings_.ghost);
@@ -1839,6 +1853,7 @@ void TawGame::show_view(const View& view)
     // (--view) or after others. A held marble never crosses a checkpoint line, so every flag stays red.
     run_.restart();
     checkpoints_taken_ = 0;
+    split_.reset();
     last_marble_centre_.reset();
     update_lines(0.0); // now, not on the next tick: a frame rendered before it must not show the old flags
     flag_seconds_ = 0.0; // the flags sway from the same start in every view, like the movers

@@ -2541,6 +2541,31 @@ void test_hud_format(Checker& c)
                 format_record_gain(buffer, best, 0, best, 3) == "New record! 3 falls fewer" &&
                 format_record_gain(buffer, best, 0, std::nullopt, 0) == "New record!",
             "the record line shows the time gained to the millisecond, or at the same time the falls saved");
+
+    // Splits (PLAN 10.8b): both times rounded to the hundredth first, so a split matches the card's time and best.
+    c.check(split_hundredths(best - 1.23, best) == -123 && split_hundredths(best + 0.45, best) == 45 &&
+                split_hundredths(best, best) == 0,
+            "a split is the difference in hundredths, negative when ahead");
+    // 41 s + 6 ticks shows "41.02", though its product with 100 rounds to 4103: the split must follow the shown time.
+    const double tie = 41.0 + (6.0 * kDt);
+    c.check(split_hundredths(41.234, 41.226) == 0 && split_hundredths(41.236, 41.234) == 1 &&
+                split_hundredths(tie, 41.02) == 0 && split_hundredths(best - kDt, best) == -1,
+            "a split compares the times as shown: 41.23 vs 41.23 is even, a tie at 41.025 rounds as its '41.02'");
+    c.check(format_split(buffer, -123) == "-1.23 s" && format_split(buffer, 45) == "+0.45 s" &&
+                format_split(buffer, 0) == "±0.00 s" && format_split(buffer, -5) == "-0.05 s" &&
+                format_split(buffer, 6123) == "+61.23 s",
+            "a split reads -1.23 s ahead, +0.45 s behind, ±0.00 s even");
+    c.check(format_split(tiny, 45) == "+0" && format_split(std::span<char>{}, 45).empty() &&
+                format_split(std::span<char>{tiny.data(), 1}, 0).empty(),
+            "a short buffer truncates a split (never inside the two-byte '±'), an empty one writes nothing");
+    c.check(format_split(buffer, std::numeric_limits<std::int64_t>::min()) == "-92233720368547758.08 s",
+            "the most negative split formats without overflow");
+    const glm::vec4 ahead = split_color(-1);
+    const glm::vec4 behind = split_color(1);
+    const glm::vec4 even = split_color(0);
+    c.check(ahead.g > ahead.r && behind.r > behind.g && even != ahead && even != behind &&
+                std::abs(even.r - even.g) < 0.05f,
+            "a split is green ahead, red behind and neutral grey even");
 }
 
 void test_progress(Checker& c)
