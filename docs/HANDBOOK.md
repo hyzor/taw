@@ -10,12 +10,15 @@ A log of the decisions and findings for Taw and the Kiln engine that matter late
 - **Short:** a few lines: the decision or finding, why, and what it supersedes.
 - **Trials wait for a verdict.** While the user is trying something out (a clip, a value, a look), log nothing; once
   they have tested it and decided, log the outcome if it is worth logging.
-- **Append-only.** Add entries at the bottom of their section, dated `YYYY-MM-DD`. To change a decision, add an
-  entry that supersedes the old one by ID instead of editing it.
+- **Append-only, with trim passes.** Add entries at the bottom of their section, dated `YYYY-MM-DD`. To change a
+  decision, add an entry that supersedes the old one by ID instead of editing it. Exception: a trim pass may
+  delete superseded or overly detailed entries when a surviving entry absorbs their IDs (A-091 precedent).
 
 IDs: `G-` game design, `A-` architecture and tooling, `F-` findings. IDs are never reused. On 2026-12-17 the log was
 trimmed from about 200 entries to the ones below (A-091): an entry's **Absorbs** line lists the old IDs it now
 covers, so every ID cited in code and docs still resolves here; the full original text is in git history.
+Trimmed again on 2026-12-20: G-100–G-106 condensed into G-099, and A-092/F-009/F-051/F-052 absorbed by their
+parent entries above; A-100 absorbed by A-011 — the mechanism is in DevNotes' README and the PRs.
 
 ---
 
@@ -28,9 +31,10 @@ ball would only reflect); wood is a warm contrast and suits procedural patterns.
 marble), the engine **Kiln** (glass marbles are made in one).
 
 ### G-006 · 2026-12-11 · Wood: procedural grain in object space, varnish as a clear coat, footprint-filtered
-**Absorbs:** F-023, G-050.
+**Absorbs:** F-023, G-050, A-092.
 **Decision:** wood gets its look from `wood.frag`, not textures: growth rings about a tilted pith axis, noise-distorted,
-with fibres and pores, from the object-space position (no UVs needed, grain continuous across a piece's faces). Species
+with fibres and pores, from the object-space position (the pattern needs no UVs and is continuous across a piece's faces; the
+vertex UV is still read to rotate the grain by the piece's yaw, A-092). Species
 set the vertex color; plank seeds vary each plank; the varnish is the clear coat (A-042). Feature sizes are scaled to
 the game's oversized pieces (rings ~2.5 cm apart): real-world sizes are sub-pixel at camera distance and vanish.
 **Filtering (G-050):** rings are averaged over the pixel footprint (analytic Jacobian, the procedural form of texture
@@ -185,6 +189,9 @@ is. The clip character, not the mapping, was the ceiling. Values are in `game/sr
 Values are in `game/src/sounds.hpp`.
 
 ### G-099 · 2026-12-19 · Small risky shortcuts, not forks; medals reward taking them
+**Absorbs:** G-100, G-101, G-102, G-103, G-104, G-105, G-106.
+**Trimmed (2026-12-20):** the level 4/5 playtest iterations these covered (course reworks, checkpoint/bridge
+tuning, finale and teach-peg placement) are in git history; the standing rules live in GAME_DESIGN.
 **Decision (user, after playtesting a level 3 built around a big fork):** a course is one line with small risky
 shortcuts or skips along it (a tight lane, a ledge beside a hole), not two separate routes: on the fork the "hard"
 route was too easy and the split diluted the course. Hard means very good control in tight spaces, speed, or
@@ -192,66 +199,6 @@ timing. Each course gets a gold, silver and bronze time: gold needs the shortcut
 them; silver is normal difficulty; bronze is what most players reach. Difficulty and length ramp up slowly from
 level 1, which stays easy, and new pieces arrive a few per course: level 3 adds banked walls only; movers, lifts,
 spinners, pegs and rails come from level 4. Medal times are set from playtests once a course is stable (PLAN 10.5).
-
-### G-100 · 2026-12-19 · Level 4 v1 playtest: a shortcut easier than the ride deletes the ride; open static, spin faster, go longer
-**Finding (user playtest of level 4 v1, ~65 m):** opening straight onto a shuttle reads wrong (the course's first ask
-should be plain rolling); the bare straight 1.2 m bridge beside the long shuttle was so easy the shuttle itself became
-pointless — a shortcut must cost more (falls, control) than waiting for the piece it skips; 45/60 °/s spinners read
-slow; the course was too short.
-**Decision:** level 4 v2 opens with a static warm-up (bridge, hole, gate), spinners run 54/72 °/s, the bridge is
-1.0 m, jogged, with a speed bump, a sideways shuttle and a second checkpoint were added (~89 m). Supersedes nothing;
-the shortcut rule extends G-099. (The checkpoint count and bridge width below were superseded the same day, G-101.)
-
-### G-101 · 2026-12-19 · Checkpoints are sparse: one per course; a shortcut still too easy at 1.0 m goes to 0.9 m kinked
-**Decision (user, on level 4 v2):** checkpoints stay sparse (GAME_DESIGN §5) — one per course, about halfway — not one
-per section; level 4's second checkpoint (15 m after the first) is removed, so the whole second half is retested from
-the halfway pad. The 1.0 m jogged bridge with a rest pad was still too easy beside the long shuttle, so it is now
-0.9 m (the table's floor), kinked half a metre at its midpoint with no rest pad and no bump. Supersedes G-100's
-checkpoint count and bridge width. (The bridge itself was deleted in the next rework, G-102; the sparse rule stands.)
-
-### G-102 · 2026-12-19 · Level 4 v2 still too slow, wide and mover-heavy: speed sections first, movers as punctuation
-**Finding (user playtest of level 4 v2, ~89 m):** still too short, not enough challenge or excitement — too many
-shuttles and lifts (5 movers doing the course's work), spinners too slow even at 54/72 °/s, platforms too wide
-(3.6 m decks), not enough speed overall. A timing course whose pieces are mostly rides reads slow however they are
-tuned.
-**Decision:** v4 ("Full Tilt", renamed from "Shuttle", ~110 m) inverts the balance: descents, a gate chicane, a hole,
-a gap jump, a gated bridge, a banked corner and a final climb carry the course at speed on 2.6–3.2 m decks, with
-exactly three movers (one short shuttle, one lift, one sideways shuttle) and spinners at 72/90 °/s woven in. The
-long shuttle and its bridge shortcut are deleted (the speed sections replace them). Supersedes the level-4 shape
-in G-100/G-101; G-101's sparse-checkpoint rule stands.
-
-### G-103 · 2026-12-19 · Level 4's checkpoint sits further on, centred on the track (its pole does not collide)
-**Decision (user):** move level 4's single checkpoint from the lift deck to the start of the chicane pad, where the
-18.8° descent lands (~52% of the course), and centre it on the pad. A checkpoint pole has no collision (10.3a), so
-there is no reason to push the pad aside — the marble rolls through it at speed and takes it on the descent landing;
-a fall in the speed section respawns at the top of it. Supersedes G-102's checkpoint placement only.
-
-### G-104 · 2026-12-19 · Level 5 is the downhill course: descents, steel pegs, spinners and ramp-built halfpipes
-**Decision (user):** course 5 ("Halfpipe", PLAN 10.6) is built around descending ramps and long fast sections,
-steel pegs, spinners (63°/s one-arm, then 90°/s two-arm), exactly one checkpoint just past halfway where the long
-descent lands, and halfpipes built with ramps: a longitudinal trough (opposing ramp walls either side of a flat)
-and a transverse dip (down, across, up). Supersedes the "Roundabout" placeholder for course 5 in GAME_DESIGN §7
-(spinner + pegs + rails and a banked turn): the pegs and spinners stay, the rails/banked-turn idea gives way to
-the ramp troughs. Built from latest `main`; playtest tuning (peg spacing at speed, trough walls, the dip)
-still to come, so the numbers above are starting points, not verdicts.
-
-### G-105 · 2026-12-19 · Level 5's finale grows a kicker jump; the course runs to ~130 m
-**Decision (user):** extend Halfpipe's ending (G-104): the final descent now feeds a run-up and a 21° kicker ramp
-that launches the marble over a 3.6 m gap to a landing 1.8 m below the lip — too slow off the lip (about 4.5 m/s
-needed, air assist included) and the marble falls back to the checkpoint; then a flat run-out, a last 5 m descent
-and the goal. Supersedes G-104's length (~105 m → ~130 m), final height (−3.35 → −5.5) and checkpoint share
-(just past halfway → ~44%, placement unchanged at the long descent's foot). Built into PR #113's fix round
-before its second CodeRabbit pass; jump numbers are playtest starting points like the rest of G-104.
-
-### G-106 · 2026-12-19 · Level 5's teach pegs asked nothing from the centre line; moved onto it
-**Finding (user playtest):** the opening peg teach sat at x = −1.0/+0.9/−0.8 on a 4 m pad, so rolling straight
-down the middle threaded between them with clearance to spare — pegs that never force a weave are decoration,
-and the first steel bounce of the course went untaught. **Fix:** the three pegs now alternate at x = ±0.6 (the
-§4 field's geometry): a centre line clips each peg (0.6 m centre distance against 0.15 m peg + 0.5 m marble),
-so the S-weave is mandatory from the first descent, still with wide bail-outs either side. Supersedes only the
-teach peg positions implied by G-104; the field's own numbers are unchanged.
-
----
 
 ### G-107 · 2026-12-19 · The race ghost replays the best run, as a faded copy of the marble
 **Decision (user):** a course's best run (time, then falls, as `progress.toml` judges it) is recorded and replayed
@@ -317,6 +264,7 @@ Toolchain section.
 **Decision:** `kiln` is a static library, `taw` the executable; dependency is one-way (game → engine).
 
 ### A-006 · 2026-12-10 · Performance and latency strategy
+**Absorbs:** F-007, F-009, F-010, F-018.
 **Decision:** fixed 240 Hz simulation with input sampled before each tick, render interpolation, no heap allocations
 in the steady-state frame loop, data-oriented scene, merged static geometry, everything expensive built up front.
 Details in PLAN.md. (Present mode: A-089.)
@@ -335,7 +283,7 @@ the live PLAN.md, its completed-steps archive plan-history.md (verbatim), GAME_D
 kept in one file because its IDs are cited from code.
 
 ### A-011 · 2026-12-10 · Pull requests, CodeRabbit reviews
-**Absorbs:** A-014, A-024, A-030, A-068.
+**Absorbs:** A-014, A-024, A-030, A-068, A-100.
 **Decision:** all work lands on `main` through a PR the user merges. CodeRabbit reviews every PR (profile relaxed from
 assertive to chill on 2026-12-13 by user decision: fewer nitpick rounds on plan documents). When it pauses, keep the
 pause and request reviews by comment. The PR listener also subscribes to check-suite events: a clean CodeRabbit pass
@@ -349,7 +297,7 @@ shorter than a tick). Ticks keep their own schedule independent of the frame cap
 simulation). `--run-for` quits automatically for unattended runs.
 
 ### A-017 · 2026-12-10 · Renderer frame structure and error policy
-**Absorbs:** A-018, A-031.
+**Absorbs:** A-018, A-031, F-051.
 **Decision:** 2 frames in flight; render-finished semaphores are per swapchain image (presentation may still hold
 one); the frame fence is waited as late as possible and reset only after a successful acquire. Out-of-date or
 suboptimal swapchains are rebuilt; any other failure (device lost, OOM) is fatal: no more frames, exit 1. The scene
@@ -523,13 +471,15 @@ receivers: they are a floor model and drew a blob on peg sides. Cost (F-043): ab
 view above baseline, an upper bound.
 
 ### A-065 · 2026-12-13 · A dynamic reflection probe for metal
-**Absorbs:** A-070, A-071, A-075.
+**Absorbs:** A-070, A-071, A-075, F-047, F-052.
 **Decision:** one dynamic cube probe, captured from an anchor that springs behind the marble towards the camera (never
 at the marble's centre, inside its own mesh), box-projected against the level bounds, ping-ponged so reflective draws
 in the capture see the previous one. SSR stays as the nearer layer. Staleness and rim guards fall back to the analytic
 marble proxy when the marble has moved since capture. Cube faces use mirrored views (Vulkan's cube convention), so
 draw recording flips front faces. Planar reflections, a static per-level probe and per-peg probes were rejected.
-Cadence: F-052.
+Cadence: the game defaults to every third frame (256² faces: every frame 1.28–1.46 ms vs 0.43–0.50 ms
+every third frame, within budget in all six views, and the look was fine in playtest); Kiln's
+`ReflectionProbeDesc` default stays 1 (F-052, F-047).
 
 ### A-069 · 2026-12-13 · Fullscreen: SDL borderless (F11 / Alt+Enter, `--fullscreen`)
 **Absorbs:** A-073.
@@ -616,13 +566,6 @@ review fixes and implementation details, and a trial asset swap was logged befor
 decisions and findings that matter later are logged, a few lines each, and nothing for a trial until the user has
 given a verdict (AGENTS.md, Workflow step 4). The log was condensed to these entries; absorbed IDs are listed in each
 entry, the rest is in git history.
-
-### A-092 · 2026-12-18 · Wood grain turns with a piece's yaw through the vertex uv
-**Decision:** wood.frag builds its grain in object space, but the static level is one merged mesh in level space, so
-a rail at an angle (PLAN 10.2e) would get grain along the level's axes. `paint_wood()` now writes (cos, sin) of the
-piece's yaw about +Y into the vertex uv, which wood never used; Kiln's `mesh_vertex.glsl` passes uv to the fragment
-stage (location 4), and wood.frag turns the position back before picking the grain axis. Cheaper than a draw per
-rail or a bigger vertex; only yaw is covered (a tilted piece's grain axis must stay one of the level's).
 
 ### A-093 · 2026-12-18 · CodeQL runs on main and weekly, not on pull requests
 **Decision (user; supersedes A-060 and A-087 for CodeQL):** Taw is a single-player game with no network and no input
@@ -714,12 +657,6 @@ libc-override object out of a static library.
 `-Wextra` includes `-Wmissing-designated-field-initializers`, which flags the idiomatic Vulkan
 `VkFenceCreateInfo{.sType = ..., .flags = ...}`. Disabled in `KilnOptions.cmake`; all other warnings stay errors.
 
-### F-009 · 2026-12-10 · Early baselines on the Radeon 780M
-**Absorbs:** F-007, F-010, F-018.
-RADV on the 780M (UMA) reports a host heap and a device-local heap carved from RAM; `Dynamic` buffers land in the
-device-local one. A pipeline from our cache takes 0.07 ms against 3.4 ms cold (Release); Debug and Release miss each
-other's entries (Debug SPIR-V has `-g`). Later numbers are in PERF.md.
-
 ### F-012 · 2026-12-10 · GCC builds have no LTO with lld, and Jolt must agree
 **Absorbs:** F-029.
 lld can't link GCC LTO objects, so GCC Release builds without LTO (a portability check, not the shipping build). Jolt
@@ -807,18 +744,6 @@ Wayland maps no window until something is presented. A compositor-minimized wind
 (xdg-shell has no minimized state), so `minimized()` stays false and rendering continues; `Window::occluded()` and
 `consume_hidden()` track it.
 
-### F-051 · 2026-12-16 · Clear sampled render targets to 0
-Clearing the motion-vector image to (0, 0, −1, 0) cost ~0.155 ms per frame at 720p in every view; clearing to all
-zeros cost ~0.05 ms (likely RADV's DCC fast clear supports only a few values). **Rule:** clear render targets that are
-sampled later to 0 (or 1) where the format allows, and encode "empty" as 0.
-
-### F-052 · 2026-12-16 · Reflection probe: every 3rd frame is the default
-**Absorbs:** F-047.
-Release benchmark, 256² faces: every frame costs 1.28–1.46 ms, every 3rd frame 0.43–0.50 ms (within the 0.5 ms budget
-in all six views); the user found the look fine at every 3rd frame. Taw's default is every 3rd frame; Kiln's
-`ReflectionProbeDesc` keeps 1. The probe's cost barely depends on the view. At 1920×1200 the scene pass (wood), not
-the probe, dominates the frame.
-
 ### F-053 · 2026-12-18 · A found ccache overrode the sccache launcher: Windows CI was never cached
 **Finding:** `KilnOptions.cmake` set `CMAKE_<LANG>_COMPILER_LAUNCHER` to ccache whenever `find_program` found one,
 a plain `set()` that shadows the `-D...=sccache` CI passed. The Windows runner image has ccache, which can't cache
@@ -826,3 +751,4 @@ clang-cl (F-039) and ran the compiler uncached: sccache logged 0 compile request
 ever been saved, so every Windows CI build was cold. Now a given launcher wins (per language), CI passes sccache
 through CMake's launcher environment variables, and `.github/scripts/check-sccache.ps1` fails a build sccache served
 nothing. Measured: the Windows release build 7.6 → 3.5 min (PLAN Track C.7).
+
