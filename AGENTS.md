@@ -122,7 +122,7 @@ piece catalogue, open questions) before proposing or tuning anything.
 
      ```bash
      gh pr view <pr-url> --json headRefOid,state,reviews,statusCheckRollup
-     gh api --paginate repos/<owner>/<repo>/pulls/<n>/reviews --jq '.[].body'
+     gh api --paginate repos/<owner>/<repo>/pulls/<n>/reviews --jq '.[] | {id, submitted_at, commit_id, state, body}'
      gh api --paginate "repos/<owner>/<repo>/pulls/<pr>/reviews/<review-id>/comments"
      ```
 
