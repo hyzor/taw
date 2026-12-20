@@ -2321,6 +2321,19 @@ in levels 1–3, saving the marble seed or settings (with the menu that changes 
 - **Done when:** the tests pass, screenshots of each course's checkpoint look right, a playtest confirms the
   lines, and `tools/verify.sh` passes (the Windows real-GPU run noted as open).
 
+#### 10.8b Splits · ✅ done (2026-12-20, PR #117; plan approved by the user 2026-12-20, playtested by the user on Linux the same day)
+- Crossing checkpoint *i* when the loaded ghost has a time for it shows, under the clock in the top-left
+  panel, the difference to the hundredth ("-1.23 s" green, "+0.45 s" red, "±0.00 s" neutral; ASCII signs: the
+  HUD's font atlas has Latin-1, no U+2212) for 4 s. Both times are rounded as shown before subtracting. The
+  finish card shows the difference to the previous best beside it, coloured the same way, except on a record:
+  its "New record! -0.004 s" line already gives the gain (the split beside it repeated it, user playtest
+  2026-12-20). No ghost, or a ghost that never took that checkpoint: no split. Splits show
+  whether the ghost is drawn or hidden (`G`), and in tuned runs (they still save nothing).
+- **Files:** `game/src/hud.hpp/.cpp` (split line, finish delta, `format_split()`), `game/src/taw_game.hpp/.cpp`
+  (split state from the ghost's checkpoint times), `game/src/self_test.cpp`, GAME_DESIGN §9, README.
+- **Done when:** formatting and sign/colour are tested, a playtest shows splits at the checkpoint and finish
+  against a saved best, and `tools/verify.sh` passes.
+
 ### Track C.7: Faster Windows CI · ✅ done (2026-12-18, PR #99; user decision the same day)
 The three Windows jobs were each round's slowest (PR #98: release build 7.6 min, runtime 5.6, debug build 4.9;
 Linux jobs 1–2.6 min).

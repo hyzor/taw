@@ -323,6 +323,10 @@ private:
     double ghost_seconds_ = 0.0;
     GhostPose ghost_previous_pose_;
     GhostPose ghost_pose_;
+    // The split at the last checkpoint taken against the ghost's time there (PLAN 10.8b), in hundredths, and how long
+    // it has shown: the HUD drops it after kSplitShowSeconds. None without a ghost time for that checkpoint.
+    std::optional<std::int64_t> split_;
+    double split_seconds_ = 0.0;
     std::optional<kiln::physics::World> physics_; // created at load
     kiln::physics::BodyId marble_body_;
     float marble_mass_ = 0.0f;

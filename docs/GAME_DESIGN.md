@@ -347,8 +347,12 @@ with wood texture applied.
   by taking the shortcuts, or by a near-perfect run without them. **Silver** is a normal, clean run.
   **Bronze** is what most players reach on a first finish or two, without the shortcuts, a fall included.
 - **Race ghost** (G-107, PLAN 10.7): the best run replays as a faded copy of the player's marble on the run
-  clock, so a retry races a line, not a number. Best runs only; `G` and the menu toggle it. Splits against
-  the ghost's checkpoint times follow (PLAN 10.8b).
+  clock, so a retry races a line, not a number. Best runs only; `G` and the menu toggle it.
+- **Splits** (PLAN 10.8b): crossing a checkpoint the ghost took shows the difference to its time there under
+  the clock for 4 s ("-1.23 s" green ahead, "+0.45 s" red behind, "±0.00 s" grey even), drawn ghost or
+  hidden; the finish card shows the split against the previous best beside the time, except on a record,
+  whose "New record! -0.617 s" line already says it (user playtest 2026-12-20). Both times are
+  compared as shown, to the hundredth, so a split never disagrees with the times on screen.
 - **Fair records** (G-108): a run with the marble's dynamics tuned in the debug panel saves nothing (no best,
   ghost or unlock), so every record is set with the shipped feel.
 - **Persistence:** unlocked courses, best times/falls, marble seed/palette, settings, the best run's ghost. Local file, no

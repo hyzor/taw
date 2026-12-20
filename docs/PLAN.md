@@ -14,8 +14,8 @@ The marble and the levels are procedurally generated.
 
 **Current step:** Step 10. Levels 3 (rework, 10.1c, #109), 4 ("Full Tilt", 10.4, #112) and 5 ("Halfpipe", 10.6,
 #113) are merged and wait for the user's playtest; medal times (10.5) follow once the courses are stable. The ghost of
-the best run (10.7, #115) and the checkpoint and finish lines (10.8a, #116) are done; next: splits (10.8b). Still
-open from done work: the Windows real-GPU runs of 10.2g, 10.2k, 10.3b–d, 10.7 and 10.8a. Track A (audio): A.1 and A.2 in progress.
+the best run (10.7, #115), the checkpoint and finish lines (10.8a, #116) and splits (10.8b, #117) are done. Still
+open from done work: the Windows real-GPU runs of 10.2g, 10.2k, 10.3b–d, 10.7, 10.8a and 10.8b. Track A (audio): A.1 and A.2 in progress.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -151,6 +151,9 @@ is tuned by playtest before new code depends on it.
 - 10.8a checkpoint and finish lines (✅ 2026-12-20, #116; G-109): checkpoints and the finish are lines across their
   platform's full width, crossed by a swept test, drawn as a band with a flag on a thin matte rod at each end; every
   course's records were wiped again. Open: its Windows real-GPU run.
+- 10.8b splits (✅ 2026-12-20, #117): crossing a checkpoint the ghost took shows the split to its time there under
+  the HUD clock for 4 s (green ahead, red behind, grey even); the finish card shows the split against the previous
+  best unless the finish is a record. Open: its Windows real-GPU run.
 
 **Still open from the done work:** runs on the Windows machine's real GPU of 10.2g (reflection probe), 10.2k (TAA), 10.3b (debug menu),
 10.3c (game UI), 10.3d (course switching), 10.7 (the ghost's transparent draw) and 10.8a (the line bands and rods), before 10.3 is called ✅. Unmeasured costs: 10.2f's SSR march and
@@ -221,17 +224,6 @@ second capture on their own (the same view with them off), and 10.2k's TAA cost 
 - Every course gets a gold, silver and bronze time (level file keys), shown on the finish card and in the
   course menu, the best medal saved with the best time. Gold needs the shortcuts (GAME_DESIGN §9).
 - Times are set from playtests once each course is stable, so this follows the level reworks.
-
-#### 10.8b Splits · ⏳ planned (plan approved by the user 2026-12-20)
-- Crossing checkpoint *i* when the loaded ghost has a time for it shows, under the clock in the top-left
-  panel, the difference to the hundredth ("−1.23 s" green, "+0.45 s" red, "±0.00 s" neutral) for 4 s. The
-  finish card shows the difference to the previous best beside it, coloured the same way (a record keeps its
-  "New record! −0.004 s" line). No ghost, or a ghost that never took that checkpoint: no split. Splits show
-  whether the ghost is drawn or hidden (`G`), and in tuned runs (they still save nothing).
-- **Files:** `game/src/hud.hpp/.cpp` (split line, finish delta, `format_split()`), `game/src/taw_game.hpp/.cpp`
-  (split state from the ghost's checkpoint times), `game/src/self_test.cpp`, GAME_DESIGN §9, README.
-- **Done when:** formatting and sign/colour are tested, a playtest shows splits at the checkpoint and finish
-  against a saved best, and `tools/verify.sh` passes.
 
 ### Step 11: Look pass · ⏳ planned (not yet specified)
 Styling deferred here by earlier steps: the game UI's wood-and-slate look and the finish moment (GAME_DESIGN §8),
