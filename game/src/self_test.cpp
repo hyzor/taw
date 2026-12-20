@@ -3318,6 +3318,18 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                               std::filesystem::exists(ghost_file);
                 }
                 c.check(adopted, "course entry takes another instance's better best and races its ghost");
+
+                // A best that only this session holds (its save failed) and is later saved by a slower finish: the
+                // shown ghost is no longer the saved best's run, and the file's isn't either, so none shows.
+                bool reconciled = false;
+                if (adopted) {
+                    const bool kept = (game.reconcile_ghost(), game.ghost_.has_value());
+                    (void)game.progress_.record_finish(0, 0.04, 0);
+                    game.reconcile_ghost();
+                    reconciled = kept && !game.ghost_.has_value() &&
+                                 std::filesystem::exists(switch_root / "ghosts" / "level1.ghost");
+                }
+                c.check(reconciled, "a save that leaves the ghost behind the saved best hides it, keeping the file");
             }
         }
         std::filesystem::remove_all(switch_root, ignored);

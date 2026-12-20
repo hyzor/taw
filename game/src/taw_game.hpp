@@ -162,6 +162,8 @@ private:
     // finished run saved as the ghost when it set the best; the ghost's pose for this tick.
     void toggle_ghost();
     void load_ghost();
+    // After a progress save: keeps the ghost only if it is the saved best's run (else the file's, else none).
+    void reconcile_ghost();
     void restart_ghost(); // a new run: recording empty, the ghost back at its start
     void save_ghost();
     void update_ghost(double dt);

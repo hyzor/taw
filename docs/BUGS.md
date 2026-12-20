@@ -61,7 +61,8 @@ listed here; their reasoning lives in the review thread.
 - [ ] Saving over an unparsable `progress.toml` renames it to `.bad` before the write, so a failed write leaves no
   live file: copy to `.bad` instead so it stays in place (the next launch still quarantines it and starts fresh) ([PR #111](https://github.com/hyzor/taw/pull/111)).
 - [ ] Two instances saving at the same moment can still lose the better result: the read-merge-write isn't locked
-  across processes ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985360811)).
+  across processes ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985360811)). It also loses a
+  newer build's best that G-108 otherwise keeps ([PR #115](https://github.com/hyzor/taw/pull/115)).
 - [ ] A new best is decided before disk progress is merged, so "New best" can show for a time another instance beat
   ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985360822)).
 - [ ] The merged save isn't reflected back into the running game (menu unlocks, HUD best), and the startup `.bad`

@@ -832,6 +832,29 @@ void TawGame::load_ghost()
     restart_ghost();
 }
 
+void TawGame::reconcile_ghost()
+{
+    if (!course_index_.has_value()) {
+        return;
+    }
+    const CourseProgress& best = progress_.course(*course_index_);
+    const auto matches = [&best](const GhostRun& run) {
+        return best.best_seconds.has_value() && run.seconds == *best.best_seconds && run.falls == best.best_falls;
+    };
+    if (ghost_.has_value() && matches(*ghost_)) {
+        return;
+    }
+    // The shown ghost isn't the saved best's run: race the file's if it is (never removed here), else none.
+    ghost_.reset();
+    if (const auto path = ghost_path(); path.has_value()) {
+        const Course& course = kCourses[*course_index_];
+        if (auto loaded = load_ghost_file(*path, course.id, course.revision);
+            loaded && loaded->has_value() && matches(**loaded)) {
+            ghost_ = std::move(**loaded);
+        }
+    }
+}
+
 void TawGame::restart_ghost()
 {
     ghost_recorder_.restart(checkpoints_.size());
@@ -1514,8 +1537,12 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 new_best_ = progress_.record_finish(*course_index_, run_.seconds(), run_.falls());
                 // On the finishing tick (PLAN 10.3e). A best that didn't reach the disk gets no ghost either: the
                 // ghost on disk stays the saved best's run (PLAN 10.7).
-                if (save_progress_now() && new_best_) {
-                    save_ghost();
+                if (save_progress_now()) {
+                    if (new_best_) {
+                        save_ghost();
+                    } else {
+                        reconcile_ghost(); // the save may have recovered a best (or merged another instance's)
+                    }
                 }
             }
             kiln::log::info("Level complete: '{}' in {:.2f} s, {} fall(s)", level_name_, run_.seconds(), run_.falls());

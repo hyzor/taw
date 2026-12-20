@@ -271,7 +271,9 @@ load (courses stay finished: nothing relocks). From now on, a run during which t
 for the rest of the run, even if the value is put back: its finish records no best, ghost or unlock, and the
 finish card says "Tuned run: not saved". Camera and sound tuning don't mark a run: they can't make it faster.
 **Rollback safety (review of PR #115):** from this change on, a best or ghost from a *later* revision than the
-build's own is kept and written back untouched, so a future build never destroys a newer build's records. Builds
+build's own is kept and written back untouched, so a future build never destroys a newer build's records that
+are on disk when it saves (saves aren't locked across processes: one written at the same moment as another can
+still be lost, as for any record; BUGS.md, "Course switching and runs"). Builds
 from before this change (main before PR #115, older branches) still drop them and save over the file on course
 entry: open the profile with one of those only after backing up `progress.toml` and `ghosts/`.
 
