@@ -66,7 +66,8 @@ performance numbers, tabulated) · [AGENTS.md](AGENTS.md) (working rules for con
 | `R` | Restart the run: back to the start, time and falls to 0 (falling off respawns, the clock keeps running; after the finish nothing respawns until `R` or `Enter`) |
 | `N` | Next marble (steps the marble's seed) |
 | `F` | Toggle the fly camera (debug): `W`/`S` forward/back, `A`/`D` strafe, `Q`/`E` down/up, arrow keys turn, `Shift` faster |
-| `F1` | Debug panel: frame stats, marble state and live tuning (not saved) |
+| `F1` | Debug panel: frame stats, marble state and live tuning (not saved). A run with tuned marble dynamics saves no best or ghost |
+| `G` | Race ghost on/off: a faded, blue-tinted copy of the marble replays the course's best run on the run clock (saved; also in the `Esc` menu) |
 | `H` | Hide/show the HUD (top-left course name, time and falls, and the finish card; for clean `F12` shots). Benchmark and screenshot runs never show it |
 | `F11` or `Alt+Enter` | Toggle fullscreen (borderless, at the display's size; `--fullscreen` starts that way) |
 | `F12` | Screenshot to `screenshots/manual/` (the newest 20 are kept); the log gives the camera pose to reproduce it |
@@ -144,7 +145,9 @@ and key at fault.
 Compiled shaders are loaded from `shaders/` next to the executable. The pipeline cache is kept in the per-user data
 directory (`~/.local/share/Taw/pipeline_cache.bin` on Linux, `%APPDATA%\Taw\` on Windows); deleting it is safe.
 Saved progress (best times, unlocks, last course) is `progress.toml` in the same directory; an unparsable file is
-renamed `progress.toml.bad` and play starts fresh.
+renamed `progress.toml.bad` and play starts fresh. Each course's best run is saved beside it as `ghosts/<course>.ghost` (the race
+ghost); a ghost file that can't be read, or is from an older course revision, is ignored until the next best.
+The ghost on/off setting is `settings.toml` beside them.
 
 Presets: `debug` (validation layers, sanitizers), `release` (optimized, LTO), `profile` (release + Tracy + symbols).
 The first configure downloads the dependencies and takes a minute or two; `ccache` speeds up rebuilds if installed.

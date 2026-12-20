@@ -68,6 +68,17 @@ bool Progress::record_finish(std::size_t index, double seconds, std::uint32_t fa
     return better;
 }
 
+void Progress::keep_newer(std::size_t index, const NewerBest& best) noexcept
+{
+    std::optional<NewerBest>& kept = courses_[index].newer;
+    courses_[index].finished = true;
+    if (!kept.has_value() || best.revision > kept->revision ||
+        (best.revision == kept->revision &&
+         (best.seconds < kept->seconds || (best.seconds == kept->seconds && best.falls < kept->falls)))) {
+        kept = best;
+    }
+}
+
 void Progress::put_unknown_course(UnknownCourse course)
 {
     for (UnknownCourse& existing : unknown_courses_) {
@@ -88,7 +99,10 @@ std::string serialize_progress(const Progress& progress)
     for (std::size_t i = 0; i < kCourses.size(); ++i) {
         const CourseProgress& course = progress.course(i);
         text += std::format("\n[{}]\nfinished = {}\n", kCourses[i].id, course.finished ? "true" : "false");
-        if (course.best_seconds.has_value()) {
+        if (course.newer.has_value()) {
+            text += std::format("best_seconds = {}\nbest_falls = {}\nbest_revision = {}\n",
+                                format_seconds(course.newer->seconds), course.newer->falls, course.newer->revision);
+        } else if (course.best_seconds.has_value()) {
             text += std::format("best_seconds = {}\nbest_falls = {}\nbest_revision = {}\n",
                                 format_seconds(*course.best_seconds), course.best_falls, kCourses[i].revision);
         }
@@ -167,7 +181,16 @@ std::expected<Progress, std::string> parse_progress(std::string_view text)
         }
         if (course.best_seconds.has_value()) {
             course.finished = true;
-            if (std::cmp_not_equal(revision, kCourses[i].revision)) {
+            if (std::cmp_greater(revision, kCourses[i].revision)) {
+                kiln::log::info("Progress: {}'s best was set on revision {}, newer than this build's {}; kept for "
+                                "that build",
+                                kCourses[i].id, revision, kCourses[i].revision);
+                course.newer = NewerBest{.seconds = *course.best_seconds,
+                                         .falls = course.best_falls,
+                                         .revision = static_cast<std::uint32_t>(revision)};
+                course.best_seconds.reset();
+                course.best_falls = 0;
+            } else if (std::cmp_not_equal(revision, kCourses[i].revision)) {
                 kiln::log::info("Progress: {}'s best was set on revision {}, the course is now revision {}; cleared",
                                 kCourses[i].id, revision, kCourses[i].revision);
                 course.best_seconds.reset();
@@ -254,7 +277,7 @@ std::expected<Progress, std::string> load_progress_file(const std::filesystem::p
     return Progress{};
 }
 
-std::expected<void, std::string> save_progress_file(const std::filesystem::path& path, const Progress& progress)
+std::expected<Progress, std::string> save_progress_file(const std::filesystem::path& path, const Progress& progress)
 {
     // The merge is what keeps another instance's newer finish: a file that can't be read is left alone (no save), and
     // one that can't be parsed is backed up before it is replaced, never overwritten silently.
@@ -278,6 +301,9 @@ std::expected<void, std::string> save_progress_file(const std::filesystem::path&
                     (void)merged.record_finish(i, *other.best_seconds, other.best_falls);
                 } else if (other.finished) {
                     merged.mark_finished(i);
+                }
+                if (other.newer.has_value()) {
+                    merged.keep_newer(i, *other.newer);
                 }
             }
             // Unknown courses merge by the same better-best rule, so this save can't drop a newer build's finish.
@@ -319,7 +345,11 @@ std::expected<void, std::string> save_progress_file(const std::filesystem::path&
         return std::unexpected(std::format("not saving {} bytes of progress over '{}': over the {}-byte read limit",
                                            text.size(), kiln::to_utf8(path), kMaxProgressBytes));
     }
-    return kiln::write_file_atomic(path, {reinterpret_cast<const std::byte*>(text.data()), text.size()});
+    if (auto written = kiln::write_file_atomic(path, {reinterpret_cast<const std::byte*>(text.data()), text.size()});
+        !written) {
+        return std::unexpected(written.error());
+    }
+    return merged;
 }
 
 } // namespace taw

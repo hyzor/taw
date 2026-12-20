@@ -1,7 +1,7 @@
 #pragma once
 
 // Saved progress (PLAN 10.3e): per-course bests (time, then falls), which courses are finished (unlocking the next),
-// and the last course played. Human-readable `progress.toml` in the preference directory beside the pipeline cache,
+// the last course played. Human-readable `progress.toml` in the preference directory beside the pipeline cache,
 // written atomically (a crash mid-write never loses it). A file that fails to parse is renamed `progress.toml.bad`
 // with one warning and the game starts fresh. No preference directory: the game plays as now and saves nothing.
 // Each best is saved with its course's revision (courses.hpp); one set on another revision is dropped on load.
@@ -22,10 +22,20 @@
 
 namespace taw {
 
+// A best set on a later revision of the course than this build's (a newer build's record): unusable here, so it
+// isn't this build's best, but it is kept and written back untouched, so an older build opened on the same profile
+// never drops a newer build's record (as UnknownCourse does for whole courses, A-099).
+struct NewerBest {
+    double seconds = 0.0;
+    std::uint32_t falls = 0;
+    std::uint32_t revision = 0;
+};
+
 struct CourseProgress {
     bool finished = false;
     std::optional<double> best_seconds; // set once finished
     std::uint32_t best_falls = 0;
+    std::optional<NewerBest> newer; // written in place of this build's best while it exists
 };
 
 // One course table from a newer build's progress file: this build's catalog has no such course, so the record
@@ -63,7 +73,12 @@ public:
     // Marks a course finished without a best (a merge of a file whose best was dropped for an old revision).
     void mark_finished(std::size_t index) noexcept { courses_[index].finished = true; }
 
+    // Keeps a newer build's best for course `index` (the save merge): the later revision wins, within one the
+    // better best (time, then falls).
+    void keep_newer(std::size_t index, const NewerBest& best) noexcept;
+
     void set_last_course(std::size_t index) noexcept { last_course_ = index; }
+
 
     friend std::expected<Progress, std::string> parse_progress(std::string_view text);
 
@@ -90,8 +105,9 @@ private:
 // otherwise relock courses and lose bests), and unknown-course records merge the same way, so no instance's save
 // drops a course it doesn't ship. The passed-in progress's last course wins (it just entered it).
 // An existing file that can't be read fails the save and is left alone; one that can't be parsed is renamed
-// path + ".bad" (one warning) before it is replaced, so nothing it held is lost without a copy.
-[[nodiscard]] std::expected<void, std::string> save_progress_file(const std::filesystem::path& path,
-                                                                  const Progress& progress);
+// path + ".bad" (one warning) before it is replaced, so nothing it held is lost without a copy. Returns what it wrote:
+// the merged progress.
+[[nodiscard]] std::expected<Progress, std::string> save_progress_file(const std::filesystem::path& path,
+                                                                      const Progress& progress);
 
 } // namespace taw

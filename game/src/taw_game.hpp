@@ -5,10 +5,12 @@
 #include "benchmark.hpp"
 #include "courses.hpp"
 #include "debug_panel.hpp"
+#include "ghost.hpp"
 #include "level.hpp"
 #include "menu.hpp"
 #include "probe_anchor.hpp"
 #include "progress.hpp"
+#include "settings.hpp"
 #include "run.hpp"
 #include "sounds.hpp"
 
@@ -67,6 +69,7 @@ enum class Action {
     Screenshot,       // F12: the current frame to screenshots/manual/ (shots.hpp)
     ToggleDebug,      // F1: the debug panel (debug_panel.hpp)
     ToggleHud,        // H: hide/show the HUD (clean F12 shots)
+    ToggleGhost,      // G: the race ghost on/off (PLAN 10.7; the menu toggles it too)
     Quit,
     Count,
 };
@@ -144,6 +147,8 @@ private:
     // Loads course `index` (kCourses) in-process through prepare_course + rebuild_course. A prepare failure shows
     // in the menu and keeps the current course untouched. Returns true on success.
     bool change_course(std::size_t index, kiln::LoopControl& control);
+    // After a finish: there is a next course and it is unlocked (a tuned finish unlocks nothing, G-108).
+    [[nodiscard]] bool next_course_open() const noexcept;
     // The course names for the menu (from the level files; the stem when one can't be read).
     void load_menu_courses();
     // A full restart: back to the start, checkpoints cleared, movers reset (R, and the menu's Restart course).
@@ -151,7 +156,20 @@ private:
     // Saved progress (PLAN 10.3e): loads progress.toml at start (and points a shipped-course start at the last
     // course played), and writes it on a finish and whenever a shipped course is entered.
     void load_progress();
-    void save_progress_now();
+    // Saves progress (merged with the file) and takes the merged result as progress_; false when nothing was saved.
+    bool save_progress_now();
+    // The race ghost (PLAN 10.7): the setting flipped and saved (G, the menu); the course's ghost loaded on entry; the
+    // finished run saved as the ghost when it set the best; the ghost's pose for this tick.
+    void toggle_ghost();
+    void load_ghost();
+    // After a progress save: keeps the ghost only if it is the saved best's run (else the file's, else none).
+    void reconcile_ghost();
+    void restart_ghost(); // a new run: recording empty, the ghost back at its start
+    void save_ghost();
+    void update_ghost(double dt);
+    [[nodiscard]] std::optional<std::filesystem::path> ghost_path() const;
+    // The ghost's draw for this frame, if it shows: a faded copy of the marble's (glass.frag's opacity).
+    [[nodiscard]] std::optional<kiln::MeshDraw> ghost_draw(float alpha);
     [[nodiscard]] std::expected<void, std::string> load_test_scene(kiln::UploadBatch& upload,
                                                                    const Materials& materials);
     // The level's steel pegs: one entity per peg (metal.frag turns its marks around each peg's own axis), one body.
@@ -286,8 +304,22 @@ private:
     // Saved progress (PLAN 10.3e): none saved without a preference directory or outside the shipped courses.
     Progress progress_;
     std::optional<std::filesystem::path> progress_path_;
+    Settings settings_;                                   // settings.toml (PLAN 10.7)
+    std::optional<std::filesystem::path> settings_path_; // none: settings aren't saved
     bool new_best_ = false; // the finish this run set a new best (the finish card's "New record!")
+    // The marble's dynamics differed from the shipped tuning at some tick of this run (debug panel, G-108): its finish
+    // saves no best, ghost or unlock. Cleared by a restart or course load; set again next tick while still tuned.
+    bool run_tuned_ = false;
     std::optional<double> previous_best_; // the course's best before this run's finish (the card's "(Best ...)")
+    std::uint32_t previous_falls_ = 0;    // and its falls (a same-time record's "1 fall fewer")
+    // The race ghost (PLAN 10.7): this run's recording, the course's saved best run, the ghost's own clock (the run's
+    // while it runs, going on after the finish so the ghost completes its line), its pose at the last two ticks
+    // (interpolated per frame like the scene's entities).
+    GhostRecorder ghost_recorder_;
+    std::optional<GhostRun> ghost_;
+    double ghost_seconds_ = 0.0;
+    GhostPose ghost_previous_pose_;
+    GhostPose ghost_pose_;
     std::optional<kiln::physics::World> physics_; // created at load
     kiln::physics::BodyId marble_body_;
     float marble_mass_ = 0.0f;

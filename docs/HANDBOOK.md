@@ -253,6 +253,30 @@ teach peg positions implied by G-104; the field's own numbers are unchanged.
 
 ---
 
+### G-107 · 2026-12-19 · The race ghost replays the best run, as a faded copy of the marble
+**Decision (user):** a course's best run (time, then falls, as `progress.toml` judges it) is recorded and replayed
+as a ghost beside the player on the run clock: best runs only, `G` and a menu entry toggle it (saved, on by
+default; in its own `settings.toml` since the review of PR #115, so a setting change never rewrites the records). It looks like the player's own marble, transparent: `glass.frag` blends its result with the unrefracted
+scene copy at opacity 0.5 (the draw colour's alpha) and tints it a cool blue (its rgb; 0.35 untinted read too
+faded in play), drawn before the marble so the marble always shows over it,
+and after the shadow map and the reflection probe so it casts no shadow and never shows in reflections.
+**Why recorded poses, not inputs:** replaying inputs needs bit-exact physics across runs and builds; 30 Hz poses
+(position and rotation, a cut flag on respawn, ~0.5 MB for the 10-minute cap) are robust and sub-centimetre at
+normal speeds. Movers are not synchronised: the ghost may pass through one met in another phase (PLAN 10.7).
+
+### G-108 · 2026-12-19 · Records wiped; runs with tuned marble dynamics save nothing
+**Decision (user):** every course's revision went up by one, so every saved best and ghost is dropped on the next
+load (courses stay finished: nothing relocks). From now on, a run during which the debug panel's marble tuning
+(push, top speed, assist, reverse, brakes, rolling resistance) differs from the shipped values is marked tuned
+for the rest of the run, even if the value is put back: its finish records no best, ghost or unlock, and the
+finish card says "Tuned run: not saved". Camera and sound tuning don't mark a run: they can't make it faster.
+**Rollback safety (review of PR #115):** from this change on, a best or ghost from a *later* revision than the
+build's own is kept and written back untouched, so a future build never destroys a newer build's records that
+are on disk when it saves (saves aren't locked across processes: one written at the same moment as another can
+still be lost, as for any record; BUGS.md, "Course switching and runs"). Builds
+from before this change (main before PR #115, older branches) still drop them and save over the file on course
+entry: open the profile with one of those only after backing up `progress.toml` and `ghosts/`.
+
 ## Architecture and tooling decisions
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)

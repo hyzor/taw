@@ -11,7 +11,8 @@
 // A sphere can't trap light by total internal reflection (the exit angle equals the refracted entry angle), so the
 // exit refraction always succeeds; rounding is caught by falling back to the environment.
 // pc.params: x = seed (taw::glass_params()), y = index of refraction, z = look strength (0: clear glass, no swirl or
-// absorption), w = 1: write the decoded look instead (self tests).
+// absorption), w = 1: write the decoded look instead (self tests). pc.color: rgb tints the glass (white: none), a is
+// its opacity: below 1 the glass fades into the scene behind its pixel, unrefracted (the race ghost, PLAN 10.7).
 
 #include "lighting.glsl"
 #include "scene_inputs.glsl"
@@ -198,5 +199,11 @@ void main()
                                                      : fallback(exit_point, reflect(inside_dir, exit_normal));
     // The far side's Fresnel equals the near side's on a sphere, so the background is weighted by (1 - F)².
     const vec3 refracted = (1.0 - fresnel) * (gathered + transmittance * (1.0 - fresnel) * behind);
-    out_color = vec4(reflected + refracted, 1.0);
+    vec3 color = (reflected + refracted) * pc.color.rgb;
+    const float opacity = clamp(pc.color.a, 0.0, 1.0);
+    if (opacity < 1.0) {
+        const vec3 straight = texelFetch(scene_color, ivec2(gl_FragCoord.xy), 0).rgb;
+        color = mix(straight, color, opacity);
+    }
+    out_color = vec4(color, 1.0);
 }

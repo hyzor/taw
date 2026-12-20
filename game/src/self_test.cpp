@@ -1,13 +1,16 @@
 #include "self_test.hpp"
 
 #include "benchmark.hpp"
+#include "ghost.hpp"
 #include "hud.hpp"
 #include "level.hpp"
 #include "marble.hpp"
 #include "marble_look.hpp"
+#include "menu.hpp"
 #include "metal.hpp"
 #include "probe_anchor.hpp"
 #include "progress.hpp"
+#include "settings.hpp"
 #include "run.hpp"
 #include "shots.hpp"
 #include "sounds.hpp"
@@ -242,10 +245,11 @@ std::optional<GlassTestResources> create_glass_test_resources(const kiln::GpuCon
 }
 
 // Renders the backdrop (brightness `backdrop`) and, if `glass_params` is set, the glass sphere through the
-// transparent pass. Returns every pixel, row after row; empty on failure.
+// transparent pass, at `opacity` (the race ghost's fade, PLAN 10.7). Returns every pixel, row after row; empty on
+// failure.
 std::vector<glm::vec4> render_glass(const kiln::GpuContext& gpu, Checker& c, GlassTestResources& r, float backdrop,
                                     std::optional<glm::vec4> glass_params, bool backdrop_present = true,
-                                    float backdrop_offset_x = 0.0f)
+                                    float backdrop_offset_x = 0.0f, float opacity = 1.0f)
 {
     const glm::mat4 backdrop_model =
         glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{backdrop_offset_x, 0.0f, kBackdropZ - 0.5f}),
@@ -253,6 +257,7 @@ std::vector<glm::vec4> render_glass(const kiln::GpuContext& gpu, Checker& c, Gla
     const std::array draws{
         kiln::MeshDraw{.model = glm::mat4{1.0f},
                        .mesh = r.sphere,
+                       .color = glm::vec4{1.0f, 1.0f, 1.0f, opacity},
                        .material = r.glass,
                        .params = glass_params.value_or(glm::vec4{0.0f})},
         // Scaled to nothing when absent: the scene copy then holds only the clear colour at sky depth.
@@ -362,6 +367,22 @@ void test_glass(const kiln::GpuContext& gpu, Checker& c)
     kiln::log::info("         IOR 1.5, centre: {}, expected {}", format_vec(a, centre), format_vec(b, expected_centre));
     c.check(close(centre, expected_centre, 1e-3f),
             "with IOR 1.5 the centre shows the point straight behind (through two surfaces, plus F0 reflection)");
+    // The ghost's fade (PLAN 10.7): opacity 0 is the backdrop alone, a half blends the glass and the backdrop.
+    const std::vector<glm::vec4> faded = render_glass(gpu, c, r, 1.0f, glass_params(1, kGlassIor, 0.0f), true, 0.0f, 0.5f);
+    const std::vector<glm::vec4> gone = render_glass(gpu, c, r, 1.0f, glass_params(1, kGlassIor, 0.0f), true, 0.0f, 0.0f);
+    if (faded.empty() || gone.empty()) {
+        return;
+    }
+    float gone_worst = 0.0f;
+    for (std::size_t i = 0; i < kPixelCount; ++i) {
+        const float error = glm::length(glm::vec3{gone[i]} - glm::vec3{backdrop[i]});
+        gone_worst = std::isfinite(error) ? std::max(gone_worst, error) : std::numeric_limits<float>::infinity();
+    }
+    const glm::vec3 expected_faded = glm::mix(glm::vec3{backdrop[kCentre]}, centre, 0.5f);
+    kiln::log::info("         opacity 0: worst difference from the backdrop {:.2e}; 0.5, centre {}, expected {}",
+                    gone_worst, format_vec(a, glm::vec3{faded[kCentre]}), format_vec(b, expected_faded));
+    c.check(gone_worst < 1e-4f && close(glm::vec3{faded[kCentre]}, expected_faded, 1e-3f),
+            "glass opacity fades the marble into the scene behind it (0: gone, 0.5: half the glass)");
     const glm::vec3 black_centre{black[kCentre]};
     kiln::log::info("         black backdrop, centre: {}", format_vec(a, black_centre));
     c.check(close(black_centre, glm::vec3{kF0}, 1e-3f), "Fresnel at normal incidence is 0.04 (IOR 1.5)");
@@ -2464,6 +2485,14 @@ void test_hud_format(Checker& c)
     std::array<char, 2> tiny{};
     c.check(format_hud_time(tiny, run) == "0." && format_hud_falls(std::span<char>{}, 2).empty(),
             "a short buffer truncates, an empty one writes nothing");
+    // The record line: one tick faster shows apart from the best even where the hundredths look the same.
+    const double best = 41.0 + (55.0 * kDt); // 41.229 s
+    c.check(format_record_gain(buffer, best - kDt, 0, best, 0) == "New record! -0.004 s" &&
+                format_record_gain(buffer, best - 1.25, 0, best, 0) == "New record! -1.250 s" &&
+                format_record_gain(buffer, best, 1, best, 2) == "New record! 1 fall fewer" &&
+                format_record_gain(buffer, best, 0, best, 3) == "New record! 3 falls fewer" &&
+                format_record_gain(buffer, best, 0, std::nullopt, 0) == "New record!",
+            "the record line shows the time gained to the millisecond, or at the same time the falls saved");
 }
 
 void test_progress(Checker& c)
@@ -2563,6 +2592,20 @@ void test_progress(Checker& c)
     c.check(stale && stale->course(0).finished && !stale->course(0).best_seconds.has_value() &&
                 stale->course(0).best_falls == 0 && stale->unlocked(1),
             "a best from another revision is dropped; the course stays finished and the next unlocked");
+    // A newer build's best (a later revision) isn't this build's, but rides back out untouched (G-108's wipe must
+    // not let an older build destroy records set after it).
+    Progress older = stale.value_or(Progress{});
+    (void)older.record_finish(0, 20.0, 0); // this build's own, faster best on its older layout
+    const std::string written_back = serialize_progress(older);
+    c.check(stale->course(0).newer.has_value() && stale->course(0).newer.value_or(NewerBest{}).revision == revision + 1 &&
+                written_back.find(std::format("best_seconds = 30.0\nbest_falls = 1\nbest_revision = {}", revision + 1)) !=
+                    std::string::npos &&
+                written_back.find("best_seconds = 20.0") == std::string::npos,
+            "a best from a later revision is kept and written back in place of this build's own");
+    auto older_revision = course0(std::format("best_revision = {}\n", revision - 1));
+    c.check(revision < 2 || (older_revision && !older_revision->course(0).newer.has_value() &&
+                             !older_revision->course(0).best_seconds.has_value()),
+            "a best from an earlier revision is dropped, not kept");
     auto legacy = course0("");
     c.check(legacy && legacy->course(0).best_seconds.has_value() == (revision == 1),
             "a best without a revision counts as revision 1");
@@ -2578,7 +2621,7 @@ void test_progress(Checker& c)
             "best_falls rejects a boolean and a float");
     c.check(!keys("finished = 1\n") && !keys("best_seconds = true\n"),
             "finished rejects an integer, best_seconds a boolean");
-    auto integer_seconds = keys("best_seconds = 40\nbest_falls = 2\n");
+    auto integer_seconds = keys(std::format("best_seconds = 40\nbest_falls = 2\nbest_revision = {}\n", revision));
     c.check(integer_seconds && integer_seconds->course(0).best_seconds.value_or(0.0) == 40.0 &&
                 integer_seconds->course(0).best_falls == 2,
             "an integer best_seconds still reads as a time");
@@ -2706,6 +2749,175 @@ void test_progress(Checker& c)
     fs::remove_all(root, ignored);
 }
 
+// The race ghost (PLAN 10.7): recording on the run clock, playback, the file format and its rejections, the
+// better-run rule on save, the progress setting and the menu entry.
+void test_ghost(Checker& c)
+{
+    kiln::log::info("Self test: race ghost (recording, playback, ghost files)");
+    constexpr double kDt = 1.0 / 240.0;
+    GhostRecorder recorder;
+    recorder.reserve(2);
+    double seconds = 0.0;
+    const glm::quat upright{1.0f, 0.0f, 0.0f, 0.0f};
+    for (int tick = 0; tick < 240; ++tick) {
+        seconds += kDt; // as Run::tick() sums the clock
+        recorder.record(seconds, glm::vec3{static_cast<float>(seconds), 0.0f, 0.0f}, upright);
+    }
+    const std::vector<GhostSample>& samples = recorder.run().samples;
+    bool on_time = samples.size() == 31;
+    for (std::size_t i = 1; on_time && i < samples.size(); ++i) {
+        on_time = std::abs(samples[i].position.x - (static_cast<float>(i) / 30.0f)) < 1e-5f && !samples[i].cut;
+    }
+    c.check(on_time, "the recorder takes one sample every 8th tick from the first push (31 in a second)");
+
+    recorder.cut();
+    for (int tick = 0; tick < 8; ++tick) {
+        seconds += kDt;
+        recorder.record(seconds, glm::vec3{100.0f, 0.0f, 0.0f}, upright);
+    }
+    c.check(recorder.run().samples.size() == 32 && recorder.run().samples.back().cut &&
+                !recorder.run().samples[30].cut,
+            "a respawn makes the next sample a cut");
+    recorder.reach_checkpoint(1, 0.5);
+    recorder.reach_checkpoint(1, 0.9);
+    recorder.reach_checkpoint(5, 0.9); // past the course's checkpoints: ignored
+    c.check(recorder.run().checkpoint_seconds.size() == 2 && recorder.run().checkpoint_seconds[0] < 0.0 &&
+                recorder.run().checkpoint_seconds[1] == 0.5,
+            "a checkpoint keeps the time it was first reached");
+
+    const std::array<GhostSample, 3> line{GhostSample{.position = {0.0f, 0.0f, 0.0f}},
+                                          GhostSample{.position = {1.0f, 0.0f, 0.0f},
+                                                      .rotation = glm::angleAxis(1.0f, glm::vec3{0.0f, 1.0f, 0.0f})},
+                                          GhostSample{.position = {9.0f, 0.0f, 0.0f}, .cut = true}};
+    const auto half = ghost_pose(line, kGhostSampleSeconds * 0.5);
+    const auto before = ghost_pose(line, -1.0);
+    const auto falling = ghost_pose(line, kGhostSampleSeconds * 1.5);
+    const auto after = ghost_pose(line, 99.0);
+    c.check(half && std::abs(half->position.x - 0.5f) < 1e-5f &&
+                std::abs(glm::angle(half->rotation) - 0.5f) < 1e-4f && before && before->position.x == 0.0f &&
+                falling && falling->position.x == 1.0f && after && after->position.x == 9.0f &&
+                !ghost_pose(std::span<const GhostSample>{}, 0.0).has_value(),
+            "playback interpolates, holds before a cut, and clamps to the first and last sample");
+
+    GhostRecorder long_run;
+    long_run.reserve(0);
+    long_run.record(kGhostMaxSeconds, glm::vec3{0.0f}, upright);
+    const bool full_at_cap = !long_run.overflowed() && long_run.run().samples.size() == kGhostMaxSamples;
+    long_run.record(kGhostMaxSeconds + (1.0 / 240.0), glm::vec3{0.0f}, upright); // no sample due, still past the cap
+    c.check(full_at_cap && long_run.overflowed() && long_run.run().samples.size() == kGhostMaxSamples,
+            "a run of exactly 10 minutes records whole; one tick past the cap marks it overflowed");
+    {
+        GhostRecorder ten_minutes;
+        ten_minutes.reserve(0);
+        double clock = 0.0;
+        for (int tick = 0; tick < 240 * 600; ++tick) {
+            clock += kDt; // summed as Run::tick() does: a hair past 600 s
+            ten_minutes.record(clock, glm::vec3{0.0f}, upright);
+        }
+        ten_minutes.finish(clock, 0);
+        c.check(!ten_minutes.overflowed() &&
+                    parse_ghost(serialize_ghost(ten_minutes.run(), "level1", 3), "level1", 3).has_value(),
+                "a 10-minute run on the summed clock records whole and its file loads");
+    }
+    long_run.restart(0);
+    c.check(!long_run.overflowed() && long_run.run().samples.empty() &&
+                long_run.run().samples.capacity() >= kGhostMaxSamples,
+            "restart empties the recording and keeps its capacity");
+
+    recorder.finish(31.0 / 30.0, 1);
+    const GhostRun& run = recorder.run();
+    const std::vector<std::byte> bytes = serialize_ghost(run, "level1", 3);
+    const auto parsed = parse_ghost(bytes, "level1", 3);
+    bool same = parsed.has_value() && parsed->seconds == run.seconds && parsed->falls == run.falls &&
+                parsed->checkpoint_seconds == run.checkpoint_seconds && parsed->samples.size() == run.samples.size();
+    for (std::size_t i = 0; same && i < run.samples.size(); ++i) {
+        same = parsed->samples[i].position == run.samples[i].position && parsed->samples[i].cut == run.samples[i].cut &&
+               std::abs(glm::dot(parsed->samples[i].rotation, run.samples[i].rotation) - 1.0f) < 1e-6f;
+    }
+    c.check(same, "a ghost round-trips through its file format");
+
+    const auto with_byte = [&](std::size_t index, std::byte value) {
+        std::vector<std::byte> copy = bytes;
+        if (index < copy.size()) {
+            copy[index] = value;
+        }
+        return copy;
+    };
+    const std::vector<std::byte> bad_magic = with_byte(0, std::byte{'X'});
+    const std::vector<std::byte> bad_version = with_byte(4, std::byte{9});
+    const std::span<const std::byte> short_file = std::span{bytes}.first(bytes.size() - 1);
+    std::vector<std::byte> long_file = bytes;
+    long_file.push_back(std::byte{0});
+    GhostRun broken = run;
+    broken.samples[3].position.y = std::numeric_limits<float>::quiet_NaN();
+    c.check(!parse_ghost(bad_magic, "level1", 3) && !parse_ghost(bad_version, "level1", 3) &&
+                !parse_ghost(bytes, "level2", 3) && !parse_ghost(bytes, "level1", 4) &&
+                !parse_ghost(short_file, "level1", 3) && !parse_ghost(long_file, "level1", 3) &&
+                !parse_ghost(serialize_ghost(broken, "level1", 3), "level1", 3) &&
+                !parse_ghost(std::span<const std::byte>{}, "level1", 3),
+            "a ghost file with the wrong magic, version, course or revision, cut short, too long or not a pose is "
+            "rejected");
+
+    namespace fs = std::filesystem;
+    std::error_code ignored;
+    const fs::path root = fs::temp_directory_path() /
+                          std::format("taw-ghost-test-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+    const fs::path file = root / "ghosts" / "level1.ghost";
+    const auto missing = load_ghost_file(file, "level1", 3);
+    GhostRun slower = run; // the caller saves only the saved best's run, so the file takes whatever it is given
+    slower.seconds = run.seconds + 1.0;
+    GhostRun faster = run;
+    faster.falls = 0;
+    const auto first = save_ghost_file(file, run, "level1", 3);
+    const auto again = save_ghost_file(file, slower, "level1", 3);
+    const auto replaced = load_ghost_file(file, "level1", 3);
+    const auto other_revision = save_ghost_file(file, slower, "level1", 4);
+    c.check(missing && !missing->has_value() && first && *first && again && *again && replaced &&
+                replaced->has_value() && (*replaced)->seconds == slower.seconds && other_revision && *other_revision,
+            "saving a ghost writes the run given (of any earlier revision too); no file loads as none");
+    const fs::path unreadable_ghost = root / "ghosts" / "level2.ghost";
+    c.check(fs::create_directories(unreadable_ghost, ignored) &&
+                !save_ghost_file(unreadable_ghost, run, "level2", 3).has_value() && fs::is_directory(unreadable_ghost),
+            "a ghost file that can't be read isn't saved over (it might be a newer build's)");
+    const auto older_build = save_ghost_file(file, faster, "level1", 3); // the file is revision 4's now
+    const auto still_newer = load_ghost_file(file, "level1", 4);
+    c.check(older_build && !*older_build && still_newer && still_newer->has_value(),
+            "an older revision's ghost never replaces one recorded on a later revision");
+    // The save merge keeps a newer build's best that this session never loaded.
+    const fs::path progress_file = root / "progress.toml";
+    {
+        std::ofstream{progress_file} << std::format("[{}]\nfinished = true\nbest_seconds = 30.0\nbest_falls = 1\n"
+                                                    "best_revision = {}\n",
+                                                    kCourses[0].id, kCourses[0].revision + 1);
+    }
+    const bool merged_saved = save_progress_file(progress_file, Progress{}).has_value();
+    const auto merged = load_progress_file(progress_file);
+    c.check(merged_saved && merged && merged->course(0).newer.has_value() &&
+                merged->course(0).newer.value_or(NewerBest{}).seconds == 30.0 && merged->course(0).finished,
+            "saving progress keeps a newer build's best from the file");
+    fs::remove_all(root, ignored);
+
+    Settings settings;
+    c.check(settings.ghost, "the ghost is on by default");
+    settings.ghost = false;
+    const auto reread = parse_settings(serialize_settings(settings));
+    c.check(reread && !reread->ghost && !parse_settings("ghost = 1\n") && parse_settings("")->ghost &&
+                parse_progress("ghost = false\n").has_value(),
+            "the ghost setting round-trips through settings.toml and must be a boolean (progress ignores it)");
+
+    CourseMenu menu;
+    const std::size_t courses = kCourses.size();
+    Progress all;
+    for (std::size_t i = 0; i < courses; ++i) {
+        (void)all.record_finish(i, 10.0, 0);
+    }
+    for (std::size_t step = 0; step < courses + 2; ++step) {
+        menu.move(1, courses, all);
+    }
+    c.check(CourseMenu::entry_count(courses) == courses + 4 && menu.activate(courses).kind == CourseMenu::Kind::Ghost,
+            "the menu lists a Ghost toggle after Restart course");
+}
+
 } // namespace
 
 bool run_game_self_test(const kiln::GpuContext& gpu)
@@ -2714,6 +2926,7 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
     test_run(checker);
     test_hud_format(checker);
     test_progress(checker);
+    test_ghost(checker);
     test_checkpoints(checker);
     test_probe_anchor(checker);
     test_rolling_sound(checker);
@@ -3004,6 +3217,119 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                 c.check(paused && game.flag_seconds_ > flag_before && game.mover_ticks_ > movers_before &&
                             !control.quit_requested(),
                         "the open menu pauses the clock and movers; closing it resumes");
+
+                // The race ghost (PLAN 10.7): a finished first run on course 1 is its best, so it is saved as the
+                // course's ghost and replayed on the restart; turning the ghost off hides it.
+                bool ghost_ok = game.change_course(0, control) && game.goal_.has_value() && !game.ghost_.has_value();
+                std::uint64_t ghost_tick = 1000;
+                if (ghost_ok) {
+                    game.run_.pushed();
+                    for (int i = 0; i < 40; ++i) {
+                        game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = ghost_tick++, .control = control});
+                    }
+                    game.respawn(*game.goal_ + glm::vec3{0.0f, kMarbleRadius, 0.0f});
+                    for (int i = 0; i < 4 && game.run_.state() != RunState::Finished; ++i) {
+                        game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = ghost_tick++, .control = control});
+                    }
+                    ghost_ok = game.run_.state() == RunState::Finished && game.ghost_.has_value() &&
+                               game.ghost_->samples.size() >= 5 &&
+                               std::filesystem::exists(switch_root / "ghosts" / "level1.ghost");
+                }
+                c.check(ghost_ok, "a course's first finish saves its run as the course's ghost");
+                bool replayed = false;
+                if (ghost_ok) {
+                    game.restart_run();
+                    game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = ghost_tick++, .control = control});
+                    const bool shown = game.ghost_draw(1.0f).has_value();
+                    const auto progress_before = kiln::read_file(switch_root / "progress.toml", 1 << 20);
+                    const auto progress_time_before =
+                        std::filesystem::last_write_time(switch_root / "progress.toml", ignored);
+                    game.toggle_ghost();
+                    const bool hidden = !game.ghost_draw(1.0f).has_value();
+                    const auto saved_settings = load_settings_file(switch_root / "settings.toml");
+                    const auto progress_after = kiln::read_file(switch_root / "progress.toml", 1 << 20);
+                    // The setting has its own file: toggling it never rewrites the records (review of PR #115).
+                    c.check(saved_settings && !saved_settings->ghost && progress_before && progress_after &&
+                                *progress_before == *progress_after &&
+                                std::filesystem::last_write_time(switch_root / "progress.toml", ignored) ==
+                                    progress_time_before,
+                            "the ghost toggle writes settings.toml and leaves progress.toml alone");
+                    game.toggle_ghost();
+                    // Loaded back from the file on course entry.
+                    const bool reloaded = game.change_course(0, control) && game.ghost_.has_value();
+                    replayed = shown && hidden && reloaded && game.ghost_draw(1.0f).has_value();
+                }
+                c.check(replayed, "the restart replays the ghost, G hides it, and it loads back on course entry");
+
+                // Tuned runs (G-108): marble dynamics changed in the debug panel make the run save nothing, even
+                // when it beats the best, and even when the value is put back before the finish.
+                bool tuned_ok = replayed && game.progress_.course(0).best_seconds.has_value();
+                if (tuned_ok) {
+                    const double best = *game.progress_.course(0).best_seconds;
+                    const auto ghost_samples = game.ghost_->samples.size();
+                    game.restart_run();
+                    game.marble_tuning_.push_acceleration *= 2.0f;
+                    game.run_.pushed();
+                    game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = ghost_tick++, .control = control});
+                    game.marble_tuning_ = MarbleTuning{};
+                    game.respawn(*game.goal_ + glm::vec3{0.0f, kMarbleRadius, 0.0f});
+                    for (int i = 0; i < 4 && game.run_.state() != RunState::Finished; ++i) {
+                        game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = ghost_tick++, .control = control});
+                    }
+                    const bool faster = game.run_.state() == RunState::Finished && game.run_.seconds() < best;
+                    tuned_ok = faster && game.run_tuned_ && !game.new_best_ &&
+                               game.progress_.course(0).best_seconds == best && game.ghost_->samples.size() == ghost_samples;
+                    game.restart_run();
+                    tuned_ok = tuned_ok && !game.run_tuned_;
+                }
+                c.check(tuned_ok, "a run with tuned marble dynamics saves no best or ghost; the restart clears the mark");
+
+                // An orphan ghost (not the saved best's run: a failed save) is removed on course entry.
+                bool orphan_removed = false;
+                if (tuned_ok) {
+                    const std::filesystem::path ghost_file = switch_root / "ghosts" / "level1.ghost";
+                    GhostRun orphan = *game.ghost_;
+                    orphan.seconds += 1.0;
+                    const bool planted =
+                        kiln::write_file_atomic(ghost_file, serialize_ghost(orphan, kCourses[0].id, kCourses[0].revision))
+                            .has_value();
+                    orphan_removed = planted && game.change_course(0, control) && !game.ghost_.has_value() &&
+                                     !std::filesystem::exists(ghost_file);
+                }
+                c.check(orphan_removed, "a ghost that isn't the saved best's run is removed on course entry");
+
+                // Another instance saved a better best and its ghost while this one ran: course entry merges that
+                // best in and races its ghost, never mistaking it for an orphan.
+                bool adopted = false;
+                if (orphan_removed && game.progress_path_.has_value()) {
+                    const std::filesystem::path ghost_file = switch_root / "ghosts" / "level1.ghost";
+                    Progress other = game.progress_;
+                    GhostRun better;
+                    better.seconds = 0.05;
+                    better.samples = {GhostSample{}};
+                    (void)other.record_finish(0, better.seconds, 0);
+                    const bool planted =
+                        save_progress_file(*game.progress_path_, other).has_value() &&
+                        kiln::write_file_atomic(ghost_file, serialize_ghost(better, kCourses[0].id, kCourses[0].revision))
+                            .has_value();
+                    adopted = planted && game.change_course(0, control) && game.ghost_.has_value() &&
+                              game.ghost_->seconds == better.seconds &&
+                              game.progress_.course(0).best_seconds == better.seconds &&
+                              std::filesystem::exists(ghost_file);
+                }
+                c.check(adopted, "course entry takes another instance's better best and races its ghost");
+
+                // A best that only this session holds (its save failed) and is later saved by a slower finish: the
+                // shown ghost is no longer the saved best's run, and the file's isn't either, so none shows.
+                bool reconciled = false;
+                if (adopted) {
+                    const bool kept = (game.reconcile_ghost(), game.ghost_.has_value());
+                    (void)game.progress_.record_finish(0, 0.04, 0);
+                    game.reconcile_ghost();
+                    reconciled = kept && !game.ghost_.has_value() &&
+                                 std::filesystem::exists(switch_root / "ghosts" / "level1.ghost");
+                }
+                c.check(reconciled, "a save that leaves the ghost behind the saved best hides it, keeping the file");
             }
         }
         std::filesystem::remove_all(switch_root, ignored);

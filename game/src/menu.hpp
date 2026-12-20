@@ -25,7 +25,7 @@ struct MenuCourse {
 
 class CourseMenu {
 public:
-    enum class Kind : std::uint8_t { Resume, Course, Restart, Quit };
+    enum class Kind : std::uint8_t { Resume, Course, Restart, Ghost, Quit };
     struct Choice {
         Kind kind = Kind::Resume;
         std::size_t course = 0; // when kind is Course
@@ -48,7 +48,7 @@ public:
         }
     }
 
-    [[nodiscard]] static constexpr std::size_t entry_count(std::size_t courses) noexcept { return courses + 3; }
+    [[nodiscard]] static constexpr std::size_t entry_count(std::size_t courses) noexcept { return courses + 4; }
 
     [[nodiscard]] std::size_t selected() const noexcept { return selected_; }
     // Moves the selection by `delta` entries (wrapping), skipping locked courses: they are unselectable.
@@ -63,9 +63,10 @@ public:
     [[nodiscard]] const std::string& error() const noexcept { return error_; }
 
     // Draws the centred panel in `ui`'s units. `course_list` is kCourses in order; `current` is the course being
-    // played, if any (marked); `progress` greys locked courses and shows each best (PLAN 10.3e).
+    // played, if any (marked); `progress` greys locked courses and shows each best (PLAN 10.3e); `ghost_on` is the
+    // ghost setting's entry.
     void draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std::optional<std::size_t> current,
-              const Progress& progress) const;
+              const Progress& progress, bool ghost_on) const;
 
 private:
     bool open_ = false;

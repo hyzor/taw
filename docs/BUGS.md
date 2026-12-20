@@ -61,7 +61,8 @@ listed here; their reasoning lives in the review thread.
 - [ ] Saving over an unparsable `progress.toml` renames it to `.bad` before the write, so a failed write leaves no
   live file: copy to `.bad` instead so it stays in place (the next launch still quarantines it and starts fresh) ([PR #111](https://github.com/hyzor/taw/pull/111)).
 - [ ] Two instances saving at the same moment can still lose the better result: the read-merge-write isn't locked
-  across processes ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985360811)).
+  across processes ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985360811)). It also loses a
+  newer build's best that G-108 otherwise keeps ([PR #115](https://github.com/hyzor/taw/pull/115)).
 - [ ] A new best is decided before disk progress is merged, so "New best" can show for a time another instance beat
   ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985360822)).
 - [ ] The merged save isn't reflected back into the running game (menu unlocks, HUD best), and the startup `.bad`
@@ -72,6 +73,21 @@ listed here; their reasoning lives in the review thread.
 - [ ] Check that nothing of the old reflection probe survives a rebuild (`rebuild_course` already forces a recapture)
   ([PR #104](https://github.com/hyzor/taw/pull/104#discussion_r4985201702)).
 - [ ] Trivial: a pending F12 request can carry into the next course ([PR #104](https://github.com/hyzor/taw/pull/104)).
+
+## Race ghost (10.7)
+
+- [ ] Two instances finishing a course at the same moment can both pass the ghost save's comparison and leave the
+  slower ghost on disk; load removes it as an orphan, but the faster run's ghost is lost until the next best. Needs
+  a cross-process lock around compare-and-publish
+  ([PR #115](https://github.com/hyzor/taw/pull/115#discussion_r4990375227)).
+- [ ] With two instances open, a stale instance finishing on exactly the saved score replaces the incumbent ghost
+  ([PR #115](https://github.com/hyzor/taw/pull/115#issuecomment-7876859654)).
+- [ ] A loaded ghost isn't reloaded when a save adopts another instance's best (G toggle, a finish that isn't a
+  best) ([PR #115](https://github.com/hyzor/taw/pull/115#discussion_r4990495396)).
+- [ ] A finish can publish a ghost while a newer build's best (`CourseProgress::newer`) is what progress keeps
+  ([PR #115](https://github.com/hyzor/taw/pull/115#discussion_r4990495391)).
+- [ ] A failed progress save on course entry leaves a stale best that can remove another instance's valid ghost
+  ([PR #115](https://github.com/hyzor/taw/pull/115#discussion_r4990495381)).
 
 ## Level loading
 

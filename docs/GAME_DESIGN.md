@@ -65,7 +65,8 @@ finish → time + falls → next course, or retry for a cleaner run
   courses with checkpoints (PLAN 10.3f): without them a fall is a restart in all but the clock, so the time says it
   all. There are no lives and no game over.
 - **Finishing** stops the camera where it is and shows a card in the middle of the screen: "Finish!", the
-  green "New record!" under it on a new best, the time with the previous best in parentheses beside it, the falls,
+  green "New record!" under it on a new best, with what it gained (the time to the millisecond, since the
+  card's hundredths can show two ticks apart as equal, or the falls saved at the same time), the time with the previous best in parentheses beside it, the falls,
   R to restart and Enter for the next course (PLAN 10.3f). The marble no longer rolls on input and isn't respawned until the player picks one. A best
   (time, then falls) is recorded per course (PLAN 10.3e). Par times and medals come once
   courses are stable (see §9).
@@ -339,7 +340,12 @@ with wood texture applied.
 - **Medals** (G-099, PLAN 10.5): every course has a gold, silver and bronze time. **Gold** is hard: reached
   by taking the shortcuts, or by a near-perfect run without them. **Silver** is a normal, clean run.
   **Bronze** is what most players reach on a first finish or two, without the shortcuts, a fall included.
-- **Persistence:** unlocked courses, best times/falls, marble seed/palette, settings. Local file, no
+- **Race ghost** (G-107, PLAN 10.7): the best run replays as a faded copy of the player's marble on the run
+  clock, so a retry races a line, not a number. Best runs only; `G` and the menu toggle it. Splits against
+  the ghost's checkpoint times follow (PLAN 10.8).
+- **Fair records** (G-108): a run with the marble's dynamics tuned in the debug panel saves nothing (no best,
+  ghost or unlock), so every record is set with the shipped feel.
+- **Persistence:** unlocked courses, best times/falls, marble seed/palette, settings, the best run's ghost. Local file, no
   account, no network.
 - **Accessibility and options, designed in, not bolted on:** remappable keys, gamepad, camera distance/
   pitch options, reduced motion for camera smoothing, colour-blind-safe distinction for moving pieces

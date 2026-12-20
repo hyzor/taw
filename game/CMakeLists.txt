@@ -1,11 +1,13 @@
 add_executable(taw
     src/benchmark.cpp
     src/debug_panel.cpp
+    src/ghost.cpp
     src/hud.cpp
     src/level.cpp
     src/marble.cpp
     src/menu.cpp
     src/progress.cpp
+    src/settings.cpp
     src/metal.cpp
     src/main.cpp
     src/run.cpp

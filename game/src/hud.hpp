@@ -2,7 +2,7 @@
 
 // The in-game HUD (PLAN 10.3c): while running, a small top-left panel with the course name, the clock and the falls
 // (only once there are any, on a course with checkpoints); on finish, a card in the middle of the screen with
-// "Finish!", "New record!" under it when it is one, the time with the previous best beside it, the falls (with
+// "Finish!", "New record!" and what it gained under it when it is one, the time with the previous best beside it, the falls (with
 // checkpoints), and the keys to go on. Built with Kiln's own UI overlay. Hidden in benchmark and screenshot runs and
 // toggled with H (clean F12 shots). The title bar keeps its own run text, falls included, for windowed play and logs.
 
@@ -31,13 +31,24 @@ inline constexpr std::string_view kHudFontFile = "FiraSans-Regular.ttf";
 // "No falls", "1 fall" or "3 falls". Written into `buffer` (truncated if it doesn't fit; no heap).
 [[nodiscard]] std::string_view format_hud_falls(std::span<char> buffer, std::uint32_t falls);
 
+// The finish card's record line: "New record!", then what beat the previous best -- the time gained to the
+// millisecond ("New record! -0.004 s": the card's hundredths can show two ticks apart as equal), or at the same time
+// the falls saved ("New record! 1 fall fewer"). Plain ASCII (the card's Medium size has no other glyphs). Written into
+// `buffer` (truncated if it doesn't fit; no heap).
+[[nodiscard]] std::string_view format_record_gain(std::span<char> buffer, double seconds, std::uint32_t falls,
+                                                  std::optional<double> previous_seconds,
+                                                  std::uint32_t previous_falls);
+
 // What the finish card shows besides the run: whether Enter loads a next course, the course's best as it was before
 // this finish (none outside the shipped courses or on a first finish) and whether this finish beat it.
 // (Whether falls count is draw_hud()'s `counts_falls`.)
 struct HudFinish {
     bool enter_next = false;
     std::optional<double> previous_best;
+    std::uint32_t previous_falls = 0; // the previous best's falls (a same-time record saved some)
     bool new_best = false;
+    // The marble's dynamics were tuned in the debug panel during the run: nothing was saved (G-108).
+    bool tuned = false;
 };
 
 // Draws the HUD in `ui`'s units: the top-left panel while the run is ready or running, the finish card once it is

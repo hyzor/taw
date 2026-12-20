@@ -86,10 +86,38 @@ void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run, bo
     }
 }
 
+} // namespace
+
+std::string_view format_record_gain(std::span<char> buffer, double seconds, std::uint32_t falls,
+                                    std::optional<double> previous_seconds, std::uint32_t previous_falls)
+{
+    if (!previous_seconds.has_value()) {
+        return written(buffer, std::format_to_n(buffer.data(), static_cast<std::ptrdiff_t>(buffer.size()),
+                                                "New record!"));
+    }
+    if (seconds < *previous_seconds) {
+        return written(buffer, std::format_to_n(buffer.data(), static_cast<std::ptrdiff_t>(buffer.size()),
+                                                "New record! -{:.3f} s", *previous_seconds - seconds));
+    }
+    const std::uint32_t saved = previous_falls > falls ? previous_falls - falls : 0;
+    return written(buffer, std::format_to_n(buffer.data(), static_cast<std::ptrdiff_t>(buffer.size()),
+                                            "New record! {} {} fewer", saved, saved == 1 ? "fall" : "falls"));
+}
+
+namespace {
+
 void draw_finish(kiln::Ui& ui, const Run& run, bool counts_falls, const HudFinish& finish)
 {
     constexpr std::string_view kTitle = "Finish!";
-    constexpr std::string_view kRecord = "New record!";
+    constexpr std::string_view kTuned = "Tuned run: not saved";
+    // One line under the title: a tuned run's notice, else a new record's, with what it gained.
+    std::array<char, 48> record_buffer{};
+    const std::string_view record =
+        finish.new_best ? format_record_gain(record_buffer, run.seconds(), run.falls(), finish.previous_best,
+                                             finish.previous_falls)
+                        : std::string_view{};
+    const std::string_view banner = finish.tuned ? kTuned : record;
+    const glm::vec4 banner_color = finish.tuned ? kStatusColor : kRecordColor;
     std::array<char, 32> time_buffer{};
     const std::string_view time = format_hud_time(time_buffer, run);
     // The best as it was before this finish, beside the time: the record beaten ("Previous best"), or the one still
@@ -127,11 +155,11 @@ void draw_finish(kiln::Ui& ui, const Run& run, bool counts_falls, const HudFinis
     for (const Piece& piece : hints) {
         hints_width += ui.text_width(piece.text) + piece.gap_after;
     }
-    const float record_width = finish.new_best ? ui.text_width(kRecord, TextSize::Medium) : 0.0f;
+    const float record_width = banner.empty() ? 0.0f : ui.text_width(banner, TextSize::Medium);
     const float content_width = std::max({ui.text_width(kTitle, TextSize::Large), record_width, time_width + best_width,
                                           ui.text_width(falls), hints_width});
     const float width = content_width + (2.0f * kCardPadX);
-    const float record_rows = finish.new_best ? medium_line + kCardRowGap : 0.0f;
+    const float record_rows = banner.empty() ? 0.0f : medium_line + kCardRowGap;
     const float height = title_line + kCardRowGap + record_rows + medium_line + falls_rows + kCardHintGap + line +
                          (2.0f * kCardPadY);
     const float centre = ui.width_units() * 0.5f;
@@ -142,8 +170,8 @@ void draw_finish(kiln::Ui& ui, const Run& run, bool counts_falls, const HudFinis
     y += kCardPadY;
     ui.text(centre, y, kTitle, kTitleColor, Align::Center, TextSize::Large);
     y += title_line + kCardRowGap;
-    if (finish.new_best) {
-        ui.text(centre, y, kRecord, kRecordColor, Align::Center, TextSize::Medium);
+    if (!banner.empty()) {
+        ui.text(centre, y, banner, banner_color, Align::Center, TextSize::Medium);
         y += medium_line + kCardRowGap;
     }
     // The time and the previous best are centred as one group, the smaller best on the time's baseline.

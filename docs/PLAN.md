@@ -13,8 +13,9 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Current step:** Step 10. Levels 3 (rework, 10.1c, #109), 4 ("Full Tilt", 10.4, #112) and 5 ("Halfpipe", 10.6,
-#113) are merged and wait for the user's playtest; medal times (10.5) follow once the courses are stable. Still
-open from done work: the Windows real-GPU runs of 10.2g, 10.2k and 10.3b–d. Track A (audio): A.1 and A.2 in progress.
+#113) are merged and wait for the user's playtest; medal times (10.5) follow once the courses are stable. The ghost of
+the best run (10.7, #115) is done; next: splits (10.8). Still
+open from done work: the Windows real-GPU runs of 10.2g, 10.2k, 10.3b–d and 10.7. Track A (audio): A.1 and A.2 in progress.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -145,9 +146,11 @@ is tuned by playtest before new code depends on it.
 - 10.3 checkpoints, game UI and progression (plan #100): checkpoint pads (a), saved progress (e), finish card
   (f, #107) and course revisions (g, #110) are done. Debug menu (b), HUD and Kiln `ui` (c), and course menu and
   in-process switching (d) are built and playtested on Linux (2026-12-19), not done until their Windows runs.
+- 10.7 ghost of the best run (✅ 2026-12-20, #115; G-107, G-108): the best run replays as a faded, blue-tinted
+  marble on the run clock; `G` and the menu toggle it; tuned runs save nothing; every record was wiped.
 
 **Still open from the done work:** runs on the Windows machine's real GPU of 10.2g (reflection probe), 10.2k (TAA), 10.3b (debug menu),
-10.3c (game UI) and 10.3d (course switching), before 10.3 is called ✅. Unmeasured costs: 10.2f's SSR march and
+10.3c (game UI), 10.3d (course switching) and 10.7 (the ghost's transparent draw), before 10.3 is called ✅. Unmeasured costs: 10.2f's SSR march and
 second capture on their own (the same view with them off), and 10.2k's TAA cost with the marble rolling in play. Deferred from 10.3: the UI's final look
 (Step 11), a settings menu, gamepad navigation, checkpoints in levels 1–2, saving the marble seed or settings.
 
@@ -215,6 +218,10 @@ second capture on their own (the same view with them off), and 10.2k's TAA cost 
 - Every course gets a gold, silver and bronze time (level file keys), shown on the finish card and in the
   course menu, the best medal saved with the best time. Gold needs the shortcuts (GAME_DESIGN §9).
 - Times are set from playtests once each course is stable, so this follows the level reworks.
+
+#### 10.8 Splits · ⏳ planned
+- At each checkpoint and at the finish, the HUD shows the difference against the best run's time there
+  (green ahead, red behind), from checkpoint times saved with the ghost. Specified when 10.7 is done.
 
 ### Step 11: Look pass · ⏳ planned (not yet specified)
 Styling deferred here by earlier steps: the game UI's wood-and-slate look and the finish moment (GAME_DESIGN §8),
