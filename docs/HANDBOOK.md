@@ -256,7 +256,7 @@ teach peg positions implied by G-104; the field's own numbers are unchanged.
 ### G-107 · 2026-12-19 · The race ghost replays the best run, as a faded copy of the marble
 **Decision (user):** a course's best run (time, then falls, as `progress.toml` judges it) is recorded and replayed
 as a ghost beside the player on the run clock: best runs only, `G` and a menu entry toggle it (saved, on by
-default). It looks like the player's own marble, transparent: `glass.frag` blends its result with the unrefracted
+default; in its own `settings.toml` since the review of PR #115, so a setting change never rewrites the records). It looks like the player's own marble, transparent: `glass.frag` blends its result with the unrefracted
 scene copy at opacity 0.5 (the draw colour's alpha) and tints it a cool blue (its rgb; 0.35 untinted read too
 faded in play), drawn before the marble so the marble always shows over it,
 and after the shadow map and the reflection probe so it casts no shadow and never shows in reflections.

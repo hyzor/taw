@@ -93,7 +93,7 @@ CourseMenu::Choice CourseMenu::activate(std::size_t courses) const noexcept
 }
 
 void CourseMenu::draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std::optional<std::size_t> current,
-                      const Progress& progress) const
+                      const Progress& progress, bool ghost_on) const
 {
     const std::size_t courses = course_list.size();
     const std::size_t rows = entry_count(courses);
@@ -111,7 +111,7 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std
         labels[1 + i] = course_label(course_list[i], i, current, progress);
     }
     labels[1 + courses] = "Restart course";
-    labels[2 + courses] = progress.ghost() ? "Ghost: on" : "Ghost: off";
+    labels[2 + courses] = ghost_on ? "Ghost: on" : "Ghost: off";
     labels[3 + courses] = "Quit";
 
     float content_width = ui.text_width("Taw");

@@ -147,6 +147,7 @@ directory (`~/.local/share/Taw/pipeline_cache.bin` on Linux, `%APPDATA%\Taw\` on
 Saved progress (best times, unlocks, last course) is `progress.toml` in the same directory; an unparsable file is
 renamed `progress.toml.bad` and play starts fresh. Each course's best run is saved beside it as `ghosts/<course>.ghost` (the race
 ghost); a ghost file that can't be read, or is from an older course revision, is ignored until the next best.
+The ghost on/off setting is `settings.toml` beside them.
 
 Presets: `debug` (validation layers, sanitizers), `release` (optimized, LTO), `profile` (release + Tracy + symbols).
 The first configure downloads the dependencies and takes a minute or two; `ccache` speeds up rebuilds if installed.

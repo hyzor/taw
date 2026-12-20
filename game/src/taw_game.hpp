@@ -10,6 +10,7 @@
 #include "menu.hpp"
 #include "probe_anchor.hpp"
 #include "progress.hpp"
+#include "settings.hpp"
 #include "run.hpp"
 #include "sounds.hpp"
 
@@ -301,6 +302,8 @@ private:
     // Saved progress (PLAN 10.3e): none saved without a preference directory or outside the shipped courses.
     Progress progress_;
     std::optional<std::filesystem::path> progress_path_;
+    Settings settings_;                                   // settings.toml (PLAN 10.7)
+    std::optional<std::filesystem::path> settings_path_; // none: settings aren't saved
     bool new_best_ = false; // the finish this run set a new best (the finish card's "New record!")
     // The marble's dynamics differed from the shipped tuning at some tick of this run (debug panel, G-108): its finish
     // saves no best, ghost or unlock. Cleared by a restart or course load; set again next tick while still tuned.

@@ -7,6 +7,7 @@ add_executable(taw
     src/marble.cpp
     src/menu.cpp
     src/progress.cpp
+    src/settings.cpp
     src/metal.cpp
     src/main.cpp
     src/run.cpp

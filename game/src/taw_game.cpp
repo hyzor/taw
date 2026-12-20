@@ -788,9 +788,14 @@ void TawGame::restart_run()
 
 void TawGame::toggle_ghost()
 {
-    progress_.set_ghost(!progress_.ghost());
-    save_progress_now();
-    kiln::log::info("Ghost {}", progress_.ghost() ? "on" : "off");
+    // Its own file: a display setting never rewrites progress.toml, so it can't race another instance's finish.
+    settings_.ghost = !settings_.ghost;
+    if (settings_path_.has_value()) {
+        if (auto saved = save_settings_file(*settings_path_, settings_); !saved) {
+            kiln::log::warn("Settings: {}", saved.error());
+        }
+    }
+    kiln::log::info("Ghost {}", settings_.ghost ? "on" : "off");
 }
 
 std::optional<std::filesystem::path> TawGame::ghost_path() const
@@ -904,7 +909,7 @@ void TawGame::update_ghost(double dt)
 
 std::optional<kiln::MeshDraw> TawGame::ghost_draw(float alpha)
 {
-    if (!ghost_.has_value() || !progress_.ghost() || benchmark_.has_value()) {
+    if (!ghost_.has_value() || !settings_.ghost || benchmark_.has_value()) {
         return std::nullopt;
     }
     const glm::mat4 model = kiln::model_matrix(kiln::Transform{
@@ -938,6 +943,12 @@ void TawGame::load_progress()
             return;
         }
         dir = *prefs;
+    }
+    settings_path_ = dir / "settings.toml";
+    if (auto settings = load_settings_file(*settings_path_); settings) {
+        settings_ = *settings;
+    } else {
+        kiln::log::warn("Settings: {}; using the defaults", settings.error());
     }
     progress_path_ = dir / "progress.toml";
     auto loaded = load_progress_file(*progress_path_);
@@ -1725,7 +1736,7 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
             draw_hud(*ui_, level_name_, run_, !checkpoints_.empty(), finish);
         }
         if (menu_.open()) {
-            menu_.draw(*ui_, menu_courses_, course_index_, progress_);
+            menu_.draw(*ui_, menu_courses_, course_index_, progress_, settings_.ghost);
         }
         if (!ui_->empty()) {
             overlays[overlay_count++] = ui_->overlay();

@@ -10,6 +10,7 @@
 #include "metal.hpp"
 #include "probe_anchor.hpp"
 #include "progress.hpp"
+#include "settings.hpp"
 #include "run.hpp"
 #include "shots.hpp"
 #include "sounds.hpp"
@@ -2896,12 +2897,13 @@ void test_ghost(Checker& c)
             "saving progress keeps a newer build's best from the file");
     fs::remove_all(root, ignored);
 
-    Progress settings;
-    c.check(settings.ghost(), "the ghost is on by default");
-    settings.set_ghost(false);
-    const auto reread = parse_progress(serialize_progress(settings));
-    c.check(reread && !reread->ghost() && !parse_progress("ghost = 1\n") && parse_progress("")->ghost(),
-            "the ghost setting round-trips through progress.toml and must be a boolean");
+    Settings settings;
+    c.check(settings.ghost, "the ghost is on by default");
+    settings.ghost = false;
+    const auto reread = parse_settings(serialize_settings(settings));
+    c.check(reread && !reread->ghost && !parse_settings("ghost = 1\n") && parse_settings("")->ghost &&
+                parse_progress("ghost = false\n").has_value(),
+            "the ghost setting round-trips through settings.toml and must be a boolean (progress ignores it)");
 
     CourseMenu menu;
     const std::size_t courses = kCourses.size();
@@ -3239,8 +3241,19 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                     game.restart_run();
                     game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = ghost_tick++, .control = control});
                     const bool shown = game.ghost_draw(1.0f).has_value();
+                    const auto progress_before = kiln::read_file(switch_root / "progress.toml", 1 << 20);
+                    const auto progress_time_before =
+                        std::filesystem::last_write_time(switch_root / "progress.toml", ignored);
                     game.toggle_ghost();
                     const bool hidden = !game.ghost_draw(1.0f).has_value();
+                    const auto saved_settings = load_settings_file(switch_root / "settings.toml");
+                    const auto progress_after = kiln::read_file(switch_root / "progress.toml", 1 << 20);
+                    // The setting has its own file: toggling it never rewrites the records (review of PR #115).
+                    c.check(saved_settings && !saved_settings->ghost && progress_before && progress_after &&
+                                *progress_before == *progress_after &&
+                                std::filesystem::last_write_time(switch_root / "progress.toml", ignored) ==
+                                    progress_time_before,
+                            "the ghost toggle writes settings.toml and leaves progress.toml alone");
                     game.toggle_ghost();
                     // Loaded back from the file on course entry.
                     const bool reloaded = game.change_course(0, control) && game.ghost_.has_value();

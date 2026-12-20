@@ -63,9 +63,10 @@ public:
     [[nodiscard]] const std::string& error() const noexcept { return error_; }
 
     // Draws the centred panel in `ui`'s units. `course_list` is kCourses in order; `current` is the course being
-    // played, if any (marked); `progress` greys locked courses, shows each best (PLAN 10.3e) and the ghost setting.
+    // played, if any (marked); `progress` greys locked courses and shows each best (PLAN 10.3e); `ghost_on` is the
+    // ghost setting's entry.
     void draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std::optional<std::size_t> current,
-              const Progress& progress) const;
+              const Progress& progress, bool ghost_on) const;
 
 private:
     bool open_ = false;
