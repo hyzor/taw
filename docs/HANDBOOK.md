@@ -829,11 +829,12 @@ nothing. Measured: the Windows release build 7.6 → 3.5 min (PLAN Track C.7).
 
 ### A-100 · 2026-12-20 · Shared agent-workflow fragments live in DevNotes
 The review-cadence and PR-listener text shared across repos is canonical in
-`~/Projects/DevNotes/_shared/agent-workflow/` and rendered into each repo's `AGENTS.md` between `SHARED`
+`~/Projects/hyzor/DevNotes/_shared/agent-workflow/` (the vault sits beside the other project
+checkouts) and rendered into each repo's `AGENTS.md` between `SHARED`
 markers by DevNotes' `_shared/sync.py`. DevNotes names no target repo: the caller passes repo roots, and
 per-repo values (Taw's listener `timeout=45m`) travel in the BEGIN marker line in this file; a rendered
 `devnotes-pointer` block at the top states how an agent finds the vault (`$DEVNOTES_HOME`, then
-`~/Projects/DevNotes`). Rendered copies are committed, so repos and CI never need the vault; `sync.py
+`~/Projects/hyzor/DevNotes`). Rendered copies are committed, so repos and CI never need the vault; `sync.py
 --check` reports drift. The shared text is mechanics only — how comments are weighed and deferred stays
 local (this repo's Findings bullet and `docs/BUGS.md`), as do the local-review procedure and the
 course-redesign exception.

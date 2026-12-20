@@ -5,9 +5,10 @@ This project is largely LLM-driven: these rules keep it coherent, fast and maint
 
 <!-- BEGIN SHARED: devnotes-pointer source=DevNotes/_shared/agent-workflow/devnotes-pointer.md -->
 > **Shared workflow text:** the sections of this file between `SHARED` markers are rendered from the
-> DevNotes vault (`~/Projects/DevNotes` on this machine, or `$DEVNOTES_HOME` if set — find it by looking
-> for `_shared/agent-workflow/` under that root). Don't edit between markers: edit the fragment in
-> DevNotes and re-render it (see DevNotes' README). Everything outside the markers is local to this repo.
+> DevNotes vault, which sits beside the other project checkouts as a sibling directory named `DevNotes`
+> (on this machine: `~/Projects/hyzor/DevNotes`, or `$DEVNOTES_HOME` if set — find it by looking for
+> `_shared/agent-workflow/` under that root). Don't edit between markers: edit the fragment in DevNotes
+> and re-render it (see DevNotes' README). Everything outside the markers is local to this repo.
 <!-- END SHARED: devnotes-pointer -->
 
 ## Read first
