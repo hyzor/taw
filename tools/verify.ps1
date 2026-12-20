@@ -103,7 +103,11 @@ try {
         $pythonExe = $null
         foreach ($candidate in @('python', 'python3')) {
             if (-not (Get-Command $candidate -ErrorAction SilentlyContinue)) { continue }
-            & $candidate --version *> $null
+            try {
+                & $candidate --version *> $null
+            } catch {
+                continue
+            }
             if (Test-NativeOk) {
                 $pythonExe = $candidate
                 break
