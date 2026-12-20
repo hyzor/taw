@@ -2,8 +2,10 @@
 
 // One attempt at a level (PLAN Step 9.2, HANDBOOK G-015): its clock and falls. The clock starts on the first push, so
 // time spent looking around at the start doesn't count, and stops when the marble reaches the goal. Falling off
-// respawns the marble and counts a fall; the clock keeps running. The run also remembers the last checkpoint pad
-// reached (PLAN 10.3a), where a fall respawns. Pure data, driven by TawGame once per tick.
+// respawns the marble and counts a fall; the clock keeps running. The run also remembers the last checkpoint
+// reached (PLAN 10.3a; a line since 10.8a), where a fall respawns. Pure data, driven by TawGame once per tick.
+
+#include "course_line.hpp"
 
 #include <glm/vec3.hpp>
 
@@ -51,9 +53,9 @@ private:
     std::optional<std::uint32_t> checkpoint_;
 };
 
-// Where a fall puts the marble back: the surface centre of the run's last checkpoint pad (`checkpoints` in course
-// order), else `start`.
-[[nodiscard]] glm::vec3 respawn_point(const glm::vec3& start, std::span<const glm::vec3> checkpoints,
+// Where a fall puts the marble back: the middle of the run's last checkpoint line (`checkpoints` in course order),
+// else `start`.
+[[nodiscard]] glm::vec3 respawn_point(const glm::vec3& start, std::span<const CourseLine> checkpoints,
                                       const Run& run) noexcept;
 
 // Level names longer than this (in bytes) are cut short in the title, so the run's status always fits in 128 bytes.

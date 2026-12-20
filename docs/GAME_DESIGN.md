@@ -51,7 +51,7 @@ pieces, and shave seconds and falls off a run you can restart instantly.
 ## 2. Core loop
 
 ```
-choose course → roll (clock starts on first push) → reach goal pad
+choose course → roll (clock starts on first push) → cross the finish line
                      ↑ fall: respawn, falls +1, clock keeps running
                      ↑ R: restart run, clock and falls to zero
 finish → time + falls → next course, or retry for a cleaner run
@@ -186,10 +186,13 @@ rolls back if the player lets go; that is the intended tension, and the run-up s
    near-perfect run without them.
 5. **Checkpoints at section boundaries**, once they exist: after a hard move, before the next idea.
    Not inside a move, and sparse, so falls keep costing something: one, about halfway, on an 85 m
-   course like level 3 (user playtest 2026-12-19, G-101). The checkpoint's whole pad sits on the floor.
-6. **Start and goal are readable at a glance.** Start pad, goal pad and checkpoint pad have distinct,
-   consistent looks (§8). The goal is a place, not just a trigger: a pad, a frame, a finish the player
-   aims at, with overshoot as a designed risk only on hard courses.
+   course like level 3 (user playtest 2026-12-19, G-101). A checkpoint is a line across a flat platform,
+   centred on it and spanning its whole width (PLAN 10.8a, user direction 2026-12-20): no line misses it,
+   and every run takes it at the same place, so splits compare. Put it where the course runs straight.
+6. **Start, checkpoints and finish are readable at a glance** (§8). The finish is a line like a checkpoint
+   (user decision 2026-12-20, supersedes the round goal pad): a gate across its platform's middle, told
+   apart by its checkered flags and walnut band, so it can't be missed either. Overshoot after the line
+   costs nothing; a deck too small to stop on still risks flying over the line before reaching it.
 7. **Length is a difficulty lever.** 30–40 s teaches, 45–60 s tests, 60–90 s is a full course with
    checkpoints. Longer than that is a different game mode (endurance / seeded), not a normal course.
 8. **Name courses for their idea.** "First steps", "Switchbacks", "The Gauntlet". A name is a promise
@@ -232,7 +235,8 @@ Status: ✅ exists · 🚧 Step 10 · ⏳ later. Cost is engine work, not level 
 | Spinner ✅ | Sweeping arm; wait or dash | `length`, `speed` (°/s), `direction` (clockwise or counterclockwise), `angle`, one or two `arms`; arm 0.6 m tall, over the marble's centre, so it sweeps instead of being ridden | Kinematic rotation; cherry arm on a walnut hub (G-027) |
 | Peg ✅ | Round slalom, bumper deflection; **steel**, the metal fitting among the wood | `radius` (0.15 m default), `height` (0.6 m), spacing ≥ 1.4 m clear for the 1 m marble; steel bounces livelier than wood (restitution 0.7 vs 0.3) and grips less | Rounded cylinder mesh + collision; polished turned-steel conductor (G-029, A-053); reflections from SSR over a dynamic probe near the marble (A-062, A-065, A-077) |
 | Rail ✅ | Channel edge; catches slow, hops fast | length, height (0.15 m default: hopped straight on from roughly 2 m/s, an estimate), width, yaw | Box mesh/collision; grain turned with the yaw (10.2e) |
-| Checkpoint ✅ | Respawn point; section boundaries | position; a round cherry pad with a pennant on a steel pole, red until taken | Run state + pad and flag drawing (10.3a) |
+| Checkpoint ✅ | Respawn point; section boundaries; splits | position, direction; a line across its flat platform (centred, its full width): a cherry band with a pennant on a thin matte rod (no collision) at each end, pointing along the line, red until taken | Run state + band and flag drawing (10.3a), swept line trigger (10.8a) |
+| Finish line ✅ | End of the run; the last split | `[goal]` position, direction; a line like a checkpoint's: a walnut band with a checkered flag on a thin matte rod at each end, glowing green once crossed | Swept line trigger, band glow (10.8a; a round pad before) |
 | Banked platform ✅ | Banked turn, camber, funnel wall | bank ±45° about the long axis, through the top's centre line; pulls to the low side at 5/7 g sin(bank) | Rotated box (10.2e) |
 
 Mover design rules:
@@ -311,9 +315,11 @@ with wood texture applied.
   (visual only, no collision) would sell the crafted-object look and give height cues; background
   shapes must never be mistaken for track. Depth cues matter: a player judging a drop needs the shadow
   and the landing to read clearly.
-- **Readability rules:** start, goal and checkpoint pads have consistent, distinct looks (PLAN 10.3a: round pads
-  with a flag on a steel pole, seen from afar: the goal walnut with a checkered flag and a green glow at the finish, a
-  checkpoint cherry with a pennant that turns from red to green when taken); danger edges
+- **Readability rules:** start, goal and checkpoints have consistent, distinct looks, seen from afar (PLAN 10.3a,
+  10.8a): the finish and the checkpoints are gates: a
+  band across their platform with a flag on a thin matte rod at each end, pointing inward (never steel: the marble
+  rolls through the rods, so they must not look like a peg). The finish has a walnut band, checkered flags and a
+  green glow once crossed; a checkpoint a cherry band and pennants that turn from red to green when taken; danger edges
   are open and visible; moving pieces are colour-coded and their travel path is legible (rails, slots,
   or end stops); nothing decorative sits where a player might think it is solid, unless it is.
 
@@ -323,7 +329,7 @@ with wood texture applied.
   palette that match the wooden/slate identity. No HUD element may cover the marble's landing zone.
 - Menus: course select with best time/falls per course, marble seed/palette choice, settings. Keep the
   menu as crafted as the courses: wood, slate, dawn sky, the logo.
-- Finish moment: a clear, brief celebration — goal pad response, time/falls summary, next-course
+- Finish moment: a clear, brief celebration — the finish line's glow, time/falls summary, next-course
   prompt — without taking control away for long. Retry is one key, immediately.
 - **Audio** (PLAN Track A; the rolling loop first, HANDBOOK G-049): glass rolling on wood tied to speed — a
   recorded loop whose volume follows speed, chosen by ear over synthesis — then a soft knock for
@@ -342,7 +348,7 @@ with wood texture applied.
   **Bronze** is what most players reach on a first finish or two, without the shortcuts, a fall included.
 - **Race ghost** (G-107, PLAN 10.7): the best run replays as a faded copy of the player's marble on the run
   clock, so a retry races a line, not a number. Best runs only; `G` and the menu toggle it. Splits against
-  the ghost's checkpoint times follow (PLAN 10.8).
+  the ghost's checkpoint times follow (PLAN 10.8b).
 - **Fair records** (G-108): a run with the marble's dynamics tuned in the debug panel saves nothing (no best,
   ghost or unlock), so every record is set with the shipped feel.
 - **Persistence:** unlocked courses, best times/falls, marble seed/palette, settings, the best run's ghost. Local file, no

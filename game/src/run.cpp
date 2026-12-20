@@ -48,10 +48,10 @@ bool Run::reach_checkpoint(std::uint32_t index) noexcept
     return true;
 }
 
-glm::vec3 respawn_point(const glm::vec3& start, std::span<const glm::vec3> checkpoints, const Run& run) noexcept
+glm::vec3 respawn_point(const glm::vec3& start, std::span<const CourseLine> checkpoints, const Run& run) noexcept
 {
     const std::optional<std::uint32_t> checkpoint = run.checkpoint();
-    return checkpoint.has_value() && *checkpoint < checkpoints.size() ? checkpoints[*checkpoint] : start;
+    return checkpoint.has_value() && *checkpoint < checkpoints.size() ? checkpoints[*checkpoint].position : start;
 }
 
 std::string_view format_run_title(std::span<char> buffer, std::string_view level_name, const Run& run)

@@ -279,6 +279,19 @@ entry: open the profile with one of those only after backing up `progress.toml` 
 
 ## Architecture and tooling decisions
 
+### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform
+**Decision (user):** a checkpoint is a line, not a pad (PLAN 10.8a): centred on the flat platform it sits on,
+spanning its full width perpendicular to the course (`direction`), taken by a swept crossing test of the marble's
+centre between ticks, either way, up to the poles' top. Why: a 0.75 m pad could be missed on a wide platform, and
+splits (10.8b) need every run to take a checkpoint at the same place.
+Off-centre or off-platform checkpoints fail to load instead of being moved. It looks like a gate (a cherry band, a
+pennant at each end pointing along the line). Its rods keep no collision (a colliding rod 0.08 m inside each edge
+would narrow the track by ~0.6 m a side for a 0.5 m marble, a gate at a landing): instead they are thin (2.4 cm) and
+matte, not steel, so they don't read as a peg (user decision 2026-12-20). Courses 3–5 bumped their revision: old checkpoint times don't compare. Supersedes the
+pad of 10.3a. After the playtest the finish became the same kind of line (user decision 2026-12-20): a walnut band
+with a checkered flag at each end; the round goal pad, its trigger cylinder and its colliding steel pole are gone,
+and every course bumped its revision.
+
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
 **Decision:** C++23, clang primary, GCC supported; headers, not modules (clangd and build friction). Rust was
 considered: the renderer would be mostly `unsafe` Vulkan, and Jolt and VMA are C++.

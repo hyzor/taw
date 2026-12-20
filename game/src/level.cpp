@@ -59,9 +59,9 @@ constexpr float kTargetPlankWidth = 0.5f; // planks across a platform are as clo
 constexpr float kMaxPlankLength = 3.0f;   // longer platforms are laid from several planks per row, joints staggered
 constexpr int kStaggerThirds = 3;         // rows shift their joints by 0, 2 or 1 thirds of a plank (repeating)
 constexpr std::array<int, kStaggerThirds> kRowShiftThirds{0, 2, 1};
-// The pads' thickness and rounded rim (pad_mesh()): a 6 mm inlay the marble rolls over (no collision).
-constexpr float kPadThickness = 0.006f;
-constexpr float kPadBevel = 0.0025f;
+// The line bands' thickness and rounded rim: a 6 mm inlay the marble rolls over (no collision).
+constexpr float kLineThickness = 0.006f;
+constexpr float kLineBevel = 0.0025f;
 
 // ---- Parsing ------------------------------------------------------------------------------------------------------
 
@@ -239,6 +239,55 @@ std::expected<Platform, std::string> parse_platform(const Parser& p, const toml:
         platform.bank = glm::radians(*value);
     }
     return platform;
+}
+
+// A checkpoint or the finish (PLAN 10.8a): `position` on a flat platform's top face, centred across the course
+// (`direction`, the course's heading there); the line spans that platform's width. Centred by validation, never
+// silently moved: an off-centre line names how far off it is. `what` names the table in errors ("a [[checkpoint]]").
+std::expected<CourseLine, std::string> parse_line(const Parser& p, const toml::table& t,
+                                                  std::span<const Platform> platforms, std::string_view what)
+{
+    if (auto ok = p.check_keys(t, {"position", "direction"}, what); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    auto position = p.vec3(t, "position", what, -kMaxCoordinate, kMaxCoordinate);
+    if (!position) {
+        return std::unexpected(std::move(position.error()));
+    }
+    auto direction = parse_direction(p, t);
+    if (!direction) {
+        return std::unexpected(std::move(direction.error()));
+    }
+    // The line runs across the course: along X for a course heading forward or back, along Z for left or right.
+    const bool along_x = *direction == Direction::Forward || *direction == Direction::Back;
+    const glm::length_t across = along_x ? 0 : 2;
+    constexpr float kOnSurface = 0.01f; // how near the top face, and how near its centre across, the position must be
+    const Platform* off_centre = nullptr;
+    for (const Platform& platform : platforms) {
+        const glm::vec3 offset = *position - platform.position;
+        const bool on = platform.bank == 0.0f && std::abs(offset.y) <= kOnSurface &&
+                        std::abs(offset.x) <= platform.size.x * 0.5f && std::abs(offset.z) <= platform.size.z * 0.5f;
+        if (!on) {
+            continue;
+        }
+        if (std::abs(offset[across]) > kOnSurface) {
+            off_centre = off_centre != nullptr ? off_centre : &platform;
+            continue;
+        }
+        glm::vec3 axis{0.0f};
+        axis[across] = 1.0f;
+        glm::vec3 middle = *position;
+        middle[across] = platform.position[across]; // exactly on the centre line
+        return CourseLine{.position = middle, .across = axis, .half_length = platform.size[across] * 0.5f};
+    }
+    if (off_centre != nullptr) {
+        const float off = (*position)[across] - off_centre->position[across];
+        return std::unexpected(p.error_at(
+            t.source(), std::format("{} must be centred across its platform: it is {:.3f} m off {} = {:.3f}", what, off,
+                                    along_x ? "x" : "z", off_centre->position[across])));
+    }
+    return std::unexpected(
+        p.error_at(t.source(), std::format("{} must stand on the top face of a flat (unbanked) [[platform]]", what)));
 }
 
 std::expected<Ramp, std::string> parse_ramp(const Parser& p, const toml::table& t)
@@ -534,7 +583,7 @@ std::expected<View, std::string> parse_view(const Parser& p, const toml::table& 
     return view;
 }
 
-// [start] / [goal]: a table with only a position.
+// [start]: a table with only a position.
 std::expected<glm::vec3, std::string> parse_point(const Parser& p, const toml::table& root, std::string_view key)
 {
     auto table = p.table(root, key);
@@ -874,32 +923,7 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     if (!start) {
         return std::unexpected(std::move(start.error()));
     }
-    auto goal = parse_point(p, root, "goal");
-    if (!goal) {
-        return std::unexpected(std::move(goal.error()));
-    }
     level.start = *start;
-    level.goal = *goal;
-    auto checkpoints = p.each(root, "checkpoint", [&](const toml::table& t) -> std::expected<void, std::string> {
-        constexpr std::string_view kWhat = "a [[checkpoint]]";
-        if (auto ok = p.check_keys(t, {"position"}, kWhat); !ok) {
-            return std::unexpected(std::move(ok.error()));
-        }
-        auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
-        if (!position) {
-            return std::unexpected(std::move(position.error()));
-        }
-        level.checkpoints.push_back(*position);
-        return {};
-    });
-    if (!checkpoints) {
-        return std::unexpected(std::move(checkpoints.error()));
-    }
-    if (level.checkpoints.size() > kMaxCheckpoints) {
-        return std::unexpected(p.error_at(
-            root.source(), std::format("a level may have at most {} [[checkpoint]]s", kMaxCheckpoints)));
-    }
-
     auto platforms = p.each(root, "platform", [&](const toml::table& t) -> std::expected<void, std::string> {
         auto platform = parse_platform(p, t);
         if (!platform) {
@@ -998,6 +1022,32 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     }
     if (level.platforms.empty()) {
         return std::unexpected(p.error_at(root.source(), "the level needs at least one [[platform]]"));
+    }
+    // Last: the finish and each checkpoint span the platform under them (PLAN 10.8a), so every other error in the
+    // file is reported first.
+    auto goal_table = p.table(root, "goal");
+    if (!goal_table) {
+        return std::unexpected(std::move(goal_table.error()));
+    }
+    auto goal = parse_line(p, **goal_table, level.platforms, "the [goal]");
+    if (!goal) {
+        return std::unexpected(std::move(goal.error()));
+    }
+    level.goal = *goal;
+    auto checkpoints = p.each(root, "checkpoint", [&](const toml::table& t) -> std::expected<void, std::string> {
+        auto checkpoint = parse_line(p, t, level.platforms, "a [[checkpoint]]");
+        if (!checkpoint) {
+            return std::unexpected(std::move(checkpoint.error()));
+        }
+        level.checkpoints.push_back(*checkpoint);
+        return {};
+    });
+    if (!checkpoints) {
+        return std::unexpected(std::move(checkpoints.error()));
+    }
+    if (level.checkpoints.size() > kMaxCheckpoints) {
+        return std::unexpected(p.error_at(
+            root.source(), std::format("a level may have at most {} [[checkpoint]]s", kMaxCheckpoints)));
     }
     // Bound the generated geometry before building it: a few huge platforms would otherwise generate millions of
     // planks before the mesh pool could reject them.
@@ -1213,37 +1263,46 @@ std::expected<kiln::physics::BodyId, std::string> add_spinner_body(kiln::physics
                                     spinner_rotation(spinner, 0.0));
 }
 
-bool on_pad(const glm::vec3& pad, const glm::vec3& centre, float radius) noexcept
+kiln::MeshData line_band_mesh(const CourseLine& line, bool finish)
 {
-    const glm::vec3 offset = centre - pad;
-    // The trigger is the closed cylinder enclosing the pad's circle and the flag up to the pole's top: radius
-    // kPadRadius, height kFlagPoleHeight, base at the pad's surface. A sphere intersects it when the closest point
-    // of the cylinder is within `radius` of the sphere's centre. The pole is inside this cylinder, so touching it
-    // anywhere (including its top) is an intersection too.
-    const float radial = std::max(std::hypot(offset.x, offset.z) - kPadRadius, 0.0f);
-    const float vertical = offset.y < 0.0f               ? -offset.y
-                           : offset.y > kFlagPoleHeight ? offset.y - kFlagPoleHeight
-                                                        : 0.0f;
-    return radial * radial + vertical * vertical <= radius * radius;
-}
-
-kiln::MeshData pad_mesh(bool goal)
-{
-    kiln::MeshData mesh = kiln::procgen::cylinder({.radius = kPadRadius,
-                                                   .height = kPadThickness,
-                                                   .rim_radius = kPadBevel,
-                                                   .segments = 64,
-                                                   .rim_segments = 2});
+    const bool along_x = std::abs(line.across.x) > 0.5f;
+    // Platforms are at least 0.2 m wide (parse_platform()), so this stays positive and inside the platform.
+    const float length = line.half_length - kLineBandInset;
+    const glm::vec3 half = along_x ? glm::vec3{length, kLineThickness * 0.5f, kLineBandWidth * 0.5f}
+                                   : glm::vec3{kLineBandWidth * 0.5f, kLineThickness * 0.5f, length};
+    kiln::MeshData mesh = kiln::procgen::bevelled_box(half, kLineBevel);
     for (kiln::Vertex& v : mesh.vertices) {
-        v.position.y += kPadThickness * 0.5f; // the origin on the bottom face
+        v.position.y += kLineThickness * 0.5f; // the origin on the bottom face
     }
-    paint_wood(mesh, goal ? WoodSpecies::Walnut : WoodSpecies::Cherry, GrainAxis::X, 0);
+    paint_wood(mesh, finish ? WoodSpecies::Walnut : WoodSpecies::Cherry, along_x ? GrainAxis::X : GrainAxis::Z, 0);
     return mesh;
 }
 
-Peg flag_pole(const glm::vec3& pad) noexcept
+std::array<glm::vec3, 2> line_poles(const CourseLine& line) noexcept
 {
-    return Peg{.position = pad, .radius = kFlagPoleRadius, .height = kFlagPoleHeight};
+    const glm::vec3 reach = line.across * std::max(line.half_length - kLinePoleInset, 0.0f);
+    return {line.position - reach, line.position + reach};
+}
+
+kiln::MeshData line_pole_mesh()
+{
+    kiln::MeshData mesh = kiln::procgen::cylinder({.radius = kLinePoleRadius,
+                                                   .height = kFlagPoleHeight,
+                                                   .rim_radius = 0.004f,
+                                                   .segments = 16,
+                                                   .rim_segments = 2});
+    for (kiln::Vertex& v : mesh.vertices) {
+        v.position.y += kFlagPoleHeight * 0.5f; // the origin on the bottom face
+    }
+    return mesh;
+}
+
+glm::quat line_flag_rotation(const CourseLine& line, const glm::vec3& base) noexcept
+{
+    // A turn by `angle` about +Y takes +X to (cos, 0, -sin): solve for the direction to the middle.
+    const glm::vec3 inward = line.position - base;
+    const float angle = std::atan2(-inward.z, inward.x);
+    return glm::angleAxis(angle, glm::vec3{0.0f, 1.0f, 0.0f});
 }
 
 kiln::MeshData checkered_flag_mesh()
@@ -1258,7 +1317,7 @@ kiln::MeshData checkered_flag_mesh()
     kiln::MeshData flag;
     for (int row = 0; row < kRows; ++row) {
         for (int column = 0; column < kColumns; ++column) {
-            const glm::vec3 centre{kFlagPoleRadius + ((static_cast<float>(column) + 0.5f) * kCell),
+            const glm::vec3 centre{kLinePoleRadius + ((static_cast<float>(column) + 0.5f) * kCell),
                                    -(static_cast<float>(row) + 0.5f) * kCell, 0.0f};
             const std::size_t first = flag.vertices.size();
             kiln::procgen::append(flag, cell, glm::translate(glm::mat4{1.0f}, centre));
@@ -1276,8 +1335,9 @@ kiln::MeshData checkered_flag_mesh()
 kiln::MeshData pennant_mesh()
 {
     // A triangle 0.45 m tall on the pole, pointing 0.7 m out along +X, 8 mm thick with slightly rounded edges.
-    const std::array<glm::vec2, 3> profile{glm::vec2{kFlagPoleRadius, 0.0f}, glm::vec2{kFlagPoleRadius, -0.45f},
-                                           glm::vec2{kFlagPoleRadius + 0.7f, -0.225f}};
+    const std::array<glm::vec2, 3> profile{glm::vec2{kLinePoleRadius, 0.0f},
+                                           glm::vec2{kLinePoleRadius, -0.45f},
+                                           glm::vec2{kLinePoleRadius + 0.7f, -0.225f}};
     return kiln::procgen::rounded_prism(profile, 0.008f, 0.002f, 2);
 }
 

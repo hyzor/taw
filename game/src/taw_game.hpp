@@ -192,11 +192,11 @@ private:
     void reset_movers();
     // Shows the run in the title bar if its text changed.
     void update_title();
-    // Adds the goal's and checkpoints' pads and flags to the scene (their poles are pegs, added with the pegs).
-    [[nodiscard]] std::expected<void, std::string> load_pads(kiln::UploadBatch& upload, const Level& level,
-                                                             const Materials& materials);
-    // Turns taken checkpoints' flags green (and back to red on a restart) and lights the goal pad after a finish.
-    void update_pads(double dt);
+    // Adds the finish's and checkpoints' bands, rods and flags to the scene (PLAN 10.8a; none of them collides).
+    [[nodiscard]] std::expected<void, std::string> load_lines(kiln::UploadBatch& upload, const Level& level,
+                                                              const Materials& materials);
+    // Turns taken checkpoints' flags green (and back to red on a restart) and lights the finish band after a finish.
+    void update_lines(double dt);
     // Turns every flag to its sway at the wind's clock.
     void sway_flags();
     // Opens the audio device and the rolling loop. Without them (no device, a missing clip) the game runs silent.
@@ -268,15 +268,18 @@ private:
     bool taa_reset_ = true;
     float kill_height_ = 0.0f; // below it the marble has fallen off: respawn
     std::string level_name_;
-    std::optional<glm::vec3> goal_; // the goal pad's centre; none in the test scene
-    std::vector<glm::vec3> checkpoints_; // the checkpoint pads' centres, in course order (PLAN 10.3a)
-    // A draw whose look changes during a run (the goal pad's glow, a checkpoint flag's color), kept to update it.
+    std::optional<CourseLine> goal_; // the finish line; none in the test scene
+    std::vector<CourseLine> checkpoints_; // the checkpoint lines, in course order (PLAN 10.8a)
+    // The marble's centre after the last tick, for the checkpoints' swept crossing test: a respawn sets it to the
+    // respawn point (the teleport never crosses a line, the next tick is swept); none for a held view marble.
+    std::optional<glm::vec3> last_marble_centre_;
+    // A draw whose look changes during a run (the finish band's glow, a checkpoint flag's color), kept to update it.
     struct ChangingDraw {
         kiln::Entity entity;
         kiln::MeshRenderer renderer;
     };
-    std::optional<ChangingDraw> goal_pad_;        // glows once the run is finished (goal_glow())
-    std::vector<ChangingDraw> checkpoint_flags_; // red until taken, then green; in course order
+    std::optional<ChangingDraw> finish_band_;     // glows once the run is finished (goal_glow())
+    std::vector<ChangingDraw> checkpoint_flags_; // red until taken, then green; two per checkpoint, in course order
     std::uint32_t checkpoints_taken_ = 0;         // bit i: checkpoint i taken this run (any order)
     double finish_seconds_ = 0.0;                 // since the run finished (the goal's flash)
     // Every flag, swaying in a slight wind (flag_sway()) about its pole from its rest facing.

@@ -249,6 +249,7 @@ std::expected<void, std::string> TawGame::load()
     marble_body_ = *body;
     marble_mass_ = physics().mass(marble_body_);
     scene_.teleport(marble_, kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
+    last_marble_centre_ = spawn_position_; // the first tick is swept from the start (review of PR #116)
     follow_camera_.place(spawn_position_);
     probe_anchor_.place(spawn_position_, follow_camera_.settings().yaw);
     probe_force_capture_ = true; // level load: the first rendered frame captures
@@ -493,9 +494,6 @@ std::expected<TawGame::PreparedCourse, std::string> TawGame::prepare_course(cons
     if (!level) {
         return std::unexpected("level: " + level.error());
     }
-    // The goal's flag pole is a steel peg: built, collided with and knocked like the level's own. (Checkpoints' poles
-    // have no collision: load_pads() only draws them.)
-    level->pegs.push_back(flag_pole(level->goal));
     LevelGeometry geometry = build_level(*level);
     return PreparedCourse{.level = std::move(*level), .geometry = std::move(geometry), .file = path};
 }
@@ -589,8 +587,8 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
     level_name_ = level->name.empty() ? path.stem().string() : level->name;
     goal_ = level->goal;
     checkpoints_ = level->checkpoints;
-    if (auto pads = load_pads(upload, *level, materials_); !pads) {
-        return pads;
+    if (auto lines = load_lines(upload, *level, materials_); !lines) {
+        return lines;
     }
     kill_height_ = geometry.kill_height;
     // The marble's centre on the level's lowest surface would be about here (the bounds include the pieces' depth).
@@ -647,8 +645,9 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     spinners_.clear();
     flags_.clear();
     checkpoint_flags_.clear();
-    goal_pad_.reset();
+    finish_band_.reset();
     checkpoints_taken_ = 0;
+    last_marble_centre_.reset();
     pegs_.clear();
     walnut_.clear();
     walnut_blocks_ = 0;
@@ -690,6 +689,7 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     marble_body_ = *body;
     marble_mass_ = physics().mass(marble_body_);
     scene_.teleport(marble_, kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
+    last_marble_centre_ = spawn_position_; // the first tick is swept from the start (review of PR #116)
     follow_camera_.place(spawn_position_);
     flying_ = false; // the follow camera is placed for the new course; a fly camera from the old one would keep its pose
     probe_anchor_.place(spawn_position_, follow_camera_.settings().yaw);
@@ -1007,63 +1007,65 @@ bool TawGame::save_progress_now()
     return true;
 }
 
-std::expected<void, std::string> TawGame::load_pads(kiln::UploadBatch& upload, const Level& level,
-                                                   const Materials& materials)
+std::expected<void, std::string> TawGame::load_lines(kiln::UploadBatch& upload, const Level& level,
+                                                    const Materials& materials)
 {
     const std::uint32_t wood_material = materials.wood;
-    auto goal_mesh = renderer_.meshes().add(upload, pad_mesh(true));
     auto checkered = renderer_.meshes().add(upload, checkered_flag_mesh());
-    if (!goal_mesh || !checkered) {
-        return std::unexpected("goal pad or flag mesh: " + (goal_mesh ? checkered.error() : goal_mesh.error()));
-    }
-    // Draw seeds after the movers' and spinners', so the pads' grain differs from theirs and each other's.
-    auto seed = static_cast<std::uint32_t>(level.movers.size() + level.spinners.size()) + 1;
-    // A flag hangs from the top of its pole (in the pad's middle), facing the level's camera (it extends to the
-    // camera's right).
-    const glm::quat facing = glm::angleAxis(level.camera_yaw, glm::vec3{0.0f, 1.0f, 0.0f});
-    const auto flag_transform = [&](const glm::vec3& pad) {
-        return kiln::Transform{.position = pad + glm::vec3{0.0f, kFlagPoleHeight, 0.0f}, .rotation = facing};
-    };
-    // Cloth: rough, not metallic. The checkered flag's colors are in its vertices.
-    const kiln::MeshRenderer goal_pad{.mesh = *goal_mesh, .material = wood_material, .params = wood_params(seed++)};
-    const kiln::Entity goal_entity = scene_.create(kiln::Transform{.position = level.goal});
-    scene_.set_mesh_renderer(goal_entity, goal_pad);
-    goal_pad_ = ChangingDraw{.entity = goal_entity, .renderer = goal_pad};
-    // Flags sway (sway_flags()), so they are dynamic draws: TAA reprojects them by their motion.
-    const auto add_flag = [&](const glm::vec3& pad, const kiln::MeshRenderer& renderer) {
-        const kiln::Entity entity = scene_.create(flag_transform(pad));
-        scene_.set_mesh_renderer(entity, renderer);
-        flags_.push_back({.entity = entity, .facing = facing, .phase = 1.7f * static_cast<float>(flags_.size())});
-        return entity;
-    };
-    flags_.reserve(level.checkpoints.size() + 1);
-    add_flag(level.goal, kiln::MeshRenderer{.mesh = *checkered, .roughness = 0.8f, .dynamic = true});
-    if (level.checkpoints.empty()) {
-        return {};
-    }
-    auto checkpoint_mesh = renderer_.meshes().add(upload, pad_mesh(false));
     auto pennant = renderer_.meshes().add(upload, pennant_mesh());
-    auto pole = renderer_.meshes().add(upload, build_peg(flag_pole(glm::vec3{0.0f})).mesh);
-    if (!checkpoint_mesh || !pennant || !pole) {
-        return std::unexpected("checkpoint pad, flag or pole mesh: " +
-                               (!checkpoint_mesh ? checkpoint_mesh.error() : !pennant ? pennant.error() : pole.error()));
+    auto pole = renderer_.meshes().add(upload, line_pole_mesh());
+    if (!checkered || !pennant || !pole) {
+        return std::unexpected("flag or rod mesh: " +
+                               (!checkered ? checkered.error() : !pennant ? pennant.error() : pole.error()));
     }
-    checkpoint_flags_.reserve(level.checkpoints.size());
-    for (const glm::vec3& checkpoint : level.checkpoints) {
-        scene_.set_mesh_renderer(scene_.create(kiln::Transform{.position = checkpoint}),
-                                 kiln::MeshRenderer{.mesh = *checkpoint_mesh, .material = wood_material,
-                                                    .params = wood_params(seed++)});
-        // Steel like the pegs (seeded after them), but only drawn: no body, so the marble rolls through it.
-        const auto pole_seed = static_cast<std::uint32_t>(level.pegs.size() + checkpoint_flags_.size());
-        scene_.set_mesh_renderer(scene_.create(kiln::Transform{.position = checkpoint}),
-                                 kiln::MeshRenderer{.mesh = *pole,
-                                                    .color = glm::vec4{glm::vec3{kPegFinish.tone}, 1.0f},
-                                                    .roughness = kPegFinish.roughness,
-                                                    .material = materials.metal,
-                                                    .params = metal_params(MetalKind::Steel, pole_seed, kPegFinish)});
+    // Draw seeds after the movers' and spinners', so the bands' grain differs from theirs and each other's.
+    auto seed = static_cast<std::uint32_t>(level.movers.size() + level.spinners.size()) + 1;
+    flags_.reserve(2 * (level.checkpoints.size() + 1));
+    checkpoint_flags_.reserve(2 * level.checkpoints.size());
+    // One line: its band (one mesh each: its length is its platform's width), and a rod at each end with a flag hanging
+    // from its top, pointing along the line to the middle. Returns the band's draw, the two flags' entities.
+    const auto add_line = [&](const CourseLine& line, bool finish, const kiln::MeshRenderer& flag)
+        -> std::expected<std::pair<ChangingDraw, std::array<kiln::Entity, 2>>, std::string> {
+        auto band = renderer_.meshes().add(upload, line_band_mesh(line, finish));
+        if (!band) {
+            return std::unexpected("line band mesh: " + band.error());
+        }
+        const kiln::MeshRenderer band_renderer{.mesh = *band, .material = wood_material, .params = wood_params(seed++)};
+        const kiln::Entity band_entity = scene_.create(kiln::Transform{.position = line.position});
+        scene_.set_mesh_renderer(band_entity, band_renderer);
+        std::array<kiln::Entity, 2> flags{};
+        const std::array<glm::vec3, 2> bases = line_poles(line);
+        for (std::size_t i = 0; i < bases.size(); ++i) {
+            // A thin matte rod (lit.frag, no metal): it has no body, so the marble rolls through it, and it must not
+            // look like a steel peg that would stop it.
+            scene_.set_mesh_renderer(
+                scene_.create(kiln::Transform{.position = bases[i]}),
+                kiln::MeshRenderer{.mesh = *pole, .color = glm::vec4{kLinePoleColor, 1.0f}, .roughness = 0.6f});
+            // Flags sway (sway_flags()), so they are dynamic draws: TAA reprojects them by their motion.
+            const glm::quat rest = line_flag_rotation(line, bases[i]);
+            flags[i] = scene_.create(kiln::Transform{.position = bases[i] + glm::vec3{0.0f, kFlagPoleHeight, 0.0f},
+                                                     .rotation = rest});
+            scene_.set_mesh_renderer(flags[i], flag);
+            flags_.push_back({.entity = flags[i], .facing = rest, .phase = 1.7f * static_cast<float>(flags_.size())});
+        }
+        return std::pair{ChangingDraw{.entity = band_entity, .renderer = band_renderer}, flags};
+    };
+    // Cloth: rough, not metallic. The checkered flag's colors are in its vertices; a pennant's is the draw's.
+    auto finish = add_line(level.goal, true, kiln::MeshRenderer{.mesh = *checkered, .roughness = 0.8f, .dynamic = true});
+    if (!finish) {
+        return std::unexpected(std::move(finish.error()));
+    }
+    finish_band_ = finish->first;
+    for (const CourseLine& checkpoint : level.checkpoints) {
         const kiln::MeshRenderer flag{
             .mesh = *pennant, .color = glm::vec4{kFlagRed, 1.0f}, .roughness = 0.8f, .dynamic = true};
-        checkpoint_flags_.push_back({.entity = add_flag(checkpoint, flag), .renderer = flag});
+        auto added = add_line(checkpoint, false, flag);
+        if (!added) {
+            return std::unexpected(std::move(added.error()));
+        }
+        for (const kiln::Entity entity : added->second) {
+            checkpoint_flags_.push_back({.entity = entity, .renderer = flag});
+        }
     }
     return {};
 }
@@ -1268,6 +1270,7 @@ void TawGame::respawn(const glm::vec3& position)
     scene_.teleport(marble_, kiln::Transform{.position = position, .scale = glm::vec3{kMarbleRadius}});
     follow_camera_.place(position); // a cut, not a sweep across the level
     probe_anchor_.place(position, follow_camera_.settings().yaw); // likewise: no sweep, fresh capture
+    last_marble_centre_ = position; // the teleport crosses no line; the next tick sweeps from here
     probe_force_capture_ = true;
     taa_reset_ = true;
 }
@@ -1487,6 +1490,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     run_.tick(ctx.dt);
 
     const glm::vec3 position = scene_.transform(marble_).position;
+    bool respawned = false;
     if (run_.state() == RunState::Running && course_index_.has_value()) {
         // Only shipped courses have ghosts (and a recorder reserved at their load). Before the fall check: a fall's last samples show the marble dropping, the respawn's first is a cut.
         ghost_recorder_.record(run_.seconds(), position, scene_.transform(marble_).rotation);
@@ -1507,6 +1511,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
             run_.fell();
             respawn(respawn_position());
             ghost_recorder_.cut();
+            respawned = true;
         }
     } else {
         if (!finished) {
@@ -1515,18 +1520,22 @@ void TawGame::tick(const kiln::TickContext& ctx)
             follow_camera_.update(position, static_cast<float>(ctx.dt), physics().linear_velocity(marble_body_));
         }
         probe_anchor_.update(position, static_cast<float>(ctx.dt));
-        for (std::size_t i = 0; i < checkpoints_.size(); ++i) {
+        // Swept from the last tick's centre (PLAN 10.8a): no speed skips a line. A held marble (a view) crosses none.
+        for (std::size_t i = 0; i < checkpoints_.size() && last_marble_centre_.has_value(); ++i) {
             const auto index = static_cast<std::uint32_t>(i);
-            if (!on_pad(checkpoints_[i], position, kMarbleRadius) || run_.state() == RunState::Finished) {
+            if (!crosses_line(checkpoints_[i], *last_marble_centre_, position, kMarbleRadius) ||
+                run_.state() == RunState::Finished) {
                 continue;
             }
-            checkpoints_taken_ |= 1U << index; // the flag turns green, even for a pad behind the respawn point
+            checkpoints_taken_ |= 1U << index; // the flags turn green, even for a line behind the respawn point
             ghost_recorder_.reach_checkpoint(index, run_.seconds());
             if (run_.reach_checkpoint(index)) {
-                kiln::log::info("Checkpoint {} of {}", i + 1, checkpoints_.size());
+                kiln::log::info("CourseLine {} of {}", i + 1, checkpoints_.size());
             }
         }
-        if (goal_ && on_pad(*goal_, position, kMarbleRadius) && run_.finish()) {
+        // The finish is a line too, swept like the checkpoints (PLAN 10.8a).
+        if (goal_ && last_marble_centre_ &&
+            crosses_line(*goal_, *last_marble_centre_, position, kMarbleRadius) && run_.finish()) {
             finish_seconds_ = 0.0;
             if (run_tuned_) {
                 previous_best_ = course_index_ ? progress_.course(*course_index_).best_seconds : std::nullopt;
@@ -1548,7 +1557,13 @@ void TawGame::tick(const kiln::TickContext& ctx)
             kiln::log::info("Level complete: '{}' in {:.2f} s, {} fall(s)", level_name_, run_.seconds(), run_.falls());
         }
     }
-    update_pads(ctx.dt);
+    // After a fall, respawn() already put the last centre on the respawn point; a held view marble has none.
+    if (held_marble_.has_value()) {
+        last_marble_centre_.reset();
+    } else if (!respawned) {
+        last_marble_centre_ = position;
+    }
+    update_lines(ctx.dt);
     flag_seconds_ += ctx.dt;
     sway_flags();
     update_title();
@@ -1564,22 +1579,22 @@ void TawGame::sway_flags()
     }
 }
 
-void TawGame::update_pads(double dt)
+void TawGame::update_lines(double dt)
 {
     for (std::size_t i = 0; i < checkpoint_flags_.size(); ++i) {
         ChangingDraw& flag = checkpoint_flags_[i];
-        const glm::vec3 color = (checkpoints_taken_ & (1U << i)) != 0 ? kFlagGreen : kFlagRed;
+        const glm::vec3 color = (checkpoints_taken_ & (1U << (i / 2))) != 0 ? kFlagGreen : kFlagRed; // two each
         if (glm::vec3{flag.renderer.color} != color) {
             flag.renderer.color = glm::vec4{color, 1.0f};
             scene_.set_mesh_renderer(flag.entity, flag.renderer); // in place: no allocation
         }
     }
-    if (goal_pad_) {
+    if (finish_band_) {
         const bool finished = run_.state() == RunState::Finished;
         const float glow = goal_glow(finished ? std::optional<double>{finish_seconds_} : std::nullopt);
-        if (glow != goal_pad_->renderer.params.w) {
-            goal_pad_->renderer.params.w = glow;
-            scene_.set_mesh_renderer(goal_pad_->entity, goal_pad_->renderer);
+        if (glow != finish_band_->renderer.params.w) {
+            finish_band_->renderer.params.w = glow;
+            scene_.set_mesh_renderer(finish_band_->entity, finish_band_->renderer);
         }
     }
     finish_seconds_ += dt;
@@ -1821,10 +1836,11 @@ void TawGame::show_view(const View& view)
     taa_reset_ = true;
     reset_movers(); // movers and spinners start each view from their run-time-0 pose
     // And from a fresh run: no checkpoint flag left green by an earlier view, so a view looks the same run alone
-    // (--view) or after others. One whose marble rests on a checkpoint takes it, either way.
+    // (--view) or after others. A held marble never crosses a checkpoint line, so every flag stays red.
     run_.restart();
     checkpoints_taken_ = 0;
-    update_pads(0.0); // now, not on the next tick: a frame rendered before it must not show the old flags
+    last_marble_centre_.reset();
+    update_lines(0.0); // now, not on the next tick: a frame rendered before it must not show the old flags
     flag_seconds_ = 0.0; // the flags sway from the same start in every view, like the movers
     sway_flags();
     // FlyCamera angles: yaw 0 looks along -Z and positive turns left (towards -X); positive pitch looks up.
