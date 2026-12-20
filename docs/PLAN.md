@@ -14,8 +14,8 @@ The marble and the levels are procedurally generated.
 
 **Current step:** Step 10. Levels 3 (rework, 10.1c, #109), 4 ("Full Tilt", 10.4, #112) and 5 ("Halfpipe", 10.6,
 #113) are merged and wait for the user's playtest; medal times (10.5) follow once the courses are stable. The ghost of
-the best run (10.7, #115) is done; next: checkpoint lines (10.8a, in progress), then splits (10.8b). Still
-open from done work: the Windows real-GPU runs of 10.2g, 10.2k, 10.3b–d and 10.7. Track A (audio): A.1 and A.2 in progress.
+the best run (10.7, #115) and the checkpoint and finish lines (10.8a, #116) are done; next: splits (10.8b). Still
+open from done work: the Windows real-GPU runs of 10.2g, 10.2k, 10.3b–d, 10.7 and 10.8a. Track A (audio): A.1 and A.2 in progress.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -148,9 +148,12 @@ is tuned by playtest before new code depends on it.
   in-process switching (d) are built and playtested on Linux (2026-12-19), not done until their Windows runs.
 - 10.7 ghost of the best run (✅ 2026-12-20, #115; G-107, G-108): the best run replays as a faded, blue-tinted
   marble on the run clock; `G` and the menu toggle it; tuned runs save nothing; every record was wiped.
+- 10.8a checkpoint and finish lines (✅ 2026-12-20, #116; G-109): checkpoints and the finish are lines across their
+  platform's full width, crossed by a swept test, drawn as a band with a flag on a thin matte rod at each end; every
+  course's records were wiped again. Open: its Windows real-GPU run.
 
 **Still open from the done work:** runs on the Windows machine's real GPU of 10.2g (reflection probe), 10.2k (TAA), 10.3b (debug menu),
-10.3c (game UI), 10.3d (course switching) and 10.7 (the ghost's transparent draw), before 10.3 is called ✅. Unmeasured costs: 10.2f's SSR march and
+10.3c (game UI), 10.3d (course switching), 10.7 (the ghost's transparent draw) and 10.8a (the line bands and rods), before 10.3 is called ✅. Unmeasured costs: 10.2f's SSR march and
 second capture on their own (the same view with them off), and 10.2k's TAA cost with the marble rolling in play. Deferred from 10.3: the UI's final look
 (Step 11), a settings menu, gamepad navigation, checkpoints in levels 1–2, saving the marble seed or settings.
 
@@ -218,44 +221,6 @@ second capture on their own (the same view with them off), and 10.2k's TAA cost 
 - Every course gets a gold, silver and bronze time (level file keys), shown on the finish card and in the
   course menu, the best medal saved with the best time. Gold needs the shortcuts (GAME_DESIGN §9).
 - Times are set from playtests once each course is stable, so this follows the level reworks.
-
-#### 10.8a Checkpoint lines · 🚧 in progress (plan approved by the user 2026-12-20)
-- **Goal:** checkpoints become **lines across the course** (user direction 2026-12-20): they span their
-  platform's full width, so a run can't miss one, every run takes it at the same place (what 10.8b's splits
-  need), and the line reads apart from the goal's round pad at a glance (GAME_DESIGN §5 rule 6).
-- **Look:** the round cherry pad goes. A cherry band (15 cm, a 6 mm inlay without collision, as the pad was)
-  runs across the platform, perpendicular to the course, with a red pennant on a rod at each end (a gate),
-  both turning green when taken, each pointing along the line to its middle. The rods have no collision, so
-  they are thin (2.4 cm) and matte (`lit.frag`, not the steel of the goal's pole) (user decision 2026-12-20):
-  never mistaken for a peg, and no reflective metal to draw. Step 11 restyles it.
-- **The finish too** (user decision 2026-12-20, after the playtest of the checkpoint lines): `[goal]` is a line
-  with the same keys and rules, a walnut band with a checkered flag on a rod at each end, pointing inward; the
-  band takes the finish glow. Swept like a checkpoint; the round pad, its trigger cylinder (`on_pad()`) and the
-  goal's colliding steel pole are gone. All five courses bump their `revision` (the finish moves ~1.25 m).
-- **Data:** `[[checkpoint]]` has `position` (on the surface, the respawn point) and `direction` (the
-  course's heading there, the ramps' vocabulary: `forward`, `back`, `left`, `right`). The loader finds the
-  flat platform under `position`; the line spans its width across `direction`. A checkpoint not on a flat
-  platform, or more than 1 cm off its centre across the course, is a load error naming it (centred by
-  validation, never silently moved).
-- **Trigger:** swept, so it can't be skipped at any speed: the segment between the marble's centre on the
-  previous and current tick crosses the line's vertical plane, within the line's half-length plus the
-  marble's radius and from just below the surface to the poles' top. Either direction counts; a respawn
-  teleport is never a crossing. `on_pad()` stays for the goal.
-- **Respawn:** at the line's middle, on the course's centre line (as before, the checkpoint's `position`).
-- **Courses:** levels 3–5 get `direction`. Level 3's checkpoint moves from the corner pad's corner to the
-  start of the hole platform, centred (x −0.55), so its line spans the 4.1 m; levels 4 and 5 are already
-  centred. The trigger moves (pad edge → line), so old checkpoint times don't compare: courses 3–5 bump
-  their `revision`, clearing their bests and ghosts.
-- **Files:** `game/src/course_line.hpp/.cpp` (new: the line and its crossing test), `game/src/level.hpp/.cpp`
-  (parse + validation, band mesh, pole places),
-  `game/src/run.hpp/.cpp` (respawn from the struct), `game/src/taw_game.hpp/.cpp` (swept trigger, band and
-  two flags), `game/src/courses.hpp` (revisions), `game/levels/level3–5.toml`, `game/src/self_test.cpp`,
-  GAME_DESIGN (§5, §6, §11), README.
-- **Tests:** a crossing at 30 m/s in one tick, at the platform's edge, on a hop over the line, backwards; none
-  beside the platform or on a respawn; load errors for off-platform, banked and off-centre checkpoints; levels
-  3–5 load.
-- **Done when:** the tests pass, screenshots of each course's checkpoint look right, a playtest confirms the
-  lines, and `tools/verify.sh` passes (the Windows real-GPU run noted as open).
 
 #### 10.8b Splits · ⏳ planned (plan approved by the user 2026-12-20)
 - Crossing checkpoint *i* when the loaded ghost has a time for it shows, under the clock in the top-left

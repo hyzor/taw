@@ -72,6 +72,9 @@ listed here; their reasoning lives in the review thread.
   (a newer revision's best wins on disk), and its course-entry ghost cleanup can delete a ghost the newer build just
   wrote; rollback only, as with any revision bump
   ([PR #116](https://github.com/hyzor/taw/pull/116#pullrequestreview-6427554763)).
+- [ ] A stale level file without `direction` on `[goal]`/`[[checkpoint]]` still loads (default "forward") and can save
+  records under the new revision with a wrong line; make `direction` required for lines
+  ([PR #116](https://github.com/hyzor/taw/pull/116#pullrequestreview-6427668203)).
 - [ ] Course switching isn't marked as one-off allocation work for the allocation tracker
   ([PR #104](https://github.com/hyzor/taw/pull/104#discussion_r4985201712)).
 - [ ] Check that nothing of the old reflection probe survives a rebuild (`rebuild_course` already forces a recapture)
