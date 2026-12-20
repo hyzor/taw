@@ -234,7 +234,7 @@ Status: ✅ exists · 🚧 Step 10 · ⏳ later. Cost is engine work, not level 
 | Spinner ✅ | Sweeping arm; wait or dash | `length`, `speed` (°/s), `direction` (clockwise or counterclockwise), `angle`, one or two `arms`; arm 0.6 m tall, over the marble's centre, so it sweeps instead of being ridden | Kinematic rotation; cherry arm on a walnut hub (G-027) |
 | Peg ✅ | Round slalom, bumper deflection; **steel**, the metal fitting among the wood | `radius` (0.15 m default), `height` (0.6 m), spacing ≥ 1.4 m clear for the 1 m marble; steel bounces livelier than wood (restitution 0.7 vs 0.3) and grips less | Rounded cylinder mesh + collision; polished turned-steel conductor (G-029, A-053); reflections from SSR over a dynamic probe near the marble (A-062, A-065, A-077) |
 | Rail ✅ | Channel edge; catches slow, hops fast | length, height (0.15 m default: hopped straight on from roughly 2 m/s, an estimate), width, yaw | Box mesh/collision; grain turned with the yaw (10.2e) |
-| Checkpoint ✅ | Respawn point; section boundaries; splits | position, direction; a line across its flat platform (centred, its full width): a cherry band with a pennant on a steel pole at each end, red until taken | Run state + band and flag drawing (10.3a), swept line trigger (10.8a) |
+| Checkpoint ✅ | Respawn point; section boundaries; splits | position, direction; a line across its flat platform (centred, its full width): a cherry band with a pennant on a thin matte rod (no collision) at each end, pointing along the line, red until taken | Run state + band and flag drawing (10.3a), swept line trigger (10.8a) |
 | Banked platform ✅ | Banked turn, camber, funnel wall | bank ±45° about the long axis, through the top's centre line; pulls to the low side at 5/7 g sin(bank) | Rotated box (10.2e) |
 
 Mover design rules:
@@ -315,7 +315,8 @@ with wood texture applied.
   and the landing to read clearly.
 - **Readability rules:** start, goal and checkpoints have consistent, distinct looks, seen from afar (PLAN 10.3a,
   10.8a): the goal a round walnut pad with a checkered flag on a steel pole and a green glow at the finish; a
-  checkpoint a line, a cherry band across its platform with a pennant on a steel pole at each end, a gate whose
+  checkpoint a line, a cherry band across its platform with a pennant on a thin matte rod at each end (never steel:
+  the marble rolls through the rods, so they must not look like a peg), a gate whose
   flags turn from red to green when taken; danger edges
   are open and visible; moving pieces are colour-coded and their travel path is legible (rails, slots,
   or end stops); nothing decorative sits where a player might think it is solid, unless it is.

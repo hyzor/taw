@@ -1878,20 +1878,33 @@ void test_checkpoints(Checker& c)
             "both drawn on their own, without collision");
 
     // Flags: the goal's on a steel pole in its pad's middle, a peg the game adds to the level (one more peg shape: it
-    // collides); a checkpoint's two on poles near the line's ends, only drawn, so the level's pegs stay as written.
+    // collides); a checkpoint's two on thin rods near the line's ends, only drawn, so the level's pegs stay as written.
     const std::array<glm::vec3, 2> poles = checkpoint_poles(across_x);
-    const Peg pole = flag_pole(poles[1]);
+    const Peg goal_pole = flag_pole(l->goal);
     Level with_goal_pole = *l;
-    with_goal_pole.pegs.push_back(flag_pole(l->goal));
+    with_goal_pole.pegs.push_back(goal_pole);
     const LevelGeometry poled = build_level(with_goal_pole);
     const float reach = 5.0f - kCheckpointPoleInset;
+    const Bounds rod = bounds_of(checkpoint_pole_mesh());
     c.check(poles[0] == glm::vec3{-reach, 0.0f, -6.0f} && poles[1] == glm::vec3{reach, 0.0f, -6.0f} &&
                 checkpoint_poles(across_z)[1] == glm::vec3{-8.0f, 0.005f, -12.0f + 1.0f - kCheckpointPoleInset} &&
-                pole.position == poles[1] && pole.radius == kFlagPoleRadius && pole.height == kFlagPoleHeight &&
-                l->pegs.empty() && poled.pegs.size() == 1 &&
-                std::abs(poled.pegs[0].shape.centre.y - (l->goal.y + (kFlagPoleHeight * 0.5f))) < 1e-5f,
-            "a checkpoint's poles stand on its line inside both ends; only the goal's pole becomes a peg with collision");
-    const auto flag_ok = [](const kiln::MeshData& flag, float length, float height) {
+                goal_pole.radius == kFlagPoleRadius && goal_pole.height == kFlagPoleHeight && l->pegs.empty() &&
+                poled.pegs.size() == 1 &&
+                std::abs(poled.pegs[0].shape.centre.y - (l->goal.y + (kFlagPoleHeight * 0.5f))) < 1e-5f &&
+                near(rod.min.y, 0.0f) && near(rod.max.y, kFlagPoleHeight) && near(rod.max.x, kCheckpointPoleRadius) &&
+                kCheckpointPoleRadius < kFlagPoleRadius * 0.5f,
+            "a checkpoint's rods stand on its line inside both ends, thinner than the goal's pole; only the goal's pole "
+            "becomes a peg with collision");
+    // Each pennant points along its line, towards the middle, whatever way the line runs.
+    bool inward = true;
+    for (const Checkpoint* checkpoint : {&across_x, &across_z}) {
+        for (const glm::vec3& base : checkpoint_poles(*checkpoint)) {
+            const glm::vec3 pointing = checkpoint_flag_rotation(*checkpoint, base) * glm::vec3{1.0f, 0.0f, 0.0f};
+            inward = inward && glm::dot(pointing, glm::normalize(checkpoint->position - base)) > 0.9999f;
+        }
+    }
+    c.check(inward, "a checkpoint's pennants point along the line towards its middle");
+    const auto flag_ok = [](const kiln::MeshData& flag, float pole_radius, float length, float height) {
         Bounds b = kEmptyBounds;
         for (const kiln::Vertex& v : flag.vertices) {
             b.min = glm::min(b.min, v.position);
@@ -1899,15 +1912,16 @@ void test_checkpoints(Checker& c)
         }
         // Within 1 cm of the sharp outline: rounded corners fall short of a sharp triangle's points.
         constexpr float kSlack = 0.01f;
-        return !flag.vertices.empty() && std::abs(b.min.x - kFlagPoleRadius) < kSlack &&
-               std::abs(b.max.x - (kFlagPoleRadius + length)) < kSlack && b.max.y <= 1e-4f && b.max.y > -kSlack &&
+        return !flag.vertices.empty() && std::abs(b.min.x - pole_radius) < kSlack &&
+               std::abs(b.max.x - (pole_radius + length)) < kSlack && b.max.y <= 1e-4f && b.max.y > -kSlack &&
                std::abs(b.min.y + height) < kSlack && b.max.z - b.min.z < 0.01f;
     };
     const kiln::MeshData checkered = checkered_flag_mesh();
     const auto dark = std::ranges::count_if(checkered.vertices, [](const kiln::Vertex& v) {
         return v.color == kiln::pack_rgba8(glm::vec4{0.02f, 0.02f, 0.02f, 1.0f});
     });
-    c.check(flag_ok(checkered, 0.8f, 0.5f) && flag_ok(pennant_mesh(), 0.7f, 0.45f) &&
+    c.check(flag_ok(checkered, kFlagPoleRadius, 0.8f, 0.5f) &&
+                flag_ok(pennant_mesh(), kCheckpointPoleRadius, 0.7f, 0.45f) &&
                 dark * 2 == static_cast<std::ptrdiff_t>(checkered.vertices.size()),
             "flags hang from the pole's top towards +X, thin; the checkered one half black squares, half white");
     const float flash = goal_glow(0.0);

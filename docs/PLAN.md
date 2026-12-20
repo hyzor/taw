@@ -223,9 +223,11 @@ second capture on their own (the same view with them off), and 10.2k's TAA cost 
 - **Goal:** checkpoints become **lines across the course** (user direction 2026-12-20): they span their
   platform's full width, so a run can't miss one, every run takes it at the same place (what 10.8b's splits
   need), and the line reads apart from the goal's round pad at a glance (GAME_DESIGN §5 rule 6).
-- **Look:** the round cherry pad goes. A cherry band (~10 cm, a 6 mm inlay without collision, as the pad was)
-  runs across the platform, perpendicular to the course, with a red pennant on a thin pole at each end (a
-  gate; no collision, as before), both turning green when taken. Step 11 restyles it.
+- **Look:** the round cherry pad goes. A cherry band (15 cm, a 6 mm inlay without collision, as the pad was)
+  runs across the platform, perpendicular to the course, with a red pennant on a rod at each end (a gate),
+  both turning green when taken, each pointing along the line to its middle. The rods have no collision, so
+  they are thin (2.4 cm) and matte (`lit.frag`, not the steel of the goal's pole) (user decision 2026-12-20):
+  never mistaken for a peg, and no reflective metal to draw. Step 11 restyles it.
 - **Data:** `[[checkpoint]]` has `position` (on the surface, the respawn point) and `direction` (the
   course's heading there, the ramps' vocabulary: `forward`, `back`, `left`, `right`). The loader finds the
   flat platform under `position`; the line spans its width across `direction`. A checkpoint not on a flat

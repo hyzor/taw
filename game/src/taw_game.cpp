@@ -33,7 +33,6 @@
 #include <format>
 #include <limits>
 #include <memory_resource>
-#include <numbers>
 #include <optional>
 #include <span>
 #include <string>
@@ -1032,12 +1031,8 @@ std::expected<void, std::string> TawGame::load_pads(kiln::UploadBatch& upload, c
     scene_.set_mesh_renderer(goal_entity, goal_pad);
     goal_pad_ = ChangingDraw{.entity = goal_entity, .renderer = goal_pad};
     // Flags sway (sway_flags()), so they are dynamic draws: TAA reprojects them by their motion.
-    // `inward`: the flag hangs to the camera's left instead (turned half a turn about its pole), so a checkpoint's
-    // right-hand flag hangs over its platform, not over the void beside it.
-    const glm::quat half_turn = glm::angleAxis(std::numbers::pi_v<float>, glm::vec3{0.0f, 1.0f, 0.0f});
-    const auto add_flag = [&](const glm::vec3& pad, const kiln::MeshRenderer& renderer, bool inward = false) {
-        const glm::quat rest = inward ? facing * half_turn : facing;
-        kiln::Transform transform = flag_transform(pad);
+    const auto add_flag = [&](const glm::vec3& base, const kiln::MeshRenderer& renderer, const glm::quat& rest) {
+        kiln::Transform transform = flag_transform(base);
         transform.rotation = rest;
         const kiln::Entity entity = scene_.create(transform);
         scene_.set_mesh_renderer(entity, renderer);
@@ -1045,16 +1040,15 @@ std::expected<void, std::string> TawGame::load_pads(kiln::UploadBatch& upload, c
         return entity;
     };
     flags_.reserve((2 * level.checkpoints.size()) + 1);
-    add_flag(level.goal, kiln::MeshRenderer{.mesh = *checkered, .roughness = 0.8f, .dynamic = true});
+    add_flag(level.goal, kiln::MeshRenderer{.mesh = *checkered, .roughness = 0.8f, .dynamic = true}, facing);
     if (level.checkpoints.empty()) {
         return {};
     }
     auto pennant = renderer_.meshes().add(upload, pennant_mesh());
-    auto pole = renderer_.meshes().add(upload, build_peg(flag_pole(glm::vec3{0.0f})).mesh);
+    auto pole = renderer_.meshes().add(upload, checkpoint_pole_mesh());
     if (!pennant || !pole) {
-        return std::unexpected("checkpoint flag or pole mesh: " + (!pennant ? pennant.error() : pole.error()));
+        return std::unexpected("checkpoint flag or rod mesh: " + (!pennant ? pennant.error() : pole.error()));
     }
-    const glm::vec3 camera_right = facing * glm::vec3{1.0f, 0.0f, 0.0f};
     checkpoint_flags_.reserve(2 * level.checkpoints.size());
     for (const Checkpoint& checkpoint : level.checkpoints) {
         // Each band's length is its platform's width: one mesh per checkpoint (at most kMaxCheckpoints).
@@ -1066,18 +1060,15 @@ std::expected<void, std::string> TawGame::load_pads(kiln::UploadBatch& upload, c
                                  kiln::MeshRenderer{.mesh = *band, .material = wood_material,
                                                     .params = wood_params(seed++)});
         for (const glm::vec3& base : checkpoint_poles(checkpoint)) {
-            // Steel like the pegs (seeded after them), but only drawn: no body, so the marble rolls through it.
-            const auto pole_seed = static_cast<std::uint32_t>(level.pegs.size() + checkpoint_flags_.size());
-            scene_.set_mesh_renderer(scene_.create(kiln::Transform{.position = base}),
-                                     kiln::MeshRenderer{.mesh = *pole,
-                                                        .color = glm::vec4{glm::vec3{kPegFinish.tone}, 1.0f},
-                                                        .roughness = kPegFinish.roughness,
-                                                        .material = materials.metal,
-                                                        .params = metal_params(MetalKind::Steel, pole_seed, kPegFinish)});
+            // A thin matte rod (lit.frag, no metal): it has no body, so the marble rolls through it, and it must not
+            // look like a steel peg that would stop it.
+            scene_.set_mesh_renderer(
+                scene_.create(kiln::Transform{.position = base}),
+                kiln::MeshRenderer{.mesh = *pole, .color = glm::vec4{kCheckpointPoleColor, 1.0f}, .roughness = 0.6f});
             const kiln::MeshRenderer flag{
                 .mesh = *pennant, .color = glm::vec4{kFlagRed, 1.0f}, .roughness = 0.8f, .dynamic = true};
-            const bool inward = glm::dot(base - checkpoint.position, camera_right) > 0.0f;
-            checkpoint_flags_.push_back({.entity = add_flag(base, flag, inward), .renderer = flag});
+            checkpoint_flags_.push_back(
+                {.entity = add_flag(base, flag, checkpoint_flag_rotation(checkpoint, base)), .renderer = flag});
         }
     }
     return {};

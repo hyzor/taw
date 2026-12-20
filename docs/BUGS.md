@@ -68,6 +68,10 @@ listed here; their reasoning lives in the review thread.
 - [ ] The merged save isn't reflected back into the running game (menu unlocks, HUD best), and the startup `.bad`
   recovery can race a second instance; Trivial: a finish save can take over the resume target
   ([PR #105](https://github.com/hyzor/taw/pull/105)).
+- [ ] Across a revision bump, an older build sharing the profile can announce "New record!" for a best it can't save
+  (a newer revision's best wins on disk), and its course-entry ghost cleanup can delete a ghost the newer build just
+  wrote; rollback only, as with any revision bump
+  ([PR #116](https://github.com/hyzor/taw/pull/116#pullrequestreview-6427554763)).
 - [ ] Course switching isn't marked as one-off allocation work for the allocation tracker
   ([PR #104](https://github.com/hyzor/taw/pull/104#discussion_r4985201712)).
 - [ ] Check that nothing of the old reflection probe survives a rebuild (`rebuild_course` already forces a recapture)

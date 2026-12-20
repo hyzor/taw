@@ -285,7 +285,9 @@ spanning its full width perpendicular to the course (`direction`), taken by a sw
 centre between ticks, either way, up to the poles' top. Why: a 0.75 m pad could be missed on a wide platform, and
 splits (10.8b) need every run to take a checkpoint at the same place; the line also reads apart from the round goal.
 Off-centre or off-platform checkpoints fail to load instead of being moved. It looks like a gate (a cherry band, a
-pennant on a pole at each end). Courses 3–5 bumped their revision: old checkpoint times don't compare. Supersedes the
+pennant at each end pointing along the line). Its rods keep no collision (a colliding rod 0.08 m inside each edge
+would narrow the track by ~0.6 m a side for a 0.5 m marble, a gate at a landing): instead they are thin (2.4 cm) and
+matte, not steel, so they don't read as a peg (user decision 2026-12-20). Courses 3–5 bumped their revision: old checkpoint times don't compare. Supersedes the
 pad of 10.3a (its trigger cylinder stays for the goal).
 
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)

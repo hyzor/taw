@@ -1308,6 +1308,27 @@ std::array<glm::vec3, 2> checkpoint_poles(const Checkpoint& checkpoint) noexcept
     return {checkpoint.position - reach, checkpoint.position + reach};
 }
 
+kiln::MeshData checkpoint_pole_mesh()
+{
+    kiln::MeshData mesh = kiln::procgen::cylinder({.radius = kCheckpointPoleRadius,
+                                                   .height = kFlagPoleHeight,
+                                                   .rim_radius = 0.004f,
+                                                   .segments = 16,
+                                                   .rim_segments = 2});
+    for (kiln::Vertex& v : mesh.vertices) {
+        v.position.y += kFlagPoleHeight * 0.5f; // the origin on the bottom face
+    }
+    return mesh;
+}
+
+glm::quat checkpoint_flag_rotation(const Checkpoint& checkpoint, const glm::vec3& base) noexcept
+{
+    // A turn by `angle` about +Y takes +X to (cos, 0, -sin): solve for the direction to the middle.
+    const glm::vec3 inward = checkpoint.position - base;
+    const float angle = std::atan2(-inward.z, inward.x);
+    return glm::angleAxis(angle, glm::vec3{0.0f, 1.0f, 0.0f});
+}
+
 Peg flag_pole(const glm::vec3& base) noexcept
 {
     return Peg{.position = base, .radius = kFlagPoleRadius, .height = kFlagPoleHeight};
@@ -1343,8 +1364,9 @@ kiln::MeshData checkered_flag_mesh()
 kiln::MeshData pennant_mesh()
 {
     // A triangle 0.45 m tall on the pole, pointing 0.7 m out along +X, 8 mm thick with slightly rounded edges.
-    const std::array<glm::vec2, 3> profile{glm::vec2{kFlagPoleRadius, 0.0f}, glm::vec2{kFlagPoleRadius, -0.45f},
-                                           glm::vec2{kFlagPoleRadius + 0.7f, -0.225f}};
+    const std::array<glm::vec2, 3> profile{glm::vec2{kCheckpointPoleRadius, 0.0f},
+                                           glm::vec2{kCheckpointPoleRadius, -0.45f},
+                                           glm::vec2{kCheckpointPoleRadius + 0.7f, -0.225f}};
     return kiln::procgen::rounded_prism(profile, 0.008f, 0.002f, 2);
 }
 

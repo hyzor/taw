@@ -248,8 +248,10 @@ inline constexpr float kKillDepth = 5.0f;
 // The goal's pad (PLAN 10.3a): a thin walnut disc on the surface (6 mm, no collision) with a black-and-white checkered
 // flag on a steel pole in its middle, so it can be seen from afar. The pole is a steel peg (flag_pole()): it collides,
 // knocks and reflects like one. A checkpoint (PLAN 10.8a) is a line instead, so the two read apart at a glance: a thin
-// cherry band across its platform with a plain triangular pennant on a thin steel pole at each end, red until it is
-// taken and green after. Its poles have no collision (user decision 2026-12-18): the marble rolls through them. Pads,
+// cherry band across its platform with a plain triangular pennant on a thin painted rod at each end, red until it is
+// taken and green after, each pointing along the line to its middle. The rods have no collision (user decisions
+// 2026-12-18, 2026-12-20): the marble rolls through them, so they are thin and matte (lit.frag, no metal), never
+// mistaken for a steel peg, and cheap to draw. Pads,
 // bands and flags are drawn on their own, not merged into the level mesh, so their look can change during a run.
 inline constexpr float kPadRadius = 0.75f;
 inline constexpr float kFlagPoleRadius = 0.035f;
@@ -257,8 +259,10 @@ inline constexpr float kFlagPoleHeight = kCheckpointHeight; // a hop over a chec
 // A checkpoint band: this wide along the course, and kept this far inside the platform's edges (clear of their bevel).
 inline constexpr float kCheckpointBandWidth = 0.15f;
 inline constexpr float kCheckpointBandInset = 0.02f;
-// A checkpoint's poles stand this far inside the platform's edges.
+// A checkpoint's rods stand this far inside the platform's edges, this thin, painted this colour (linear albedo).
 inline constexpr float kCheckpointPoleInset = 0.08f;
+inline constexpr float kCheckpointPoleRadius = 0.012f;
+inline constexpr glm::vec3 kCheckpointPoleColor{0.06f, 0.05f, 0.045f};
 
 // The most [[checkpoint]]s a level may have.
 inline constexpr std::size_t kMaxCheckpoints = 16;
@@ -277,17 +281,25 @@ inline constexpr std::size_t kMaxCheckpoints = 16;
 // centre of its bottom face (place it at the checkpoint's position).
 [[nodiscard]] kiln::MeshData checkpoint_band_mesh(const Checkpoint& checkpoint);
 
-// Where a checkpoint's two poles stand, on the surface: on the line, kCheckpointPoleInset inside each end.
+// Where a checkpoint's two rods stand, on the surface: on the line, kCheckpointPoleInset inside each end.
 [[nodiscard]] std::array<glm::vec3, 2> checkpoint_poles(const Checkpoint& checkpoint) noexcept;
 
-// The steel pole of a flag standing at `base` (on the surface), as a peg. The game adds the goal's (in the pad's
-// middle) to the level's pegs before building it, so it gets a peg's mesh, collision and sound; a checkpoint's are
-// only drawn, with a peg's mesh (build_peg()) and steel.
+// A checkpoint rod in its own space, for lit.frag (white, tinted by the draw's color: kCheckpointPoleColor): radius
+// kCheckpointPoleRadius, kFlagPoleHeight tall, the origin on its axis at the bottom.
+[[nodiscard]] kiln::MeshData checkpoint_pole_mesh();
+
+// The rest rotation (about +Y) of the pennant on the rod at `base`: its +X along the line, towards the middle.
+[[nodiscard]] glm::quat checkpoint_flag_rotation(const Checkpoint& checkpoint, const glm::vec3& base) noexcept;
+
+// The goal's steel pole, standing at `base` (on the surface, the pad's middle), as a peg. The game adds it to the
+// level's pegs before building it, so it gets a peg's mesh, collision and sound.
 [[nodiscard]] Peg flag_pole(const glm::vec3& base) noexcept;
 
 // A flag's mesh in its own space: the origin on the pole's axis at the pole's top, the flag hanging from the top along
-// +X in the XY plane (turn it by the camera's yaw about +Y, so it faces the camera). The checkered flag is black and
-// white in its vertex colors; the pennant white, tinted by the draw's color (kFlagRed, kFlagGreen). For lit.frag.
+// +X in the XY plane, from the pole's surface. The goal's checkered flag (on kFlagPoleRadius) is turned by the camera's
+// yaw about +Y, so it faces the camera, and is black and white in its vertex colors; a checkpoint's pennant (on
+// kCheckpointPoleRadius) by checkpoint_flag_rotation(), white, tinted by the draw's color (kFlagRed, kFlagGreen). For
+// lit.frag.
 [[nodiscard]] kiln::MeshData checkered_flag_mesh();
 [[nodiscard]] kiln::MeshData pennant_mesh();
 inline constexpr glm::vec3 kFlagRed{0.55f, 0.03f, 0.02f};  // linear albedo: a checkpoint not yet taken
