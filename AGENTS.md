@@ -92,15 +92,16 @@ piece catalogue, open questions) before proposing or tuning anything.
      for it and run it in the background:
 
      ```bash
-     gh event listen --resource <pr-url> \
-       --event com.github.pull_request.review.submitted.v1,com.github.pull_request.check_suite.status.changed.v1,com.github.pull_request.state.changed.v1 \
-       --timeout 45m
+     gh event listen --resource <pr-url> --event com.github.pull_request.review.submitted.v1,com.github.pull_request.check_suite.status.changed.v1,com.github.pull_request.state.changed.v1 --timeout 45m
      ```
+
+     (Single line on purpose: it works in PowerShell too, which cannot parse `\` continuations.)
 
      It exits on the first review, merge/close or completed check suite (each workflow and the CodeRabbit
      report separately). Events before it attaches, or during a reconnect, are lost: (re)start it first,
      wait for its "Listening for events." line (printed again after each reconnect), and only then read
-     `gh pr checks <n>` and the reviews. Repeat until every check has finished and the round is handled —
+     `gh pr checks <n>` and the reviews. Repeat until every check other than a superseded stuck
+     `CodeRabbit` run (below) has finished and the round is handled —
      the latest review on the current head read, or a completed clean pass (defined under Reading reviews).
      Needs a `gh` with `event listen` (2.106+; if it
      reports `unknown command "event"`, upgrade). Without it, poll `gh pr view <n> --json reviews,state`,
@@ -138,7 +139,9 @@ piece catalogue, open questions) before proposing or tuning anything.
      times out (exit status 8) with it still pending, look for that comment (the same `gh api` command with
      "publication is unconfirmed"). Without a listener, poll the pending check for 15 minutes instead, then
      look for that comment the same way. Then read it, and comment `@coderabbitai review`; then confirm the new
-     review supersedes the stuck run on the current head before treating the round as handled.
+     review supersedes the stuck run using the Reading reviews commands above (a review now exists for the
+     current head; the stuck run itself may stay listed pending — it is exempt per Waiting above), re-arm the
+     listener to catch the new review's events, and only then treat the round as handled.
    <!-- END SHARED: pr-listener -->
 
 ## Code practices

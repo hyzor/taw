@@ -832,7 +832,7 @@ The review-cadence and PR-listener text shared across repos is canonical in
 `~/Projects/hyzor/DevNotes/_shared/agent-workflow/` (the vault sits beside the other project
 checkouts) and rendered into each repo's `AGENTS.md` between `SHARED`
 markers by DevNotes' `_shared/sync.py`. DevNotes names no target repo: the caller passes repo roots, and
-per-repo values (Taw's listener `timeout=45m`) travel in the BEGIN marker line in this file; a rendered
+per-repo values (Taw's listener `timeout=45m`) travel in the BEGIN marker line in `AGENTS.md`; a rendered
 `devnotes-pointer` block at the top states how an agent finds the vault (`$DEVNOTES_HOME`, then
 `~/Projects/hyzor/DevNotes`). Rendered copies are committed, so repos and CI never need the vault; `sync.py
 --check` reports drift. The shared text is mechanics only — how comments are weighed and deferred stays
