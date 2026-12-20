@@ -16,6 +16,7 @@ position = [0.0, 2.0, 0.0]
 
 [goal]
 position = [2.0, 1.9, -53.5]
+direction = "forward"
 
 # Start platform: top at y = 2, z = +1.5 to -5.5.
 [[platform]]

@@ -35,6 +35,7 @@ position = [0.0, 4.0, 2.0]
 
 [goal]
 position = [0.0, -5.5, -125.0]
+direction = "forward"
 
 # ---- 0. Opening descent and the peg teach ---------------------------------------------------------------------
 
@@ -321,8 +322,9 @@ rise = 1.5
 thickness = 0.3
 direction = "back"
 
-# Goal run-out: top at y = -5.5, z = -122.5..-127.5, 3.2 m wide. The goal pad sits at its centre;
-# rolling over it at speed still finishes the run, and overshooting the far edge is a fall.
+# Goal run-out: top at y = -5.5, z = -122.5..-127.5, 3.2 m wide. The finish line crosses its centre
+# (PLAN 10.8a); rolling over it at speed finishes the run, and falling off the far edge after it is
+# only the coast after the finish.
 [[platform]]
 position = [0.0, -5.5, -125.0]
 size = [3.2, 0.3, 5.0]

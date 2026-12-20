@@ -456,8 +456,9 @@ constexpr std::string_view kTestLevel = R"(
 name = "Test"
 [start]
 position = [0, 0, 0]
-[goal]
-position = [0, 1, -12]
+[goal]                       # on the platform along X: a line spans the platform it is on
+position = [10, 0.5, 0]
+direction = "right"
 [[platform]]
 position = [0, 0, -1.75]
 size = [3, 0.3, 6.5]
@@ -519,7 +520,7 @@ void test_level_parsing(Checker& c)
         c.check(l->name == "Test" && l->platforms.size() == 2 && l->ramps.size() == 4 && l->blocks.size() == 1 &&
                     !l->kill_height.has_value() && l->camera_yaw == 0.0f,
                 "the level's name and pieces are read, with default kill height and camera heading");
-        c.check(l->goal == glm::vec3{0.0f, 1.0f, -12.0f} && l->platforms[1].size == glm::vec3{9.5f, 0.2f, 2.0f},
+        c.check(l->goal.position == glm::vec3{10.0f, 0.5f, 0.0f} && l->goal.across == glm::vec3{0.0f, 0.0f, 1.0f} && l->platforms[1].size == glm::vec3{9.5f, 0.2f, 2.0f},
                 "positions and sizes are read (integers as numbers)");
         c.check(l->ramps[0].direction == Direction::Forward && l->ramps[0].thickness == Ramp{}.thickness &&
                     l->ramps[1].direction == Direction::Right && l->ramps[1].thickness == 0.2f &&
@@ -768,7 +769,7 @@ void test_level_building(Checker& c)
         const LevelGeometry long_geometry = build_level(*l);
         const Bounds sharp = sharp_bounds(long_geometry.shapes[0]);
         const Bounds& rendered = long_geometry.piece_bounds[0];
-        // 54 planks of 2.94 m: the mesh is exactly 54 bevelled boxes (the goal pad is drawn on its own).
+        // 54 planks of 2.94 m: the mesh is exactly 54 bevelled boxes (the finish line is drawn on its own).
         const std::size_t box_vertices =
             kiln::procgen::bevelled_box(glm::vec3{0.25f, 0.15f, 1.0f}, 0.015f).vertices.size();
         c.check(glm::all(glm::lessThan(glm::abs(rendered.min - sharp.min), glm::vec3{1e-3f})) &&
@@ -830,9 +831,9 @@ void test_level_physics(Checker& c)
         const float y = s->world.position(s->marble).y;
         c.check(std::abs(y - (level->start.y + kMarbleRadius)) < 0.001f,
                 std::format("dropped at the start, the marble rests on the platform (centre {:.4f} m)", y));
-        // The goal pad has no collision (6 mm of walnut): the platform under it carries the marble.
-        const auto goal_ray = s->world.cast_ray(level->goal + glm::vec3{0.0f, 5.0f, 0.0f}, {0.0f, -10.0f, 0.0f});
-        c.check(goal_ray && std::abs(goal_ray->point.y - level->goal.y) < 1e-4f,
+        // The finish band has no collision (6 mm of walnut): the platform under it carries the marble.
+        const auto goal_ray = s->world.cast_ray(level->goal.position + glm::vec3{0.0f, 5.0f, 0.0f}, {0.0f, -10.0f, 0.0f});
+        c.check(goal_ray && std::abs(goal_ray->point.y - level->goal.position.y) < 1e-4f,
                 "the goal lies on a surface (a ray down at it hits the platform)");
     }
     {
@@ -1680,8 +1681,8 @@ void test_metal(const kiln::GpuContext& gpu, Checker& c)
             "brass reflects warm yellow, brighter than steel");
 }
 
-// The run: the clock starts on the first push and stops at the goal, falls count until then, R restarts; the goal
-// check; the title bar text.
+// The run: the clock starts on the first push and stops at the goal, falls count until then, R restarts; the title bar
+// text. (The finish line's crossing is test_checkpoints()': the same swept line.)
 void test_run(Checker& c)
 {
     kiln::log::info("Taw self test: run, goal, title");
@@ -1733,30 +1734,6 @@ void test_run(Checker& c)
                 accented_title == "Taw · " + std::string(kMaxTitleNameLength - 1, 'x') + " · 12.4 s · 1 fall",
             "a long level name is shortened so the time and falls still show");
 
-    const glm::vec3 goal{4.0f, 0.0f, -32.0f};
-    const glm::vec3 resting = goal + glm::vec3{0.0f, kMarbleRadius, 0.0f};
-    const float reach = kPadRadius + kMarbleRadius; // the sphere touching the trigger cylinder's side
-    const float top = kFlagPoleHeight + kMarbleRadius; // the sphere touching its top cap
-    // Just inside the boundaries: exact tangency is rounded either way in float.
-    const float inside = reach - 0.001f;
-    const float inward = inside / std::numbers::sqrt2_v<float>; // diagonal, just touching the side
-    const float outward = (reach + 0.01f) / std::numbers::sqrt2_v<float>;
-    c.check(on_pad(goal, resting, kMarbleRadius) &&
-                on_pad(goal, goal + glm::vec3{0.0f, 0.05f, -(kPadRadius - 0.01f)}, kMarbleRadius) &&
-                on_pad(goal, goal + glm::vec3{inside, 0.0f, 0.0f}, kMarbleRadius) &&
-                on_pad(goal, goal + glm::vec3{inward, 0.0f, inward}, kMarbleRadius) &&
-                on_pad(goal, goal + glm::vec3{0.0f, kFlagPoleHeight, 0.0f}, kMarbleRadius) &&
-                on_pad(goal, goal + glm::vec3{0.0f, top - 0.001f, 0.0f}, kMarbleRadius) &&
-                on_pad(goal, goal + glm::vec3{kPadRadius + 0.3f, kFlagPoleHeight + 0.3f, 0.0f}, kMarbleRadius) &&
-                on_pad(goal, goal + glm::vec3{kFlagPoleRadius + kMarbleRadius, 1.0f, 0.0f}, kMarbleRadius),
-            "a marble on the pad, touching the cylinder's side or rim, passing through it above the pad, touching its "
-            "top cap or hitting the pole has reached the goal");
-    c.check(!on_pad(goal, resting + glm::vec3{reach + 0.01f, 0.0f, 0.0f}, kMarbleRadius) &&
-                !on_pad(goal, resting + glm::vec3{outward, 0.0f, outward}, kMarbleRadius) &&
-                !on_pad(goal, goal + glm::vec3{0.0f, top + 0.01f, 0.0f}, kMarbleRadius) &&
-                !on_pad(goal, goal + glm::vec3{kPadRadius + 0.4f, kFlagPoleHeight + 0.4f, 0.0f}, kMarbleRadius) &&
-                !on_pad(goal, goal + glm::vec3{0.0f, -kMarbleRadius - 0.01f, 0.0f}, kMarbleRadius),
-            "outside the cylinder (beside it also at 45°, above its top or below its base), it hasn't");
 }
 
 void test_checkpoints(Checker& c)
@@ -1818,37 +1795,58 @@ void test_checkpoints(Checker& c)
     }
 
     // The crossing: swept between two ticks' centres, so no speed skips it; either way; the whole width.
-    const Checkpoint& across_x = l->checkpoints[0];
-    const Checkpoint& across_z = l->checkpoints[1];
+    const CourseLine& across_x = l->checkpoints[0];
+    const CourseLine& across_z = l->checkpoints[1];
     constexpr float kR = kMarbleRadius;
     const auto at = [](float x, float y, float z) { return glm::vec3{x, y, z}; };
     const float edge = across_x.half_length + kR; // the marble's side touching the line's end
-    const float top = kCheckpointHeight + kR;     // its underside touching the poles' top
-    c.check(crosses_checkpoint(across_x, at(0, kR, -5.99f), at(0, kR, -6.01f), kR) &&
-                crosses_checkpoint(across_x, at(0, kR, -5.9f), at(0, kR, -6.025f), kR) && // 30 m/s, one tick
-                crosses_checkpoint(across_x, at(0, kR, 0.0f), at(0, kR, -12.0f), kR) &&   // a whole run in one tick
-                crosses_checkpoint(across_x, at(0, kR, -6.1f), at(0, kR, -5.9f), kR) &&   // backwards
-                crosses_checkpoint(across_x, at(0, kR, -5.9f), at(0, kR, -6.0f), kR) &&   // ending on it
-                crosses_checkpoint(across_x, at(edge - 0.001f, kR, -5.9f), at(edge - 0.001f, kR, -6.1f), kR) &&
-                crosses_checkpoint(across_x, at(-(edge - 0.001f), kR, -5.9f), at(-(edge - 0.001f), kR, -6.1f), kR) &&
-                crosses_checkpoint(across_x, at(0, top - 0.001f, -5.9f), at(0, top - 0.001f, -6.1f), kR) && // a hop
-                crosses_checkpoint(across_x, at(3, kR, -5.0f), at(-3, 1.0f, -7.0f), kR) && // diagonal, in the air
-                crosses_checkpoint(across_z, at(-7.9f, kR, -12.0f), at(-8.1f, kR, -12.0f), kR) &&
-                crosses_checkpoint(across_z, at(-7.9f, kR, -13.49f), at(-8.1f, kR, -13.49f), kR),
+    const float top = kLineHeight + kR;     // its underside touching the poles' top
+    c.check(crosses_line(across_x, at(0, kR, -5.99f), at(0, kR, -6.01f), kR) &&
+                crosses_line(across_x, at(0, kR, -5.9f), at(0, kR, -6.025f), kR) && // 30 m/s, one tick
+                crosses_line(across_x, at(0, kR, 0.0f), at(0, kR, -12.0f), kR) &&   // a whole run in one tick
+                crosses_line(across_x, at(0, kR, -6.1f), at(0, kR, -5.9f), kR) &&   // backwards
+                crosses_line(across_x, at(0, kR, -5.9f), at(0, kR, -6.0f), kR) &&   // ending on it
+                crosses_line(across_x, at(edge - 0.001f, kR, -5.9f), at(edge - 0.001f, kR, -6.1f), kR) &&
+                crosses_line(across_x, at(-(edge - 0.001f), kR, -5.9f), at(-(edge - 0.001f), kR, -6.1f), kR) &&
+                crosses_line(across_x, at(0, top - 0.001f, -5.9f), at(0, top - 0.001f, -6.1f), kR) && // a hop
+                crosses_line(across_x, at(3, kR, -5.0f), at(-3, 1.0f, -7.0f), kR) && // diagonal, in the air
+                crosses_line(across_z, at(-7.9f, kR, -12.0f), at(-8.1f, kR, -12.0f), kR) &&
+                crosses_line(across_z, at(-7.9f, kR, -13.49f), at(-8.1f, kR, -13.49f), kR),
             "a checkpoint line is crossed at any speed, either way, across the platform's whole width and on a hop");
-    c.check(!crosses_checkpoint(across_x, at(0, kR, -5.0f), at(0, kR, -5.9f), kR) &&  // short of it
-                !crosses_checkpoint(across_x, at(0, kR, -6.0f), at(0, kR, -6.1f), kR) && // starting on it
-                !crosses_checkpoint(across_x, at(0, kR, -6.1f), at(0, kR, -7.0f), kR) && // beyond it
-                !crosses_checkpoint(across_x, at(edge + 0.01f, kR, -5.9f), at(edge + 0.01f, kR, -6.1f), kR) &&
-                !crosses_checkpoint(across_x, at(0, top + 0.01f, -5.9f), at(0, top + 0.01f, -6.1f), kR) &&
-                !crosses_checkpoint(across_x, at(0, -kR - 0.01f, -5.9f), at(0, -kR - 0.01f, -6.1f), kR) &&
-                !crosses_checkpoint(across_z, at(-7.9f, kR, -13.51f), at(-8.1f, kR, -13.51f), kR) &&
-                !crosses_checkpoint(across_z, at(-7.0f, kR, -11.0f), at(-7.0f, kR, -13.0f), kR), // along it
+    c.check(!crosses_line(across_x, at(0, kR, -5.0f), at(0, kR, -5.9f), kR) &&  // short of it
+                !crosses_line(across_x, at(0, kR, -6.0f), at(0, kR, -6.1f), kR) && // starting on it
+                !crosses_line(across_x, at(0, kR, -6.1f), at(0, kR, -7.0f), kR) && // beyond it
+                !crosses_line(across_x, at(edge + 0.01f, kR, -5.9f), at(edge + 0.01f, kR, -6.1f), kR) &&
+                !crosses_line(across_x, at(0, top + 0.01f, -5.9f), at(0, top + 0.01f, -6.1f), kR) &&
+                !crosses_line(across_x, at(0, -kR - 0.01f, -5.9f), at(0, -kR - 0.01f, -6.1f), kR) &&
+                !crosses_line(across_z, at(-7.9f, kR, -13.51f), at(-8.1f, kR, -13.51f), kR) &&
+                !crosses_line(across_z, at(-7.0f, kR, -11.0f), at(-7.0f, kR, -13.0f), kR), // along it
             "not beside the platform, above the poles, under the surface, short of the line, along it or starting on it");
 
-    // The goal's pad and the checkpoints' bands are drawn on their own (so their look can change): not in the merged
-    // level mesh, no collision shape. The pad is a 6 mm disc of the goal's trigger radius (kPadRadius); a band is as
-    // thin, kCheckpointBandWidth along the course and its platform's width less the inset across it.
+    // The finish is a line like the checkpoints, read from [goal] with the same rules.
+    c.check(l->goal.position == glm::vec3{0.0f, 0.0f, -18.0f} && l->goal.across == glm::vec3{1.0f, 0.0f, 0.0f} &&
+                l->goal.half_length == 5.0f && crosses_line(l->goal, at(0, kR, -17.9f), at(0, kR, -18.1f), kR) &&
+                !crosses_line(l->goal, at(5.6f, kR, -17.9f), at(5.6f, kR, -18.1f), kR),
+            "the finish is a line across its platform, crossed like a checkpoint's");
+    for (const auto& [what, text, expected] :
+         {std::tuple{"a finish off every platform", std::string{"[goal]\nposition = [0, 0, 3]\n"},
+                     std::string{"the [goal] must stand on the top face of a flat (unbanked) [[platform]]"}},
+          std::tuple{"a finish off its platform's centre", std::string{"[goal]\nposition = [0.3, 0, 0]\n"},
+                     std::string{"the [goal] must be centred across its platform: it is 0.300 m off x = 0.000"}},
+          std::tuple{"a finish with a size", std::string{"[goal]\nposition = [0, 0, 0]\nsize = 2\n"},
+                     std::string{"unknown key 'size' in the [goal]"}}}) {
+        const std::string bad =
+            text + "[[platform]]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\n[start]\nposition = [0, 0, 0]\n";
+        auto parsed = parse_level(bad, "bad.toml");
+        const bool ok = !parsed && parsed.error().find(expected) != std::string::npos;
+        c.check(ok, std::format("rejected with a clear error: {}", what));
+        if (!ok) {
+            kiln::log::error("         got: {}", parsed ? std::string{"(parsed)"} : parsed.error());
+        }
+    }
+
+    // The bands are drawn on their own (so their look can change): not in the merged level mesh, no collision shape.
+    // A band is 6 mm thin, kLineBandWidth along the course and its platform's width less the inset across it.
     const LevelGeometry g = build_level(*l);
     const bool merged = std::ranges::any_of(g.mesh.vertices, [](const kiln::Vertex& v) { return v.position.y > 1e-4f; });
     const auto bounds_of = [](const kiln::MeshData& mesh) {
@@ -1859,51 +1857,38 @@ void test_checkpoints(Checker& c)
         }
         return b;
     };
-    const kiln::MeshData disc = pad_mesh();
-    float rim = 0.0f;
-    for (const kiln::Vertex& v : disc.vertices) {
-        rim = std::max(rim, std::hypot(v.position.x, v.position.z));
-    }
-    const Bounds pad = bounds_of(disc);
-    const Bounds band_x = bounds_of(checkpoint_band_mesh(across_x));
-    const Bounds band_z = bounds_of(checkpoint_band_mesh(across_z));
+    const kiln::MeshData finish_band = line_band_mesh(l->goal, true);
+    const kiln::MeshData checkpoint_band = line_band_mesh(across_x, false);
+    const Bounds band_x = bounds_of(checkpoint_band);
+    const Bounds band_z = bounds_of(line_band_mesh(across_z, false));
     const auto near = [](float a, float b) { return std::abs(a - b) < 1e-4f; };
-    const float half_band = kCheckpointBandWidth * 0.5f;
-    c.check(!merged && g.shapes.size() == 2 && near(pad.min.y, 0.0f) && near(pad.max.y, 0.006f) &&
-                near(rim, kPadRadius) && near(band_x.min.y, 0.0f) && near(band_x.max.y, 0.006f) &&
-                near(band_x.max.x, 5.0f - kCheckpointBandInset) && near(band_x.min.x, -(5.0f - kCheckpointBandInset)) &&
-                near(band_x.max.z, half_band) && near(band_z.max.z, 1.0f - kCheckpointBandInset) &&
-                near(band_z.max.x, half_band),
-            "the goal pad is a flat 6 mm disc of its trigger's radius; a checkpoint a 6 mm band across its platform; "
-            "both drawn on their own, without collision");
+    const float half_band = kLineBandWidth * 0.5f;
+    const bool species_differ = !finish_band.vertices.empty() && !checkpoint_band.vertices.empty() &&
+                                finish_band.vertices[0].color != checkpoint_band.vertices[0].color;
+    c.check(!merged && g.shapes.size() == 2 && g.pegs.empty() && near(band_x.min.y, 0.0f) &&
+                near(band_x.max.y, 0.006f) && near(band_x.max.x, 5.0f - kLineBandInset) &&
+                near(band_x.min.x, -(5.0f - kLineBandInset)) && near(band_x.max.z, half_band) &&
+                near(band_z.max.z, 1.0f - kLineBandInset) && near(band_z.max.x, half_band) && species_differ,
+            "a line's band is 6 mm thin across its platform, walnut for the finish and cherry for a checkpoint, drawn on "
+            "its own without collision; no line adds a peg");
 
-    // Flags: the goal's on a steel pole in its pad's middle, a peg the game adds to the level (one more peg shape: it
-    // collides); a checkpoint's two on thin rods near the line's ends, only drawn, so the level's pegs stay as written.
-    const std::array<glm::vec3, 2> poles = checkpoint_poles(across_x);
-    const Peg goal_pole = flag_pole(l->goal);
-    Level with_goal_pole = *l;
-    with_goal_pole.pegs.push_back(goal_pole);
-    const LevelGeometry poled = build_level(with_goal_pole);
-    const float reach = 5.0f - kCheckpointPoleInset;
-    const Bounds rod = bounds_of(checkpoint_pole_mesh());
+    // Flags: two on thin rods near each line's ends, only drawn (no peg, no collision).
+    const std::array<glm::vec3, 2> poles = line_poles(across_x);
+    const float reach = 5.0f - kLinePoleInset;
+    const Bounds rod = bounds_of(line_pole_mesh());
     c.check(poles[0] == glm::vec3{-reach, 0.0f, -6.0f} && poles[1] == glm::vec3{reach, 0.0f, -6.0f} &&
-                checkpoint_poles(across_z)[1] == glm::vec3{-8.0f, 0.005f, -12.0f + 1.0f - kCheckpointPoleInset} &&
-                goal_pole.radius == kFlagPoleRadius && goal_pole.height == kFlagPoleHeight && l->pegs.empty() &&
-                poled.pegs.size() == 1 &&
-                std::abs(poled.pegs[0].shape.centre.y - (l->goal.y + (kFlagPoleHeight * 0.5f))) < 1e-5f &&
-                near(rod.min.y, 0.0f) && near(rod.max.y, kFlagPoleHeight) && near(rod.max.x, kCheckpointPoleRadius) &&
-                kCheckpointPoleRadius < kFlagPoleRadius * 0.5f,
-            "a checkpoint's rods stand on its line inside both ends, thinner than the goal's pole; only the goal's pole "
-            "becomes a peg with collision");
-    // Each pennant points along its line, towards the middle, whatever way the line runs.
+                line_poles(across_z)[1] == glm::vec3{-8.0f, 0.005f, -12.0f + 1.0f - kLinePoleInset} &&
+                near(rod.min.y, 0.0f) && near(rod.max.y, kFlagPoleHeight) && near(rod.max.x, kLinePoleRadius),
+            "a line's rods stand on it inside both ends, thin, as tall as a hop that still counts");
+    // Each flag points along its line, towards the middle, whatever way the line runs.
     bool inward = true;
-    for (const Checkpoint* checkpoint : {&across_x, &across_z}) {
-        for (const glm::vec3& base : checkpoint_poles(*checkpoint)) {
-            const glm::vec3 pointing = checkpoint_flag_rotation(*checkpoint, base) * glm::vec3{1.0f, 0.0f, 0.0f};
-            inward = inward && glm::dot(pointing, glm::normalize(checkpoint->position - base)) > 0.9999f;
+    for (const CourseLine* line : {&across_x, &across_z, &l->goal}) {
+        for (const glm::vec3& base : line_poles(*line)) {
+            const glm::vec3 pointing = line_flag_rotation(*line, base) * glm::vec3{1.0f, 0.0f, 0.0f};
+            inward = inward && glm::dot(pointing, glm::normalize(line->position - base)) > 0.9999f;
         }
     }
-    c.check(inward, "a checkpoint's pennants point along the line towards its middle");
+    c.check(inward, "a line's flags point along it towards its middle");
     const auto flag_ok = [](const kiln::MeshData& flag, float pole_radius, float length, float height) {
         Bounds b = kEmptyBounds;
         for (const kiln::Vertex& v : flag.vertices) {
@@ -1920,8 +1905,8 @@ void test_checkpoints(Checker& c)
     const auto dark = std::ranges::count_if(checkered.vertices, [](const kiln::Vertex& v) {
         return v.color == kiln::pack_rgba8(glm::vec4{0.02f, 0.02f, 0.02f, 1.0f});
     });
-    c.check(flag_ok(checkered, kFlagPoleRadius, 0.8f, 0.5f) &&
-                flag_ok(pennant_mesh(), kCheckpointPoleRadius, 0.7f, 0.45f) &&
+    c.check(flag_ok(checkered, kLinePoleRadius, 0.8f, 0.5f) &&
+                flag_ok(pennant_mesh(), kLinePoleRadius, 0.7f, 0.45f) &&
                 dark * 2 == static_cast<std::ptrdiff_t>(checkered.vertices.size()),
             "flags hang from the pole's top towards +X, thin; the checkered one half black squares, half white");
     const float flash = goal_glow(0.0);
@@ -3290,7 +3275,10 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                     for (int i = 0; i < 40; ++i) {
                         game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = ghost_tick++, .control = control});
                     }
-                    game.respawn(*game.goal_ + glm::vec3{0.0f, kMarbleRadius, 0.0f});
+                    // On the finish line, as if it rolled there from just before it: the next tick crosses it.
+                    game.respawn(game.goal_->position + glm::vec3{0.0f, kMarbleRadius, 0.0f});
+                    game.last_marble_centre_ = game.goal_->position + glm::vec3{0.0f, kMarbleRadius, 0.0f} +
+                                               (0.1f * glm::vec3{-game.goal_->across.z, 0.0f, game.goal_->across.x});
                     for (int i = 0; i < 4 && game.run_.state() != RunState::Finished; ++i) {
                         game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = ghost_tick++, .control = control});
                     }
@@ -3335,7 +3323,10 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                     game.run_.pushed();
                     game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = ghost_tick++, .control = control});
                     game.marble_tuning_ = MarbleTuning{};
-                    game.respawn(*game.goal_ + glm::vec3{0.0f, kMarbleRadius, 0.0f});
+                    // On the finish line, as if it rolled there from just before it: the next tick crosses it.
+                    game.respawn(game.goal_->position + glm::vec3{0.0f, kMarbleRadius, 0.0f});
+                    game.last_marble_centre_ = game.goal_->position + glm::vec3{0.0f, kMarbleRadius, 0.0f} +
+                                               (0.1f * glm::vec3{-game.goal_->across.z, 0.0f, game.goal_->across.x});
                     for (int i = 0; i < 4 && game.run_.state() != RunState::Finished; ++i) {
                         game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = ghost_tick++, .control = control});
                     }

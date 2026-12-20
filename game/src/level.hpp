@@ -1,14 +1,14 @@
 #pragma once
 
 // Levels as data (PLAN Step 7, HANDBOOK G-008): a level is a TOML file of pieces (platforms, ramps, blocks, rails and
-// the moving pieces) plus a start, checkpoints, a goal and a kill height, loaded at start-up so it can be edited without a rebuild.
+// the moving pieces) plus a start, checkpoint lines, a finish line and a kill height, loaded at start-up so it can be edited without a rebuild.
 // build_level() turns the description into one merged wooden mesh (one draw) and one collision shape per piece,
 // generated from the same numbers so render and collision geometry agree (Step 8 makes them Jolt bodies). Edges are
 // open: rolling off one is how the marble falls.
 //
 // Conventions: metres, Y up, -Z forward (away from the start camera); sizes are full extents.
 
-#include "checkpoint.hpp"
+#include "course_line.hpp"
 
 #include <kiln/physics/physics.hpp>
 #include <kiln/procgen/rounded_prism.hpp>
@@ -154,10 +154,10 @@ struct View {
 struct Level {
     std::string name;
     glm::vec3 start{0.0f}; // on the surface: the marble's centre goes one radius above
-    glm::vec3 goal{0.0f};  // centre of the goal pad, on the surface
-    // Checkpoint lines (PLAN 10.8a), in course order, each across the platform it sits on. A fall respawns on the
+    CourseLine goal;       // the finish line (PLAN 10.8a), across the platform it sits on
+    // The checkpoint lines (PLAN 10.8a), in course order, each across the platform it sits on. A fall respawns on the
     // last one reached.
-    std::vector<Checkpoint> checkpoints;
+    std::vector<CourseLine> checkpoints;
     std::optional<float> kill_height; // below it the marble has fallen off; default: kKillDepth below the lowest piece
     float camera_yaw = 0.0f; // radians: the follow camera's fixed heading (0 = looking along -Z, positive turns left)
     std::vector<Platform> platforms;
@@ -233,7 +233,7 @@ struct LevelGeometry {
     std::vector<MoverGeometry> movers;     // in Level::movers order
     std::vector<SpinnerGeometry> spinners; // in Level::spinners order
     std::vector<PegGeometry> pegs;         // in Level::pegs order
-    std::vector<CollisionShape> shapes;    // one per platform, ramp, block and rail (the goal pad has none)
+    std::vector<CollisionShape> shapes;    // one per platform, ramp, block and rail (the lines have none)
     std::vector<Bounds> piece_bounds;      // the rendered vertices' bounds of each shape's pieces, in `shapes` order
     Bounds bounds; // of the whole mesh, every mover's whole travel, every spinner's sweep and every peg
     float kill_height = 0.0f;              // resolved (the level's, or the default)
@@ -245,61 +245,44 @@ inline constexpr float kKillDepth = 5.0f;
 // Generates the level's mesh and collision shapes. The level must come from parse_level() (validated values).
 [[nodiscard]] LevelGeometry build_level(const Level& level);
 
-// The goal's pad (PLAN 10.3a): a thin walnut disc on the surface (6 mm, no collision) with a black-and-white checkered
-// flag on a steel pole in its middle, so it can be seen from afar. The pole is a steel peg (flag_pole()): it collides,
-// knocks and reflects like one. A checkpoint (PLAN 10.8a) is a line instead, so the two read apart at a glance: a thin
-// cherry band across its platform with a plain triangular pennant on a thin painted rod at each end, red until it is
-// taken and green after, each pointing along the line to its middle. The rods have no collision (user decisions
-// 2026-12-18, 2026-12-20): the marble rolls through them, so they are thin and matte (lit.frag, no metal), never
-// mistaken for a steel peg, and cheap to draw. Pads,
-// bands and flags are drawn on their own, not merged into the level mesh, so their look can change during a run.
-inline constexpr float kPadRadius = 0.75f;
-inline constexpr float kFlagPoleRadius = 0.035f;
-inline constexpr float kFlagPoleHeight = kCheckpointHeight; // a hop over a checkpoint counts up to its poles' top
-// A checkpoint band: this wide along the course, and kept this far inside the platform's edges (clear of their bevel).
-inline constexpr float kCheckpointBandWidth = 0.15f;
-inline constexpr float kCheckpointBandInset = 0.02f;
-// A checkpoint's rods stand this far inside the platform's edges, this thin, painted this colour (linear albedo).
-inline constexpr float kCheckpointPoleInset = 0.08f;
-inline constexpr float kCheckpointPoleRadius = 0.012f;
-inline constexpr glm::vec3 kCheckpointPoleColor{0.06f, 0.05f, 0.045f};
+// The finish and the checkpoints are lines (PLAN 10.8a, user decisions 2026-12-20): a thin band across the platform
+// (6 mm, no collision; walnut for the finish, cherry for a checkpoint) with a flag on a thin painted rod at each end,
+// pointing along the line to its middle, so they can be seen from afar. The finish's flags are checkered; a
+// checkpoint's are plain triangular pennants, red until it is taken and green after. The rods have no collision (user
+// decisions 2026-12-18, 2026-12-20): the marble rolls through them, so they are thin and matte (lit.frag, no metal),
+// never mistaken for a steel peg, and cheap to draw. Bands and flags are drawn on their own, not merged into the
+// level mesh, so their look can change during a run.
+inline constexpr float kFlagPoleHeight = kLineHeight; // a hop over a line counts up to its rods' top
+// A band: this wide along the course, and kept this far inside the platform's edges (clear of their bevel).
+inline constexpr float kLineBandWidth = 0.15f;
+inline constexpr float kLineBandInset = 0.02f;
+// The rods stand this far inside the platform's edges, this thin, painted this colour (linear albedo).
+inline constexpr float kLinePoleInset = 0.08f;
+inline constexpr float kLinePoleRadius = 0.012f;
+inline constexpr glm::vec3 kLinePoleColor{0.06f, 0.05f, 0.045f};
 
 // The most [[checkpoint]]s a level may have.
 inline constexpr std::size_t kMaxCheckpoints = 16;
 
-// Whether a marble sphere of `radius` with its centre at `centre` intersects the goal pad's trigger cylinder whose
-// surface centre is `pad`: the cylinder enclosing the pad's circle and the flag up to the pole's
-// top (radius kPadRadius, height kFlagPoleHeight), so any part of the marble overlapping it counts, including
-// touching the pole anywhere or passing through above the pad.
-[[nodiscard]] bool on_pad(const glm::vec3& pad, const glm::vec3& centre, float radius) noexcept;
+// A line's band in its own space, painted for wood.frag (walnut for the finish, cherry for a checkpoint): 6 mm thick,
+// kLineBandWidth along the course and the line's length less kLineBandInset at each end, along `across`; the origin is
+// the centre of its bottom face (place it at the line's position).
+[[nodiscard]] kiln::MeshData line_band_mesh(const CourseLine& line, bool finish);
 
-// The goal pad's walnut disc in its own space, painted for wood.frag: the origin is the centre of its bottom face.
-[[nodiscard]] kiln::MeshData pad_mesh();
+// Where a line's two rods stand, on the surface: on the line, kLinePoleInset inside each end.
+[[nodiscard]] std::array<glm::vec3, 2> line_poles(const CourseLine& line) noexcept;
 
-// A checkpoint's cherry band in its own space, painted for wood.frag: as thick as the goal pad, kCheckpointBandWidth
-// along the course and the line's length less kCheckpointBandInset at each end, along `across`; the origin is the
-// centre of its bottom face (place it at the checkpoint's position).
-[[nodiscard]] kiln::MeshData checkpoint_band_mesh(const Checkpoint& checkpoint);
+// A rod in its own space, for lit.frag (white, tinted by the draw's color: kLinePoleColor): radius kLinePoleRadius,
+// kFlagPoleHeight tall, the origin on its axis at the bottom.
+[[nodiscard]] kiln::MeshData line_pole_mesh();
 
-// Where a checkpoint's two rods stand, on the surface: on the line, kCheckpointPoleInset inside each end.
-[[nodiscard]] std::array<glm::vec3, 2> checkpoint_poles(const Checkpoint& checkpoint) noexcept;
+// The rest rotation (about +Y) of the flag on the rod at `base`: its +X along the line, towards the middle.
+[[nodiscard]] glm::quat line_flag_rotation(const CourseLine& line, const glm::vec3& base) noexcept;
 
-// A checkpoint rod in its own space, for lit.frag (white, tinted by the draw's color: kCheckpointPoleColor): radius
-// kCheckpointPoleRadius, kFlagPoleHeight tall, the origin on its axis at the bottom.
-[[nodiscard]] kiln::MeshData checkpoint_pole_mesh();
-
-// The rest rotation (about +Y) of the pennant on the rod at `base`: its +X along the line, towards the middle.
-[[nodiscard]] glm::quat checkpoint_flag_rotation(const Checkpoint& checkpoint, const glm::vec3& base) noexcept;
-
-// The goal's steel pole, standing at `base` (on the surface, the pad's middle), as a peg. The game adds it to the
-// level's pegs before building it, so it gets a peg's mesh, collision and sound.
-[[nodiscard]] Peg flag_pole(const glm::vec3& base) noexcept;
-
-// A flag's mesh in its own space: the origin on the pole's axis at the pole's top, the flag hanging from the top along
-// +X in the XY plane, from the pole's surface. The goal's checkered flag (on kFlagPoleRadius) is turned by the camera's
-// yaw about +Y, so it faces the camera, and is black and white in its vertex colors; a checkpoint's pennant (on
-// kCheckpointPoleRadius) by checkpoint_flag_rotation(), white, tinted by the draw's color (kFlagRed, kFlagGreen). For
-// lit.frag.
+// A flag's mesh in its own space: the origin on the rod's axis at its top, the flag hanging from the top along +X in
+// the XY plane, from the rod's surface (kLinePoleRadius); turn it by line_flag_rotation(). The finish's checkered flag
+// is black and white in its vertex colors; a checkpoint's pennant white, tinted by the draw's color (kFlagRed,
+// kFlagGreen). For lit.frag.
 [[nodiscard]] kiln::MeshData checkered_flag_mesh();
 [[nodiscard]] kiln::MeshData pennant_mesh();
 inline constexpr glm::vec3 kFlagRed{0.55f, 0.03f, 0.02f};  // linear albedo: a checkpoint not yet taken
@@ -311,7 +294,7 @@ inline constexpr glm::vec3 kFlagGreen{0.04f, 0.42f, 0.07f}; // taken
 [[nodiscard]] float flag_sway(double seconds, float phase) noexcept;
 inline constexpr float kFlagSwayMax = 0.4f; // ≈ 23°: the two components' amplitudes together
 
-// The finish cue: how brightly the goal pad glows green (wood.frag's emission, params.w). 0 until the run finishes; then a
+// The finish cue: how brightly the finish band glows green (wood.frag's emission, params.w). 0 until the run finishes; then a
 // flash that settles within about a second to a steady glow. `seconds_since_finish`: none while not finished.
 [[nodiscard]] float goal_glow(std::optional<double> seconds_since_finish) noexcept;
 inline constexpr float kGoalGlowSteady = 1.0f;

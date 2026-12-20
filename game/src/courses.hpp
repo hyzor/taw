@@ -22,9 +22,10 @@ struct Course {
 
 inline constexpr std::array<Course, 5> kCourses{{
     // Every revision +1 on 2026-12-19: every record wiped (user decision, G-108).
-    {.id = "level1", .file = "level1.toml", .revision = 2},
-    {.id = "level2", .file = "level2.toml", .revision = 2},
-    // Levels 3-5 +1 on 2026-12-20: checkpoints became lines (PLAN 10.8a), so old checkpoint times don't compare.
+    // Every revision +1 again on 2026-12-20 (PLAN 10.8a): the finish and checkpoints became lines, so old finish and
+    // checkpoint times don't compare.
+    {.id = "level1", .file = "level1.toml", .revision = 3},
+    {.id = "level2", .file = "level2.toml", .revision = 3},
     {.id = "level3", .file = "level3.toml", .revision = 4}, // 2: the 10.1c rework (PR #109)
     {.id = "level4", .file = "level4.toml", .revision = 4}, // 2: the v3 "Full Tilt" rework (speed sections first)
     {.id = "level5", .file = "level5.toml", .revision = 3},

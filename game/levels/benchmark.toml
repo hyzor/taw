@@ -23,6 +23,7 @@ position = [0.0, 0.0, 5.0]
 
 [goal]
 position = [0.0, 0.0, -16.0]
+direction = "forward"
 
 [[platform]]                   # the floor
 position = [0.0, 0.0, 0.0]

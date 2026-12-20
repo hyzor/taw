@@ -34,9 +34,9 @@ steel pegs (`[[peg]]`: round posts with a `radius` and `height`, which the marbl
 wood) and checkpoints (`[[checkpoint]]`: a line across the flat platform under its `position`, centred on it, perpendicular
 to its `direction` and spanning the platform's width, marked by a cherry band with a pennant at each end; the pennants
 turn from red to green when the marble crosses it; a fall then respawns on its middle instead of at the start, and `R` still restarts from the
-start). The goal is a round walnut pad with a checkered flag, which glows green once the run is finished. A seeded glass marble rolls on them: a Jolt rigid body that rolls,
+start). The goal (`[goal]`, with a `position` and `direction` like a checkpoint) is a finish line of the same kind: a walnut band with a checkered flag at each end, which glows green once the run is finished. A seeded glass marble rolls on them: a Jolt rigid body that rolls,
 climbs and descends ramps, and falls off open edges into a respawn. The arrow keys roll it in screen directions, seen
-by a smoothed follow camera with a fixed heading per level. Reaching the goal pad ends the run; the time (from the
+by a smoothed follow camera with a fixed heading per level. Crossing the finish line ends the run; the time (from the
 first push) and the falls show in the title bar. Rendering: physically based (GGX) sun lighting, soft sun shadows
 (shadow map with PCF), image-based lighting from a procedural environment generated on the GPU at startup (HDR, AgX
 tonemapping), procedural wood, turned steel (anisotropic GGX with F82-tint Fresnel from measured optical

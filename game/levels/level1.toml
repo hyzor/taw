@@ -18,7 +18,8 @@ camera_yaw = 0.0                # degrees: the camera's fixed heading (0 looks a
 position = [0.0, 0.0, 0.0]      # on the surface; the marble sits on it
 
 [goal]
-position = [0.8, 0.0, -44.5]    # centre of the goal pad, on the surface
+position = [0.8, 0.0, -44.5]    # the finish line's middle, on the surface
+direction = "forward"
 
 # The start platform: top face at y = 0, from z = +1.5 to -5. Wide, to learn the push and brake.
 [[platform]]

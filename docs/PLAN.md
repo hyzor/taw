@@ -228,6 +228,10 @@ second capture on their own (the same view with them off), and 10.2k's TAA cost 
   both turning green when taken, each pointing along the line to its middle. The rods have no collision, so
   they are thin (2.4 cm) and matte (`lit.frag`, not the steel of the goal's pole) (user decision 2026-12-20):
   never mistaken for a peg, and no reflective metal to draw. Step 11 restyles it.
+- **The finish too** (user decision 2026-12-20, after the playtest of the checkpoint lines): `[goal]` is a line
+  with the same keys and rules, a walnut band with a checkered flag on a rod at each end, pointing inward; the
+  band takes the finish glow. Swept like a checkpoint; the round pad, its trigger cylinder (`on_pad()`) and the
+  goal's colliding steel pole are gone. All five courses bump their `revision` (the finish moves ~1.25 m).
 - **Data:** `[[checkpoint]]` has `position` (on the surface, the respawn point) and `direction` (the
   course's heading there, the ramps' vocabulary: `forward`, `back`, `left`, `right`). The loader finds the
   flat platform under `position`; the line spans its width across `direction`. A checkpoint not on a flat
@@ -242,7 +246,7 @@ second capture on their own (the same view with them off), and 10.2k's TAA cost 
   start of the hole platform, centred (x −0.55), so its line spans the 4.1 m; levels 4 and 5 are already
   centred. The trigger moves (pad edge → line), so old checkpoint times don't compare: courses 3–5 bump
   their `revision`, clearing their bests and ghosts.
-- **Files:** `game/src/checkpoint.hpp/.cpp` (new: the line and its crossing test), `game/src/level.hpp/.cpp`
+- **Files:** `game/src/course_line.hpp/.cpp` (new: the line and its crossing test), `game/src/level.hpp/.cpp`
   (parse + validation, band mesh, pole places),
   `game/src/run.hpp/.cpp` (respawn from the struct), `game/src/taw_game.hpp/.cpp` (swept trigger, band and
   two flags), `game/src/courses.hpp` (revisions), `game/levels/level3–5.toml`, `game/src/self_test.cpp`,
