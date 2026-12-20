@@ -18,8 +18,7 @@ IDs: `G-` game design, `A-` architecture and tooling, `F-` findings. IDs are nev
 trimmed from about 200 entries to the ones below (A-091): an entry's **Absorbs** line lists the old IDs it now
 covers, so every ID cited in code and docs still resolves here; the full original text is in git history.
 Trimmed again on 2026-12-20: G-100–G-106 condensed into G-099, and A-092/F-009/F-051/F-052 absorbed by their
-parent entries above; A-100 (a docs-sync note) removed outright — nothing cited it, and the mechanism is in
-DevNotes' README and the PRs.
+parent entries above; A-100 absorbed by A-011 — the mechanism is in DevNotes' README and the PRs.
 
 ---
 
@@ -34,7 +33,8 @@ marble), the engine **Kiln** (glass marbles are made in one).
 ### G-006 · 2026-12-11 · Wood: procedural grain in object space, varnish as a clear coat, footprint-filtered
 **Absorbs:** F-023, G-050, A-092.
 **Decision:** wood gets its look from `wood.frag`, not textures: growth rings about a tilted pith axis, noise-distorted,
-with fibres and pores, from the object-space position (no UVs needed, grain continuous across a piece's faces). Species
+with fibres and pores, from the object-space position (the pattern needs no UVs and is continuous across a piece's faces; the
+vertex UV is still read to rotate the grain by the piece's yaw, A-092). Species
 set the vertex color; plank seeds vary each plank; the varnish is the clear coat (A-042). Feature sizes are scaled to
 the game's oversized pieces (rings ~2.5 cm apart): real-world sizes are sub-pixel at camera distance and vanish.
 **Filtering (G-050):** rings are averaged over the pixel footprint (analytic Jacobian, the procedural form of texture
@@ -264,7 +264,7 @@ Toolchain section.
 **Decision:** `kiln` is a static library, `taw` the executable; dependency is one-way (game → engine).
 
 ### A-006 · 2026-12-10 · Performance and latency strategy
-**Absorbs:** F-009.
+**Absorbs:** F-007, F-009, F-010, F-018.
 **Decision:** fixed 240 Hz simulation with input sampled before each tick, render interpolation, no heap allocations
 in the steady-state frame loop, data-oriented scene, merged static geometry, everything expensive built up front.
 Details in PLAN.md. (Present mode: A-089.)
@@ -283,7 +283,7 @@ the live PLAN.md, its completed-steps archive plan-history.md (verbatim), GAME_D
 kept in one file because its IDs are cited from code.
 
 ### A-011 · 2026-12-10 · Pull requests, CodeRabbit reviews
-**Absorbs:** A-014, A-024, A-030, A-068.
+**Absorbs:** A-014, A-024, A-030, A-068, A-100.
 **Decision:** all work lands on `main` through a PR the user merges. CodeRabbit reviews every PR (profile relaxed from
 assertive to chill on 2026-12-13 by user decision: fewer nitpick rounds on plan documents). When it pauses, keep the
 pause and request reviews by comment. The PR listener also subscribes to check-suite events: a clean CodeRabbit pass
@@ -471,13 +471,15 @@ receivers: they are a floor model and drew a blob on peg sides. Cost (F-043): ab
 view above baseline, an upper bound.
 
 ### A-065 · 2026-12-13 · A dynamic reflection probe for metal
-**Absorbs:** A-070, A-071, A-075, F-052.
+**Absorbs:** A-070, A-071, A-075, F-047, F-052.
 **Decision:** one dynamic cube probe, captured from an anchor that springs behind the marble towards the camera (never
 at the marble's centre, inside its own mesh), box-projected against the level bounds, ping-ponged so reflective draws
 in the capture see the previous one. SSR stays as the nearer layer. Staleness and rim guards fall back to the analytic
 marble proxy when the marble has moved since capture. Cube faces use mirrored views (Vulkan's cube convention), so
 draw recording flips front faces. Planar reflections, a static per-level probe and per-peg probes were rejected.
-Cadence: F-052.
+Cadence: the game defaults to every third frame (256² faces: every frame 1.28–1.46 ms vs 0.43–0.50 ms
+every third frame, within budget in all six views, and the look was fine in playtest); Kiln's
+`ReflectionProbeDesc` default stays 1 (F-052, F-047).
 
 ### A-069 · 2026-12-13 · Fullscreen: SDL borderless (F11 / Alt+Enter, `--fullscreen`)
 **Absorbs:** A-073.
