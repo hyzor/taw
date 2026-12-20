@@ -2,6 +2,7 @@
 # Builds Debug and Release and runs the automated checks every change must pass before a PR (see AGENTS.md):
 #   - zero warnings in our code (warnings are errors, so a warning fails the build)
 #   - no clang-tidy findings (tools/tidy.sh, .clang-tidy)
+#   - DevNotes shared fragments in sync (skipped when no DevNotes checkout is found)
 #   - the CTest verification tests (self tests, short game and playground runs; exit codes, no
 #     AddressSanitizer/LeakSanitizer reports, "GPU memory: no leaked allocations", zero Vulkan validation
 #     errors or warnings in Debug, zero steady-state heap allocations in Release game runs) - the checks
@@ -71,6 +72,21 @@ if [[ $run_tidy -eq 1 ]]; then
         fail "clang-tidy findings (full log: $logs/tidy.log)"
         grep -E "(error|warning): " "$logs/tidy.log" | head -40
     fi
+fi
+
+echo "== Shared fragments (DevNotes)"
+devnotes="${DEVNOTES_HOME:-$PWD/../DevNotes}"
+if [[ -f "$devnotes/_shared/sync.py" ]]; then
+    if ! command -v python3 >/dev/null 2>&1; then
+        fail "python3 not found on PATH (needed for the DevNotes check)"
+    elif python3 "$devnotes/_shared/sync.py" --check "$PWD" >"$logs/devnotes.log" 2>&1; then
+        pass "DevNotes shared fragments in sync"
+    else
+        fail "DevNotes shared fragments drifted (full log: $logs/devnotes.log); re-render with $devnotes/_shared/sync.py"
+        cat "$logs/devnotes.log"
+    fi
+else
+    echo "  skip: no DevNotes checkout at $devnotes (set DEVNOTES_HOME)"
 fi
 
 echo "== Run"

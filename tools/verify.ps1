@@ -2,6 +2,7 @@
 Builds Debug and Release and runs the automated checks every change must pass before a PR (see AGENTS.md):
   - zero warnings in our code (warnings are errors, so a warning fails the build)
   - no clang-tidy findings (tools/tidy.ps1, .clang-tidy)
+  - DevNotes shared fragments in sync (skipped when no DevNotes checkout is found)
   - the CTest verification tests (self tests, short game and playground runs; exit codes, no
     AddressSanitizer/LeakSanitizer reports, "GPU memory: no leaked allocations", zero Vulkan validation
     errors or warnings in Debug, zero steady-state heap allocations in Release game runs) - the checks
@@ -93,6 +94,38 @@ try {
             Get-Content "$logs/tidy.log" | Select-String -Pattern '(error|warning): ' |
                 Select-Object -First 40 | ForEach-Object { Write-Host $_.Line }
         }
+    }
+
+    Write-Host "== Shared fragments (DevNotes)"
+    $devnotes = if ($env:DEVNOTES_HOME) { $env:DEVNOTES_HOME } else { Join-Path $PWD '..\DevNotes' }
+    $syncPy = Join-Path (Join-Path $devnotes '_shared') 'sync.py'
+    if (Test-Path $syncPy) {
+        $pythonExe = $null
+        foreach ($candidate in @('python', 'python3')) {
+            if (-not (Get-Command $candidate -ErrorAction SilentlyContinue)) { continue }
+            try {
+                & $candidate --version *> $null
+            } catch {
+                continue
+            }
+            if (Test-NativeOk) {
+                $pythonExe = $candidate
+                break
+            }
+        }
+        if (-not $pythonExe) {
+            Fail "python not found on PATH (needed for the DevNotes check)"
+        } else {
+            & $pythonExe $syncPy --check . *> "$logs/devnotes.log"
+            if (Test-NativeOk) {
+                Pass "DevNotes shared fragments in sync"
+            } else {
+                Fail "DevNotes shared fragments drifted (full log: $logs/devnotes.log); re-render with $syncPy"
+                Get-Content "$logs/devnotes.log" | ForEach-Object { Write-Host $_ }
+            }
+        }
+    } else {
+        Write-Host "  skip: no DevNotes checkout found (set DEVNOTES_HOME)"
     }
 
     Write-Host "== Run"

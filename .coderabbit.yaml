@@ -1,3 +1,24 @@
 # yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
 reviews:
   profile: chill
+  path_instructions:
+    # BEGIN SHARED: coderabbit-generic source=DevNotes/_shared/coderabbit/coderabbit-generic.yaml
+    - path: "**"
+      instructions: |
+        - Hunt for real bugs first: logic errors, off-by-one errors, null and
+          empty-handling gaps, unhandled error paths, race conditions, and
+          incorrect assumption about input data. Report concrete failure
+          scenarios, not style nits dressed up as bugs.
+        - Strive for clean code: clear names, small single-purpose functions,
+          no dead code, no duplicated logic. Flag copy-pasted blocks that
+          should be one shared helper.
+        - Prefer simplicity: the simplest implementation that solves the
+          problem. Flag speculative generality, premature abstraction and
+          one-implementation interfaces.
+        - Prefer reusability: check existing utilities and shared code before
+          adding a new helper; flag logic that duplicates something the
+          codebase already has, and new code that should have been placed in
+          or use an existing module instead.
+        - When suggesting a fix, show the smallest concrete change that
+          resolves the issue.
+    # END SHARED: coderabbit-generic
