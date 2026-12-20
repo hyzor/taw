@@ -2551,6 +2551,10 @@ void test_hud_format(Checker& c)
     c.check(split_hundredths(41.234, 41.226) == 0 && split_hundredths(41.236, 41.234) == 1 &&
                 split_hundredths(tie, 41.02) == 0 && split_hundredths(best - kDt, best) == -1,
             "a split compares the times as shown: 41.23 vs 41.23 is even, a tie at 41.025 rounds as its '41.02'");
+    c.check(!split_hundredths(41.0, 1.2345678901234567e19).has_value() &&
+                !split_hundredths(std::numeric_limits<double>::infinity(), 41.0).has_value() &&
+                split_hundredths(9.0e15, 0.0) == 900000000000000000,
+            "a time too long to show in hundredths has no split (a saved best near 1e19 s parses), a long one does");
     c.check(format_split(buffer, -123) == "-1.23 s" && format_split(buffer, 45) == "+0.45 s" &&
                 format_split(buffer, 0) == "±0.00 s" && format_split(buffer, -5) == "-0.05 s" &&
                 format_split(buffer, 6123) == "+61.23 s",

@@ -146,7 +146,7 @@ void draw_finish(kiln::Ui& ui, const Run& run, bool counts_falls, const HudFinis
     // already says what it gained, to the millisecond.
     const std::optional<std::int64_t> split =
         finish.previous_best.has_value() && !finish.new_best
-            ? std::optional{split_hundredths(run.seconds(), *finish.previous_best)}
+            ? split_hundredths(run.seconds(), *finish.previous_best)
             : std::nullopt;
     std::array<char, 32> split_buffer{};
     const std::string_view split_text = split.has_value() ? format_split(split_buffer, *split) : std::string_view{};
@@ -260,16 +260,19 @@ glm::vec4 split_color(std::int64_t hundredths) noexcept
 namespace {
 
 // `seconds` in hundredths, rounded exactly as "{:.2f}" shows it: to_chars is the conversion std::format uses, while
-// llround(seconds * 100) can round a tie the other way (41 + 54/240 s shows "41.23" but its product rounds to 4123
-// or 4122 by the multiplication's last bit). 19 characters hold at most "9999999999999999.99", so the digits never
-// overflow; a longer (or not finite) value isn't a time the HUD shows.
-std::int64_t shown_hundredths(double seconds) noexcept
+// llround(seconds * 100) can round a tie the other way (41 s + 6 ticks shows "41.02" but its product rounds to
+// 4103). 19 characters hold at most "9999999999999999.99", so the digits never overflow and two such values subtract
+// safely; a longer (or not finite) value has none: no split rather than a wrapped one.
+std::optional<std::int64_t> shown_hundredths(double seconds) noexcept
 {
+    if (!std::isfinite(seconds)) {
+        return std::nullopt; // to_chars would write "inf" or "nan"
+    }
     std::array<char, 19> text{};
     const auto [end, error] =
         std::to_chars(text.data(), text.data() + text.size(), std::abs(seconds), std::chars_format::fixed, 2);
     if (error != std::errc{}) {
-        return std::llround(seconds * 100.0); // not a time the HUD shows: the plain rounding will do
+        return std::nullopt;
     }
     std::int64_t hundredths = 0;
     for (const char* digit = text.data(); digit != end; ++digit) {
@@ -282,9 +285,14 @@ std::int64_t shown_hundredths(double seconds) noexcept
 
 } // namespace
 
-std::int64_t split_hundredths(double seconds, double reference) noexcept
+std::optional<std::int64_t> split_hundredths(double seconds, double reference) noexcept
 {
-    return shown_hundredths(seconds) - shown_hundredths(reference);
+    const std::optional<std::int64_t> shown = shown_hundredths(seconds);
+    const std::optional<std::int64_t> shown_reference = shown_hundredths(reference);
+    if (!shown.has_value() || !shown_reference.has_value()) {
+        return std::nullopt;
+    }
+    return *shown - *shown_reference;
 }
 
 std::string_view format_split(std::span<char> buffer, std::int64_t hundredths)

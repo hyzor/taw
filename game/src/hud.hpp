@@ -44,8 +44,9 @@ inline constexpr std::string_view kHudFontFile = "FiraSans-Regular.ttf";
 
 // A split (PLAN 10.8b): `seconds` against `reference`, in hundredths, each rounded to the hundredth first, so a split
 // matches the times as the HUD shows them (the finish card's time and best never read one apart from their split).
-// Negative: ahead of the reference.
-[[nodiscard]] std::int64_t split_hundredths(double seconds, double reference) noexcept;
+// Negative: ahead of the reference. None when either time is too long (or not finite) to show as hundredths (a
+// saved best near 1e19 s parses): no split rather than an overflowing one.
+[[nodiscard]] std::optional<std::int64_t> split_hundredths(double seconds, double reference) noexcept;
 
 // A split as the HUD writes it: "-1.23 s" ahead, "+0.45 s" behind, "±0.00 s" even (ASCII signs and Latin-1's '±':
 // the HUD's Normal size has no U+2212). Written into `buffer` (truncated if it doesn't fit; no heap).
