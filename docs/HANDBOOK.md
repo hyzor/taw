@@ -826,3 +826,11 @@ clang-cl (F-039) and ran the compiler uncached: sccache logged 0 compile request
 ever been saved, so every Windows CI build was cold. Now a given launcher wins (per language), CI passes sccache
 through CMake's launcher environment variables, and `.github/scripts/check-sccache.ps1` fails a build sccache served
 nothing. Measured: the Windows release build 7.6 → 3.5 min (PLAN Track C.7).
+
+### A-100 · 2026-12-20 · Shared agent-workflow fragments live in DevNotes
+The review-policy and PR-listener text shared with hyzor-morphe-patches is canonical in
+`~/Projects/DevNotes/_shared/agent-workflow/` and rendered into each repo's `AGENTS.md` between `SHARED`
+markers by DevNotes' `_shared/sync.py` (per-repo `LISTENER_TIMEOUT`: Taw 45m, Morphe 30m). Rendered copies
+are committed, so repos and CI never need the vault; `sync.py --check` reports drift. Supersedes the inline
+copies of those blocks in both `AGENTS.md` files; repo-local workflow (local review before push, the
+course-redesign exception) stays outside the markers.
