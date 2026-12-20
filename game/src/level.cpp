@@ -59,7 +59,7 @@ constexpr float kTargetPlankWidth = 0.5f; // planks across a platform are as clo
 constexpr float kMaxPlankLength = 3.0f;   // longer platforms are laid from several planks per row, joints staggered
 constexpr int kStaggerThirds = 3;         // rows shift their joints by 0, 2 or 1 thirds of a plank (repeating)
 constexpr std::array<int, kStaggerThirds> kRowShiftThirds{0, 2, 1};
-// The pads' thickness and rounded rim (pad_mesh()): a 6 mm inlay the marble rolls over (no collision).
+// The goal pad's and checkpoint bands' thickness and rounded rim: a 6 mm inlay the marble rolls over (no collision).
 constexpr float kPadThickness = 0.006f;
 constexpr float kPadBevel = 0.0025f;
 
@@ -239,6 +239,56 @@ std::expected<Platform, std::string> parse_platform(const Parser& p, const toml:
         platform.bank = glm::radians(*value);
     }
     return platform;
+}
+
+// A checkpoint line (PLAN 10.8a): `position` on a flat platform's top face, centred across the course (`direction`, the
+// course's heading there); the line spans that platform's width. Centred by validation, never silently moved: an
+// off-centre checkpoint names how far off it is.
+std::expected<Checkpoint, std::string> parse_checkpoint(const Parser& p, const toml::table& t,
+                                                        std::span<const Platform> platforms)
+{
+    constexpr std::string_view kWhat = "a [[checkpoint]]";
+    if (auto ok = p.check_keys(t, {"position", "direction"}, kWhat); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
+    if (!position) {
+        return std::unexpected(std::move(position.error()));
+    }
+    auto direction = parse_direction(p, t);
+    if (!direction) {
+        return std::unexpected(std::move(direction.error()));
+    }
+    // The line runs across the course: along X for a course heading forward or back, along Z for left or right.
+    const bool along_x = *direction == Direction::Forward || *direction == Direction::Back;
+    const glm::length_t across = along_x ? 0 : 2;
+    constexpr float kOnSurface = 0.01f; // how near the top face, and how near its centre across, the position must be
+    const Platform* off_centre = nullptr;
+    for (const Platform& platform : platforms) {
+        const glm::vec3 offset = *position - platform.position;
+        const bool on = platform.bank == 0.0f && std::abs(offset.y) <= kOnSurface &&
+                        std::abs(offset.x) <= platform.size.x * 0.5f && std::abs(offset.z) <= platform.size.z * 0.5f;
+        if (!on) {
+            continue;
+        }
+        if (std::abs(offset[across]) > kOnSurface) {
+            off_centre = off_centre != nullptr ? off_centre : &platform;
+            continue;
+        }
+        glm::vec3 axis{0.0f};
+        axis[across] = 1.0f;
+        glm::vec3 middle = *position;
+        middle[across] = platform.position[across]; // exactly on the centre line
+        return Checkpoint{.position = middle, .across = axis, .half_length = platform.size[across] * 0.5f};
+    }
+    if (off_centre != nullptr) {
+        const float off = (*position)[across] - off_centre->position[across];
+        return std::unexpected(p.error_at(
+            t.source(), std::format("a [[checkpoint]] must be centred across its platform: it is {:.3f} m off {} = {:.3f}",
+                                    off, along_x ? "x" : "z", off_centre->position[across])));
+    }
+    return std::unexpected(
+        p.error_at(t.source(), "a [[checkpoint]] must stand on the top face of a flat (unbanked) [[platform]]"));
 }
 
 std::expected<Ramp, std::string> parse_ramp(const Parser& p, const toml::table& t)
@@ -880,26 +930,6 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     }
     level.start = *start;
     level.goal = *goal;
-    auto checkpoints = p.each(root, "checkpoint", [&](const toml::table& t) -> std::expected<void, std::string> {
-        constexpr std::string_view kWhat = "a [[checkpoint]]";
-        if (auto ok = p.check_keys(t, {"position"}, kWhat); !ok) {
-            return std::unexpected(std::move(ok.error()));
-        }
-        auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
-        if (!position) {
-            return std::unexpected(std::move(position.error()));
-        }
-        level.checkpoints.push_back(*position);
-        return {};
-    });
-    if (!checkpoints) {
-        return std::unexpected(std::move(checkpoints.error()));
-    }
-    if (level.checkpoints.size() > kMaxCheckpoints) {
-        return std::unexpected(p.error_at(
-            root.source(), std::format("a level may have at most {} [[checkpoint]]s", kMaxCheckpoints)));
-    }
-
     auto platforms = p.each(root, "platform", [&](const toml::table& t) -> std::expected<void, std::string> {
         auto platform = parse_platform(p, t);
         if (!platform) {
@@ -910,6 +940,22 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     });
     if (!platforms) {
         return std::unexpected(std::move(platforms.error()));
+    }
+    // After the platforms: each checkpoint's line spans the platform under it (PLAN 10.8a).
+    auto checkpoints = p.each(root, "checkpoint", [&](const toml::table& t) -> std::expected<void, std::string> {
+        auto checkpoint = parse_checkpoint(p, t, level.platforms);
+        if (!checkpoint) {
+            return std::unexpected(std::move(checkpoint.error()));
+        }
+        level.checkpoints.push_back(*checkpoint);
+        return {};
+    });
+    if (!checkpoints) {
+        return std::unexpected(std::move(checkpoints.error()));
+    }
+    if (level.checkpoints.size() > kMaxCheckpoints) {
+        return std::unexpected(p.error_at(
+            root.source(), std::format("a level may have at most {} [[checkpoint]]s", kMaxCheckpoints)));
     }
     auto ramps = p.each(root, "ramp", [&](const toml::table& t) -> std::expected<void, std::string> {
         auto ramp = parse_ramp(p, t);
@@ -1227,7 +1273,7 @@ bool on_pad(const glm::vec3& pad, const glm::vec3& centre, float radius) noexcep
     return radial * radial + vertical * vertical <= radius * radius;
 }
 
-kiln::MeshData pad_mesh(bool goal)
+kiln::MeshData pad_mesh()
 {
     kiln::MeshData mesh = kiln::procgen::cylinder({.radius = kPadRadius,
                                                    .height = kPadThickness,
@@ -1237,13 +1283,34 @@ kiln::MeshData pad_mesh(bool goal)
     for (kiln::Vertex& v : mesh.vertices) {
         v.position.y += kPadThickness * 0.5f; // the origin on the bottom face
     }
-    paint_wood(mesh, goal ? WoodSpecies::Walnut : WoodSpecies::Cherry, GrainAxis::X, 0);
+    paint_wood(mesh, WoodSpecies::Walnut, GrainAxis::X, 0);
     return mesh;
 }
 
-Peg flag_pole(const glm::vec3& pad) noexcept
+kiln::MeshData checkpoint_band_mesh(const Checkpoint& checkpoint)
 {
-    return Peg{.position = pad, .radius = kFlagPoleRadius, .height = kFlagPoleHeight};
+    const bool along_x = std::abs(checkpoint.across.x) > 0.5f;
+    // Platforms are at least 0.2 m wide (parse_platform()), so this stays positive and inside the platform.
+    const float length = checkpoint.half_length - kCheckpointBandInset;
+    const glm::vec3 half = along_x ? glm::vec3{length, kPadThickness * 0.5f, kCheckpointBandWidth * 0.5f}
+                                   : glm::vec3{kCheckpointBandWidth * 0.5f, kPadThickness * 0.5f, length};
+    kiln::MeshData mesh = kiln::procgen::bevelled_box(half, kPadBevel);
+    for (kiln::Vertex& v : mesh.vertices) {
+        v.position.y += kPadThickness * 0.5f; // the origin on the bottom face
+    }
+    paint_wood(mesh, WoodSpecies::Cherry, along_x ? GrainAxis::X : GrainAxis::Z, 0);
+    return mesh;
+}
+
+std::array<glm::vec3, 2> checkpoint_poles(const Checkpoint& checkpoint) noexcept
+{
+    const glm::vec3 reach = checkpoint.across * std::max(checkpoint.half_length - kCheckpointPoleInset, 0.0f);
+    return {checkpoint.position - reach, checkpoint.position + reach};
+}
+
+Peg flag_pole(const glm::vec3& base) noexcept
+{
+    return Peg{.position = base, .radius = kFlagPoleRadius, .height = kFlagPoleHeight};
 }
 
 kiln::MeshData checkered_flag_mesh()

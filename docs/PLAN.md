@@ -14,7 +14,7 @@ The marble and the levels are procedurally generated.
 
 **Current step:** Step 10. Levels 3 (rework, 10.1c, #109), 4 ("Full Tilt", 10.4, #112) and 5 ("Halfpipe", 10.6,
 #113) are merged and wait for the user's playtest; medal times (10.5) follow once the courses are stable. The ghost of
-the best run (10.7, #115) is done; next: splits (10.8). Still
+the best run (10.7, #115) is done; next: checkpoint lines (10.8a, in progress), then splits (10.8b). Still
 open from done work: the Windows real-GPU runs of 10.2g, 10.2k, 10.3b–d and 10.7. Track A (audio): A.1 and A.2 in progress.
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
@@ -219,9 +219,48 @@ second capture on their own (the same view with them off), and 10.2k's TAA cost 
   course menu, the best medal saved with the best time. Gold needs the shortcuts (GAME_DESIGN §9).
 - Times are set from playtests once each course is stable, so this follows the level reworks.
 
-#### 10.8 Splits · ⏳ planned
-- At each checkpoint and at the finish, the HUD shows the difference against the best run's time there
-  (green ahead, red behind), from checkpoint times saved with the ghost. Specified when 10.7 is done.
+#### 10.8a Checkpoint lines · 🚧 in progress (plan approved by the user 2026-12-20)
+- **Goal:** checkpoints become **lines across the course** (user direction 2026-12-20): they span their
+  platform's full width, so a run can't miss one, every run takes it at the same place (what 10.8b's splits
+  need), and the line reads apart from the goal's round pad at a glance (GAME_DESIGN §5 rule 6).
+- **Look:** the round cherry pad goes. A cherry band (~10 cm, a 6 mm inlay without collision, as the pad was)
+  runs across the platform, perpendicular to the course, with a red pennant on a thin pole at each end (a
+  gate; no collision, as before), both turning green when taken. Step 11 restyles it.
+- **Data:** `[[checkpoint]]` has `position` (on the surface, the respawn point) and `direction` (the
+  course's heading there, the ramps' vocabulary: `forward`, `back`, `left`, `right`). The loader finds the
+  flat platform under `position`; the line spans its width across `direction`. A checkpoint not on a flat
+  platform, or more than 1 cm off its centre across the course, is a load error naming it (centred by
+  validation, never silently moved).
+- **Trigger:** swept, so it can't be skipped at any speed: the segment between the marble's centre on the
+  previous and current tick crosses the line's vertical plane, within the line's half-length plus the
+  marble's radius and from just below the surface to the poles' top. Either direction counts; a respawn
+  teleport is never a crossing. `on_pad()` stays for the goal.
+- **Respawn:** at the line's middle, on the course's centre line (as before, the checkpoint's `position`).
+- **Courses:** levels 3–5 get `direction`. Level 3's checkpoint moves from the corner pad's corner to the
+  start of the hole platform, centred (x −0.55), so its line spans the 4.1 m; levels 4 and 5 are already
+  centred. The trigger moves (pad edge → line), so old checkpoint times don't compare: courses 3–5 bump
+  their `revision`, clearing their bests and ghosts.
+- **Files:** `game/src/checkpoint.hpp/.cpp` (new: the line and its crossing test), `game/src/level.hpp/.cpp`
+  (parse + validation, band mesh, pole places),
+  `game/src/run.hpp/.cpp` (respawn from the struct), `game/src/taw_game.hpp/.cpp` (swept trigger, band and
+  two flags), `game/src/courses.hpp` (revisions), `game/levels/level3–5.toml`, `game/src/self_test.cpp`,
+  GAME_DESIGN (§5, §6, §11), README.
+- **Tests:** a crossing at 30 m/s in one tick, at the platform's edge, on a hop over the line, backwards; none
+  beside the platform or on a respawn; load errors for off-platform, banked and off-centre checkpoints; levels
+  3–5 load.
+- **Done when:** the tests pass, screenshots of each course's checkpoint look right, a playtest confirms the
+  lines, and `tools/verify.sh` passes (the Windows real-GPU run noted as open).
+
+#### 10.8b Splits · ⏳ planned (plan approved by the user 2026-12-20)
+- Crossing checkpoint *i* when the loaded ghost has a time for it shows, under the clock in the top-left
+  panel, the difference to the hundredth ("−1.23 s" green, "+0.45 s" red, "±0.00 s" neutral) for 4 s. The
+  finish card shows the difference to the previous best beside it, coloured the same way (a record keeps its
+  "New record! −0.004 s" line). No ghost, or a ghost that never took that checkpoint: no split. Splits show
+  whether the ghost is drawn or hidden (`G`), and in tuned runs (they still save nothing).
+- **Files:** `game/src/hud.hpp/.cpp` (split line, finish delta, `format_split()`), `game/src/taw_game.hpp/.cpp`
+  (split state from the ghost's checkpoint times), `game/src/self_test.cpp`, GAME_DESIGN §9, README.
+- **Done when:** formatting and sign/colour are tested, a playtest shows splits at the checkpoint and finish
+  against a saved best, and `tools/verify.sh` passes.
 
 ### Step 11: Look pass · ⏳ planned (not yet specified)
 Styling deferred here by earlier steps: the game UI's wood-and-slate look and the finish moment (GAME_DESIGN §8),

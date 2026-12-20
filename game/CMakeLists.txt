@@ -1,5 +1,6 @@
 add_executable(taw
     src/benchmark.cpp
+    src/checkpoint.cpp
     src/debug_panel.cpp
     src/ghost.cpp
     src/hud.cpp

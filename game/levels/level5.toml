@@ -10,7 +10,7 @@
 #      turns you back; leave over a lip and you fall.
 #   2. The dip: down a ramp, across the flat, up the other side — the halfpipe crossed the short way.
 #   3. Spinner one, one arm at 63 degrees/s: the timing teach.
-#   4. A long 8.5 m descent onto the checkpoint pad, then a staggered steel-peg field at speed.
+#   4. A long 8.5 m descent onto the checkpoint landing, then a staggered steel-peg field at speed.
 #   5. Halfpipe two: longer (12 m), narrower (2.0 m flat) and steeper (34.5 degree walls), entered
 #      straight off the peg field.
 #   6. Spinner two, two arms at 90 degrees/s — the fastest sweep in the shipped courses.
@@ -162,7 +162,7 @@ size = [2.6, 0.3, 1.5]
 
 # ---- 4. The long descent, the checkpoint and the peg field ------------------------------------------------------
 
-# Descent two: 2.55 m over 8.5 m (16.7 degrees), 2.4 m wide. You arrive at the checkpoint pad at
+# Descent two: 2.55 m over 8.5 m (16.7 degrees), 2.4 m wide. You arrive at the checkpoint line at
 # about 5-6 m/s and keep most of it into the peg field; the braking question is the field's.
 [[ramp]]
 position = [0.0, -0.35, -53.0]
@@ -172,9 +172,10 @@ rise = 2.55
 thickness = 0.3
 direction = "back"
 
-# Checkpoint landing: top at y = -0.35, z = -53..-56, 3.6 m wide. The checkpoint is centred on it
-# where the descent lands (its pole has no collision, PLAN 10.3a), so the marble takes it rolling
-# through at speed; a fall anywhere in the second half respawns here, at the top of the peg field.
+# Checkpoint landing: top at y = -0.35, z = -53..-56, 3.6 m wide. The checkpoint is a line across
+# its middle (PLAN 10.8a), so the marble takes it rolling through at speed on any line (the poles at
+# its ends have no collision); a fall anywhere in the second half respawns on its middle, at the top
+# of the peg field.
 # One checkpoint, mid-course (about 44% of the extended track; the finale jump lies past it and a
 # fall there costs the run from here): sparse as always.
 [[platform]]
@@ -183,6 +184,7 @@ size = [3.6, 0.3, 3.0]
 
 [[checkpoint]]
 position = [0.0, -0.35, -54.5]
+direction = "forward"
 
 # The peg field: top at y = -0.35, z = -56..-66, 4.4 m wide. Four steel pegs (radius 0.15 m) alternate
 # at x = -0.6 / +0.6, 2.5 m apart: a straight line grazes each peg (0.6 m to a centre, 0.15 m of peg

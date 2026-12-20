@@ -9,7 +9,7 @@
 #   1. One short shuttle over a drop (the only forward shuttle; quick cycle).
 #   2. One-armed spinner, fast (72 degrees/s), on a 5 x 5 m pad.
 #   3. The lift, up 2 m to the upper deck.
-#   4. A 19 degree descent to the checkpoint pad, then a gate chicane, a hole, and a 1.6 m gap jump.
+#   4. A 19 degree descent to the checkpoint line, then a gate chicane, a hole, and a 1.6 m gap jump.
 #   5. A gated 1.6 m bridge with a bump, then a banked corner turning you right.
 #   6. Two-armed spinner, faster still (90 degrees/s), crossed eastward.
 #   7. A sideways shuttle carries you north; roll off east onto the final deck.
@@ -145,7 +145,7 @@ size = [2.6, 0.3, 3.0]
 # ---- 4. Descent, chicane, hole, gap: the speed section ----------------------------------------------------------
 
 # Descent: 1.7 m over 5 m (18.8 degrees), 2 m wide, straight off the upper deck. You arrive
-# at the checkpoint pad at about 4-5 m/s; the gates beyond it are the braking question.
+# at the checkpoint line at about 4-5 m/s; the gates beyond it are the braking question.
 [[ramp]]
 position = [0.0, -1.2, -54.0]
 width = 2.0
@@ -160,12 +160,13 @@ direction = "back"
 position = [0.0, -1.2, -57.5]
 size = [3.2, 0.3, 7.0]
 
-# The checkpoint: centred on the pad's start, where the descent lands. The pole has no collision
-# (PLAN 10.3a), so the marble rolls straight through the pad at speed and takes it on the way
-# into the chicane; a fall in the speed section respawns here, at the top of it. One checkpoint,
-# about halfway: sparse as always.
+# The checkpoint: a line across the pad's 3.2 m (PLAN 10.8a), 1 m in from its start, where the
+# descent lands; the marble takes it at speed on the way into the chicane, whatever its line (the
+# poles at its ends have no collision). A fall in the speed section respawns on its middle, at the
+# top of it. One checkpoint, about halfway: sparse as always.
 [[checkpoint]]
 position = [0.0, -1.2, -55.0]
+direction = "forward"
 
 [[block]]
 position = [-1.175, -1.2, -56.5]

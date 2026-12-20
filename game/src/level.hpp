@@ -8,6 +8,8 @@
 //
 // Conventions: metres, Y up, -Z forward (away from the start camera); sizes are full extents.
 
+#include "checkpoint.hpp"
+
 #include <kiln/physics/physics.hpp>
 #include <kiln/procgen/rounded_prism.hpp>
 #include <kiln/render/mesh.hpp>
@@ -15,6 +17,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -152,8 +155,9 @@ struct Level {
     std::string name;
     glm::vec3 start{0.0f}; // on the surface: the marble's centre goes one radius above
     glm::vec3 goal{0.0f};  // centre of the goal pad, on the surface
-    // Checkpoint pads (PLAN 10.3a), in course order: centres on the surface. A fall respawns on the last one reached.
-    std::vector<glm::vec3> checkpoints;
+    // Checkpoint lines (PLAN 10.8a), in course order, each across the platform it sits on. A fall respawns on the
+    // last one reached.
+    std::vector<Checkpoint> checkpoints;
     std::optional<float> kill_height; // below it the marble has fallen off; default: kKillDepth below the lowest piece
     float camera_yaw = 0.0f; // radians: the follow camera's fixed heading (0 = looking along -Z, positive turns left)
     std::vector<Platform> platforms;
@@ -241,33 +245,45 @@ inline constexpr float kKillDepth = 5.0f;
 // Generates the level's mesh and collision shapes. The level must come from parse_level() (validated values).
 [[nodiscard]] LevelGeometry build_level(const Level& level);
 
-// The goal and checkpoint pads (PLAN 10.3a): thin wooden discs on the surface (6 mm, no collision), each with a flag on
-// a steel pole in its middle so it can be seen from afar. The goal is a walnut disc with a black-and-white checkered
-// flag; a checkpoint a cherry disc with a plain triangular pennant, red until it is taken and green after. The goal's
-// pole is a steel peg (goal_pole()): it collides, knocks and reflects like one. A checkpoint's pole has no collision
-// (user decision 2026-12-18): the marble rolls through it, and respawns on the pad's centre without hitting it. Pads
-// and flags are drawn on their own, not merged into the level mesh, so their look can change during a run.
+// The goal's pad (PLAN 10.3a): a thin walnut disc on the surface (6 mm, no collision) with a black-and-white checkered
+// flag on a steel pole in its middle, so it can be seen from afar. The pole is a steel peg (flag_pole()): it collides,
+// knocks and reflects like one. A checkpoint (PLAN 10.8a) is a line instead, so the two read apart at a glance: a thin
+// cherry band across its platform with a plain triangular pennant on a thin steel pole at each end, red until it is
+// taken and green after. Its poles have no collision (user decision 2026-12-18): the marble rolls through them. Pads,
+// bands and flags are drawn on their own, not merged into the level mesh, so their look can change during a run.
 inline constexpr float kPadRadius = 0.75f;
 inline constexpr float kFlagPoleRadius = 0.035f;
-inline constexpr float kFlagPoleHeight = 1.8f;
+inline constexpr float kFlagPoleHeight = kCheckpointHeight; // a hop over a checkpoint counts up to its poles' top
+// A checkpoint band: this wide along the course, and kept this far inside the platform's edges (clear of their bevel).
+inline constexpr float kCheckpointBandWidth = 0.15f;
+inline constexpr float kCheckpointBandInset = 0.02f;
+// A checkpoint's poles stand this far inside the platform's edges.
+inline constexpr float kCheckpointPoleInset = 0.08f;
 
 // The most [[checkpoint]]s a level may have.
 inline constexpr std::size_t kMaxCheckpoints = 16;
 
-// Whether a marble sphere of `radius` with its centre at `centre` intersects the pad's trigger cylinder (goal or
-// checkpoint) whose surface centre is `pad`: the cylinder enclosing the pad's circle and the flag up to the pole's
+// Whether a marble sphere of `radius` with its centre at `centre` intersects the goal pad's trigger cylinder whose
+// surface centre is `pad`: the cylinder enclosing the pad's circle and the flag up to the pole's
 // top (radius kPadRadius, height kFlagPoleHeight), so any part of the marble overlapping it counts, including
 // touching the pole anywhere or passing through above the pad.
 [[nodiscard]] bool on_pad(const glm::vec3& pad, const glm::vec3& centre, float radius) noexcept;
 
-// A pad's disc in its own space, painted for wood.frag (walnut for the goal, cherry for a checkpoint): the origin is
-// the centre of its bottom face.
-[[nodiscard]] kiln::MeshData pad_mesh(bool goal);
+// The goal pad's walnut disc in its own space, painted for wood.frag: the origin is the centre of its bottom face.
+[[nodiscard]] kiln::MeshData pad_mesh();
 
-// The steel pole of a flag on the pad whose surface centre is `pad`, as a peg standing in the pad's middle. The game
-// adds the goal's to the level's pegs before building it, so it gets a peg's mesh, collision and sound; a checkpoint's
-// is only drawn, with a peg's mesh (build_peg()) and steel.
-[[nodiscard]] Peg flag_pole(const glm::vec3& pad) noexcept;
+// A checkpoint's cherry band in its own space, painted for wood.frag: as thick as the goal pad, kCheckpointBandWidth
+// along the course and the line's length less kCheckpointBandInset at each end, along `across`; the origin is the
+// centre of its bottom face (place it at the checkpoint's position).
+[[nodiscard]] kiln::MeshData checkpoint_band_mesh(const Checkpoint& checkpoint);
+
+// Where a checkpoint's two poles stand, on the surface: on the line, kCheckpointPoleInset inside each end.
+[[nodiscard]] std::array<glm::vec3, 2> checkpoint_poles(const Checkpoint& checkpoint) noexcept;
+
+// The steel pole of a flag standing at `base` (on the surface), as a peg. The game adds the goal's (in the pad's
+// middle) to the level's pegs before building it, so it gets a peg's mesh, collision and sound; a checkpoint's are
+// only drawn, with a peg's mesh (build_peg()) and steel.
+[[nodiscard]] Peg flag_pole(const glm::vec3& base) noexcept;
 
 // A flag's mesh in its own space: the origin on the pole's axis at the pole's top, the flag hanging from the top along
 // +X in the XY plane (turn it by the camera's yaw about +Y, so it faces the camera). The checkered flag is black and
