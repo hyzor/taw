@@ -3477,11 +3477,15 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                     CourseRevisions other = game.progress_.revisions();
                     other[0] = revision0 + 1;
                     game.progress_ = Progress{other};
-                    const bool stale = game.change_course(0, control) && game.layout_changed_;
+                    const bool stale = game.change_course(0, control) && game.layout_changed_ &&
+                                       !game.ghost_path().has_value();
+                    other[0].reset(); // unknown at startup: not a change, so a finish still counts
+                    game.progress_ = Progress{other};
+                    const bool unknown_counts = game.change_course(0, control) && !game.layout_changed_;
                     game.progress_ = saved_progress;
-                    stale_ok = stale && game.change_course(0, control) && !game.layout_changed_;
+                    stale_ok = stale && unknown_counts && game.change_course(0, control) && !game.layout_changed_;
                 }
-                c.check(stale_ok, "a course file changed since startup is marked so its runs save nothing");
+                c.check(stale_ok, "a course file changed since startup saves nothing and shows no old ghost");
             }
         }
         std::filesystem::remove_all(switch_root, ignored);

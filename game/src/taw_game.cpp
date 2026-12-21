@@ -520,8 +520,10 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
         }
     }
     // Records are judged against the revisions read at startup (PLAN 10.9): a course file edited since then may be
-    // another layout, so its runs save nothing until a restart reads the new revision (review of PR #121).
-    layout_changed_ = course_index_.has_value() && progress_.revision(*course_index_) != level->revision;
+    // another layout, so its runs save nothing until a restart reads the new revision (review of PR #121). An unknown
+    // startup revision (the file didn't load then) isn't a change: a finish still counts, and Progress sets no best.
+    layout_changed_ = course_index_.has_value() && progress_.revision(*course_index_).has_value() &&
+                      progress_.revision(*course_index_) != level->revision;
     if (layout_changed_) {
         kiln::log::warn("Course '{}' is revision {} now, {} at startup: restart to save records on it", level_id_,
                         level->revision, progress_.revision(*course_index_).value_or(0));
@@ -809,7 +811,9 @@ void TawGame::toggle_ghost()
 
 std::optional<std::filesystem::path> TawGame::ghost_path() const
 {
-    if (!progress_path_.has_value() || !course_index_.has_value()) {
+    // No ghost on a course file changed since startup: the saved one is another layout's run, so neither its replay
+    // nor its splits apply (review of PR #121).
+    if (!progress_path_.has_value() || !course_index_.has_value() || layout_changed_) {
         return std::nullopt;
     }
     // No ghost for a course whose revision is unknown (its level file didn't load at startup): its saved ghost is
