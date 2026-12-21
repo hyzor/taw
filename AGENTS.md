@@ -58,9 +58,8 @@ piece catalogue, open questions) before proposing or tuning anything.
    - After the merge, switch back to `main` and pull before starting the next branch.
    - **CodeRabbit** reviews every PR to `main` except level-only ones (`.coderabbit.yaml`, chill profile since
      2026-12-13 by user decision, to cut nitpick rounds; `path_filters` exclude `game/levels/**` since 2026-12-21).
-     Answer each comment with a fix or a reply saying why not. Change `.coderabbit.yaml` only through the
-     `coderabbit config` CLI, which validates it (`coderabbit config validate --agent`); settings the CLI can't
-     edit (such as `path_filters`) are edited by hand, then validated the same way. The
+     Answer each comment with a fix or a reply saying why not. Edit `.coderabbit.yaml` directly (any key of the
+     schema it names) and validate it before committing: `coderabbit config validate --agent`. The
      generic `**` path instructions inside it are rendered from DevNotes between `SHARED` markers — edit the
      fragment there and re-render, then validate; the rest of the file is local.
    - **Review locally before every push** (HANDBOOK A-081, A-098): a GitHub round waits on all of CI, so find
@@ -95,9 +94,9 @@ piece catalogue, open questions) before proposing or tuning anything.
      and course revisions in `game/src/courses.hpp` needs no local `coderabbit review`, and GitHub's
      doesn't run when only level files changed. Instead of the verify wrapper, build Debug
      (`cmake --build --preset debug`), run `./build/debug/taw --self-test` (it loads every level) and look at
-     the changed level's views (`--screenshots --level <file>`); CI runs the full checks on the PR. Push once these pass. Findings
-     on a superseded layout are answered as superseded; real bugs are fixed in the next push. A push touching
-     other code follows the full rules above.
+     the changed level's views (`--screenshots --level <file>`); CI runs the full checks on the PR. Push once
+     these pass. Findings on a superseded layout are answered as superseded; real bugs are fixed in the next
+     push. A push touching other code follows the full rules above.
    - **A layout change bumps the course's revision** in `game/src/courses.hpp` (with a short comment saying
      why), so the saved best and ghost from the old layout are dropped. Comment- or view-only edits don't.
    <!-- BEGIN SHARED: pr-listener source=DevNotes/_shared/agent-workflow/pr-listener.md timeout=45m -->
