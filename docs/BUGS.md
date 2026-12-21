@@ -69,9 +69,12 @@ listed here; their reasoning lives in the review thread.
   recovery can race a second instance; Trivial: a finish save can take over the resume target
   ([PR #105](https://github.com/hyzor/taw/pull/105)).
 - [ ] Across a revision bump, an older build sharing the profile can announce "New record!" for a best it can't save
-  (a newer revision's best wins on disk), and its course-entry ghost cleanup can delete a ghost the newer build just
-  wrote; rollback only, as with any revision bump
+  (a newer revision's best wins on disk); rollback only, as with any revision bump (its ghost cleanup no longer
+  reaches another revision's ghost since #121 named ghosts by revision)
   ([PR #116](https://github.com/hyzor/taw/pull/116#pullrequestreview-6427554763)).
+- [ ] A course file reverted between the startup revision scan and course entry can drop its saved best: the
+  course-entry last-course save judges progress by the startup revision; skip that save while `layout_changed_` is
+  set ([PR #121](https://github.com/hyzor/taw/pull/121#pullrequestreview-6448384098)).
 - [ ] A stale level file without `direction` on `[goal]`/`[[checkpoint]]` still loads (default "forward") and can save
   records under the new revision with a wrong line; make `direction` required for lines
   ([PR #116](https://github.com/hyzor/taw/pull/116#pullrequestreview-6427668203)).

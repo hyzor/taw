@@ -2334,6 +2334,35 @@ in levels 1–3, saving the marble seed or settings (with the menu that changes 
 - **Done when:** formatting and sign/colour are tested, a playtest shows splits at the checkpoint and finish
   against a saved best, and `tools/verify.sh` passes.
 
+#### 10.9 Course revisions live in the level files · ✅ done (2026-12-21, PR #121; plan approved by the user 2026-12-21, A-101, A-102)
+- **Goal:** a course redesign changes only `game/levels/*.toml`, so it gets the level-only skips (A-101: no CI
+  build jobs, no CodeRabbit, no CodeQL). Today every layout change also bumps `Course::revision` in
+  `game/src/courses.hpp`, which is code, so redesign PRs still run everything.
+- **Approach:**
+  - Levels gain an optional top-level `revision = N` (positive integer, default 1), parsed and range-checked in
+    `level.cpp` like `kill_height`. Each course file gets its current value (3, 3, 4, 4, 4); `Course` loses
+    `revision`.
+  - At startup, `read_course_revisions(levels_dir)` (game/src) reads just that key from each course file (a toml
+    parse of five small files, once) into a `CourseRevisions` array indexed like `kCourses`. A course whose file
+    can't be read or parsed gets no revision: its saved best and ghost are kept untouched and written back as is
+    (as a newer build's record is, A-099), and the course can't be played anyway (its load fails as today).
+  - `parse_progress`, `serialize_progress`, `load_progress_file`, `save_progress_file` and the ghost load/save calls
+    in `taw_game.cpp` take the revisions instead of reading `kCourses[i].revision`. TawGame owns the array; the
+    revision used for a run is the startup one (a level file edited while the game runs takes effect on restart).
+  - Ghost files are named by revision (`ghosts/<id>-r<revision>.ghost`; review of PR #120): a build on another
+    revision running at the same time on one profile could otherwise remove this revision's ghost through the shared
+    name. Pre-10.9 `<id>.ghost` files are simply no longer read (user decision 2026-12-21: no migration code;
+    old ones are deleted by hand).
+  - The self test checks every shipped course file declares a revision and that the parsed values match
+    `read_course_revisions`; its progress and ghost tests use an explicit revisions table.
+- **Files:** `game/src/{courses.hpp,level.hpp,level.cpp,progress.hpp,progress.cpp,taw_game.hpp,taw_game.cpp,
+  self_test.cpp}`, a small new `game/src/course_revisions.{hpp,cpp}` (or in `courses.hpp` if it stays tiny),
+  `game/levels/level{1..5}.toml`, README (level format), AGENTS.md (bump `revision` in the level file), HANDBOOK
+  (short entry superseding the `courses.hpp` revisions of 10.3g).
+- **Done when:** the revisions moved with the same values (existing saves keep their bests: checked by loading a
+  progress file saved before the change; old `<id>.ghost` files are no longer loaded), bumping `revision` in a level file drops that course's best and
+  ghost on the next start, a level-only PR's CI skips its build jobs, and `tools/verify.sh` plus the GCC build pass.
+
 ### Track C.7: Faster Windows CI · ✅ done (2026-12-18, PR #99; user decision the same day)
 The three Windows jobs were each round's slowest (PR #98: release build 7.6 min, runtime 5.6, debug build 4.9;
 Linux jobs 1–2.6 min).
