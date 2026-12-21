@@ -4,11 +4,13 @@
 // Resume, the courses (the current one marked), Restart course and Quit, in that order. Drawn with Kiln's own UI
 // (the widgets the menus need: a panel, labels and a vertical list with a selected row).
 
+#include "medals.hpp"
 #include "progress.hpp"
 
 #include <kiln/ui/ui.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -21,6 +23,8 @@ namespace taw {
 struct MenuCourse {
     std::string name;
     bool counts_falls = true;
+    std::optional<std::uint8_t> difficulty; // its 1-5 rating (PLAN 10.10), if rated
+    std::optional<MedalTimes> medals;       // its medal times (PLAN 10.5), if any
 };
 
 class CourseMenu {

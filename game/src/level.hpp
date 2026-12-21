@@ -8,6 +8,8 @@
 //
 // Conventions: metres, Y up, -Z forward (away from the start camera); sizes are full extents.
 
+#include "medals.hpp"
+
 #include "course_line.hpp"
 
 #include <kiln/physics/physics.hpp>
@@ -156,6 +158,9 @@ struct Level {
     // The layout's revision (`revision`, PLAN 10.9): a course bumps it when a redesign makes old times incomparable,
     // and its saved best and ghost from another revision are dropped. Positive; 1 when the file doesn't say.
     std::uint32_t revision = 1;
+    // The user's rating after playtests (`difficulty`, PLAN 10.10): 1 very easy to 5 insane; none when not rated yet.
+    std::optional<std::uint8_t> difficulty;
+    std::optional<MedalTimes> medals; // `[medals]` (PLAN 10.5); none: the level has no medals
     glm::vec3 start{0.0f}; // on the surface: the marble's centre goes one radius above
     CourseLine goal;       // the finish line (PLAN 10.8a), across the platform it sits on
     // The checkpoint lines (PLAN 10.8a), in course order, each across the platform it sits on. A fall respawns on the
@@ -176,6 +181,9 @@ struct Level {
 // Parses a level from TOML text. `source` names the text in error messages ("file:line:column: ..."). Unknown keys,
 // missing keys, wrong types and out-of-range values are errors, so a typo never silently does nothing.
 [[nodiscard]] std::expected<Level, std::string> parse_level(std::string_view text, std::string_view source);
+
+// A `difficulty` rating's name: "very easy", "easy", "intermediate", "expert" or "insane"; empty outside 1..5.
+[[nodiscard]] std::string_view difficulty_name(std::uint8_t difficulty) noexcept;
 
 // Reads and parses a level file.
 [[nodiscard]] std::expected<Level, std::string> load_level(const std::filesystem::path& path);

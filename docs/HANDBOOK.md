@@ -239,6 +239,12 @@ pad of 10.3a. After the playtest the finish became the same kind of line (user d
 with a checkered flag at each end; the round goal pad, its trigger cylinder and its colliding steel pole are gone,
 and every course bumped its revision.
 
+### G-110 · 2026-12-21 · Medal times are set by hand; medals are worked out, not saved
+Multiples of the creator's time didn't fit: gold and silver are tight, bronze allows an early fall and the safe path, and
+how much that costs differs per course. Times live in each level file's `[medals]`, and a medal is worked out from the
+best time whenever it is shown, so retuned times apply to old bests. Gold, silver and bronze compare the time as shown
+(hundredths); the creator's time must be beaten to the tick, and nothing hints at its medal before it is earned.
+
 ### A-001 · 2026-12-10 · C++23, header-based (no C++ modules)
 **Decision:** C++23, clang primary, GCC supported; headers, not modules (clangd and build friction). Rust was
 considered: the renderer would be mostly `unsafe` Vulkan, and Jolt and VMA are C++.

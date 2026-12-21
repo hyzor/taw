@@ -7,6 +7,7 @@ add_executable(taw
     src/hud.cpp
     src/level.cpp
     src/marble.cpp
+    src/medals.cpp
     src/menu.cpp
     src/progress.cpp
     src/settings.cpp

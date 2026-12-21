@@ -1,5 +1,8 @@
 #include "menu.hpp"
 
+#include "hud.hpp"
+#include "level.hpp"
+
 #include <glm/vec4.hpp>
 
 #include <algorithm>
@@ -15,6 +18,7 @@ namespace {
 constexpr float kPadX = 28.0f;
 constexpr float kPadY = 20.0f;
 constexpr float kRowGap = 4.0f;
+constexpr float kMedalGap = 14.0f; // between a course's label and its best's medal
 constexpr float kErrorGap = 12.0f;
 // The course list is set apart from Resume above and Restart/Quit below: a gap with a thin line across its middle.
 constexpr float kSectionGap = 22.0f;
@@ -41,6 +45,7 @@ std::string course_label(const MenuCourse& menu_course, std::size_t index, std::
     const bool locked = !progress.unlocked(index);
     const CourseProgress& course = progress.course(index);
     std::string label{name};
+    label += std::format(" · {}", menu_course.difficulty ? difficulty_name(*menu_course.difficulty) : "unrated");
     if (locked) {
         label += " · locked";
     } else if (course.best_seconds.has_value() && !menu_course.counts_falls) {
@@ -51,6 +56,13 @@ std::string course_label(const MenuCourse& menu_course, std::size_t index, std::
     }
     label += current_suffix(index, current);
     return label;
+}
+
+// The medal of a course's best (none while locked).
+Medal course_medal(const MenuCourse& menu_course, std::size_t index, const Progress& progress) noexcept
+{
+    const std::optional<double>& best = progress.course(index).best_seconds;
+    return progress.unlocked(index) && best && menu_course.medals ? medal_for(*best, *menu_course.medals) : Medal::None;
 }
 
 } // namespace
@@ -115,8 +127,17 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std
     labels[3 + courses] = "Quit";
 
     float content_width = ui.text_width("Taw");
+    // Medals sit in a column of their own, right of the labels.
+    std::array<Medal, entry_count(kCourses.size())> medals{};
+    float medal_width = 0.0f;
+    for (std::size_t i = 0; i < courses; ++i) {
+        medals[1 + i] = course_medal(course_list[i], i, progress);
+        if (medals[1 + i] != Medal::None) {
+            medal_width = std::max(medal_width, kMedalGap + ui.text_width(medal_name(medals[1 + i])));
+        }
+    }
     for (std::size_t i = 0; i < rows; ++i) {
-        content_width = std::max(content_width, ui.text_width(labels[i]));
+        content_width = std::max(content_width, ui.text_width(labels[i]) + medal_width);
     }
     const float error_width = error_.empty() ? 0.0f : ui.text_width(error_);
     content_width = std::max(content_width, error_width);
@@ -139,6 +160,9 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std
         const bool locked = i >= 1 && i <= courses && !progress.unlocked(i - 1);
         const glm::vec4 color = locked ? kLockedColor : (i == selected_ ? kSelectedColor : kTextColor);
         ui.text(x + kPadX, row_y, labels[i], color);
+        if (medals[i] != Medal::None) {
+            ui.text(x + width - kPadX, row_y, medal_name(medals[i]), medal_color(medals[i]), kiln::Ui::Align::Right);
+        }
         row_y += line + kRowGap;
         if (i == 0 || i == courses) {
             // Centred in the gap left by the row gap and the section gap together.

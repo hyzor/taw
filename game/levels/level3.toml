@@ -24,8 +24,17 @@ name = "The Gauntlet"
 # are dropped; PLAN 10.9).
 # 2: the 10.1c rework (PR #109). 3: every record wiped (G-108). 4: checkpoint and finish lines (10.8a).
 revision = 4
+difficulty = 2 # 1 very easy, 2 easy, 3 intermediate, 4 expert, 5 insane: the user's rating (PLAN 10.10)
 kill_height = -7.0
 camera_yaw = 0.0
+
+# Seconds (PLAN 10.5). creator: the user's best of 2026-12-21, cut to the millisecond; beat it for the hidden medal.
+# A layout change that bumps the revision needs new times.
+[medals]
+gold = 21.2
+silver = 23.0
+bronze = 32.5
+creator = 20.404
 
 [start]
 position = [0.0, 4.0, 0.0]

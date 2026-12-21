@@ -152,6 +152,26 @@ void draw_finish(kiln::Ui& ui, const Run& run, bool counts_falls, const HudFinis
     const std::string_view split_text = split.has_value() ? format_split(split_buffer, *split) : std::string_view{};
     std::array<char, 32> falls_buffer{};
     const std::string_view falls = counts_falls ? format_hud_falls(falls_buffer, run.falls()) : std::string_view{};
+    // The medal earned, and under it the time the next one needs (PLAN 10.5). The creator's medal isn't announced.
+    const Medal medal = finish.medals.has_value() ? medal_for(run.seconds(), *finish.medals) : Medal::None;
+    std::array<char, 32> medal_buffer{};
+    const std::string_view medal_text =
+        medal == Medal::None ? std::string_view{}
+        : medal == Medal::Creator
+            ? std::string_view{"Creator's time beaten!"}
+            : written(medal_buffer,
+                      std::format_to_n(medal_buffer.data(), static_cast<std::ptrdiff_t>(medal_buffer.size()),
+                                       "{} medal", medal_name(medal)));
+    const std::optional<MedalGoal> goal = finish.medals.has_value() ? next_medal(medal, *finish.medals) : std::nullopt;
+    std::array<char, 48> goal_buffer{};
+    const std::string_view goal_text =
+        goal.has_value()
+            ? written(goal_buffer,
+                      std::format_to_n(goal_buffer.data(), static_cast<std::ptrdiff_t>(goal_buffer.size()),
+                                       "{} medal: {:.2f} s", medal_name(goal->medal), goal->seconds))
+            : std::string_view{};
+    const float medal_rows = (medal_text.empty() ? 0.0f : ui.line_height(TextSize::Medium) + kCardRowGap) +
+                             (goal_text.empty() ? 0.0f : ui.line_height() + kCardRowGap);
     const float falls_rows = falls.empty() ? 0.0f : ui.line_height() + kCardRowGap;
     // "R to restart", a gap, "Enter for next course", the keys in their own colour. After the last course there is no
     // next one: the menu (Esc) is where to pick another.
@@ -179,11 +199,12 @@ void draw_finish(kiln::Ui& ui, const Run& run, bool counts_falls, const HudFinis
     }
     const float record_width = banner.empty() ? 0.0f : ui.text_width(banner, TextSize::Medium);
     const float content_width = std::max({ui.text_width(kTitle, TextSize::Large), record_width, time_width + best_width,
-                                          ui.text_width(falls), hints_width});
+                                          ui.text_width(falls), ui.text_width(medal_text, TextSize::Medium),
+                                          ui.text_width(goal_text), hints_width});
     const float width = content_width + (2.0f * kCardPadX);
     const float record_rows = banner.empty() ? 0.0f : medium_line + kCardRowGap;
-    const float height = title_line + kCardRowGap + record_rows + medium_line + falls_rows + kCardHintGap + line +
-                         (2.0f * kCardPadY);
+    const float height = title_line + kCardRowGap + record_rows + medium_line + falls_rows + medal_rows + kCardHintGap +
+                         line + (2.0f * kCardPadY);
     const float centre = ui.width_units() * 0.5f;
     const float x = centre - (width * 0.5f);
     float y = (kiln::Ui::kHeightUnits - height) * 0.5f;
@@ -212,6 +233,16 @@ void draw_finish(kiln::Ui& ui, const Run& run, bool counts_falls, const HudFinis
     if (!falls.empty()) {
         y += kCardRowGap;
         ui.text(centre, y, falls, kStatusColor, Align::Center);
+        y += line;
+    }
+    if (!medal_text.empty()) {
+        y += kCardRowGap;
+        ui.text(centre, y, medal_text, medal_color(medal), Align::Center, TextSize::Medium);
+        y += medium_line;
+    }
+    if (!goal_text.empty()) {
+        y += kCardRowGap;
+        ui.text(centre, y, goal_text, kStatusColor, Align::Center);
         y += line;
     }
     y += kCardHintGap;
@@ -247,6 +278,23 @@ std::string_view format_hud_falls(std::span<char> buffer, std::uint32_t falls)
         return written(buffer, std::format_to_n(buffer.data(), size, "No falls"));
     }
     return written(buffer, std::format_to_n(buffer.data(), size, "{} {}", falls, falls == 1 ? "fall" : "falls"));
+}
+
+glm::vec4 medal_color(Medal medal) noexcept
+{
+    switch (medal) {
+    case Medal::None:
+        break;
+    case Medal::Bronze:
+        return {0.62f, 0.27f, 0.10f, 1.0f};
+    case Medal::Silver:
+        return {0.62f, 0.67f, 0.74f, 1.0f};
+    case Medal::Gold:
+        return {1.0f, 0.62f, 0.08f, 1.0f};
+    case Medal::Creator:
+        return {0.20f, 0.80f, 0.75f, 1.0f};
+    }
+    return kStatusColor;
 }
 
 glm::vec4 split_color(std::int64_t hundredths) noexcept

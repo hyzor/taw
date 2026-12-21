@@ -32,8 +32,17 @@ name = "Halfpipe"
 # are dropped; PLAN 10.9).
 # 2: every record wiped (G-108). 3: checkpoint and finish lines (10.8a). 4: one-arm spinner two, 4.2 m gap.
 revision = 4
+difficulty = 3 # 1 very easy, 2 easy, 3 intermediate, 4 expert, 5 insane: the user's rating (PLAN 10.10)
 kill_height = -10.5
 camera_yaw = 0.0
+
+# Seconds (PLAN 10.5). creator: the user's best of 2026-12-21, cut to the millisecond; beat it for the hidden medal.
+# A layout change that bumps the revision needs new times.
+[medals]
+gold = 19.0
+silver = 21.0
+bronze = 28.5
+creator = 17.966
 
 [start]
 position = [0.0, 4.0, 2.0]

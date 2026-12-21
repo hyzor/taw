@@ -7,6 +7,7 @@
 // the keys to go on. Built with Kiln's own UI overlay. Hidden in benchmark and screenshot runs and
 // toggled with H (clean F12 shots). The title bar keeps its own run text, falls included, for windowed play and logs.
 
+#include "medals.hpp"
 #include "run.hpp"
 
 #include <glm/vec4.hpp>
@@ -55,6 +56,9 @@ inline constexpr std::string_view kHudFontFile = "FiraSans-Regular.ttf";
 // A split's colour: ahead in the record's green, behind in red, even in the quiet status grey.
 [[nodiscard]] glm::vec4 split_color(std::int64_t hundredths) noexcept;
 
+// A medal's text colour, on the finish card and in the course menu.
+[[nodiscard]] glm::vec4 medal_color(Medal medal) noexcept;
+
 // How long a checkpoint's split stays in the top-left panel.
 inline constexpr double kSplitShowSeconds = 4.0;
 
@@ -68,6 +72,9 @@ struct HudFinish {
     bool new_best = false;
     // The marble's dynamics were tuned in the debug panel during the run: nothing was saved (G-108).
     bool tuned = false;
+    // The course's medal times (PLAN 10.5): the card shows the medal this run earned and the next one's time. None: no
+    // medals here, or a run that isn't saved.
+    std::optional<MedalTimes> medals;
 };
 
 // Draws the HUD in `ui`'s units: the top-left panel while the run is ready or running, the finish card once it is

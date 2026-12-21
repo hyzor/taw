@@ -777,6 +777,8 @@ void TawGame::load_menu_courses()
                     entry.name = level->name;
                 }
                 entry.counts_falls = !level->checkpoints.empty();
+                entry.difficulty = level->difficulty;
+                entry.medals = level->medals;
             }
         }
         menu_courses_.push_back(std::move(entry));
@@ -1827,6 +1829,10 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
                 .previous_falls = previous_falls_,
                 .new_best = new_best_,
                 .tuned = run_tuned_,
+                // Only a run that counts earns one: not tuned, on the layout read at startup.
+                .medals = course_index_ && *course_index_ < menu_courses_.size() && !run_tuned_ && !layout_changed_
+                              ? menu_courses_[*course_index_].medals
+                              : std::nullopt,
             };
             // Without checkpoints a fall goes back to the start: falls don't count there (only the time does).
             draw_hud(*ui_, level_name_, run_, !checkpoints_.empty(), finish, split_);
