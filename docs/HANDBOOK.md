@@ -636,6 +636,17 @@ older build a downgrade hazard: it loaded a profile holding the new course's fin
 and its next save (course entry or finish) atomically replaced the file without it and without a `.bad` backup —
 the finish was unrecoverable. Extends, does not supersede, A-097's second-instance merge guarantee.
 
+### A-101 · 2026-12-21 · Level-only changes skip CI's build jobs, CodeRabbit and the verify wrapper
+**Decision (user):** a change to course layouts only (`game/levels/*.toml`, directly in that folder) counts as docs
+for CI's `changes` job (A-060, A-087): the build, tidy, runtime and Windows jobs skip, and `.coderabbit.yaml`'s
+`path_filters` exclude `game/levels/**`, so CodeRabbit has nothing to review. Locally, a Debug build,
+`taw --self-test` (it loads every level) and the level's screenshots replace the verify wrapper. Why: layouts are
+judged in playtest, and each redesign round cost a full CI and review cycle for data the self test already checks.
+A layout change still bumps the course's revision in `courses.hpp`, which is code, so that PR runs everything.
+In the same pass: `.coderabbit.yaml` also counts as docs for CI (it builds nothing), CodeQL's push trigger ignores
+level files and `.coderabbit.yaml` (nothing compiled changes), and CodeRabbit skips `docs/plan-history.md` (a verbatim
+archive of PLAN text it has already reviewed).
+
 ---
 
 ## Findings

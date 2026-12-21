@@ -1,6 +1,12 @@
 # yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
 reviews:
   profile: chill
+  # Course layouts are judged in playtest, not review (user decision 2026-12-21): a PR that only changes levels
+  # has nothing left to review, so CodeRabbit skips it.
+  # docs/plan-history.md is a verbatim archive of text already reviewed in PLAN.md: moving it there needs no review.
+  path_filters:
+    - "!game/levels/**"
+    - "!docs/plan-history.md"
   path_instructions:
     # BEGIN SHARED: coderabbit-generic source=DevNotes/_shared/coderabbit/coderabbit-generic.yaml
     - path: "**"

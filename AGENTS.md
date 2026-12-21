@@ -56,9 +56,10 @@ piece catalogue, open questions) before proposing or tuning anything.
    - Push the branch and open a PR to `main` with `gh pr create`: summarize what changed, how it was verified,
      and any PLAN/HANDBOOK updates. The user reviews and merges; agents don't merge their own PRs.
    - After the merge, switch back to `main` and pull before starting the next branch.
-   - **CodeRabbit** reviews every PR to `main` (`.coderabbit.yaml`, chill profile since 2026-12-13 by user decision,
-     to cut nitpick rounds). Answer each comment with a fix or a reply saying why not. Change `.coderabbit.yaml`
-     only through the `coderabbit config` CLI, which validates it (`coderabbit config validate --agent`). The
+   - **CodeRabbit** reviews every PR to `main` except level-only ones (`.coderabbit.yaml`, chill profile since
+     2026-12-13 by user decision, to cut nitpick rounds; `path_filters` exclude `game/levels/**` since 2026-12-21).
+     Answer each comment with a fix or a reply saying why not. Edit `.coderabbit.yaml` directly (any key of the
+     schema it names) and validate it before committing: `coderabbit config validate --agent`. The
      generic `**` path instructions inside it are rendered from DevNotes between `SHARED` markers — edit the
      fragment there and re-render, then validate; the rest of the file is local.
    - **Review locally before every push** (HANDBOOK A-081, A-098): a GitHub round waits on all of CI, so find
@@ -88,11 +89,29 @@ piece catalogue, open questions) before proposing or tuning anything.
      Trivial ones ride along on a push that is happening anyway, otherwise defer them to `docs/BUGS.md`
      (one line linking the thread; say so in the thread) or decline them with the reasoning. Never silently
      drop a finding.
-   - **Course redesign pushes skip the CodeRabbit round** (user decision 2026-12-19): a push that only changes
-     `game/levels/*.toml` and its docs (PLAN, GAME_DESIGN, README, HANDBOOK) needs no local `coderabbit review`
-     and doesn't wait for GitHub's: run the verify wrapper (GCC build only if C++ changed) and push. Findings
-     on a superseded layout are answered as superseded; real bugs are fixed in the next push. A push touching
-     code follows the full rules above.
+   - **Course redesign pushes skip the CodeRabbit round and the verify wrapper** (user decisions 2026-12-19,
+     2026-12-21, A-101): a push that only changes `game/levels/*.toml`, its docs (PLAN, GAME_DESIGN, README,
+     HANDBOOK) and course revisions in `game/src/courses.hpp` needs no local `coderabbit review`. GitHub's
+     doesn't run when only level files changed (its check may pass or stay absent): don't wait for one, the
+     round is done once CI is green. Instead of the verify wrapper, on the OS used:
+     - configure and build Debug: `cmake --preset debug`, `cmake --build --preset debug` (Windows:
+       `windows-debug`);
+     - run the self test, which loads every level: `./build/debug/taw --self-test`
+       (Windows: `build\windows-debug\taw.exe --self-test`);
+     - look at the changed level: `--screenshots --level <file>` for its `[[view]]`s, or for a level without
+       views a posed shot, `--screenshot --camera <x,y,z> --target <x,y,z> --level <file>`.
+
+     CI skips its build jobs when only level files changed (A-101), so these local checks are the only ones.
+     Push once they pass. Findings on a superseded layout are answered as superseded; real bugs are fixed in
+     the next push. A push touching other code follows the full rules above.
+   - **Keep checks proportional to the change.** CI runs, review rounds and local checks cost real time on
+     every push, so when a kind of change keeps paying for checks that cannot catch anything in it (data the
+     build doesn't compile, archives, tool configuration), propose a skip to the user: CI's `changes` classifier
+     (`.github/workflows/ci.yml`), CodeQL's `paths-ignore`, CodeRabbit's `path_filters`, or a lighter local
+     check. Keep a cheap check that still covers it (e.g. the self test loading every level), record the
+     decision in HANDBOOK (A-101 precedent), and never skip what a required check or real bug could depend on.
+   - **A layout change bumps the course's revision** in `game/src/courses.hpp` (with a short comment saying
+     why), so the saved best and ghost from the old layout are dropped. Comment- or view-only edits don't.
    <!-- BEGIN SHARED: pr-listener source=DevNotes/_shared/agent-workflow/pr-listener.md timeout=45m -->
    - **Waiting for reviews without polling (PR listener).** After opening or pushing to a PR, add a listener
      for it and run it in the background:
@@ -302,7 +321,9 @@ PowerShell 7, which the documented setup doesn't require).
   `// NOLINT(check-name)` or `// NOLINTNEXTLINE(check-name)` and a reason on the line above. Disabling a check in
   `.clang-tidy` needs a one-line reason in that file.
 - **CI** runs on every PR: builds (clang Debug/Release, GCC Release, Windows), clang-tidy and runtime checks
-  (lavapipe). Docs-only PRs (only `*.md`/`docs/`) skip the build/tidy/runtime jobs (A-060; skipped required
+  (lavapipe). Docs-only PRs (only `*.md`/`docs/`, plus `.coderabbit.yaml` and course layouts `game/levels/*.toml`,
+  A-101) skip the
+  build/tidy/runtime jobs (A-060; skipped required
   checks pass), and so does a docs-only push that fast-forwards a head whose run succeeded (A-087); a
   force-push, or a docs push on a failed or cancelled run, runs everything. All must be green before asking the
   user to merge (`main`'s ruleset enforces it). Required checks: `build (clang debug)`, `build (clang release)`,

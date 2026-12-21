@@ -197,7 +197,8 @@ second capture on their own (the same view with them off), and 10.2k's TAA cost 
   a one-arm spinner at 63°/s; a long 8.5 m descent onto the single checkpoint pad (centred where the
   descent lands, G-103 style, ~44% of the extended track), then a staggered four-peg field at speed; halfpipe
   two, longer (12 m), narrower (2.0 m flat) and steeper (34.5° walls), entered off the peg field; a
-  two-arm spinner at 90°/s; a final 10 m descent onto a run-up, where a 21° kicker ramp jumps a 3.6 m gap
+  one-arm spinner at 90°/s (two arms cut in playtest, 2026-12-21); a final 10 m descent onto a run-up, where
+  a 21° kicker ramp jumps a 4.2 m gap (was 3.6 m; widened 2026-12-21 so only a full-push launch clears it)
   to a landing 1.8 m below its lip (too slow off the lip falls back to the checkpoint); then a flat
   run-out, a last 5 m descent and the goal pad. The trough walls are ramps rising away from the floor
   (`direction = "left"` / `"right"`): ride one and it turns the marble back, crest a lip at speed and

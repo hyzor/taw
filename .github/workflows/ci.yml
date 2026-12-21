@@ -3,13 +3,13 @@
 # GitHub's Ubuntu images ship an older clang that cannot build our C++23 code. Warnings are errors in our
 # code, so a warning fails the build.
 #
-# Docs-only PRs (only *.md / docs/ changed) skip the build, tidy, runtime and Windows jobs, and so does a
-# docs-only push to a PR whose previous head passed this workflow (HANDBOOK A-087): the `changes` job below
-# classifies the PR or push (renames count both paths) and the rest carry a status-aware condition that
-# skips only when `changes` succeeded with code=false. Skipped jobs are reported as skipped, which branch
-# protection treats as passing a required check; a workflow-level paths filter would instead leave
-# required checks unreported and block the merge. Any hiccup — API error, 300-file compare limit, or the
-# `changes` job itself failing — defaults to running everything. Pushes to main always run.
+# Docs-only PRs (only *.md, docs/, .coderabbit.yaml or course layouts game/levels/*.toml, A-101) skip the build,
+# tidy, runtime and Windows jobs, and so does a docs-only push to a PR whose previous head passed this workflow
+# (HANDBOOK A-087): the `changes` job below classifies the PR or push (renames count both paths) and the rest
+# carry a status-aware condition that skips only when `changes` succeeded with code=false. Skipped jobs are
+# reported as skipped, which branch protection treats as passing a required check; a workflow-level paths filter
+# would instead leave required checks unreported and block the merge. Any hiccup — API error, 300-file compare
+# limit, or the `changes` job itself failing — defaults to running everything. Pushes to main always run.
 
 name: CI
 
@@ -29,7 +29,8 @@ concurrency:
 jobs:
   # Classifies PRs for the jobs below. Runs no repository code (no checkout): it only asks the API which
   # files changed, and for a push to a PR, how the previous head's run of this workflow ended. `code=false`
-  # when every changed file of the PR, or of a qualifying push (A-087), is documentation (*.md or docs/).
+  # when every changed file of the PR, or of a qualifying push (A-087), is documentation (*.md, docs/ or .coderabbit.yaml)
+  # or a course layout (game/levels/*.toml: checked by the local self test and in playtest, HANDBOOK A-101).
   changes:
     name: changes
     runs-on: ubuntu-latest
@@ -62,7 +63,12 @@ jobs:
           # Classify complete filename strings in jq (startswith/endswith on .filename and any
           # .previous_filename): line-based checks would let a crafted filename containing a newline
           # slip through as docs-only. The 300-file compare limit also counts as code.
-          classify='.files | if length >= 300 then "true" else (if any(.[]; (.filename | (startswith("docs/") or endswith(".md")) | not) or (.previous_filename != null and (.previous_filename | (startswith("docs/") or endswith(".md")) | not))) then "true" else "false" end) end'
+          # "Docs" here also covers .coderabbit.yaml and, when $levels is true, course layouts directly under
+          # game/levels/ (*.toml). The check of main's movement since the previous run passes false: a layout change on
+          # main must still re-test a code PR against it (review of PR #120).
+          classify='def docs: startswith("docs/") or endswith(".md") or . == ".coderabbit.yaml" or
+                      ($levels and startswith("game/levels/") and endswith(".toml") and (ltrimstr("game/levels/") | contains("/") | not));
+                    .files | if length >= 300 then "true" else (if any(.[]; (.filename | docs | not) or (.previous_filename != null and (.previous_filename | docs | not))) then "true" else "false" end) end'
 
           # A push to an open PR (HANDBOOK A-087) skips when its own commits only change docs, it fast-forwards
           # the old head, this workflow's run on the old head succeeded (skipped jobs count as passing, so
@@ -73,7 +79,7 @@ jobs:
             local push run_id job_id log old_base moved
             push=$(gh api "repos/$REPO/compare/$BEFORE_SHA...$AFTER_SHA") || return 1
             [ "$(printf '%s' "$push" | jq -r '.status')" = "ahead" ] || { echo "push: not a fast-forward"; return 1; }
-            [ "$(printf '%s' "$push" | jq -r "$classify")" = "false" ] || { echo "push: changes code"; return 1; }
+            [ "$(printf '%s' "$push" | jq -r --argjson levels true "$classify")" = "false" ] || { echo "push: changes code"; return 1; }
             # A merge commit (e.g. `git merge -s ours main`) can change what the PR merges into main without
             # changing the PR's files, so a push holding one always runs everything.
             [ "$(printf '%s' "$push" | jq -r '.total_commits == (.commits | length) and
@@ -97,7 +103,7 @@ jobs:
             if [ "$old_base" != "$BASE_SHA" ]; then
               moved=$(gh api "repos/$REPO/compare/$old_base...$BASE_SHA") || return 1
               [ "$(printf '%s' "$moved" | jq -r '.status')" = "ahead" ] &&
-                [ "$(printf '%s' "$moved" | jq -r "$classify")" = "false" ] ||
+                [ "$(printf '%s' "$moved" | jq -r --argjson levels false "$classify")" = "false" ] ||
                 { echo "push: main changed code since the previous run"; return 1; }
             fi
             echo "pushed files:"; printf '%s' "$push" | jq '.files[] | .filename, (.previous_filename // empty)'
@@ -114,7 +120,7 @@ jobs:
             echo "compare failed; running everything" >&2
             echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          code=$(printf '%s' "$json" | jq -r "$classify") || code=true
+          code=$(printf '%s' "$json" | jq -r --argjson levels true "$classify") || code=true
           echo "changed files:"; printf '%s' "$json" | jq '.files[] | .filename, (.previous_filename // empty)'
           echo "code changes: $code"
           echo "code=$code" >> "$GITHUB_OUTPUT"
