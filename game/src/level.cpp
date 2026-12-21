@@ -878,7 +878,46 @@ std::vector<kiln::physics::StaticShape> box_shapes(std::span<const CollisionShap
     return out;
 }
 
+// `[medals]`: creator < gold < silver < bronze, in seconds, all four stated.
+std::expected<MedalTimes, std::string> parse_medals(const Parser& p, const toml::node& node)
+{
+    const toml::table* table = node.as_table();
+    if (table == nullptr) {
+        return std::unexpected(p.error_at(node.source(), "'medals' must be a table"));
+    }
+    if (auto ok = p.check_keys(*table, {"gold", "silver", "bronze", "creator"}, "[medals]"); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    MedalTimes times;
+    const std::array<std::pair<std::string_view, double*>, 4> fields{{{"creator", &times.creator},
+                                                                      {"gold", &times.gold},
+                                                                      {"silver", &times.silver},
+                                                                      {"bronze", &times.bronze}}};
+    double previous = 0.0;
+    for (const auto& [key, field] : fields) {
+        auto value = p.require(*table, key, "[medals]");
+        if (!value) {
+            return std::unexpected(std::move(value.error()));
+        }
+        // Read as double, not Parser::number()'s float: the creator's time is compared to the tick.
+        const std::optional<double> seconds = (*value)->is_number() ? (*value)->value<double>() : std::nullopt;
+        if (!seconds || !std::isfinite(*seconds) || *seconds <= previous) {
+            return std::unexpected(p.error_at(
+                (*value)->source(), std::format("'{}' must be seconds, with 0 < creator < gold < silver < bronze", key)));
+        }
+        *field = *seconds;
+        previous = *seconds;
+    }
+    return times;
+}
+
 } // namespace
+
+std::string_view difficulty_name(std::uint8_t difficulty) noexcept
+{
+    constexpr std::array<std::string_view, 5> kNames{"very easy", "easy", "intermediate", "expert", "insane"};
+    return difficulty >= 1 && difficulty <= kNames.size() ? kNames[difficulty - 1U] : std::string_view{};
+}
 
 std::expected<Level, std::string> parse_level(std::string_view text, std::string_view source)
 {
@@ -889,8 +928,8 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     }
     const toml::table& root = parsed.table();
     if (auto ok = p.check_keys(root,
-                               {"name", "revision", "kill_height", "camera_yaw", "start", "goal", "checkpoint", "platform", "ramp",
-                                "block", "rail", "mover", "spinner", "peg", "view"},
+                               {"name", "revision", "difficulty", "medals", "kill_height", "camera_yaw", "start", "goal", "checkpoint",
+                                "platform", "ramp", "block", "rail", "mover", "spinner", "peg", "view"},
                                "the level");
         !ok) {
         return std::unexpected(std::move(ok.error()));
@@ -911,6 +950,20 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
             return std::unexpected(p.error_at(revision->source(), "'revision' must be a positive integer"));
         }
         level.revision = static_cast<std::uint32_t>(*value);
+    }
+    if (const toml::node* difficulty = root.get("difficulty"); difficulty != nullptr) {
+        const std::optional<std::int64_t> value = difficulty->value_exact<std::int64_t>();
+        if (!value || *value < 1 || *value > 5) {
+            return std::unexpected(p.error_at(difficulty->source(), "'difficulty' must be an integer from 1 to 5"));
+        }
+        level.difficulty = static_cast<std::uint8_t>(*value);
+    }
+    if (const toml::node* medals = root.get("medals"); medals != nullptr) {
+        auto times = parse_medals(p, *medals);
+        if (!times) {
+            return std::unexpected(std::move(times.error()));
+        }
+        level.medals = *times;
     }
     if (const toml::node* kill = root.get("kill_height"); kill != nullptr) {
         auto value = p.number(*kill, "kill_height", -kMaxCoordinate, kMaxCoordinate);

@@ -12,8 +12,8 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 10. All five courses are playtested and approved (2026-12-21); medal times (10.5) are next,
-then the difficulty rating (10.10). The ghost of
+**Current step:** Step 10. All five courses are playtested and approved (2026-12-21); medal times (10.5) and the
+difficulty rating (10.10) are in progress. The ghost of
 the best run (10.7, #115), the checkpoint and finish lines (10.8a, #116) and splits (10.8b, #117) are done. Still
 open from done work: the Windows real-GPU runs of 10.2g, 10.2k, 10.3b–d, 10.7, 10.8a and 10.8b. Track A (audio): A.1 and A.2 in progress.
 
@@ -165,30 +165,26 @@ is tuned by playtest before new code depends on it.
 second capture on their own (the same view with them off), and 10.2k's TAA cost with the marble rolling in play. Deferred from 10.3: the UI's final look
 (Step 11), a settings menu, gamepad navigation, checkpoints in levels 1–2, saving the marble seed or settings.
 
-#### 10.5 Medal times · ⏳ planned (user decision 2026-12-19, G-099; plan awaits the user's review)
+#### 10.5 Medal times · 🚧 in progress (user decisions 2026-12-19 and 2026-12-21, G-099)
 - **Goal:** every course has a gold, silver and bronze time, and a hidden medal for beating the creator's time.
-- **Formula:** one `creator_time` key per level file (the user's best, seconds); gold is 1.10 × it, silver 1.35 ×,
-  bronze 1.90 ×, each rounded up to the next half second. A time equal to a medal's earns it; the hidden medal needs
-  a faster time than the creator's. From the user's bests of 2026-12-21, all without a fall:
+- **Times** are set by hand per course (a formula didn't fit): gold and silver tight, bronze forgiving. At or under the
+  time as shown earns the medal; the hidden one needs a faster run than the creator's.
 
   | Course | Creator | Gold | Silver | Bronze |
   |---|---|---|---|---|
-  | 1 First steps | 8.458 | 9.5 | 11.5 | 16.5 |
-  | 2 Switchbacks | 14.650 | 16.5 | 20.0 | 28.0 |
-  | 3 The Gauntlet | 20.404 | 22.5 | 28.0 | 39.0 |
-  | 4 Full Tilt | 19.229 | 21.5 | 26.0 | 37.0 |
-  | 5 Halfpipe | 17.967 | 20.0 | 24.5 | 34.5 |
+  | 1 First steps | 8.458 | 9.0 | 10.0 | 16.5 |
+  | 2 Switchbacks | 14.649 | 15.5 | 17.0 | 28.0 |
+  | 3 The Gauntlet | 20.404 | 21.5 | 24.0 | 39.0 |
+  | 4 Full Tilt | 19.229 | 20.5 | 22.5 | 37.0 |
+  | 5 Halfpipe | 17.966 | 19.0 | 21.0 | 34.5 |
 
-- **Approach:** the medal is computed from the saved best and `creator_time`, not saved, so changed times apply to old
-  records too. `creator_time` is optional (without it a course has no medals) and must be positive; it is read at
-  startup like `revision`. A layout change that bumps `revision` needs a new one. The finish card shows the medal
-  earned and the next one's time, the course menu each best's medal. The hidden medal is not mentioned until earned.
-- **Files:** `game/src/level.*`, `courses.*`, `menu.*`, the finish card (`hud.*`), `taw_game.cpp`, `self_test.cpp`,
-  `game/levels/level1-5.toml`, GAME_DESIGN §9, README.
-- **Done when:** the self test covers the formula, its boundaries and a missing or invalid key; the card and menu are
-  checked by screenshot or by the user; the verify wrapper passes. Later: a special marble for all hidden medals.
+- **Approach:** a `[medals]` table in the level file. A medal is worked out from the best time when shown, never saved,
+  so changed times apply to old bests. The finish card shows the medal earned and the next one's time, the course menu
+  each best's medal; nothing mentions the hidden medal until it is earned. A layout change needs new times.
+- **Done when:** the self test covers the boundaries and invalid tables, the verify wrapper passes, and the user has
+  checked the card and menu in play. Later: a special marble for all hidden medals.
 
-#### 10.10 Difficulty rating · ⏳ planned (user decision 2026-12-21)
+#### 10.10 Difficulty rating · 🚧 in progress (user decision 2026-12-21)
 - **Goal:** every course shows the user's 1-5 rating: very easy, easy, intermediate, expert, insane (GAME_DESIGN §7).
 - **Approach:** an optional `difficulty` key (integer 1-5) in the level file, read at startup for the course menu the
   way `revision` is (10.9); any other value is a load error, a missing key shows as unrated. The course menu shows

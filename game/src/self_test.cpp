@@ -657,6 +657,31 @@ void test_level_parsing(Checker& c)
             "a level's revision parses, and is 1 when absent");
     c.check(!revised("0") && !revised("2.0") && !revised("true") && !revised("\"3\"") && !revised("4294967296"),
             "a revision that isn't a positive 32-bit integer is rejected");
+    // Difficulty and medals (PLAN 10.10, 10.5).
+    const auto rated = [](std::string_view value) {
+        return parse_level(std::format("difficulty = {}\n{}", value, kTestLevel), "rated.toml");
+    };
+    auto rated_five = rated("5");
+    c.check(rated_five && rated_five->difficulty == std::uint8_t{5} && default_revision && !default_revision->difficulty &&
+                !rated("0") && !rated("6") && !rated("2.0") && !rated("\"easy\""),
+            "a difficulty is an integer from 1 to 5, and absent when not rated");
+    c.check(difficulty_name(1) == "very easy" && difficulty_name(5) == "insane" && difficulty_name(0).empty() &&
+                difficulty_name(6).empty(),
+            "difficulties 1 to 5 have names");
+    const auto with_medals = [](std::string_view keys) {
+        return parse_level(std::format("{}\n[medals]\n{}\n", kTestLevel, keys), "medals.toml");
+    };
+    auto medals = with_medals("gold = 9\nsilver = 10.0\nbronze = 16.5\ncreator = 8.458");
+    c.check(medals && medals->medals && medals->medals->gold == 9.0 && medals->medals->silver == 10.0 &&
+                medals->medals->bronze == 16.5 && medals->medals->creator == 8.458 && !default_revision->medals,
+            "[medals] parses, and is absent when not stated");
+    c.check(!with_medals("gold = 9\nsilver = 10\nbronze = 16.5") &&
+                !with_medals("gold = 9\nsilver = 9\nbronze = 16.5\ncreator = 8") &&
+                !with_medals("gold = 9\nsilver = 10\nbronze = 16.5\ncreator = 9.5") &&
+                !with_medals("gold = 9\nsilver = 10\nbronze = 16.5\ncreator = 0") &&
+                !with_medals("gold = 9\nsilver = 10\nbronze = inf\ncreator = 8") &&
+                !with_medals("gold = 9\nsilver = 10\nbronze = 16.5\ncreator = 8\nplatinum = 7"),
+            "medal times missing, out of order, not positive, not finite or unknown are rejected");
     auto too_many = parse_level(crowded, "crowded.toml");
     c.check(!too_many && too_many.error().find("at most 64 [[view]]s") != std::string::npos,
             "a level with more than 64 [[view]]s is rejected (the frame tag holds the view index)");
@@ -685,6 +710,8 @@ void test_level_parsing(Checker& c)
             const auto loaded = load_level(*dir / kCourses[i].file);
             c.check(declared && loaded && revisions[i] == loaded->revision,
                     std::format("{} declares its revision, and read_course_revisions reads it", kCourses[i].id));
+            c.check(loaded && loaded->difficulty && loaded->medals,
+                    std::format("{} has a difficulty and medal times", kCourses[i].id));
         }
         auto benchmark = load_level(*dir / "benchmark.toml");
         if (const Level* b = c.expect(benchmark, "benchmark.toml loads")) {
@@ -2591,6 +2618,23 @@ void test_hud_format(Checker& c)
     c.check(ahead.g > ahead.r && behind.r > behind.g && even != ahead && even != behind &&
                 std::abs(even.r - even.g) < 0.05f,
             "a split is green ahead, red behind and neutral grey even");
+
+    // Medals (PLAN 10.5): at or under a time as shown earns it; the creator's must be beaten, and isn't announced.
+    const MedalTimes times{.gold = 9.0, .silver = 10.0, .bronze = 16.5, .creator = 8.458};
+    c.check(medal_for(9.0, times) == Medal::Gold && medal_for(9.0 + kDt, times) == Medal::Gold &&
+                medal_for(9.0 + (2.0 * kDt), times) == Medal::Silver && medal_for(10.0, times) == Medal::Silver &&
+                medal_for(10.01, times) == Medal::Bronze && medal_for(16.5, times) == Medal::Bronze &&
+                medal_for(16.51, times) == Medal::None,
+            "a time that reads at or under a medal's earns it");
+    c.check(medal_for(2030.0 * kDt, times) == Medal::Gold && medal_for(2029.0 * kDt, times) == Medal::Creator &&
+                medal_for(8.458, times) == Medal::Gold,
+            "the creator's own run earns gold; one tick faster earns the creator's medal");
+    const auto after_none = next_medal(Medal::None, times);
+    const auto after_silver = next_medal(Medal::Silver, times);
+    c.check(after_none && after_none->medal == Medal::Bronze && after_none->seconds == 16.5 && after_silver &&
+                after_silver->medal == Medal::Gold && !next_medal(Medal::Gold, times) &&
+                !next_medal(Medal::Creator, times),
+            "the next medal is named up to gold, never the hidden one");
 }
 
 void test_progress(Checker& c)
@@ -3137,6 +3181,27 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                 std::abs(line_4k - line_720) < 0.02f * line_720 && ui.text_width("WW") > ui.text_width("ii") &&
                 ui.text_width("") == 0.0f,
             "font atlas built from the shipped font, rebuilt on height change, and text measures in units");
+
+    // The finish card and the course menu with medals and ratings fit the quad batch.
+    Run medal_run;
+    medal_run.pushed();
+    medal_run.tick(9.5);
+    medal_run.finish();
+    const MedalTimes medal_times{.gold = 9.0, .silver = 10.0, .bronze = 16.5, .creator = 8.458};
+    CourseRevisions medal_revisions{};
+    medal_revisions.fill(1U);
+    Progress medal_progress{medal_revisions};
+    std::vector<MenuCourse> medal_courses;
+    for (std::size_t i = 0; i < kCourses.size(); ++i) {
+        (void)medal_progress.record_finish(i, 8.0 + static_cast<double>(i), 0);
+        medal_courses.push_back({.name = "A course name", .difficulty = std::uint8_t{3}, .medals = medal_times});
+    }
+    draw_hud(ui, "First steps", medal_run, true, {.previous_best = 9.4, .medals = medal_times});
+    const bool card_drawn = !ui.empty() && ui.dropped_quads() == 0;
+    (void)ui.begin_frame({.width = 1280, .height = 720});
+    CourseMenu{}.draw(ui, medal_courses, 0, medal_progress, true);
+    c.check(card_drawn && !ui.empty() && ui.dropped_quads() == 0,
+            "the finish card and the course menu draw medals and ratings within the quad batch");
 
     kiln::Keyboard keyboard;
     Run run;

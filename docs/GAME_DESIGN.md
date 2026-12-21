@@ -22,6 +22,9 @@ a dawn sky.
 **One sentence:** short wooden courses where momentum is the puzzle — commit to speed, time the moving
 pieces, and shave seconds and falls off a run you can restart instantly.
 
+**Easy to play, very hard to master** (user direction 2026-12-21): anyone can finish the first courses; the challenge
+is in the time, kept momentum and tight manoeuvres.
+
 ### Pillars
 
 1. **Momentum is the mechanic.** There is no jump button and no steering wheel; there is a push, a brake,
@@ -270,17 +273,18 @@ Mover design rules:
 
 **Difficulty rating** (user decision 2026-12-21, PLAN 10.10): the user rates every course after playtesting it:
 1 very easy, 2 easy, 3 intermediate, 4 expert, 5 insane. A course has no rating until then, and a layout change
-that affects its difficulty needs a new one. The table's Difficulty column is the design target until it is rated.
+that affects its difficulty needs a new one.
+Very easy and easy courses are for everyone; intermediate is where it starts to ramp up (user direction 2026-12-21). The table's Difficulty column is the design target until it is rated.
 
 A short, curated set first; quantity after the pieces exist. Each course introduces or tests one idea:
 
 | # | Course | Idea | Length | Difficulty |
 |---|---|---|---|---|
-| 1 | First steps ✅ | Introduction: bridges narrowing 1.6 → 1.2 m, block, slalom, drop, bump, hole | ~48 m | Easy |
-| 2 | Switchbacks ✅ | Gates at speed, hole, gap or side bridge, pads, bumps | ~57 m | Medium-hard |
-| 3 | The Gauntlet ✅ | Block field, banked corner walls, U-channel, wall-ride, hole ledge, gap, gated bridge, climb; shortcuts: a 1.0 m lane, a 1.1 m ledge; one checkpoint, halfway | ~85 m | Hard |
-| 4 | Full Tilt ✅ | Speed sections (descents, chicane, hole, gap, gated bridge, banked corner, climb) with a shuttle to cross at speed and two fast one-arm spinners woven in; one checkpoint, halfway | ~95 m | Medium-hard, timing at speed |
-| 5 | Halfpipe ✅ | Descending ramps and long fast sections, steel pegs, two spinners, halfpipes built from opposing ramps (a trough and a dip), and a kicker-ramp jump over a gap in the finale; one checkpoint, mid-course | ~130 m | Hard, timing at speed |
+| 1 | First steps ✅ | Introduction: bridges narrowing 1.6 → 1.2 m, block, slalom, drop, bump, hole | ~48 m | 1 very easy |
+| 2 | Switchbacks ✅ | Gates at speed, hole, gap or side bridge, pads, bumps | ~57 m | 2 easy |
+| 3 | The Gauntlet ✅ | Block field, banked corner walls, U-channel, wall-ride, hole ledge, gap, gated bridge, climb; shortcuts: a 1.0 m lane, a 1.1 m ledge; one checkpoint, halfway | ~85 m | 2 easy |
+| 4 | Full Tilt ✅ | Speed sections (descents, chicane, hole, gap, gated bridge, banked corner, climb) with a shuttle to cross at speed and two fast one-arm spinners woven in; one checkpoint, halfway | ~95 m | 3 intermediate |
+| 5 | Halfpipe ✅ | Descending ramps and long fast sections, steel pegs, two spinners, halfpipes built from opposing ramps (a trough and a dip), and a kicker-ramp jump over a gap in the finale; one checkpoint, mid-course | ~130 m | 3 intermediate |
 | 6 | The Funnel (working title) | Banked/channel/funnel ideas, combined | ~70 m | Hard |
 | 7 | Gauntlet II (working title) | Everything, no new ideas, checkpoints | 80–90 s | Expert |
 
@@ -352,7 +356,7 @@ with wood texture applied.
   gold) are set from playtest times once a course is stable, never guessed in advance.
 - **Medals** (G-099, PLAN 10.5): every course has a gold, silver and bronze time. **Gold** is hard: reached
   by taking the shortcuts, or by a near-perfect run without them. It rewards kept momentum and tight
-  manoeuvres, and is never expected on a first try (user direction 2026-12-21). **Silver** is a normal, clean run.
+  manoeuvres, and is never expected on a first try (user direction 2026-12-21). **Silver** is a fast, clean run.
   **Bronze** is what most players reach on a first finish or two, without the shortcuts, a fall included.
 - **Race ghost** (G-107, PLAN 10.7): the best run replays as a faded copy of the player's marble on the run
   clock, so a retry races a line, not a number. Best runs only; `G` and the menu toggle it.
@@ -436,7 +440,7 @@ Decisions for the user, to be recorded in HANDBOOK when made:
    winter) with palette and lighting changes?
 5. **Rewards:** medals ✅ decided 2026-12-19 (gold/silver/bronze times, G-099, §9); marble palettes/seeds as
    unlocks still open. A hidden reward for beating the creator's time on a course (user idea
-   2026-12-21): wanted, but its form (a secret medal, a special marble, ...) is open.
+   2026-12-21): a secret medal per course (PLAN 10.5); a special marble for all of them is a later idea.
 6. **Audio priority:** ✅ decided 2026-12-14: the rolling sound now (PLAN A.1), impacts next (A.2); goal and
    mover sounds after, since timing pieces benefit from audible telegraphs. Each sound starts from a clip,
    compared by ear as rendered variants (G-049).
