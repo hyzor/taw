@@ -98,6 +98,12 @@ piece catalogue, open questions) before proposing or tuning anything.
      changed (A-100), so these local checks are the only ones. Push once they pass. Findings on a superseded layout
      are answered as superseded; real bugs are fixed in the next push. A push touching other code follows the full
      rules above.
+   - **Keep checks proportional to the change.** CI runs, review rounds and local checks cost real time on
+     every push, so when a kind of change keeps paying for checks that cannot catch anything in it (data the
+     build doesn't compile, archives, tool configuration), propose a skip to the user: CI's `changes` classifier
+     (`.github/workflows/ci.yml`), CodeQL's `paths-ignore`, CodeRabbit's `path_filters`, or a lighter local
+     check. Keep a cheap check that still covers it (e.g. the self test loading every level), record the
+     decision in HANDBOOK (A-100 precedent), and never skip what a required check or real bug could depend on.
    - **A layout change bumps the course's revision** in `game/src/courses.hpp` (with a short comment saying
      why), so the saved best and ghost from the old layout are dropped. Comment- or view-only edits don't.
    <!-- BEGIN SHARED: pr-listener source=DevNotes/_shared/agent-workflow/pr-listener.md timeout=45m -->
@@ -309,7 +315,8 @@ PowerShell 7, which the documented setup doesn't require).
   `// NOLINT(check-name)` or `// NOLINTNEXTLINE(check-name)` and a reason on the line above. Disabling a check in
   `.clang-tidy` needs a one-line reason in that file.
 - **CI** runs on every PR: builds (clang Debug/Release, GCC Release, Windows), clang-tidy and runtime checks
-  (lavapipe). Docs-only PRs (only `*.md`/`docs/`, plus course layouts `game/levels/*.toml`, A-100) skip the
+  (lavapipe). Docs-only PRs (only `*.md`/`docs/`, plus `.coderabbit.yaml` and course layouts `game/levels/*.toml`,
+  A-100) skip the
   build/tidy/runtime jobs (A-060; skipped required
   checks pass), and so does a docs-only push that fast-forwards a head whose run succeeded (A-087); a
   force-push, or a docs push on a failed or cancelled run, runs everything. All must be green before asking the

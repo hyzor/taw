@@ -20,7 +20,8 @@ name: CodeQL
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**"] # docs can't change the analysis
+    # Nothing here is compiled, so none of it can change the analysis (course layouts: A-100).
+    paths-ignore: ["**.md", "docs/**", "game/levels/*.toml", ".coderabbit.yaml"]
   workflow_dispatch:
   schedule:
     - cron: "17 4 * * 1" # weekly, Monday 04:17 UTC: picks up new queries without code changes

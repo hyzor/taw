@@ -643,6 +643,9 @@ for CI's `changes` job (A-060, A-087): the build, tidy, runtime and Windows jobs
 `taw --self-test` (it loads every level) and the level's screenshots replace the verify wrapper. Why: layouts are
 judged in playtest, and each redesign round cost a full CI and review cycle for data the self test already checks.
 A layout change still bumps the course's revision in `courses.hpp`, which is code, so that PR runs everything.
+In the same pass: `.coderabbit.yaml` also counts as docs for CI (it builds nothing), CodeQL's push trigger ignores
+level files and `.coderabbit.yaml` (nothing compiled changes), and CodeRabbit skips `docs/plan-history.md` (a verbatim
+archive of PLAN text it has already reviewed).
 
 ---
 
