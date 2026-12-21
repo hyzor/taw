@@ -12,8 +12,8 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 10. Levels 3 (rework, 10.1c, #109), 4 ("Full Tilt", 10.4, #112) and 5 ("Halfpipe", 10.6,
-#113) are merged and wait for the user's playtest; medal times (10.5) follow once the courses are stable. The ghost of
+**Current step:** Step 10. All five courses are playtested and approved (2026-12-21); medal times (10.5) are next,
+then the difficulty rating (10.10). The ghost of
 the best run (10.7, #115), the checkpoint and finish lines (10.8a, #116) and splits (10.8b, #117) are done. Still
 open from done work: the Windows real-GPU runs of 10.2g, 10.2k, 10.3b–d, 10.7, 10.8a and 10.8b. Track A (audio): A.1 and A.2 in progress.
 
@@ -156,77 +156,47 @@ is tuned by playtest before new code depends on it.
   best unless the finish is a record. Open: its Windows real-GPU run.
 - 10.9 course revisions in the level files (✅ 2026-12-21, #121; A-102): each course's `revision` key, read at
   startup, judges its saved best and ghost, so a redesign is level-only (A-101's skips); ghosts are named by revision.
+- 10.1c level 3 rework (#109), 10.4 level 4 "Full Tilt" and 10.6 level 5 "Halfpipe" (#113) (✅ 2026-12-21): all five
+  courses are playtested and approved by the user. Later, if playtests want them: curved channel turns, a
+  funnel/bowl, a seesaw, and surface types (felt, polished varnish).
 
 **Still open from the done work:** runs on the Windows machine's real GPU of 10.2g (reflection probe), 10.2k (TAA), 10.3b (debug menu),
 10.3c (game UI), 10.3d (course switching), 10.7 (the ghost's transparent draw) and 10.8a (the line bands and rods), before 10.3 is called ✅. Unmeasured costs: 10.2f's SSR march and
 second capture on their own (the same view with them off), and 10.2k's TAA cost with the marble rolling in play. Deferred from 10.3: the UI's final look
 (Step 11), a settings menu, gamepad navigation, checkpoints in levels 1–2, saving the marble seed or settings.
 
-#### 10.4 Level 4: the timing course · 🚧 in progress (plan approved by the user 2026-12-19)
-- Level 4 ("Full Tilt", ~110 m of path, y = 0 → −2 → 0.5) built from the 10.2 pieces and tuned by playtest
-  like 10.1: speed sections first (descents, gates, a gap, a gated bridge, a climb), with one shuttle, one
-  lift and two fast spinners woven in, and one sparse checkpoint, halfway. This is the first course that
-  cannot be crawled: timing and speed are part of it (GAME_DESIGN §4, §7). Pegs, rails and a banked turn
-  as a piece of track stay with course 5 ("Roundabout", GAME_DESIGN §7), as the user decided. (v1/v2 were
-  shuttle tours on wide decks and read slow in playtest; v4 inverts the balance, G-100 to G-102.)
-- Sections, teach → test → twist: a descent (16.7°) into a 1.2 m bridge, a hole and a gate; one short
-  shuttle (period 6.5 s) over a 6 m void; a one-arm spinner at 72°/s on a 5×5 m pad; the lift, up 2 m to
-  the upper deck; a 18.8° descent to a centred checkpoint pad at the chicane's start, then the two-gate
-  chicane (1.1 m gates), a hole with a straight-line
-  shortcut over it, and a 1.6 m gap jump; a gated 1.6 m bridge with a bump, then a banked corner turning
-  east; a two-arm spinner at 90°/s; a sideways shuttle (3.4 m north, period 7 s) to the final deck; a
-  22.6° climb to a small goal pad. Mover phases staggered so a clean run flows; a fall's worst wait is
-  under one cycle.
-- **Files:** `game/levels/level4.toml` (data; views `overview`, `intro`, `spinner`, `speed`, `bridge`, `finale`),
-  `game/src/courses.hpp` (course 4), `game/CMakeLists.txt` (ship it), `game/src/self_test.cpp` (loads
-  it), README, GAME_DESIGN (§7, §11).
-- **Done when:** level 4 loads in the self test, is playable start to finish (user playtest: the
-  timings, phases and the bridge shortcut tuned from it), screenshots checked, and `tools/verify.sh`
-  passes. Times for medals (10.5) are set once it is stable.
-- Later, if playtests want them: curved channel turns, a funnel/bowl, a seesaw (a dynamic or
-  torque-driven kinematic piece), and surface types (felt that slows the marble, polished varnish
-  that lets it slide).
+#### 10.5 Medal times · ⏳ planned (user decision 2026-12-19, G-099; plan awaits the user's review)
+- **Goal:** every course has a gold, silver and bronze time, and a hidden medal for beating the creator's time.
+- **Formula:** one `creator_time` key per level file (the user's best, seconds); gold is 1.10 × it, silver 1.35 ×,
+  bronze 1.90 ×, each rounded up to the next half second. A time equal to a medal's earns it; the hidden medal needs
+  a faster time than the creator's. From the user's bests of 2026-12-21, all without a fall:
 
-#### 10.6 Level 5: the downhill course · 🚧 in progress (user direction 2026-12-19, G-104, G-105)
-- Level 5 ("Halfpipe", ~130 m of track, y = 4 → −5.5, running almost straight along −Z) built from the
-  existing pieces, as the user asked: descending ramps, steel pegs, long and fast sections, spinners, one
-  checkpoint in the middle, and halfpipes built with ramps. This supersedes the "Roundabout" placeholder
-  for course 5 in GAME_DESIGN §7 (spinner + pegs + rails and a banked turn); pegs and spinners stay, the
-  rails/banked-turn idea gives way to the ramp troughs. No new engine work.
-- Sections, teach → test → twist: an opening 16.7° descent into a wide pad with three steel pegs (the
-  peg teach, at descent speed); halfpipe one, a longitudinal trough, 10 m long with a 2.2 m flat and
-  30.5° ramp walls; a transverse dip (down ramp, flat, up ramp) crossing the halfpipe idea the short way;
-  a one-arm spinner at 63°/s; a long 8.5 m descent onto the single checkpoint pad (centred where the
-  descent lands, G-103 style, ~44% of the extended track), then a staggered four-peg field at speed; halfpipe
-  two, longer (12 m), narrower (2.0 m flat) and steeper (34.5° walls), entered off the peg field; a
-  one-arm spinner at 90°/s (two arms cut in playtest, 2026-12-21); a final 10 m descent onto a run-up, where
-  a 21° kicker ramp jumps a 4.2 m gap (was 3.6 m; widened 2026-12-21 so only a full-push launch clears it)
-  to a landing 1.8 m below its lip (too slow off the lip falls back to the checkpoint); then a flat
-  run-out, a last 5 m descent and the goal pad. The trough walls are ramps rising away from the floor
-  (`direction = "left"` / `"right"`): ride one and it turns the marble back, crest a lip at speed and
-  it falls to the checkpoint.
-- **Files:** `game/levels/level5.toml` (data; views `overview`, `intro`, `halfpipe`, `dip`, `speed`,
-  `chute`, `finale`), `game/src/courses.hpp` (course 5), `game/CMakeLists.txt` (ship it),
-  `game/src/self_test.cpp` (loads it), README, GAME_DESIGN (§7, §11).
-- **Done when:** level 5 loads in the self test, is playable start to finish (user playtest: the peg
-  spacing at speed, both trough walls, the dip and the kicker gap tuned from it), screenshots checked, and
-  `tools/verify.sh` passes. Times for medals (10.5) are set once it is stable.
+  | Course | Creator | Gold | Silver | Bronze |
+  |---|---|---|---|---|
+  | 1 First steps | 8.458 | 9.5 | 11.5 | 16.5 |
+  | 2 Switchbacks | 14.650 | 16.5 | 20.0 | 28.0 |
+  | 3 The Gauntlet | 20.404 | 22.5 | 28.0 | 39.0 |
+  | 4 Full Tilt | 19.229 | 21.5 | 26.0 | 37.0 |
+  | 5 Halfpipe | 17.967 | 20.0 | 24.5 | 34.5 |
 
-#### 10.1c Level 3 rework: flow, length, banks and shortcuts · 🚧 in progress (user request 2026-12-19)
-- Level 1 stays the easy introduction and level 2 stays as it is; level 3 ("The Gauntlet") is rebuilt for
-  flow, length (~85 m, was 63 m) and variety with blocks and banks, one line with small shortcuts (G-099; a
-  first version built around a big fork was rejected in playtest): a descent into a varied block field (its
-  last cube leaves a tight 1.0 m lane), banked corner walls, a U-channel, a wall-ride on a 1.2 m floor, a hole
-  with a 1.1 m ledge beside it, a 1.6 m gap, a gated bridge and a 26.6° climb. One checkpoint, halfway,
-  after the wall-ride (kept sparse, user playtest 2026-12-19). No movers, spinners, pegs or rails: those start in level 4.
-- **Files:** `game/levels/level3.toml` (data only; views `overview`, `field`, `channel`, `wall-ride`,
-  `finale`), GAME_DESIGN §5/§7/§9.
-- **Done when:** the user has playtested both routes start to finish and the numbers are tuned from it.
+- **Approach:** the medal is computed from the saved best and `creator_time`, not saved, so changed times apply to old
+  records too. `creator_time` is optional (without it a course has no medals) and must be positive; it is read at
+  startup like `revision`. A layout change that bumps `revision` needs a new one. The finish card shows the medal
+  earned and the next one's time, the course menu each best's medal. The hidden medal is not mentioned until earned.
+- **Files:** `game/src/level.*`, `courses.*`, `menu.*`, the finish card (`hud.*`), `taw_game.cpp`, `self_test.cpp`,
+  `game/levels/level1-5.toml`, GAME_DESIGN §9, README.
+- **Done when:** the self test covers the formula, its boundaries and a missing or invalid key; the card and menu are
+  checked by screenshot or by the user; the verify wrapper passes. Later: a special marble for all hidden medals.
 
-#### 10.5 Medal times · ⏳ planned (user decision 2026-12-19, G-099)
-- Every course gets a gold, silver and bronze time (level file keys), shown on the finish card and in the
-  course menu, the best medal saved with the best time. Gold needs the shortcuts (GAME_DESIGN §9).
-- Times are set from playtests once each course is stable, so this follows the level reworks.
+#### 10.10 Difficulty rating · ⏳ planned (user decision 2026-12-21)
+- **Goal:** every course shows the user's 1-5 rating: very easy, easy, intermediate, expert, insane (GAME_DESIGN §7).
+- **Approach:** an optional `difficulty` key (integer 1-5) in the level file, read at startup for the course menu the
+  way `revision` is (10.9); any other value is a load error, a missing key shows as unrated. The course menu shows
+  the name beside each course. Changing only the rating doesn't bump `revision`: times stay comparable.
+- **Files:** the level loader and course list (`game/src/level.*`, `courses.*`), `game/src/menu.*`, `self_test.cpp`,
+  `game/levels/level1-5.toml`, GAME_DESIGN §7.
+- **Done when:** the self test covers a valid, a missing and an out-of-range rating, the menu shows the ratings
+  (screenshot or user check), and the verify wrapper passes. The ratings come from the user, never guessed.
 
 ### Step 11: Look pass · ⏳ planned (not yet specified)
 Styling deferred here by earlier steps: the game UI's wood-and-slate look and the finish moment (GAME_DESIGN §8),
