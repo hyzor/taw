@@ -878,7 +878,10 @@ std::vector<kiln::physics::StaticShape> box_shapes(std::span<const CollisionShap
     return out;
 }
 
-// `[medals]`: creator < gold < silver < bronze, in seconds, all four stated.
+// An hour: far beyond any course, and well inside what medal_for() can compare as shown hundredths.
+constexpr double kMaxMedalSeconds = 3600.0;
+
+// `[medals]`: creator < gold < silver < bronze, in seconds, all four stated, at most kMaxMedalSeconds.
 std::expected<MedalTimes, std::string> parse_medals(const Parser& p, const toml::node& node)
 {
     const toml::table* table = node.as_table();
@@ -901,9 +904,10 @@ std::expected<MedalTimes, std::string> parse_medals(const Parser& p, const toml:
         }
         // Read as double, not Parser::number()'s float: the creator's time is compared to the tick.
         const std::optional<double> seconds = (*value)->is_number() ? (*value)->value<double>() : std::nullopt;
-        if (!seconds || !std::isfinite(*seconds) || *seconds <= previous) {
+        if (!seconds || !std::isfinite(*seconds) || *seconds <= previous || *seconds > kMaxMedalSeconds) {
             return std::unexpected(p.error_at(
-                (*value)->source(), std::format("'{}' must be seconds, with 0 < creator < gold < silver < bronze", key)));
+                (*value)->source(), std::format("'{}' must be seconds, with 0 < creator < gold < silver < bronze <= {}", key,
+                                                kMaxMedalSeconds)));
         }
         *field = *seconds;
         previous = *seconds;

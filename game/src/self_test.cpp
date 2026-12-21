@@ -682,6 +682,9 @@ void test_level_parsing(Checker& c)
                 !with_medals("gold = 9\nsilver = 10\nbronze = inf\ncreator = 8") &&
                 !with_medals("gold = 9\nsilver = 10\nbronze = 16.5\ncreator = 8\nplatinum = 7"),
             "medal times missing, out of order, not positive, not finite or unknown are rejected");
+    c.check(with_medals("creator = 8\ngold = 9\nsilver = 10\nbronze = 3600") &&
+                !with_medals("creator = 8\ngold = 9\nsilver = 10\nbronze = 3600.5"),
+            "a medal time is at most an hour");
     auto too_many = parse_level(crowded, "crowded.toml");
     c.check(!too_many && too_many.error().find("at most 64 [[view]]s") != std::string::npos,
             "a level with more than 64 [[view]]s is rejected (the frame tag holds the view index)");
