@@ -805,7 +805,16 @@ std::optional<std::filesystem::path> TawGame::ghost_path() const
     if (!progress_path_.has_value() || !course_index_.has_value()) {
         return std::nullopt;
     }
-    return progress_path_->parent_path() / "ghosts" / (std::string{kCourses[*course_index_].id} + ".ghost");
+    // No ghost for a course whose revision is unknown (its level file didn't load at startup): its saved ghost is
+    // left alone, like its best.
+    const std::optional<std::uint32_t> revision = progress_.revision(*course_index_);
+    if (!revision.has_value()) {
+        return std::nullopt;
+    }
+    // One file per revision ("level5-r4.ghost"): a build on another revision of the course, running at the same time
+    // on this profile, can then never remove or replace this revision's ghost (review of PR #120).
+    return progress_path_->parent_path() / "ghosts" /
+           std::format("{}-r{}.ghost", kCourses[*course_index_].id, *revision);
 }
 
 void TawGame::load_ghost()
@@ -813,7 +822,7 @@ void TawGame::load_ghost()
     ghost_.reset();
     if (const auto path = ghost_path(); path.has_value() && course_index_.has_value()) {
         const Course& course = kCourses[*course_index_];
-        auto loaded = load_ghost_file(*path, course.id, course.revision);
+        auto loaded = load_ghost_file(*path, course.id, progress_.revision(*course_index_).value_or(0));
         if (!loaded) {
             kiln::log::warn("Ghost: {}; no ghost on this course until a new best", loaded.error());
         } else if (const CourseProgress& best = progress_.course(*course_index_);
@@ -850,7 +859,7 @@ void TawGame::reconcile_ghost()
     ghost_.reset();
     if (const auto path = ghost_path(); path.has_value()) {
         const Course& course = kCourses[*course_index_];
-        if (auto loaded = load_ghost_file(*path, course.id, course.revision);
+        if (auto loaded = load_ghost_file(*path, course.id, progress_.revision(*course_index_).value_or(0));
             loaded && loaded->has_value() && matches(**loaded)) {
             ghost_ = std::move(**loaded);
         }
@@ -881,7 +890,7 @@ void TawGame::save_ghost()
     // another instance saved a better run (and its ghost): race that one.
     const CourseProgress& best = progress_.course(*course_index_);
     if (best.best_seconds != run_.seconds() || best.best_falls != run_.falls()) {
-        auto better = load_ghost_file(*path, course.id, course.revision);
+        auto better = load_ghost_file(*path, course.id, progress_.revision(*course_index_).value_or(0));
         ghost_.reset();
         if (better && better->has_value() && (*better)->seconds == best.best_seconds &&
             (*better)->falls == best.best_falls) {
@@ -890,7 +899,7 @@ void TawGame::save_ghost()
         kiln::log::info("Ghost: another instance saved a better run; racing that one");
         return;
     }
-    auto saved = save_ghost_file(*path, ghost_recorder_.run(), course.id, course.revision);
+    auto saved = save_ghost_file(*path, ghost_recorder_.run(), course.id, progress_.revision(*course_index_).value_or(0));
     if (!saved) {
         // This session still races the new best; the file no longer matches it, so load_ghost() removes it.
         kiln::log::warn("Ghost: {}", saved.error());
@@ -960,6 +969,15 @@ void TawGame::load_progress()
     if (options_.benchmark || options_.screenshots) {
         return; // view runs neither show nor save progress, so never read (or rename a corrupt) progress.toml
     }
+    // The courses' revisions come from their level files (PLAN 10.9), read once here: the bests are judged against
+    // them on load, before any course loads. Read even when nothing is saved, so the session still keeps its bests.
+    CourseRevisions revisions{};
+    if (auto levels = levels_directory(); levels) {
+        revisions = read_course_revisions(*levels);
+    } else {
+        kiln::log::warn("Progress: {}; every course's revision is unknown, so no best is kept", levels.error());
+    }
+    progress_ = Progress{revisions};
     std::filesystem::path dir = options_.progress_dir;
     if (dir.empty()) {
         auto prefs = kiln::pref_path("Taw");
@@ -976,7 +994,7 @@ void TawGame::load_progress()
         kiln::log::warn("Settings: {}; using the defaults", settings.error());
     }
     progress_path_ = dir / "progress.toml";
-    auto loaded = load_progress_file(*progress_path_);
+    auto loaded = load_progress_file(*progress_path_, revisions);
     if (!loaded) {
         kiln::log::warn("Progress: {}; starting fresh, progress won't be saved", loaded.error());
         progress_path_.reset();

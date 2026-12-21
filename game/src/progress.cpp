@@ -59,6 +59,11 @@ bool Progress::record_finish(std::size_t index, double seconds, std::uint32_t fa
 {
     CourseProgress& course = courses_[index];
     course.finished = true;
+    // A best needs the layout it was set on: with the course's revision unknown (its level file didn't load at
+    // startup) it would be saved under a wrong one and dropped on the next load, so the finish counts but sets none.
+    if (!revisions_[index].has_value()) {
+        return false;
+    }
     const bool better = !course.best_seconds.has_value() || seconds < *course.best_seconds ||
                         (seconds == *course.best_seconds && falls < course.best_falls);
     if (better) {
@@ -102,9 +107,10 @@ std::string serialize_progress(const Progress& progress)
         if (course.newer.has_value()) {
             text += std::format("best_seconds = {}\nbest_falls = {}\nbest_revision = {}\n",
                                 format_seconds(course.newer->seconds), course.newer->falls, course.newer->revision);
-        } else if (course.best_seconds.has_value()) {
+        } else if (const auto revision = progress.revision(i); course.best_seconds.has_value() && revision.has_value()) {
+            // record_finish() sets no best without a revision, so a best always has one here.
             text += std::format("best_seconds = {}\nbest_falls = {}\nbest_revision = {}\n",
-                                format_seconds(*course.best_seconds), course.best_falls, kCourses[i].revision);
+                                format_seconds(*course.best_seconds), course.best_falls, *revision);
         }
     }
     // Unknown courses ride back out field-for-field, in the order the file held them. best_falls always
@@ -122,13 +128,13 @@ std::string serialize_progress(const Progress& progress)
     return text;
 }
 
-std::expected<Progress, std::string> parse_progress(std::string_view text)
+std::expected<Progress, std::string> parse_progress(std::string_view text, const CourseRevisions& revisions)
 {
     const toml::parse_result parsed = toml::parse(text);
     if (!parsed) {
         return std::unexpected(std::format("{}", parsed.error().description()));
     }
-    Progress progress;
+    Progress progress{revisions};
     if (const toml::node* last_node = parsed["last_course"].node()) {
         const auto last = last_node->value<std::string_view>();
         if (!last) {
@@ -181,25 +187,34 @@ std::expected<Progress, std::string> parse_progress(std::string_view text)
         }
         if (course.best_seconds.has_value()) {
             course.finished = true;
-            if (std::cmp_greater(revision, kCourses[i].revision)) {
-                kiln::log::info("Progress: {}'s best was set on revision {}, newer than this build's {}; kept for "
-                                "that build",
-                                kCourses[i].id, revision, kCourses[i].revision);
+            const std::optional<std::uint32_t> current = revisions[i];
+            if (!current.has_value()) {
+                kiln::log::info("Progress: {}'s revision is unknown; its best (revision {}) is kept untouched",
+                                kCourses[i].id, revision);
                 course.newer = NewerBest{.seconds = *course.best_seconds,
                                          .falls = course.best_falls,
                                          .revision = static_cast<std::uint32_t>(revision)};
                 course.best_seconds.reset();
                 course.best_falls = 0;
-            } else if (std::cmp_not_equal(revision, kCourses[i].revision)) {
+            } else if (std::cmp_greater(revision, *current)) {
+                kiln::log::info("Progress: {}'s best was set on revision {}, newer than this build's {}; kept for "
+                                "that build",
+                                kCourses[i].id, revision, *current);
+                course.newer = NewerBest{.seconds = *course.best_seconds,
+                                         .falls = course.best_falls,
+                                         .revision = static_cast<std::uint32_t>(revision)};
+                course.best_seconds.reset();
+                course.best_falls = 0;
+            } else if (std::cmp_not_equal(revision, *current)) {
                 kiln::log::info("Progress: {}'s best was set on revision {}, the course is now revision {}; cleared",
-                                kCourses[i].id, revision, kCourses[i].revision);
+                                kCourses[i].id, revision, *current);
                 course.best_seconds.reset();
                 course.best_falls = 0;
             }
         }
         courses[i] = course;
     }
-    Progress result;
+    Progress result{revisions};
     result.courses_ = courses;
     if (auto last = progress.last_course(); last.has_value()) {
         result.set_last_course(*last);
@@ -252,7 +267,8 @@ std::expected<Progress, std::string> parse_progress(std::string_view text)
     return result;
 }
 
-std::expected<Progress, std::string> load_progress_file(const std::filesystem::path& path)
+std::expected<Progress, std::string> load_progress_file(const std::filesystem::path& path,
+                                                        const CourseRevisions& revisions)
 {
     std::error_code error;
     const bool present = std::filesystem::exists(path, error);
@@ -260,21 +276,21 @@ std::expected<Progress, std::string> load_progress_file(const std::filesystem::p
         return std::unexpected(std::format("checking '{}': {}", kiln::to_utf8(path), error.message()));
     }
     if (!present) {
-        return Progress{};
+        return Progress{revisions};
     }
     auto data = kiln::read_file(path, kMaxProgressBytes);
     if (!data) {
         return std::unexpected(data.error());
     }
     const std::string_view text{reinterpret_cast<const char*>(data->data()), data->size()};
-    auto parsed = parse_progress(text);
+    auto parsed = parse_progress(text, revisions);
     if (parsed) {
         return *parsed;
     }
     if (auto moved = quarantine(path, parsed.error(), "starting fresh"); !moved) {
         return std::unexpected(moved.error());
     }
-    return Progress{};
+    return Progress{revisions};
 }
 
 std::expected<Progress, std::string> save_progress_file(const std::filesystem::path& path, const Progress& progress)
@@ -290,7 +306,7 @@ std::expected<Progress, std::string> save_progress_file(const std::filesystem::p
                                                data.error()));
         }
         const std::string_view text{reinterpret_cast<const char*>(data->data()), data->size()};
-        if (auto existing = parse_progress(text); !existing) {
+        if (auto existing = parse_progress(text, progress.revisions()); !existing) {
             if (auto moved = quarantine(path, existing.error(), "replacing it"); !moved) {
                 return std::unexpected(moved.error());
             }

@@ -642,7 +642,9 @@ for CI's `changes` job (A-060, A-087): the build, tidy, runtime and Windows jobs
 `path_filters` exclude `game/levels/**`, so CodeRabbit has nothing to review. Locally, a Debug build,
 `taw --self-test` (it loads every level) and the level's screenshots replace the verify wrapper. Why: layouts are
 judged in playtest, and each redesign round cost a full CI and review cycle for data the self test already checks.
-A layout change still bumps the course's revision in `courses.hpp`, which is code, so that PR runs everything.
+A layout change bumps the course's revision in its level file (PLAN 10.9; it was in `courses.hpp`, which is code,
+so every redesign PR still ran everything). Ghost files are named by revision (`<id>-r<revision>.ghost`), so builds
+on different revisions running at once on one profile never remove each other's ghost (review of PR #120).
 In the same pass: `.coderabbit.yaml` also counts as docs for CI (it builds nothing), CodeQL's push trigger ignores
 level files and `.coderabbit.yaml` (nothing compiled changes), and CodeRabbit skips `docs/plan-history.md` (a verbatim
 archive of PLAN text it has already reviewed).

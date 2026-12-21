@@ -11,6 +11,9 @@
 # platform. Nothing here needs speed or timing; those arrive in level 2. About 48 m.
 
 name = "First steps"
+# The layout's revision: bump it when a change makes old times incomparable (the saved best and ghost
+# are dropped; PLAN 10.9). 2: every record wiped (G-108). 3: the finish became a line (PLAN 10.8a).
+revision = 3
 kill_height = -5.0
 camera_yaw = 0.0                # degrees: the camera's fixed heading (0 looks along -Z, positive turns left)
 

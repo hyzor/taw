@@ -141,13 +141,14 @@ somewhere else. Agents use these to review visuals
 Levels are data: `game/levels/*.toml` lists a level's platforms, ramps and blocks, its start and goal (the format is
 described in `game/levels/level1.toml` and HANDBOOK G-008). The build copies them next to the executable; to try an
 edit without rebuilding, run `taw --level game/levels/level1.toml`. A broken file stops the game with the file, line
-and key at fault.
+and key at fault. A course's `revision` key numbers its layout: raise it when a change makes old times incomparable,
+and the saved best and ghost from the previous layout are dropped on the next start.
 
 Compiled shaders are loaded from `shaders/` next to the executable. The pipeline cache is kept in the per-user data
 directory (`~/.local/share/Taw/pipeline_cache.bin` on Linux, `%APPDATA%\Taw\` on Windows); deleting it is safe.
 Saved progress (best times, unlocks, last course) is `progress.toml` in the same directory; an unparsable file is
-renamed `progress.toml.bad` and play starts fresh. Each course's best run is saved beside it as `ghosts/<course>.ghost` (the race
-ghost); a ghost file that can't be read, or is from an older course revision, is ignored until the next best.
+renamed `progress.toml.bad` and play starts fresh. Each course's best run is saved beside it as `ghosts/<course>-r<revision>.ghost` (the
+race ghost); a ghost file that can't be read, or is from an older course revision, is ignored until the next best.
 The ghost on/off setting is `settings.toml` beside them.
 
 Presets: `debug` (validation layers, sanitizers), `release` (optimized, LTO), `profile` (release + Tracy + symbols).

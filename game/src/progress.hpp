@@ -4,7 +4,8 @@
 // the last course played. Human-readable `progress.toml` in the preference directory beside the pipeline cache,
 // written atomically (a crash mid-write never loses it). A file that fails to parse is renamed `progress.toml.bad`
 // with one warning and the game starts fresh. No preference directory: the game plays as now and saves nothing.
-// Each best is saved with its course's revision (courses.hpp); one set on another revision is dropped on load.
+// Each best is saved with its course's revision (the level file's, read at startup: CourseRevisions); one set on
+// another revision is dropped on load.
 // Course tables this build doesn't ship (written by a newer build) are kept and written back, so an older build
 // sharing the file can never drop a newer course's finish by saving (HANDBOOK A-099).
 
@@ -53,6 +54,15 @@ class Progress {
 public:
     static constexpr std::size_t kCourses = taw::kCourses.size();
 
+    // No revisions known (view runs, which never save): a loaded best is kept untouched, as a newer build's is, and a
+    // finish sets none.
+    Progress() = default;
+    // The courses' revisions as this run read them; parsing and saving judge bests against them.
+    explicit Progress(const CourseRevisions& revisions) noexcept : revisions_{revisions} {}
+
+    [[nodiscard]] const CourseRevisions& revisions() const noexcept { return revisions_; }
+    [[nodiscard]] std::optional<std::uint32_t> revision(std::size_t index) const noexcept { return revisions_[index]; }
+
     [[nodiscard]] const CourseProgress& course(std::size_t index) const noexcept { return courses_[index]; }
     [[nodiscard]] std::optional<std::size_t> last_course() const noexcept { return last_course_; }
     [[nodiscard]] const std::vector<UnknownCourse>& unknown_courses() const noexcept { return unknown_courses_; }
@@ -67,7 +77,8 @@ public:
     }
 
     // Records a finish: finished, and the best when this run beats it (lower time, or equal time with fewer falls).
-    // Returns true when it became the new best.
+    // Returns true when it became the new best. A course with no known revision gets no best (it couldn't be saved
+    // under the right one).
     bool record_finish(std::size_t index, double seconds, std::uint32_t falls) noexcept;
 
     // Marks a course finished without a best (a merge of a file whose best was dropped for an old revision).
@@ -80,9 +91,11 @@ public:
     void set_last_course(std::size_t index) noexcept { last_course_ = index; }
 
 
-    friend std::expected<Progress, std::string> parse_progress(std::string_view text);
+    friend std::expected<Progress, std::string> parse_progress(std::string_view text,
+                                                               const CourseRevisions& revisions);
 
 private:
+    CourseRevisions revisions_{};
     std::array<CourseProgress, kCourses> courses_{};
     std::optional<std::size_t> last_course_;
     std::vector<UnknownCourse> unknown_courses_;
@@ -92,18 +105,23 @@ private:
 [[nodiscard]] std::string serialize_progress(const Progress& progress);
 
 // Parses serialize_progress()'s text. A last_course naming no shipped course is ignored; wrong types in a shipped
-// course's table fail. A best whose `best_revision` (1 when absent: files from before revisions) isn't the course's
-// revision is dropped. Tables for courses this build doesn't ship are kept as UnknownCourses (their well-typed
+// course's table fail. A best whose `best_revision` (1 when absent: files from before revisions) is older than the
+// course's revision in `revisions` is dropped; a later one, or any best of a course with no known revision, is kept
+// as a NewerBest and written back untouched. Tables for courses this build doesn't ship are kept as UnknownCourses (their well-typed
 // fields only; an ill-typed one is skipped, never a parse failure) for serialize_progress() to write back.
-[[nodiscard]] std::expected<Progress, std::string> parse_progress(std::string_view text);
+[[nodiscard]] std::expected<Progress, std::string> parse_progress(std::string_view text,
+                                                                 const CourseRevisions& revisions);
 
-// Loads `path`: a missing file is a fresh start; an unparsable one is renamed path + ".bad" (one warning) and fresh.
-[[nodiscard]] std::expected<Progress, std::string> load_progress_file(const std::filesystem::path& path);
+// Loads `path` against `revisions`: a missing file is a fresh start; an unparsable one is renamed path + ".bad" (one
+// warning) and fresh.
+[[nodiscard]] std::expected<Progress, std::string> load_progress_file(const std::filesystem::path& path,
+                                                                      const CourseRevisions& revisions);
 
 // Writes `progress` to `path` atomically (temp file + rename, kiln::write_file_atomic), merged with whatever is
 // already there: a second running instance's stale snapshot must not clobber a newer finish (its entry save would
 // otherwise relock courses and lose bests), and unknown-course records merge the same way, so no instance's save
-// drops a course it doesn't ship. The passed-in progress's last course wins (it just entered it).
+// drops a course it doesn't ship. The passed-in progress's last course wins (it just entered it), and its revisions
+// judge the file's bests.
 // An existing file that can't be read fails the save and is left alone; one that can't be parsed is renamed
 // path + ".bad" (one warning) before it is replaced, so nothing it held is lost without a copy. Returns what it wrote:
 // the merged progress.
