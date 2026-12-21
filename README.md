@@ -19,7 +19,7 @@ walnut blocks, merged into one draw): Level 1 "First steps" (an easy introductio
 1.6 m to 1.2 m, a wide slalom, a small drop, a speed bump and a hole to roll round), Level 2 "Switchbacks"
 (downhill gates, a hole, a gap and a steep climb), Level 3 "The Gauntlet" (longer: a block field, banked
 walls, a wall-ride and small risky shortcuts), Level 4 "Full Tilt" (the fast timing course: descents,
-gates, a gap and a gated bridge at speed, with a shuttle, a lift and two fast spinners woven in, and one
+gates, a gap and a gated bridge at speed, with a sliding shuttle and two fast spinners woven in, and one
 checkpoint) and Level 5 "Halfpipe" (the downhill course: long descents, steel pegs at speed, two spinners
 and halfpipes built from opposing ramps plus a kicker jump over a gap, with one checkpoint mid-course); pick them in
 the course menu once unlocked, or play them with `--level game/levels/level2.toml`,

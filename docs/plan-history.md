@@ -2363,6 +2363,71 @@ in levels 1–3, saving the marble seed or settings (with the menu that changes 
   progress file saved before the change; old `<id>.ghost` files are no longer loaded), bumping `revision` in a level file drops that course's best and
   ghost on the next start, a level-only PR's CI skips its build jobs, and `tools/verify.sh` plus the GCC build pass.
 
+#### 10.4 Level 4: the timing course · ✅ done (2026-12-21) (plan approved by the user 2026-12-19)
+- Level 4 ("Full Tilt", ~110 m of path, y = 0 → −2 → 0.5) built from the 10.2 pieces and tuned by playtest
+  like 10.1: speed sections first (descents, gates, a gap, a gated bridge, a climb), with one shuttle, one
+  lift and two fast spinners woven in, and one sparse checkpoint, halfway. This is the first course that
+  cannot be crawled: timing and speed are part of it (GAME_DESIGN §4, §7). Pegs, rails and a banked turn
+  as a piece of track stay with course 5 ("Roundabout", GAME_DESIGN §7), as the user decided. (v1/v2 were
+  shuttle tours on wide decks and read slow in playtest; v4 inverts the balance, G-100 to G-102.)
+- Sections, teach → test → twist: a descent (16.7°) into a 1.2 m bridge, a hole and a gate; one short
+  shuttle (period 6.5 s) over a 6 m void; a one-arm spinner at 72°/s on a 5×5 m pad; the lift, up 2 m to
+  the upper deck; a 18.8° descent to a centred checkpoint pad at the chicane's start, then the two-gate
+  chicane (1.1 m gates), a hole with a straight-line
+  shortcut over it, and a 1.6 m gap jump; a gated 1.6 m bridge with a bump, then a banked corner turning
+  east; a two-arm spinner at 90°/s; a sideways shuttle (3.4 m north, period 7 s) to the final deck; a
+  22.6° climb to a small goal pad. Mover phases staggered so a clean run flows; a fall's worst wait is
+  under one cycle.
+- **Files:** `game/levels/level4.toml` (data; views `overview`, `intro`, `spinner`, `speed`, `bridge`, `finale`),
+  `game/src/courses.hpp` (course 4), `game/CMakeLists.txt` (ship it), `game/src/self_test.cpp` (loads
+  it), README, GAME_DESIGN (§7, §11).
+- **Done when:** level 4 loads in the self test, is playable start to finish (user playtest: the
+  timings, phases and the bridge shortcut tuned from it), screenshots checked, and `tools/verify.sh`
+  passes. Times for medals (10.5) are set once it is stable.
+- Later, if playtests want them: curved channel turns, a funnel/bowl, a seesaw (a dynamic or
+  torque-driven kinematic piece), and surface types (felt that slows the marble, polished varnish
+  that lets it slide).
+- **Final layout** (user playtests 2026-12-21, revision 7; replaces the shuttle rides and lift above): every mover
+  on the line can be passed at speed. A shuttle slides 5 m sideways across a 3 m gap (period 6.5 s), the lift and the
+  sideways shuttle are gone, both spinners have one arm (72 and 90°/s) on 5×5 m pads, and the climb is 2.2 m wide.
+  About 95 m of path, y = 0 → −4 → −1.5.
+
+#### 10.6 Level 5: the downhill course · ✅ done (2026-12-21) (user direction 2026-12-19, G-104, G-105)
+- Level 5 ("Halfpipe", ~130 m of track, y = 4 → −5.5, running almost straight along −Z) built from the
+  existing pieces, as the user asked: descending ramps, steel pegs, long and fast sections, spinners, one
+  checkpoint in the middle, and halfpipes built with ramps. This supersedes the "Roundabout" placeholder
+  for course 5 in GAME_DESIGN §7 (spinner + pegs + rails and a banked turn); pegs and spinners stay, the
+  rails/banked-turn idea gives way to the ramp troughs. No new engine work.
+- Sections, teach → test → twist: an opening 16.7° descent into a wide pad with three steel pegs (the
+  peg teach, at descent speed); halfpipe one, a longitudinal trough, 10 m long with a 2.2 m flat and
+  30.5° ramp walls; a transverse dip (down ramp, flat, up ramp) crossing the halfpipe idea the short way;
+  a one-arm spinner at 63°/s; a long 8.5 m descent onto the single checkpoint pad (centred where the
+  descent lands, G-103 style, ~44% of the extended track), then a staggered four-peg field at speed; halfpipe
+  two, longer (12 m), narrower (2.0 m flat) and steeper (34.5° walls), entered off the peg field; a
+  one-arm spinner at 90°/s (two arms cut in playtest, 2026-12-21); a final 10 m descent onto a run-up, where
+  a 21° kicker ramp jumps a 4.2 m gap (was 3.6 m; widened 2026-12-21 so only a full-push launch clears it)
+  to a landing 1.8 m below its lip (too slow off the lip falls back to the checkpoint); then a flat
+  run-out, a last 5 m descent and the goal pad. The trough walls are ramps rising away from the floor
+  (`direction = "left"` / `"right"`): ride one and it turns the marble back, crest a lip at speed and
+  it falls to the checkpoint.
+- **Files:** `game/levels/level5.toml` (data; views `overview`, `intro`, `halfpipe`, `dip`, `speed`,
+  `chute`, `finale`), `game/src/courses.hpp` (course 5), `game/CMakeLists.txt` (ship it),
+  `game/src/self_test.cpp` (loads it), README, GAME_DESIGN (§7, §11).
+- **Done when:** level 5 loads in the self test, is playable start to finish (user playtest: the peg
+  spacing at speed, both trough walls, the dip and the kicker gap tuned from it), screenshots checked, and
+  `tools/verify.sh` passes. Times for medals (10.5) are set once it is stable.
+
+#### 10.1c Level 3 rework: flow, length, banks and shortcuts · ✅ done (2026-12-21) (user request 2026-12-19)
+- Level 1 stays the easy introduction and level 2 stays as it is; level 3 ("The Gauntlet") is rebuilt for
+  flow, length (~85 m, was 63 m) and variety with blocks and banks, one line with small shortcuts (G-099; a
+  first version built around a big fork was rejected in playtest): a descent into a varied block field (its
+  last cube leaves a tight 1.0 m lane), banked corner walls, a U-channel, a wall-ride on a 1.2 m floor, a hole
+  with a 1.1 m ledge beside it, a 1.6 m gap, a gated bridge and a 26.6° climb. One checkpoint, halfway,
+  after the wall-ride (kept sparse, user playtest 2026-12-19). No movers, spinners, pegs or rails: those start in level 4.
+- **Files:** `game/levels/level3.toml` (data only; views `overview`, `field`, `channel`, `wall-ride`,
+  `finale`), GAME_DESIGN §5/§7/§9.
+- **Done when:** the user has playtested both routes start to finish and the numbers are tuned from it.
+
 ### Track C.7: Faster Windows CI · ✅ done (2026-12-18, PR #99; user decision the same day)
 The three Windows jobs were each round's slowest (PR #98: release build 7.6 min, runtime 5.6, debug build 4.9;
 Linux jobs 1–2.6 min).
