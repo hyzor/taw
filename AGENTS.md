@@ -90,13 +90,14 @@ piece catalogue, open questions) before proposing or tuning anything.
      (one line linking the thread; say so in the thread) or decline them with the reasoning. Never silently
      drop a finding.
    - **Course redesign pushes skip the CodeRabbit round and the verify wrapper** (user decisions 2026-12-19,
-     2026-12-21): a push that only changes `game/levels/*.toml`, its docs (PLAN, GAME_DESIGN, README, HANDBOOK)
+     2026-12-21, A-100): a push that only changes `game/levels/*.toml`, its docs (PLAN, GAME_DESIGN, README, HANDBOOK)
      and course revisions in `game/src/courses.hpp` needs no local `coderabbit review`, and GitHub's
      doesn't run when only level files changed. Instead of the verify wrapper, build Debug
      (`cmake --build --preset debug`), run `./build/debug/taw --self-test` (it loads every level) and look at
-     the changed level's views (`--screenshots --level <file>`); CI runs the full checks on the PR. Push once
-     these pass. Findings on a superseded layout are answered as superseded; real bugs are fixed in the next
-     push. A push touching other code follows the full rules above.
+     the changed level's views (`--screenshots --level <file>`). CI skips its build jobs when only level files
+     changed (A-100), so these local checks are the only ones. Push once they pass. Findings on a superseded layout
+     are answered as superseded; real bugs are fixed in the next push. A push touching other code follows the full
+     rules above.
    - **A layout change bumps the course's revision** in `game/src/courses.hpp` (with a short comment saying
      why), so the saved best and ghost from the old layout are dropped. Comment- or view-only edits don't.
    <!-- BEGIN SHARED: pr-listener source=DevNotes/_shared/agent-workflow/pr-listener.md timeout=45m -->
@@ -308,7 +309,8 @@ PowerShell 7, which the documented setup doesn't require).
   `// NOLINT(check-name)` or `// NOLINTNEXTLINE(check-name)` and a reason on the line above. Disabling a check in
   `.clang-tidy` needs a one-line reason in that file.
 - **CI** runs on every PR: builds (clang Debug/Release, GCC Release, Windows), clang-tidy and runtime checks
-  (lavapipe). Docs-only PRs (only `*.md`/`docs/`) skip the build/tidy/runtime jobs (A-060; skipped required
+  (lavapipe). Docs-only PRs (only `*.md`/`docs/`, plus course layouts `game/levels/*.toml`, A-100) skip the
+  build/tidy/runtime jobs (A-060; skipped required
   checks pass), and so does a docs-only push that fast-forwards a head whose run succeeded (A-087); a
   force-push, or a docs push on a failed or cancelled run, runs everything. All must be green before asking the
   user to merge (`main`'s ruleset enforces it). Required checks: `build (clang debug)`, `build (clang release)`,
