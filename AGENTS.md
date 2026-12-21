@@ -90,20 +90,26 @@ piece catalogue, open questions) before proposing or tuning anything.
      (one line linking the thread; say so in the thread) or decline them with the reasoning. Never silently
      drop a finding.
    - **Course redesign pushes skip the CodeRabbit round and the verify wrapper** (user decisions 2026-12-19,
-     2026-12-21, A-100): a push that only changes `game/levels/*.toml`, its docs (PLAN, GAME_DESIGN, README, HANDBOOK)
-     and course revisions in `game/src/courses.hpp` needs no local `coderabbit review`, and GitHub's
-     doesn't run when only level files changed. Instead of the verify wrapper, build Debug
-     (`cmake --build --preset debug`), run `./build/debug/taw --self-test` (it loads every level) and look at
-     the changed level's views (`--screenshots --level <file>`). CI skips its build jobs when only level files
-     changed (A-100), so these local checks are the only ones. Push once they pass. Findings on a superseded layout
-     are answered as superseded; real bugs are fixed in the next push. A push touching other code follows the full
-     rules above.
+     2026-12-21, A-101): a push that only changes `game/levels/*.toml`, its docs (PLAN, GAME_DESIGN, README,
+     HANDBOOK) and course revisions in `game/src/courses.hpp` needs no local `coderabbit review`. GitHub's
+     doesn't run when only level files changed (its check may pass or stay absent): don't wait for one, the
+     round is done once CI is green. Instead of the verify wrapper, on the OS used:
+     - configure and build Debug: `cmake --preset debug`, `cmake --build --preset debug` (Windows:
+       `windows-debug`);
+     - run the self test, which loads every level: `./build/debug/taw --self-test`
+       (Windows: `build\windows-debug\taw.exe --self-test`);
+     - look at the changed level: `--screenshots --level <file>` for its `[[view]]`s, or for a level without
+       views a posed shot, `--screenshot --camera <x,y,z> --target <x,y,z> --level <file>`.
+
+     CI skips its build jobs when only level files changed (A-101), so these local checks are the only ones.
+     Push once they pass. Findings on a superseded layout are answered as superseded; real bugs are fixed in
+     the next push. A push touching other code follows the full rules above.
    - **Keep checks proportional to the change.** CI runs, review rounds and local checks cost real time on
      every push, so when a kind of change keeps paying for checks that cannot catch anything in it (data the
      build doesn't compile, archives, tool configuration), propose a skip to the user: CI's `changes` classifier
      (`.github/workflows/ci.yml`), CodeQL's `paths-ignore`, CodeRabbit's `path_filters`, or a lighter local
      check. Keep a cheap check that still covers it (e.g. the self test loading every level), record the
-     decision in HANDBOOK (A-100 precedent), and never skip what a required check or real bug could depend on.
+     decision in HANDBOOK (A-101 precedent), and never skip what a required check or real bug could depend on.
    - **A layout change bumps the course's revision** in `game/src/courses.hpp` (with a short comment saying
      why), so the saved best and ghost from the old layout are dropped. Comment- or view-only edits don't.
    <!-- BEGIN SHARED: pr-listener source=DevNotes/_shared/agent-workflow/pr-listener.md timeout=45m -->
@@ -316,7 +322,7 @@ PowerShell 7, which the documented setup doesn't require).
   `.clang-tidy` needs a one-line reason in that file.
 - **CI** runs on every PR: builds (clang Debug/Release, GCC Release, Windows), clang-tidy and runtime checks
   (lavapipe). Docs-only PRs (only `*.md`/`docs/`, plus `.coderabbit.yaml` and course layouts `game/levels/*.toml`,
-  A-100) skip the
+  A-101) skip the
   build/tidy/runtime jobs (A-060; skipped required
   checks pass), and so does a docs-only push that fast-forwards a head whose run succeeded (A-087); a
   force-push, or a docs push on a failed or cancelled run, runs everything. All must be green before asking the

@@ -20,7 +20,7 @@ name: CodeQL
 on:
   push:
     branches: [main]
-    # Nothing here is compiled, so none of it can change the analysis (course layouts: A-100).
+    # Nothing here is compiled, so none of it can change the analysis (course layouts: A-101).
     paths-ignore: ["**.md", "docs/**", "game/levels/*.toml", ".coderabbit.yaml"]
   workflow_dispatch:
   schedule:

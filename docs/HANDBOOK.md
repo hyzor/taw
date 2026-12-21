@@ -636,7 +636,7 @@ older build a downgrade hazard: it loaded a profile holding the new course's fin
 and its next save (course entry or finish) atomically replaced the file without it and without a `.bad` backup —
 the finish was unrecoverable. Extends, does not supersede, A-097's second-instance merge guarantee.
 
-### A-100 · 2026-12-21 · Level-only changes skip CI's build jobs, CodeRabbit and the verify wrapper
+### A-101 · 2026-12-21 · Level-only changes skip CI's build jobs, CodeRabbit and the verify wrapper
 **Decision (user):** a change to course layouts only (`game/levels/*.toml`, directly in that folder) counts as docs
 for CI's `changes` job (A-060, A-087): the build, tidy, runtime and Windows jobs skip, and `.coderabbit.yaml`'s
 `path_filters` exclude `game/levels/**`, so CodeRabbit has nothing to review. Locally, a Debug build,
