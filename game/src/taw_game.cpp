@@ -519,6 +519,13 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
             }
         }
     }
+    // Records are judged against the revisions read at startup (PLAN 10.9): a course file edited since then may be
+    // another layout, so its runs save nothing until a restart reads the new revision (review of PR #121).
+    layout_changed_ = course_index_.has_value() && progress_.revision(*course_index_) != level->revision;
+    if (layout_changed_) {
+        kiln::log::warn("Course '{}' is revision {} now, {} at startup: restart to save records on it", level_id_,
+                        level->revision, progress_.revision(*course_index_).value_or(0));
+    }
     auto mesh = renderer_.meshes().add(upload, geometry.mesh);
     if (!mesh) {
         return std::unexpected("level mesh: " + mesh.error());
@@ -897,6 +904,12 @@ void TawGame::save_ghost()
             ghost_ = std::move(**better);
         }
         kiln::log::info("Ghost: another instance saved a better run; racing that one");
+        return;
+    }
+    if (best.newer.has_value()) {
+        // A newer build's best is what the file keeps for this course, so this run's ghost isn't the saved best's
+        // run: it stays session-only (review of PR #121).
+        ghost_ = ghost_recorder_.run();
         return;
     }
     auto saved = save_ghost_file(*path, ghost_recorder_.run(), course.id, progress_.revision(*course_index_).value_or(0));
@@ -1567,9 +1580,10 @@ void TawGame::tick(const kiln::TickContext& ctx)
         if (goal_ && last_marble_centre_ &&
             crosses_line(*goal_, *last_marble_centre_, position, kMarbleRadius) && run_.finish()) {
             finish_seconds_ = 0.0;
-            if (run_tuned_) {
+            if (run_tuned_ || layout_changed_) {
                 previous_best_ = course_index_ ? progress_.course(*course_index_).best_seconds : std::nullopt;
-                kiln::log::info("Finish not saved: the marble was tuned in the debug panel during the run");
+                kiln::log::info("Finish not saved: {}", run_tuned_ ? "the marble was tuned in the debug panel during the run"
+                                                                   : "the course file changed since startup");
             } else if (course_index_.has_value() && !options_.benchmark && !options_.screenshots) {
                 previous_best_ = progress_.course(*course_index_).best_seconds;
                 previous_falls_ = progress_.course(*course_index_).best_falls;

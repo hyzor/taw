@@ -110,7 +110,7 @@ piece catalogue, open questions) before proposing or tuning anything.
      (`.github/workflows/ci.yml`), CodeQL's `paths-ignore`, CodeRabbit's `path_filters`, or a lighter local
      check. Keep a cheap check that still covers it (e.g. the self test loading every level), record the
      decision in HANDBOOK (A-101 precedent), and never skip what a required check or real bug could depend on.
-   - **A layout change bumps the course's revision**: the `revision` key in its level file (PLAN 10.9), with the
+   - **A layout change bumps the course's revision** (A-102): the `revision` key in its level file (PLAN 10.9), with the
      reason added to the comment above it, so the saved best and ghost from the old layout are dropped.
      Comment- or view-only edits don't.
    <!-- BEGIN SHARED: pr-listener source=DevNotes/_shared/agent-workflow/pr-listener.md timeout=45m -->

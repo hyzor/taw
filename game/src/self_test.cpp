@@ -3468,6 +3468,20 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                                  std::filesystem::exists(ghost_file_r);
                 }
                 c.check(reconciled, "a save that leaves the ghost behind the saved best hides it, keeping the file");
+
+                // A course file whose revision differs from the one read at startup (edited while running) saves
+                // nothing until a restart; entering it again with matching revisions saves as usual.
+                bool stale_ok = false;
+                if (reconciled) {
+                    const Progress saved_progress = game.progress_;
+                    CourseRevisions other = game.progress_.revisions();
+                    other[0] = revision0 + 1;
+                    game.progress_ = Progress{other};
+                    const bool stale = game.change_course(0, control) && game.layout_changed_;
+                    game.progress_ = saved_progress;
+                    stale_ok = stale && game.change_course(0, control) && !game.layout_changed_;
+                }
+                c.check(stale_ok, "a course file changed since startup is marked so its runs save nothing");
             }
         }
         std::filesystem::remove_all(switch_root, ignored);
