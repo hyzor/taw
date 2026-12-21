@@ -88,11 +88,16 @@ piece catalogue, open questions) before proposing or tuning anything.
      Trivial ones ride along on a push that is happening anyway, otherwise defer them to `docs/BUGS.md`
      (one line linking the thread; say so in the thread) or decline them with the reasoning. Never silently
      drop a finding.
-   - **Course redesign pushes skip the CodeRabbit round** (user decision 2026-12-19): a push that only changes
-     `game/levels/*.toml` and its docs (PLAN, GAME_DESIGN, README, HANDBOOK) needs no local `coderabbit review`
-     and doesn't wait for GitHub's: run the verify wrapper (GCC build only if C++ changed) and push. Findings
+   - **Course redesign pushes skip the CodeRabbit round and the verify wrapper** (user decisions 2026-12-19,
+     2026-12-21): a push that only changes `game/levels/*.toml`, its docs (PLAN, GAME_DESIGN, README, HANDBOOK)
+     and course revisions in `game/src/courses.hpp` needs no local `coderabbit review` and doesn't wait for
+     GitHub's. Instead of the verify wrapper, build Debug (`cmake --build --preset debug`), run
+     `./build/debug/taw --self-test` (it loads every level) and look at the changed level's views
+     (`--screenshots --level <file>`); CI runs the full checks on the PR. Push once these pass. Findings
      on a superseded layout are answered as superseded; real bugs are fixed in the next push. A push touching
-     code follows the full rules above.
+     other code follows the full rules above.
+   - **A layout change bumps the course's revision** in `game/src/courses.hpp` (with a short comment saying
+     why), so the saved best and ghost from the old layout are dropped. Comment- or view-only edits don't.
    <!-- BEGIN SHARED: pr-listener source=DevNotes/_shared/agent-workflow/pr-listener.md timeout=45m -->
    - **Waiting for reviews without polling (PR listener).** After opening or pushing to a PR, add a listener
      for it and run it in the background:
