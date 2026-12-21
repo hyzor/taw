@@ -13,9 +13,10 @@
 #   4. A long 8.5 m descent onto the checkpoint landing, then a staggered steel-peg field at speed.
 #   5. Halfpipe two: longer (12 m), narrower (2.0 m flat) and steeper (34.5 degree walls), entered
 #      straight off the peg field.
-#   6. Spinner two, two arms at 90 degrees/s — the fastest sweep in the shipped courses.
+#   6. Spinner two, one arm at 90 degrees/s — the fastest sweep in the shipped courses.
 #   7. A final 10 m descent onto a run-up, then the jump: a 21 degree kicker launches you over a
-#      3.6 m gap to a landing 1.8 m below the lip. Too slow off the lip and you fall to the checkpoint.
+#      4.2 m gap to a landing 1.8 m below the lip. Only a full-speed launch clears it; anything less
+#      and you fall to the checkpoint.
 #   8. A flat run-out past the landing, one last 5 m descent, and the goal pad on a flat run-out.
 # About 130 m of track, dropping from y = 4 to y = -5.5.
 #
@@ -241,12 +242,12 @@ thickness = 0.3
 direction = "right"
 
 # Exit pad: top at y = -0.35, z = -80..-82, 3 m wide. Wait here for spinner two: its centre is 3.3 m
-# from the pivot, outside the arms' 2.2 m reach plus the marble's radius.
+# from the pivot, outside the arm's 2.2 m reach plus the marble's radius.
 [[platform]]
 position = [0.0, -0.35, -81.0]
 size = [3.0, 0.3, 2.0]
 
-# ---- 6. Spinner two: two arms, fastest --------------------------------------------------------------------------
+# ---- 6. Spinner two: one arm, fastest ---------------------------------------------------------------------------
 
 # The swept pad: top at y = -0.35, z = -82..-86.6, 4.6 m wide, crossed forwards between the exit pad
 # and the final descent.
@@ -254,8 +255,8 @@ size = [3.0, 0.3, 2.0]
 position = [0.0, -0.35, -84.3]
 size = [4.6, 0.3, 4.6]
 
-# 90 degrees/s, two arms: tip 3.5 m/s, a point swept every 2 s. Cross behind an arm, either side of
-# the hub; there is no safe spot on the pad itself.
+# 90 degrees/s, one arm: tip 3.5 m/s, a point swept every 4 s. Cross behind the arm, either side of
+# the hub; there is no safe spot on the pad itself. (Two arms, swept every 2 s, was cut in playtest.)
 [[spinner]]
 position = [0.0, -0.35, -84.3]
 length = 2.2
@@ -264,7 +265,7 @@ height = 0.6
 speed = 90.0
 direction = "counterclockwise"
 angle = 45.0
-arms = 2
+arms = 1
 
 # Exit neck: top at y = -0.35, z = -86.6..-88, 2.6 m wide.
 [[platform]]
@@ -284,16 +285,16 @@ thickness = 0.3
 direction = "back"
 
 # Run-up: top at y = -3.35, z = -98..-104, 3.2 m wide. Hold the speed the descent gave you across it
-# (the push tops out near 6 m/s on the flat); braking hard here is how you come up short at the gap.
+# (the push tops out near 6 m/s on the flat); any braking here is how you come up short at the gap.
 [[platform]]
 position = [0.0, -3.35, -101.0]
 size = [3.2, 0.3, 6.0]
 
 # The kicker: 1.15 m over 3.0 m (21 degrees), 2.4 m wide, lip at y = -2.2, z = -107. Ride it at speed
-# and the marble leaves the lip along the slope, airborne. Needs about 4.5 m/s off the lip (air assist
-# included): the run-up gives that easily at its 5-6 m/s, a braked or crawled approach (about 3 m/s)
-# does not, and the air assist only partly covers a slow launch. Stalling on the kicker rolls you back
-# to the run-up, not into the gap.
+# and the marble leaves the lip along the slope, airborne. Needs about 5.2 m/s off the lip (air assist
+# held): pushing all the way down the descent, across the run-up and up the kicker gives about 5.6 m/s
+# there; coasting the descent gives about 3-4 m/s and falls well short. Stalling on the kicker rolls
+# you back to the run-up, not into the gap.
 [[ramp]]
 position = [0.0, -3.35, -104.0]
 width = 2.4
@@ -302,13 +303,14 @@ rise = 1.15
 thickness = 0.3
 direction = "forward"
 
-# Landing: top at y = -4.0, z = -110.6..-117.5, 3.2 m wide. The gap is 3.6 m edge to edge and the
-# landing sits 1.8 m below the lip, so a committed launch (5-6 m/s, air assist held) carries you
-# 4-6 m past the lip and drops you safely on the pad; too slow and you fall short, back to the
-# checkpoint. Overshooting the landing's far end is impossible from a jump speed — it is 6.9 m long.
+# Landing: top at y = -4.0, z = -111.2..-117.5, 3.2 m wide. The gap is 4.2 m edge to edge and the
+# landing sits 1.8 m below the lip, so only a full-push launch (about 5.6 m/s, air assist held) carries
+# the marble's centre 4.6-4.8 m past the lip and onto the pad; a touch of braking anywhere from the
+# descent on and you fall short, back to the checkpoint. (3.6 m, cleared by any committed approach,
+# was widened in playtest.) Overshooting the far end is impossible from a jump speed: it is 6.3 m long.
 [[platform]]
-position = [0.0, -4.0, -114.05]
-size = [3.2, 0.3, 6.9]
+position = [0.0, -4.0, -114.35]
+size = [3.2, 0.3, 6.3]
 
 # ---- 8. The run-out, last descent and the goal ------------------------------------------------------------------
 
