@@ -5,6 +5,8 @@ add_executable(taw
     src/debug_panel.cpp
     src/ghost.cpp
     src/hud.cpp
+    src/icons.cpp
+    src/ui_preview.cpp
     src/level.cpp
     src/marble.cpp
     src/medals.cpp
@@ -81,7 +83,7 @@ add_custom_target(taw_audio DEPENDS ${TAW_AUDIO_OUTPUTS})
 add_dependencies(taw taw_audio)
 
 # Font (PLAN 10.3c), copied next to the executable (<build>/fonts) with its licence.
-set(TAW_FONT_SOURCES assets/fonts/FiraSans-Regular.ttf assets/fonts/OFL.txt)
+set(TAW_FONT_SOURCES assets/fonts/FiraSans-Regular.ttf assets/fonts/FiraSans-SemiBold.ttf assets/fonts/OFL.txt)
 set(TAW_FONT_OUTPUTS)
 foreach(asset ${TAW_FONT_SOURCES})
     get_filename_component(name ${asset} NAME)
@@ -96,6 +98,24 @@ foreach(asset ${TAW_FONT_SOURCES})
 endforeach()
 add_custom_target(taw_fonts DEPENDS ${TAW_FONT_OUTPUTS})
 add_dependencies(taw taw_fonts)
+
+# Icons (PLAN 11.1), copied next to the executable (<build>/icons); tools/medal_icons.cmake cuts them from their sheet.
+set(TAW_ICON_SOURCES assets/icons/medal_bronze.png assets/icons/medal_silver.png assets/icons/medal_gold.png
+    assets/icons/disc_bronze.png assets/icons/disc_silver.png assets/icons/disc_gold.png)
+set(TAW_ICON_OUTPUTS)
+foreach(asset ${TAW_ICON_SOURCES})
+    get_filename_component(name ${asset} NAME)
+    set(output ${PROJECT_BINARY_DIR}/icons/${name})
+    add_custom_command(
+        OUTPUT ${output}
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/${asset} ${output}
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${asset}
+        COMMENT "Copying icon ${name}"
+        VERBATIM)
+    list(APPEND TAW_ICON_OUTPUTS ${output})
+endforeach()
+add_custom_target(taw_icons DEPENDS ${TAW_ICON_OUTPUTS})
+add_dependencies(taw taw_icons)
 
 # Verification tests (PLAN Track X.1): the checks tools/verify.sh used to make by grepping run logs, now CTest
 # tests driven by cmake/run_check.cmake, so they are identical on every OS (`ctest --preset <preset>`, and

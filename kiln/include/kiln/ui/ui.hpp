@@ -10,6 +10,7 @@
 // live in a fixed buffer sized at creation and are copied into one of two persistently mapped per-frame GPU buffers.
 // Unlike debug_ui (Dear ImGui), this is the player-facing UI: menus and the HUD use it.
 
+#include "kiln/platform/image.hpp"
 #include "kiln/render/renderer.hpp"
 
 #include <glm/vec4.hpp>
@@ -25,15 +26,33 @@ namespace kiln {
 
 // Fixed batch capacity and other creation settings for Ui.
 struct UiDesc {
+    // Icons for Ui::icon(), by index: square, all the same power-of-two size, straight alpha (load_png()). Only read by
+    // create(). Kept on the GPU as one mipmapped array, so they scale to any size without bleeding into each other.
+    std::span<const LoadedImage> icons;
     std::uint32_t max_quads = 4096; // more are dropped with one warning per frame
+};
+
+// The TrueType fonts of a Ui: `text` for Normal text, `heading` (a bolder face) for Medium and Large.
+struct UiFonts {
+    std::span<const std::byte> text;
+    std::span<const std::byte> heading;
+};
+
+// A plate's look (Ui::plate()), lengths in units. Colours are linear RGBA.
+struct UiPlateStyle {
+    glm::vec4 slate{0.021f, 0.025f, 0.030f, 0.97f};
+    glm::vec4 wood{0.130f, 0.056f, 0.026f, 1.0f};
+    float radius = 12.0f; // the outer corners'
+    float frame = 6.0f;   // the wood frame's width, inside the plate's rectangle; 0: bare slate
+    float shadow = 18.0f; // how far the soft shadow reaches outside; 0: none
 };
 
 class Ui {
 public:
-    // `renderer` supplies the device, swapchain format and pipeline cache and must outlive the Ui. `font_ttf` is a
-    // valid TrueType font; it is copied and kept for atlas rebuilds on height changes.
+    // `renderer` supplies the device, swapchain format and pipeline cache and must outlive the Ui. `fonts` are
+    // valid TrueType fonts; they are copied and kept for atlas rebuilds on height changes.
     [[nodiscard]] static std::expected<std::unique_ptr<Ui>, std::string> create(Renderer& renderer,
-                                                                                std::span<const std::byte> font_ttf,
+                                                                                const UiFonts& fonts,
                                                                                 UiDesc desc = {});
 
     Ui(const Ui&) = delete;
@@ -57,8 +76,9 @@ public:
     static constexpr float kHeightUnits = 1080.0f;
 
     // Text sizes, all packed into the one atlas: Normal covers Latin-1; Medium and Large (headings, the big numbers)
-    // cover printable ASCII only, other codepoints draw as '?'.
-    enum class TextSize : std::uint8_t { Normal, Medium, Large };
+    // use the heading font and cover printable ASCII only, other codepoints draw as '?'. Digits all take the widest
+    // one's width, so a running clock doesn't shift. Title, for a game's name, has the letters a to z only.
+    enum class TextSize : std::uint8_t { Normal, Medium, Large, Title };
 
     [[nodiscard]] float width_units() const noexcept;
     [[nodiscard]] float line_height(TextSize size = TextSize::Normal) const noexcept; // units
@@ -71,15 +91,24 @@ public:
 
     // A solid rectangle in units, top-left origin.
     void panel(float x, float y, float width, float height, const glm::vec4& color) noexcept;
+    // A slab of slate in a bevelled wood frame, with a soft shadow round it: the backing of the game's panels.
+    void plate(float x, float y, float width, float height, const UiPlateStyle& style = {}) noexcept;
+    // Icon `index` (UiDesc::icons) in a square of `size` units, faded by `alpha`. Sharpest up to its own pixel size.
+    void icon(float x, float y, float size, std::uint32_t index, float alpha = 1.0f) noexcept;
     // One line of text: x is the anchor (left, centre or right edge) and y the top of the line box; the baseline
     // sits `ascent` below it. Supports UTF-8; codepoints outside the packed Latin-1 range draw as '?'.
     enum class Align : std::uint8_t { Left, Center, Right };
     void text(float x, float y, std::string_view text, const glm::vec4& color, Align align = Align::Left,
               TextSize size = TextSize::Normal) noexcept;
+    // Like text(), the letters cut from `wood` with a bevel and a brass rim: for a title.
+    void carved_text(float x, float y, std::string_view text, const glm::vec4& wood, Align align = Align::Left,
+                     TextSize size = TextSize::Title) noexcept;
 
 private:
     struct Impl;
     explicit Ui(std::unique_ptr<Impl> impl) noexcept;
+    void draw_glyphs(float x, float y, std::string_view text, const glm::vec4& color, Align align, TextSize size,
+                     bool carved) noexcept;
     static void record(void* user, VkCommandBuffer cmd) noexcept;
 
     std::unique_ptr<Impl> impl_;

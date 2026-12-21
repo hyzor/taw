@@ -661,6 +661,13 @@ gets A-101's skips. A course whose file doesn't load keeps its records untouched
 the game runs saves nothing on that course until a restart. Ghost files are named by revision
 (`<id>-r<revision>.ghost`), so builds on different revisions sharing a profile never remove each other's ghost (review
 of PR #120). Old `<id>.ghost` files aren't read and have no migration code (user decision).
+### A-103 · 2026-12-22 · Game UI: procedural slate and wood, PNG icons in a mipmapped array, no falls
+**Decision (user):** extends A-095. Panels are slate in a thin walnut frame, not full wooden boards (text reads better)
+or oak. `ui.frag` draws plates, frames and carved letters from distances and noise, so they fit any size; icons are
+256x256 PNGs in one mipmapped texture array (one layer each: no bleeding, any scale), premultiplied in linear light before
+the mips because the source sheet hides noise in its transparent pixels. All of it stays one draw. Falls still break ties
+but show nowhere in the UI, and the HUD lists every split for the whole run (supersedes 10.8b's 4 seconds).
+
 ---
 
 ## Findings

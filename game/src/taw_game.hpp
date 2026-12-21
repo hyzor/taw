@@ -6,6 +6,7 @@
 #include "courses.hpp"
 #include "debug_panel.hpp"
 #include "ghost.hpp"
+#include "hud.hpp"
 #include "level.hpp"
 #include "menu.hpp"
 #include "probe_anchor.hpp"
@@ -13,6 +14,7 @@
 #include "settings.hpp"
 #include "run.hpp"
 #include "sounds.hpp"
+#include "ui_preview.hpp"
 
 #include <kiln/audio/audio.hpp>
 #include <kiln/core/action_map.hpp>
@@ -92,6 +94,7 @@ struct GameOptions {
     bool screenshots = false;          // show the level's [[view]]s (or `shot`), save one PNG each and quit
     std::string only_view;             // --view: of the level's [[view]]s, run only this one
     std::optional<ShotRequest> shot;   // --screenshot: this one view instead of the level's (`screenshots` set too)
+    std::optional<UiPreview> ui_preview; // --ui: draw this piece of the UI, with sample data, over a view run
     std::filesystem::path shots_root = "screenshots"; // --shots: where screenshots go (shots.hpp)
     bool debug_menu = false; // --debug-menu: start with the debug panel open (not in a benchmark: it costs GPU time)
     std::filesystem::path progress_dir; // where progress.toml lives; empty = the preference directory (tests: a temp dir)
@@ -209,6 +212,9 @@ private:
     // --benchmark / --screenshots: picks the views (the level's, one of them, or --screenshot's), prepares the
     // screenshot directory and creates the runner.
     [[nodiscard]] std::expected<void, std::string> start_view_run();
+    // The HUD's split table (PLAN 10.8b, 11.1), written into `buffer`: each checkpoint, then the finish.
+    [[nodiscard]] std::span<const HudSplit>
+    hud_splits(std::span<HudSplit, kGhostMaxCheckpoints + 1> buffer) const noexcept;
     // Benchmark mode: cuts to `view` (fly camera placed, marble at rest on its spot, movers restarted, probe
     // recaptured), so every run of a view starts from the same state.
     void show_view(const View& view);
@@ -316,7 +322,6 @@ private:
     // The loaded course's file has another revision than at startup (edited while running): its runs save nothing.
     bool layout_changed_ = false;
     std::optional<double> previous_best_; // the course's best before this run's finish (the card's "(Best ...)")
-    std::uint32_t previous_falls_ = 0;    // and its falls (a same-time record's "1 fall fewer")
     // The race ghost (PLAN 10.7): this run's recording, the course's saved best run, the ghost's own clock (the run's
     // while it runs, going on after the finish so the ghost completes its line), its pose at the last two ticks
     // (interpolated per frame like the scene's entities).
@@ -325,10 +330,6 @@ private:
     double ghost_seconds_ = 0.0;
     GhostPose ghost_previous_pose_;
     GhostPose ghost_pose_;
-    // The split at the last checkpoint taken against the ghost's time there (PLAN 10.8b), in hundredths, and how long
-    // it has shown: the HUD drops it after kSplitShowSeconds. None without a ghost time for that checkpoint.
-    std::optional<std::int64_t> split_;
-    double split_seconds_ = 0.0;
     std::optional<kiln::physics::World> physics_; // created at load
     kiln::physics::BodyId marble_body_;
     float marble_mass_ = 0.0f;

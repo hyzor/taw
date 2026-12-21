@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -34,27 +35,39 @@ namespace {
 constexpr float kFontPixelHeightAt1080 = 24.0f;
 // Each TextSize's height relative to Normal, and its glyph range: Normal is basic Latin and Latin-1 (space .. ÿ),
 // covering the HUD, course names and the middle dot; Medium and Large only printable ASCII (space .. ~), which keeps
-// their large glyphs from growing the atlas past what a 4K target needs.
-constexpr int kFirstCodepoint = 32;
-constexpr int kSizeCount = 3;
-constexpr std::array<float, kSizeCount> kSizeScale{1.0f, 1.75f, 3.5f};
-constexpr std::array<int, kSizeCount> kSizeGlyphCount{224, 95, 95};
-constexpr std::array<int, kSizeCount> kSizeGlyphOffset{0, 224, 224 + 95};
-constexpr int kGlyphCount = 224 + 95 + 95;
+// their large glyphs from growing the atlas past what a 4K target needs; Title, for the same reason, only a .. z.
+constexpr int kSizeCount = 4;
+constexpr std::array<float, kSizeCount> kSizeScale{1.0f, 1.75f, 3.5f, 7.5f};
+constexpr std::array<int, kSizeCount> kSizeFirstCodepoint{' ', ' ', ' ', 'a'};
+constexpr std::array<char32_t, kSizeCount> kSizeFallback{U'?', U'?', U'?', U'x'};
+constexpr std::array<int, kSizeCount> kSizeGlyphCount{224, 95, 95, 26};
+constexpr std::array<int, kSizeCount> kSizeGlyphOffset{0, 224, 224 + 95, 224 + 95 + 95};
+constexpr int kGlyphCount = 224 + 95 + 95 + 26;
 constexpr int kAtlasMinSize = 256;
 constexpr int kAtlasMaxSize = 4096; // only reached by very tall targets (8K): sizes are tried from the smallest
 constexpr std::size_t kVerticesPerQuad = 6;
 
 struct UiVertex {
-    glm::vec2 position; // units from the target's top-left
-    glm::vec2 uv;       // atlas coordinates; u < 0 marks a solid quad
-    glm::vec4 color;    // straight linear RGBA
+    glm::vec2 position{0.0f}; // units from the target's top-left
+    glm::vec2 uv{0.0f};       // glyphs: atlas coordinates; plates: units from the plate's centre
+    glm::vec4 color{0.0f};    // straight linear RGBA
+    // Plates only (ui.frag):
+    glm::vec4 frame_color{0.0f};
+    glm::vec4 shape{0.0f}; // half width, half height, corner radius, frame width
+    glm::vec2 kind{0.0f};  // a kKind* below; the shadow's reach
 };
-static_assert(sizeof(UiVertex) == 32, "UiVertex must match ui.vert's interleaved layout");
+// What a quad draws, as ui.frag tells them apart.
+constexpr float kKindGlyph = 0.0f;
+constexpr float kKindSolid = 1.0f;
+constexpr float kKindPlate = 2.0f;
+constexpr float kKindIcon = 3.0f;
+constexpr float kKindCarved = 4.0f; // a glyph of wood: `shape` its corner uvs, `kind.y` the pixels per unit
+static_assert(sizeof(UiVertex) == 72, "UiVertex must match ui.vert's interleaved layout");
 
 struct SizeMetrics {
     float ascent_px = 0.0f;
     float line_height_px = 0.0f;
+    float digit_advance_px = 0.0f; // the widest digit's: every digit takes it
 };
 
 struct BuiltAtlas {
@@ -75,16 +88,41 @@ float size_pixel_height(int pixel_height, std::size_t index) noexcept
     return std::round(static_cast<float>(pixel_height) * kSizeScale[index]);
 }
 
-std::expected<BuiltAtlas, std::string> build_atlas(std::span<const std::byte> font, int pixel_height)
+// The font behind each TextSize: Normal is the text font, the larger sizes the heading font.
+using SizeFonts = std::array<std::span<const std::byte>, kSizeCount>;
+
+std::expected<stbtt_fontinfo, std::string> open_font(std::span<const std::byte> font)
 {
     if (font.empty() || font.size() > (std::size_t{1} << 24)) {
-        return std::unexpected(std::string{"invalid font data size"});
+        return std::unexpected(std::string{"empty or oversized font data"});
     }
     const auto* bytes = reinterpret_cast<const unsigned char*>(font.data());
     stbtt_fontinfo info{};
     const int offset = stbtt_GetFontOffsetForIndex(bytes, 0);
     if (offset < 0 || stbtt_InitFont(&info, bytes, offset) == 0) {
         return std::unexpected(std::string{"not a valid TrueType font"});
+    }
+    return info;
+}
+
+// The slots of the digits in TextSize `size`'s glyphs (none in Title).
+std::span<const stbtt_packedchar> digits(std::span<const stbtt_packedchar> glyphs, std::size_t size) noexcept
+{
+    if (kSizeFirstCodepoint[size] > '0') {
+        return {};
+    }
+    return glyphs.subspan(static_cast<std::size_t>(kSizeGlyphOffset[size] + '0' - kSizeFirstCodepoint[size]), 10);
+}
+
+std::expected<BuiltAtlas, std::string> build_atlas(const SizeFonts& fonts, int pixel_height)
+{
+    std::array<stbtt_fontinfo, kSizeCount> infos{};
+    for (std::size_t i = 0; i < infos.size(); ++i) {
+        auto info = open_font(fonts[i]);
+        if (!info) {
+            return std::unexpected(info.error());
+        }
+        infos[i] = *info;
     }
     for (int size = kAtlasMinSize; size <= kAtlasMaxSize; size *= 2) {
         BuiltAtlas built;
@@ -95,30 +133,36 @@ std::expected<BuiltAtlas, std::string> build_atlas(std::span<const std::byte> fo
                             nullptr) == 0) {
             return std::unexpected(std::string{"could not start font packing"});
         }
-        std::array<stbtt_pack_range, kSizeCount> ranges{};
-        for (std::size_t i = 0; i < ranges.size(); ++i) {
-            ranges[i] = stbtt_pack_range{
+        bool packed = true;
+        for (std::size_t i = 0; i < fonts.size() && packed; ++i) {
+            stbtt_pack_range range{
                 .font_size = size_pixel_height(pixel_height, i),
-                .first_unicode_codepoint_in_range = kFirstCodepoint,
+                .first_unicode_codepoint_in_range = kSizeFirstCodepoint[i],
                 .array_of_unicode_codepoints = nullptr,
                 .num_chars = kSizeGlyphCount[i],
                 .chardata_for_range = &built.glyphs[static_cast<std::size_t>(kSizeGlyphOffset[i])],
                 .h_oversample = 0,
                 .v_oversample = 0,
             };
+            packed = stbtt_PackFontRanges(&context, reinterpret_cast<const unsigned char*>(fonts[i].data()), 0, &range,
+                                          1) != 0;
         }
-        const int packed = stbtt_PackFontRanges(&context, bytes, 0, ranges.data(), kSizeCount);
         stbtt_PackEnd(&context);
-        if (packed == 0) {
+        if (!packed) {
             continue;
         }
-        int ascent = 0;
-        int descent = 0;
-        stbtt_GetFontVMetrics(&info, &ascent, &descent, nullptr);
         for (std::size_t i = 0; i < built.metrics.size(); ++i) {
-            const float scale = stbtt_ScaleForPixelHeight(&info, size_pixel_height(pixel_height, i));
+            int ascent = 0;
+            int descent = 0;
+            stbtt_GetFontVMetrics(&infos[i], &ascent, &descent, nullptr);
+            const float scale = stbtt_ScaleForPixelHeight(&infos[i], size_pixel_height(pixel_height, i));
+            float digit_advance = 0.0f;
+            for (const stbtt_packedchar& digit : digits(built.glyphs, i)) {
+                digit_advance = std::max(digit_advance, digit.xadvance);
+            }
             built.metrics[i] = {.ascent_px = static_cast<float>(ascent) * scale,
-                                .line_height_px = static_cast<float>(ascent - descent) * scale};
+                                .line_height_px = static_cast<float>(ascent - descent) * scale,
+                                .digit_advance_px = digit_advance};
         }
         return built;
     }
@@ -169,12 +213,91 @@ Codepoint decode_utf8(std::string_view text, std::size_t at) noexcept
 // The glyph slot of `codepoint` in TextSize `size`'s range; codepoints outside it map to '?'.
 std::size_t glyph_index(char32_t codepoint, std::size_t size) noexcept
 {
-    if (codepoint < static_cast<char32_t>(kFirstCodepoint) ||
-        codepoint >= static_cast<char32_t>(kFirstCodepoint + kSizeGlyphCount[size])) {
-        codepoint = U'?';
+    const auto first = static_cast<char32_t>(kSizeFirstCodepoint[size]);
+    if (codepoint < first || codepoint >= first + static_cast<char32_t>(kSizeGlyphCount[size])) {
+        codepoint = kSizeFallback[size];
     }
-    return static_cast<std::size_t>(kSizeGlyphOffset[size]) + static_cast<std::size_t>(codepoint) -
-           static_cast<std::size_t>(kFirstCodepoint);
+    return static_cast<std::size_t>(kSizeGlyphOffset[size]) + static_cast<std::size_t>(codepoint - first);
+}
+
+// Icons, ready for the GPU: every mip level of every layer, premultiplied and sRGB-encoded.
+struct BuiltIcons {
+    std::uint32_t size = 1;
+    std::uint32_t layers = 2; // at least two, so the default view is always an array; unused ones stay clear
+    std::uint32_t levels = 1;
+    std::vector<std::byte> pixels;
+};
+
+float srgb_to_linear(float value) noexcept
+{
+    return value <= 0.04045f ? value / 12.92f : std::pow((value + 0.055f) / 1.055f, 2.4f);
+}
+
+std::byte linear_to_srgb8(float value) noexcept
+{
+    const float encoded = value <= 0.0031308f ? value * 12.92f : (1.055f * std::pow(value, 1.0f / 2.4f)) - 0.055f;
+    return static_cast<std::byte>(std::lround(std::clamp(encoded, 0.0f, 1.0f) * 255.0f));
+}
+
+// Premultiplying before the averaging keeps whatever colour hides in transparent texels out of the edges, and
+// averaging in linear light keeps small sizes as bright as the original.
+std::expected<BuiltIcons, std::string> build_icons(std::span<const LoadedImage> icons)
+{
+    constexpr std::uint32_t kMaxIconSize = 1024;
+    constexpr std::size_t kMaxIcons = 256; // every Vulkan device has at least this many layers
+    BuiltIcons built;
+    if (icons.empty()) {
+        built.pixels.resize(std::size_t{built.layers} * 4);
+        return built;
+    }
+    const std::uint32_t size = icons.front().width;
+    if (!std::has_single_bit(size) || size > kMaxIconSize || icons.size() > kMaxIcons) {
+        return std::unexpected(std::format("{} icons of {} px: at most {}, a power of two up to {} px", icons.size(), size,
+                                           kMaxIcons, kMaxIconSize));
+    }
+    built.size = size;
+    built.layers = std::max(static_cast<std::uint32_t>(icons.size()), built.layers);
+    built.levels = static_cast<std::uint32_t>(std::bit_width(size));
+    const std::size_t texels = std::size_t{size} * size;
+    std::vector<glm::vec4> level(texels * built.layers, glm::vec4{0.0f});
+    for (std::size_t i = 0; i < icons.size(); ++i) {
+        const LoadedImage& icon = icons[i];
+        if (icon.width != size || icon.height != size || icon.rgba.size() != texels * 4) {
+            return std::unexpected(std::format("icon {} is {}x{}, the first one {}x{}", i, icon.width, icon.height, size,
+                                               size));
+        }
+        for (std::size_t t = 0; t < texels; ++t) {
+            const auto channel = [&](std::size_t c) {
+                return static_cast<float>(std::to_integer<int>(icon.rgba[(t * 4) + c])) / 255.0f;
+            };
+            const float alpha = channel(3);
+            level[(i * texels) + t] = {srgb_to_linear(channel(0)) * alpha, srgb_to_linear(channel(1)) * alpha,
+                                       srgb_to_linear(channel(2)) * alpha, alpha};
+        }
+    }
+    for (std::size_t side = size;; side /= 2) {
+        for (const glm::vec4& texel : level) {
+            built.pixels.insert(built.pixels.end(),
+                                {linear_to_srgb8(texel.r), linear_to_srgb8(texel.g), linear_to_srgb8(texel.b),
+                                 static_cast<std::byte>(std::lround(texel.a * 255.0f))});
+        }
+        if (side == 1) {
+            return built;
+        }
+        const std::size_t half = side / 2;
+        std::vector<glm::vec4> next(half * half * built.layers);
+        for (std::size_t layer = 0; layer < built.layers; ++layer) {
+            const glm::vec4* from = &level[layer * side * side];
+            for (std::size_t y = 0; y < half; ++y) {
+                for (std::size_t x = 0; x < half; ++x) {
+                    const glm::vec4* corner = from + (y * 2 * side) + (x * 2);
+                    next[(layer * half * half) + (y * half) + x] =
+                        (corner[0] + corner[1] + corner[side] + corner[side + 1]) * 0.25f;
+                }
+            }
+        }
+        level = std::move(next);
+    }
 }
 
 } // namespace
@@ -188,8 +311,11 @@ struct Ui::Impl {
     bool pipeline_ok = true;
     Sampler sampler;
     Image atlas;
+    Image icons;
+    std::uint32_t icon_count = 0;
     std::array<Buffer, Renderer::kFramesInFlight> buffers;
-    std::vector<std::byte> font;
+    std::vector<std::byte> text_font;
+    std::vector<std::byte> heading_font;
     std::vector<UiVertex> vertices;
     std::size_t max_quads = 0;
     std::size_t vertex_count = 0;
@@ -210,6 +336,13 @@ struct Ui::Impl {
     std::array<float, kSizeCount> ascent_units{};
     std::array<float, kSizeCount> line_height_units{};
 
+    // How far `codepoint` moves the cursor in TextSize `size`, in pixels.
+    [[nodiscard]] float advance_px(char32_t codepoint, std::size_t size) const noexcept
+    {
+        const bool digit = codepoint >= U'0' && codepoint <= U'9' && metrics[size].digit_advance_px > 0.0f;
+        return digit ? metrics[size].digit_advance_px : glyphs[glyph_index(codepoint, size)].xadvance;
+    }
+
     // The draw pipeline for swapchain `format`: reloaded and recreated only when the format changes (begin_frame()).
     [[nodiscard]] std::expected<GraphicsPipeline, std::string> make_pipeline(VkFormat pipeline_format) const
     {
@@ -221,13 +354,22 @@ struct Ui::Impl {
         if (!fragment) {
             return std::unexpected(fragment.error());
         }
-        const std::array<VkVertexInputAttributeDescription, 3> attributes{{
+        const std::array<VkVertexInputAttributeDescription, 6> attributes{{
             {.location = 0, .binding = 0, .format = VK_FORMAT_R32G32_SFLOAT, .offset = offsetof(UiVertex, position)},
             {.location = 1, .binding = 0, .format = VK_FORMAT_R32G32_SFLOAT, .offset = offsetof(UiVertex, uv)},
             {.location = 2,
              .binding = 0,
              .format = VK_FORMAT_R32G32B32A32_SFLOAT,
              .offset = offsetof(UiVertex, color)},
+            {.location = 3,
+             .binding = 0,
+             .format = VK_FORMAT_R32G32B32A32_SFLOAT,
+             .offset = offsetof(UiVertex, frame_color)},
+            {.location = 4,
+             .binding = 0,
+             .format = VK_FORMAT_R32G32B32A32_SFLOAT,
+             .offset = offsetof(UiVertex, shape)},
+            {.location = 5, .binding = 0, .format = VK_FORMAT_R32G32_SFLOAT, .offset = offsetof(UiVertex, kind)},
         }};
         const VkDescriptorSetLayout set_layout_handle = set_layout.handle();
         return GraphicsPipeline::create(
@@ -245,9 +387,34 @@ struct Ui::Impl {
              .debug_name = "ui"});
     }
 
+    [[nodiscard]] std::expected<void, std::string> upload_icons(std::span<const LoadedImage> images)
+    {
+        const auto built = build_icons(images);
+        if (!built) {
+            return std::unexpected(built.error());
+        }
+        auto image = Image::create(*gpu, {.format = VK_FORMAT_R8G8B8A8_SRGB,
+                                          .extent = {.width = built->size, .height = built->size},
+                                          .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                          .mip_levels = built->levels,
+                                          .array_layers = built->layers,
+                                          .debug_name = "ui icons"});
+        if (!image) {
+            return std::unexpected(image.error());
+        }
+        UploadBatch upload{*gpu};
+        upload.add_image_levels(*image, built->pixels);
+        if (auto submitted = upload.submit(); !submitted) {
+            return std::unexpected(submitted.error());
+        }
+        icons = std::move(*image);
+        icon_count = static_cast<std::uint32_t>(images.size());
+        return {};
+    }
+
     [[nodiscard]] std::expected<void, std::string> rebuild_atlas(int pixel_height)
     {
-        auto built = build_atlas(font, pixel_height);
+        auto built = build_atlas(SizeFonts{text_font, heading_font, heading_font, heading_font}, pixel_height);
         if (!built) {
             return std::unexpected(built.error());
         }
@@ -279,8 +446,8 @@ struct Ui::Impl {
         return {};
     }
 
-    void add_quad(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1,
-                  const glm::vec4& color) noexcept
+    // A quad from `min` to `max` (its position and uv); everything else comes from `min`.
+    void add_quad(const UiVertex& min, const UiVertex& max) noexcept
     {
         if (vertex_count + kVerticesPerQuad > vertices.size()) {
             if (!overflowed) {
@@ -291,12 +458,11 @@ struct Ui::Impl {
             return;
         }
         UiVertex* v = &vertices[vertex_count];
-        v[0] = {.position = {x0, y0}, .uv = {u0, v0}, .color = color};
-        v[1] = {.position = {x1, y0}, .uv = {u1, v0}, .color = color};
-        v[2] = {.position = {x1, y1}, .uv = {u1, v1}, .color = color};
-        v[3] = {.position = {x0, y0}, .uv = {u0, v0}, .color = color};
-        v[4] = {.position = {x1, y1}, .uv = {u1, v1}, .color = color};
-        v[5] = {.position = {x0, y1}, .uv = {u0, v1}, .color = color};
+        std::fill_n(v, kVerticesPerQuad, min);
+        v[1].position.x = v[2].position.x = v[4].position.x = max.position.x;
+        v[1].uv.x = v[2].uv.x = v[4].uv.x = max.uv.x;
+        v[2].position.y = v[4].position.y = v[5].position.y = max.position.y;
+        v[2].uv.y = v[4].uv.y = v[5].uv.y = max.uv.y;
         vertex_count += kVerticesPerQuad;
     }
 };
@@ -312,20 +478,17 @@ Ui::~Ui()
     }
 }
 
-std::expected<std::unique_ptr<Ui>, std::string> Ui::create(Renderer& renderer, std::span<const std::byte> font_ttf,
+std::expected<std::unique_ptr<Ui>, std::string> Ui::create(Renderer& renderer, const UiFonts& fonts,
                                                             UiDesc desc)
 {
     if (desc.max_quads == 0) {
         return std::unexpected(std::string{"UI: max_quads must be at least 1"});
     }
-    const auto* font_bytes = reinterpret_cast<const unsigned char*>(font_ttf.data());
-    stbtt_fontinfo info{};
-    if (font_ttf.empty() || font_ttf.size() > (std::size_t{1} << 24)) {
-        return std::unexpected(std::string{"UI: empty or oversized font data"});
+    if (auto text = open_font(fonts.text); !text) {
+        return std::unexpected("UI text font: " + text.error());
     }
-    const int font_offset = stbtt_GetFontOffsetForIndex(font_bytes, 0);
-    if (font_offset < 0 || stbtt_InitFont(&info, font_bytes, font_offset) == 0) {
-        return std::unexpected(std::string{"UI: not a valid TrueType font"});
+    if (auto heading = open_font(fonts.heading); !heading) {
+        return std::unexpected("UI heading font: " + heading.error());
     }
 
     const GpuContext& gpu = renderer.gpu();
@@ -333,16 +496,18 @@ std::expected<std::unique_ptr<Ui>, std::string> Ui::create(Renderer& renderer, s
     impl->gpu = &gpu;
     impl->renderer = &renderer;
     impl->max_quads = desc.max_quads;
-    impl->font.assign(font_ttf.begin(), font_ttf.end());
+    impl->text_font.assign(fonts.text.begin(), fonts.text.end());
+    impl->heading_font.assign(fonts.heading.begin(), fonts.heading.end());
     impl->vertices.resize(static_cast<std::size_t>(desc.max_quads) * kVerticesPerQuad);
 
-    const VkDescriptorSetLayoutBinding atlas_binding{
-        .binding = 0,
-        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-        .descriptorCount = 1,
-        .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
-    };
-    auto set_layout = DescriptorSetLayout::create_push(gpu, std::span{&atlas_binding, 1}, "ui");
+    std::array<VkDescriptorSetLayoutBinding, 2> bindings{}; // the font atlas, the icons
+    for (std::uint32_t i = 0; i < bindings.size(); ++i) {
+        bindings[i] = {.binding = i,
+                       .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                       .descriptorCount = 1,
+                       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT};
+    }
+    auto set_layout = DescriptorSetLayout::create_push(gpu, bindings, "ui");
     if (!set_layout) {
         return std::unexpected(set_layout.error());
     }
@@ -355,6 +520,9 @@ std::expected<std::unique_ptr<Ui>, std::string> Ui::create(Renderer& renderer, s
         return std::unexpected(sampler.error());
     }
     impl->sampler = std::move(*sampler);
+    if (auto icons = impl->upload_icons(desc.icons); !icons) {
+        return std::unexpected("UI icons: " + icons.error());
+    }
 
     const VkFormat format = renderer.swapchain().format();
     auto pipeline = impl->make_pipeline(format);
@@ -465,7 +633,7 @@ float Ui::text_width(std::string_view text, TextSize size) const noexcept
     for (std::size_t at = 0; at < text.size();) {
         const Codepoint codepoint = decode_utf8(text, at);
         at = codepoint.next;
-        width += u.glyphs[glyph_index(codepoint.value, size_index(size))].xadvance / u.pixels_per_unit;
+        width += u.advance_px(codepoint.value, size_index(size)) / u.pixels_per_unit;
     }
     return width;
 }
@@ -480,10 +648,55 @@ void Ui::panel(float x, float y, float width, float height, const glm::vec4& col
     if (width <= 0.0f || height <= 0.0f) {
         return;
     }
-    impl_->add_quad(x, y, x + width, y + height, -1.0f, -1.0f, -1.0f, -1.0f, color);
+    impl_->add_quad({.position = {x, y}, .uv = {0.0f, 0.0f}, .color = color, .kind = {kKindSolid, 0.0f}},
+                    {.position = {x + width, y + height}, .uv = {0.0f, 0.0f}, .color = color});
+}
+
+void Ui::plate(float x, float y, float width, float height, const UiPlateStyle& style) noexcept
+{
+    if (width <= 0.0f || height <= 0.0f) {
+        return;
+    }
+    const glm::vec2 half{width * 0.5f, height * 0.5f};
+    const glm::vec2 centre = glm::vec2{x, y} + half;
+    const float shortest = std::min(half.x, half.y);
+    // Room round the plate for the shadow, which is shifted down by less than its reach, and for the soft edge.
+    const float margin = (std::max(style.shadow, 0.0f) * 1.1f) + pixel();
+    const glm::vec2 corner = half + glm::vec2{margin};
+    impl_->add_quad({.position = centre - corner,
+                     .uv = -corner,
+                     .color = style.slate,
+                     .frame_color = style.wood,
+                     .shape = {half.x, half.y, std::clamp(style.radius, 0.0f, shortest),
+                               std::clamp(style.frame, 0.0f, shortest)},
+                     .kind = {kKindPlate, std::max(style.shadow, 0.0f)}},
+                    {.position = centre + corner, .uv = corner, .color = style.slate});
+}
+
+void Ui::icon(float x, float y, float size, std::uint32_t index, float alpha) noexcept
+{
+    if (size <= 0.0f || index >= impl_->icon_count) {
+        return;
+    }
+    impl_->add_quad({.position = {x, y},
+                     .uv = {0.0f, 0.0f},
+                     .color = {1.0f, 1.0f, 1.0f, alpha},
+                     .kind = {kKindIcon, static_cast<float>(index)}},
+                    {.position = {x + size, y + size}, .uv = {1.0f, 1.0f}, .color = glm::vec4{1.0f}});
 }
 
 void Ui::text(float x, float y, std::string_view text, const glm::vec4& color, Align align, TextSize size) noexcept
+{
+    draw_glyphs(x, y, text, color, align, size, false);
+}
+
+void Ui::carved_text(float x, float y, std::string_view text, const glm::vec4& wood, Align align, TextSize size) noexcept
+{
+    draw_glyphs(x, y, text, wood, align, size, true);
+}
+
+void Ui::draw_glyphs(float x, float y, std::string_view text, const glm::vec4& color, Align align, TextSize size,
+                     bool carved) noexcept
 {
     Impl& u = *impl_;
     if (text.empty() || u.atlas_px_height <= 0 || u.pixels_per_unit <= 0.0f || u.atlas_width <= 0 ||
@@ -511,16 +724,23 @@ void Ui::text(float x, float y, std::string_view text, const glm::vec4& color, A
         const Codepoint codepoint = decode_utf8(text, at);
         at = codepoint.next;
         const stbtt_packedchar& glyph = u.glyphs[glyph_index(codepoint.value, sized)];
-        const float x0 = cursor + (glyph.xoff * inv_px);
+        const float advance = u.advance_px(codepoint.value, sized);
+        const float left = cursor + ((advance - glyph.xadvance) * 0.5f * inv_px); // a narrow digit, centred in its cell
+        const float x0 = left + (glyph.xoff * inv_px);
         const float y0 = baseline + (glyph.yoff * inv_px);
-        const float x1 = cursor + (glyph.xoff2 * inv_px);
+        const float x1 = left + (glyph.xoff2 * inv_px);
         const float y1 = baseline + (glyph.yoff2 * inv_px);
         if (x1 > x0 && y1 > y0) {
-            u.add_quad(x0, y0, x1, y1, static_cast<float>(glyph.x0) * inv_width,
-                       static_cast<float>(glyph.y0) * inv_height, static_cast<float>(glyph.x1) * inv_width,
-                       static_cast<float>(glyph.y1) * inv_height, color);
+            const glm::vec2 uv0{static_cast<float>(glyph.x0) * inv_width, static_cast<float>(glyph.y0) * inv_height};
+            const glm::vec2 uv1{static_cast<float>(glyph.x1) * inv_width, static_cast<float>(glyph.y1) * inv_height};
+            u.add_quad({.position = {x0, y0},
+                        .uv = uv0,
+                        .color = color,
+                        .shape = carved ? glm::vec4{uv0, uv1} : glm::vec4{0.0f},
+                        .kind = carved ? glm::vec2{kKindCarved, u.pixels_per_unit} : glm::vec2{kKindGlyph, 0.0f}},
+                       {.position = {x1, y1}, .uv = uv1, .color = color});
         }
-        cursor += glyph.xadvance * inv_px;
+        cursor += advance * inv_px;
     }
 }
 
@@ -538,21 +758,23 @@ void Ui::record(void* user, VkCommandBuffer cmd) noexcept
         log::error("UI: uploading vertices failed");
         return;
     }
-    const VkDescriptorImageInfo atlas_info{
-        .sampler = u.sampler.handle(),
-        .imageView = u.atlas.view(),
-        .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-    };
-    const VkWriteDescriptorSet write{
-        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-        .dstBinding = 0,
-        .descriptorCount = 1,
-        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-        .pImageInfo = &atlas_info,
-    };
+    const std::array<VkImageView, 2> views{u.atlas.view(), u.icons.view()};
+    std::array<VkDescriptorImageInfo, 2> infos{};
+    std::array<VkWriteDescriptorSet, 2> writes{};
+    for (std::uint32_t i = 0; i < writes.size(); ++i) {
+        infos[i] = {.sampler = u.sampler.handle(),
+                    .imageView = views[i],
+                    .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        writes[i] = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                     .dstBinding = i,
+                     .descriptorCount = 1,
+                     .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                     .pImageInfo = &infos[i]};
+    }
     const glm::vec2 viewport_units{u.width_units, kHeightUnits};
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, u.pipeline.handle());
-    vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, u.pipeline.layout(), 0, 1, &write);
+    vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, u.pipeline.layout(), 0,
+                              static_cast<std::uint32_t>(writes.size()), writes.data());
     vkCmdPushConstants(cmd, u.pipeline.layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                        sizeof(viewport_units), &viewport_units);
     const VkBuffer handle = buffer.handle();

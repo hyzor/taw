@@ -3,6 +3,7 @@
 #include "benchmark.hpp"
 #include "ghost.hpp"
 #include "hud.hpp"
+#include "icons.hpp"
 #include "level.hpp"
 #include "marble.hpp"
 #include "marble_look.hpp"
@@ -2578,20 +2579,16 @@ void test_hud_format(Checker& c)
     c.check(format_hud_time(buffer, run) == "12.50", "finished: hundredths");
     run.restart();
     c.check(format_hud_time(buffer, run) == "0.0", "restart clears the clock");
-    c.check(format_hud_falls(buffer, 0) == "No falls" && format_hud_falls(buffer, 1) == "1 fall" &&
-                format_hud_falls(buffer, 3) == "3 falls",
-            "falls: none, singular and plural");
     std::array<char, 2> tiny{};
-    c.check(format_hud_time(tiny, run) == "0." && format_hud_falls(std::span<char>{}, 2).empty(),
+    c.check(format_hud_time(tiny, run) == "0." && format_hud_time(std::span<char>{}, run).empty(),
             "a short buffer truncates, an empty one writes nothing");
     // The record line: one tick faster shows apart from the best even where the hundredths look the same.
     const double best = 41.0 + (55.0 * kDt); // 41.229 s
-    c.check(format_record_gain(buffer, best - kDt, 0, best, 0) == "New record! -0.004 s" &&
-                format_record_gain(buffer, best - 1.25, 0, best, 0) == "New record! -1.250 s" &&
-                format_record_gain(buffer, best, 1, best, 2) == "New record! 1 fall fewer" &&
-                format_record_gain(buffer, best, 0, best, 3) == "New record! 3 falls fewer" &&
-                format_record_gain(buffer, best, 0, std::nullopt, 0) == "New record!",
-            "the record line shows the time gained to the millisecond, or at the same time the falls saved");
+    c.check(format_record_gain(buffer, best - kDt, best) == "New record! -0.004 s" &&
+                format_record_gain(buffer, best - 1.25, best) == "New record! -1.250 s" &&
+                format_record_gain(buffer, best, best) == "New record!" &&
+                format_record_gain(buffer, best, std::nullopt) == "New record!",
+            "the record line shows the time gained to the millisecond, and nothing gained at the same time");
 
     // Splits (PLAN 10.8b): both times rounded to the hundredth first, so a split matches the card's time and best.
     c.check(split_hundredths(best - 1.23, best) == -123 && split_hundredths(best + 0.45, best) == 45 &&
@@ -2607,12 +2604,12 @@ void test_hud_format(Checker& c)
                 split_hundredths(9.0e15, 0.0) == 900000000000000000,
             "a time too long to show in hundredths has no split (a saved best near 1e19 s parses), a long one does");
     c.check(format_split(buffer, -123) == "-1.23 s" && format_split(buffer, 45) == "+0.45 s" &&
-                format_split(buffer, 0) == "±0.00 s" && format_split(buffer, -5) == "-0.05 s" &&
+                format_split(buffer, 0) == "0.00 s" && format_split(buffer, -5) == "-0.05 s" &&
                 format_split(buffer, 6123) == "+61.23 s",
-            "a split reads -1.23 s ahead, +0.45 s behind, ±0.00 s even");
+            "a split reads -1.23 s ahead, +0.45 s behind, 0.00 s even");
     c.check(format_split(tiny, 45) == "+0" && format_split(std::span<char>{}, 45).empty() &&
-                format_split(std::span<char>{tiny.data(), 1}, 0).empty(),
-            "a short buffer truncates a split (never inside the two-byte '±'), an empty one writes nothing");
+                format_split(std::span<char>{tiny.data(), 1}, 0) == "0",
+            "a short buffer truncates a split, an empty one writes nothing");
     c.check(format_split(buffer, std::numeric_limits<std::int64_t>::min()) == "-92233720368547758.08 s",
             "the most negative split formats without overflow");
     const glm::vec4 ahead = split_color(-1);
@@ -3137,9 +3134,12 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
     }
     auto font = kiln::read_file(*base_ptr / "fonts" / kHudFontFile, std::size_t{1} << 24);
     auto* font_ptr = c.expect(font, "shipped HUD font loaded");
-    if (font_ptr == nullptr) {
+    auto heading_font = kiln::read_file(*base_ptr / "fonts" / kHudHeadingFontFile, std::size_t{1} << 24);
+    auto* heading_font_ptr = c.expect(heading_font, "shipped heading font loaded");
+    if (font_ptr == nullptr || heading_font_ptr == nullptr) {
         return false;
     }
+    const kiln::UiFonts fonts{.text = *font_ptr, .heading = *heading_font_ptr};
     auto renderer_created = kiln::Renderer::create(
         gpu, window, {.present_mode = kiln::PresentMode::Fifo, .taa_samples = 1});
     std::unique_ptr<kiln::Renderer>* renderer_ptr = c.expect(renderer_created, "renderer created");
@@ -3150,7 +3150,7 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
 
     // Batch overflow: a 2-quad batch drops the rest of the frame (one warning) instead of writing past its buffer.
     {
-        auto small_created = kiln::Ui::create(renderer, *font_ptr, kiln::UiDesc{.max_quads = 2});
+        auto small_created = kiln::Ui::create(renderer, fonts, kiln::UiDesc{.max_quads = 2});
         std::unique_ptr<kiln::Ui>* small_ptr = c.expect(small_created, "a small UI batch created");
         if (small_ptr != nullptr) {
             kiln::Ui& small = **small_ptr;
@@ -3163,7 +3163,20 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
         small_created = std::unexpected(std::string{"destroyed"});
     }
 
-    auto ui_created = kiln::Ui::create(renderer, *font_ptr);
+    auto icons = load_icons(*base_ptr / "icons");
+    auto* icons_ptr = c.expect(icons, "shipped icons loaded");
+    if (icons_ptr == nullptr) {
+        return false;
+    }
+    {
+        std::vector<kiln::LoadedImage> mixed(2);
+        for (std::uint32_t i = 0; i < 2; ++i) {
+            const std::uint32_t side = 4u << i;
+            mixed[i] = {.width = side, .height = side, .rgba = std::vector<std::byte>(std::size_t{side} * side * 4)};
+        }
+        c.check(!kiln::Ui::create(renderer, fonts, {.icons = mixed}).has_value(), "icons of different sizes are refused");
+    }
+    auto ui_created = kiln::Ui::create(renderer, fonts, {.icons = *icons_ptr});
     std::unique_ptr<kiln::Ui>* ui_ptr = c.expect(ui_created, "UI created (atlas, pipeline, buffers)");
     if (ui_ptr == nullptr) {
         return false;
@@ -3185,6 +3198,14 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                 ui.text_width("") == 0.0f,
             "font atlas built from the shipped font, rebuilt on height change, and text measures in units");
 
+    // Fixed-width digits: a clock keeps its width whatever it reads, in both faces.
+    bool digits_even = true;
+    for (const auto size : {kiln::Ui::TextSize::Normal, kiln::Ui::TextSize::Medium, kiln::Ui::TextSize::Large}) {
+        digits_even = digits_even && ui.text_width("0", size) > 0.0f &&
+                      ui.text_width("11.1", size) == ui.text_width("48.0", size);
+    }
+    c.check(digits_even, "every digit is as wide as the others");
+
     // The finish card and the course menu with medals and ratings fit the quad batch.
     Run medal_run;
     medal_run.pushed();
@@ -3199,7 +3220,7 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
         (void)medal_progress.record_finish(i, 8.0 + static_cast<double>(i), 0);
         medal_courses.push_back({.name = "A course name", .difficulty = std::uint8_t{3}, .medals = medal_times});
     }
-    draw_hud(ui, "First steps", medal_run, true, {.previous_best = 9.4, .medals = medal_times});
+    draw_hud(ui, "First steps", medal_run, {.previous_best = 9.4, .medals = medal_times});
     const bool card_drawn = !ui.empty() && ui.dropped_quads() == 0;
     (void)ui.begin_frame({.width = 1280, .height = 720});
     CourseMenu{}.draw(ui, medal_courses, 0, medal_progress, true);
@@ -3417,6 +3438,42 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                 c.check(paused && game.flag_seconds_ > flag_before && game.mover_ticks_ > movers_before &&
                             !control.quit_requested(),
                         "the open menu pauses the clock and movers; closing it resumes");
+
+                // The HUD's split table (PLAN 10.8b, 11.1): the ghost's checkpoint time and the best time are there from
+                // the start, and this run's own time joins once it crosses the checkpoint's line.
+                bool splits_ok = game.change_course(2, control) && !game.checkpoints_.empty();
+                if (splits_ok) {
+                    std::array<HudSplit, kGhostMaxCheckpoints + 1> buffer{};
+                    const std::size_t lines = game.checkpoints_.size();
+                    const auto without_best = game.hud_splits(buffer);
+                    splits_ok = without_best.size() == lines + 1 && !without_best[0].best && !without_best[0].run &&
+                                !without_best[lines].best;
+                    GhostRun best_run{.seconds = 20.0};
+                    best_run.checkpoint_seconds.assign(lines, 5.0);
+                    game.ghost_ = best_run;
+                    (void)game.progress_.record_finish(2, 20.0, 0);
+                    game.restart_run();
+                    game.run_.pushed();
+                    const auto before = game.hud_splits(buffer);
+                    splits_ok = splits_ok && before[0].best == 5.0 && !before[0].run && before[lines].best == 20.0;
+                    const CourseLine& line = game.checkpoints_[0];
+                    const glm::vec3 on_line = line.position + glm::vec3{0.0f, kMarbleRadius, 0.0f};
+                    game.respawn(on_line);
+                    game.last_marble_centre_ = on_line + (0.1f * glm::vec3{-line.across.z, 0.0f, line.across.x});
+                    std::uint64_t split_tick = 500;
+                    // Well past the 4 s a split used to show for: it stays.
+                    for (int i = 0; i < 1200; ++i) {
+                        game.tick(kiln::TickContext{.keyboard = paused_keyboard,
+                                                    .dt = 1.0 / 240.0,
+                                                    .tick = split_tick++,
+                                                    .control = control});
+                    }
+                    const auto after = game.hud_splits(buffer);
+                    splits_ok = splits_ok && after[0].best == 5.0 && after[0].run && *after[0].run > 0.0 &&
+                                *after[0].run < 1.0 && !after[lines].run;
+                }
+                c.check(splits_ok,
+                        "the HUD lists the best run's times from the start and keeps a crossed checkpoint's split");
 
                 // The race ghost (PLAN 10.7): a finished first run on course 1 is its best, so it is saved as the
                 // course's ghost and replayed on the restart; turning the ghost off hides it.
