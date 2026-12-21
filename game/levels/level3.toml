@@ -20,6 +20,10 @@
 # is tilted about its centre line; its low edge sits flush with the floor it borders.
 
 name = "The Gauntlet"
+# The layout's revision: bump it when a change makes old times incomparable (the saved best and ghost
+# are dropped; PLAN 10.9).
+# 2: the 10.1c rework (PR #109). 3: every record wiped (G-108). 4: checkpoint and finish lines (10.8a).
+revision = 4
 kill_height = -7.0
 camera_yaw = 0.0
 

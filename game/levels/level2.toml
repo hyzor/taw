@@ -8,6 +8,9 @@
 # No checkpoints yet, so the gap is early, where a fall is cheap.
 
 name = "Switchbacks"
+# The layout's revision: bump it when a change makes old times incomparable (the saved best and ghost
+# are dropped; PLAN 10.9). 2: every record wiped (G-108). 3: the finish became a line (PLAN 10.8a).
+revision = 3
 kill_height = -6.0
 camera_yaw = 0.0
 

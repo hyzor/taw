@@ -313,6 +313,8 @@ private:
     // The marble's dynamics differed from the shipped tuning at some tick of this run (debug panel, G-108): its finish
     // saves no best, ghost or unlock. Cleared by a restart or course load; set again next tick while still tuned.
     bool run_tuned_ = false;
+    // The loaded course's file has another revision than at startup (edited while running): its runs save nothing.
+    bool layout_changed_ = false;
     std::optional<double> previous_best_; // the course's best before this run's finish (the card's "(Best ...)")
     std::uint32_t previous_falls_ = 0;    // and its falls (a same-time record's "1 fall fewer")
     // The race ghost (PLAN 10.7): this run's recording, the course's saved best run, the ghost's own clock (the run's

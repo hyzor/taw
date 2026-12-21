@@ -648,6 +648,15 @@ void test_level_parsing(Checker& c)
         crowded += std::format("[[view]]\nname = \"v{}\"\n", i);
         crowded += "camera = [0, 1, 3]\ntarget = [0, 0, 0]\nmarble = [0, 0, 0]\n";
     }
+    const auto revised = [](std::string_view value) {
+        return parse_level(std::format("revision = {}\n{}", value, kTestLevel), "revision.toml");
+    };
+    auto revision_seven = revised("7");
+    auto default_revision = parse_level(kTestLevel, "test.toml");
+    c.check(revision_seven && revision_seven->revision == 7 && default_revision && default_revision->revision == 1,
+            "a level's revision parses, and is 1 when absent");
+    c.check(!revised("0") && !revised("2.0") && !revised("true") && !revised("\"3\"") && !revised("4294967296"),
+            "a revision that isn't a positive 32-bit integer is rejected");
     auto too_many = parse_level(crowded, "crowded.toml");
     c.check(!too_many && too_many.error().find("at most 64 [[view]]s") != std::string::npos,
             "a level with more than 64 [[view]]s is rejected (the frame tag holds the view index)");
@@ -665,6 +674,18 @@ void test_level_parsing(Checker& c)
         c.expect(shipped4, "level4.toml loads");
         auto shipped5 = load_level(*dir / "level5.toml");
         c.expect(shipped5, "level5.toml loads");
+        // Every course states its revision (PLAN 10.9): the default of 1 would silently wipe nothing or everything.
+        const CourseRevisions revisions = read_course_revisions(*dir);
+        for (std::size_t i = 0; i < kCourses.size(); ++i) {
+            const auto text = kiln::read_file(*dir / kCourses[i].file, std::size_t{1} << 20);
+            const std::string_view view = text ? std::string_view{reinterpret_cast<const char*>(text->data()),
+                                                                  text->size()}
+                                               : std::string_view{};
+            const bool declared = view.starts_with("revision = ") || view.find("\nrevision = ") != std::string_view::npos;
+            const auto loaded = load_level(*dir / kCourses[i].file);
+            c.check(declared && loaded && revisions[i] == loaded->revision,
+                    std::format("{} declares its revision, and read_course_revisions reads it", kCourses[i].id));
+        }
         auto benchmark = load_level(*dir / "benchmark.toml");
         if (const Level* b = c.expect(benchmark, "benchmark.toml loads")) {
             c.check(!b->views.empty() && !b->pegs.empty() && !b->movers.empty() && !b->spinners.empty() &&
@@ -2575,7 +2596,13 @@ void test_hud_format(Checker& c)
 void test_progress(Checker& c)
 {
     kiln::log::info("Taw self test: saved progress (bests, unlocks, file round trip)");
-    Progress progress;
+    // Every course on one revision here; the game reads the real ones from the level files (PLAN 10.9).
+    constexpr std::uint32_t kRevision = 3;
+    CourseRevisions revs{};
+    revs.fill(kRevision);
+    const auto parse = [&revs](std::string_view text) { return parse_progress(text, revs); };
+    const auto load = [&revs](const std::filesystem::path& path) { return load_progress_file(path, revs); };
+    Progress progress{revs};
     c.check(progress.unlocked(0) && !progress.unlocked(1) && !progress.unlocked(2),
             "only the first course starts unlocked");
     c.check(progress.record_finish(0, 41.234, 2) && progress.course(0).finished &&
@@ -2603,27 +2630,27 @@ void test_progress(Checker& c)
     (void)progress.record_finish(1, 55.5, 0);
     progress.set_last_course(1);
     const bool saved = save_progress_file(file, progress).has_value();
-    auto loaded = load_progress_file(file);
+    auto loaded = load(file);
     const bool round_trip = saved && loaded && loaded->course(0).best_falls == 9 && loaded->course(0).finished &&
                             loaded->course(1).best_seconds.value_or(0.0) == 55.5 &&
                             loaded->last_course().value_or(99) == 1 && loaded->unlocked(2);
     c.check(round_trip, "progress round-trips through progress.toml (bests, unlocks, last course)");
 
-    Progress precise;
+    Progress precise{revs};
     (void)precise.record_finish(0, 241.0 / 240.0, 5);
     const fs::path precise_file = root / "precise.toml";
-    auto precise_loaded = save_progress_file(precise_file, precise) ? load_progress_file(precise_file) : std::unexpected(std::string{"save failed"});
+    auto precise_loaded = save_progress_file(precise_file, precise) ? load(precise_file) : std::unexpected(std::string{"save failed"});
     c.check(precise_loaded && precise_loaded->record_finish(0, 241.0 / 240.0, 4),
             "a non-millisecond-aligned best round-trips exactly (equal time, fewer falls still wins after reload)");
 
     const fs::path missing = root / "absent" / "progress.toml";
-    auto fresh = load_progress_file(missing);
+    auto fresh = load(missing);
     c.check(fresh && !fresh->course(0).finished && !fresh->last_course().has_value(),
             "a missing progress file starts fresh");
 
     const fs::path corrupt = root / "corrupt.toml";
     { std::ofstream{corrupt} << "this is not [valid toml"; }
-    auto recovered = load_progress_file(corrupt);
+    auto recovered = load(corrupt);
     c.check(recovered && !fs::exists(corrupt) && fs::exists(fs::path{corrupt.string() + ".bad"}),
             "an unparsable progress file is renamed .bad and starts fresh");
 
@@ -2631,33 +2658,33 @@ void test_progress(Checker& c)
     c.check(!save_progress_file(no_dir, progress).has_value(), "saving into a missing directory fails cleanly");
 
     // Whole-number seconds stay a TOML float ("40.0", not "40"), even past int64's range.
-    Progress whole;
+    Progress whole{revs};
     (void)whole.record_finish(0, 40.0, 0);
     (void)whole.record_finish(1, 1.2345678901234567e19, 0);
-    auto whole_parsed = parse_progress(serialize_progress(whole));
+    auto whole_parsed = parse(serialize_progress(whole));
     c.check(whole_parsed && whole_parsed->course(0).best_seconds.value_or(0.0) == 40.0 &&
                 whole_parsed->course(1).best_seconds.value_or(0.0) == 1.2345678901234567e19,
             "whole-number best times serialize as floats and round-trip");
 
     // Two instances: B's stale snapshot (saved on course entry) must not clobber A's newer finish.
     const fs::path shared = root / "shared.toml";
-    Progress instance_a;
+    Progress instance_a{revs};
     (void)instance_a.record_finish(0, 40.0, 1);
     instance_a.set_last_course(0);
-    Progress instance_b; // started before A finished: nothing recorded
+    Progress instance_b{revs}; // started before A finished: nothing recorded
     instance_b.set_last_course(0);
     const bool both_saved = save_progress_file(shared, instance_a).has_value() &&
                             save_progress_file(shared, instance_b).has_value();
-    auto merged_loaded = load_progress_file(shared);
+    auto merged_loaded = load(shared);
     c.check(both_saved && merged_loaded && merged_loaded->course(0).finished &&
                 merged_loaded->course(0).best_seconds.value_or(0.0) == 40.0 &&
                 merged_loaded->last_course().value_or(99) == 0,
             "a stale instance's save merges instead of clobbering a newer finish");
 
-    // Course revisions: a best counts only on the layout it was set on (courses.hpp).
-    const std::uint32_t revision = kCourses[0].revision;
+    // Course revisions: a best counts only on the layout it was set on (the level file's `revision`).
+    const std::uint32_t revision = kRevision;
     const auto course0 = [&](std::string_view extra) {
-        return parse_progress(std::format("[{}]\nfinished = true\nbest_seconds = 30.0\nbest_falls = 1\n{}",
+        return parse(std::format("[{}]\nfinished = true\nbest_seconds = 30.0\nbest_falls = 1\n{}",
                                           kCourses[0].id, extra));
     };
     c.check(serialize_progress(whole).find(std::format("best_revision = {}", revision)) != std::string::npos,
@@ -2671,7 +2698,7 @@ void test_progress(Checker& c)
             "a best from another revision is dropped; the course stays finished and the next unlocked");
     // A newer build's best (a later revision) isn't this build's, but rides back out untouched (G-108's wipe must
     // not let an older build destroy records set after it).
-    Progress older = stale.value_or(Progress{});
+    Progress older = stale.value_or(Progress{revs});
     (void)older.record_finish(0, 20.0, 0); // this build's own, faster best on its older layout
     const std::string written_back = serialize_progress(older);
     c.check(stale->course(0).newer.has_value() && stale->course(0).newer.value_or(NewerBest{}).revision == revision + 1 &&
@@ -2692,7 +2719,7 @@ void test_progress(Checker& c)
     c.check(!course0("best_revision = true\n") && !course0("best_revision = 1.0\n"),
             "best_revision rejects a boolean and a float");
     const auto keys = [&](std::string_view body) {
-        return parse_progress(std::format("[{}]\n{}", kCourses[0].id, body));
+        return parse(std::format("[{}]\n{}", kCourses[0].id, body));
     };
     c.check(!keys("best_seconds = 30.0\nbest_falls = true\n") && !keys("best_seconds = 30.0\nbest_falls = 1.0\n"),
             "best_falls rejects a boolean and a float");
@@ -2703,11 +2730,30 @@ void test_progress(Checker& c)
                 integer_seconds->course(0).best_falls == 2,
             "an integer best_seconds still reads as a time");
 
+    // A course whose level file didn't load has no revision: its best is kept untouched and written back.
+    CourseRevisions unknown_revs = revs;
+    unknown_revs[0].reset();
+    auto unjudged = parse_progress(std::format("[{}]\nfinished = true\nbest_seconds = 30.0\nbest_falls = 1\n"
+                                               "best_revision = 2\n",
+                                               kCourses[0].id),
+                                   unknown_revs);
+    c.check(unjudged && unjudged->course(0).finished && !unjudged->course(0).best_seconds.has_value() &&
+                unjudged->course(0).newer.has_value() &&
+                serialize_progress(*unjudged).find("best_seconds = 30.0\nbest_falls = 1\nbest_revision = 2") !=
+                    std::string::npos,
+            "a best on a course with no known revision is kept and written back untouched");
+
+    Progress unknown_progress{unknown_revs};
+    c.check(!unknown_progress.record_finish(0, 25.0, 0) && unknown_progress.course(0).finished &&
+                !unknown_progress.course(0).best_seconds.has_value() && unknown_progress.unlocked(1) &&
+                serialize_progress(unknown_progress).find("best_seconds") == std::string::npos,
+            "a finish on a course with no known revision counts as finished but sets and saves no best");
+
     // A file whose best was dropped still unlocks: a stale instance's save keeps the course finished.
     const fs::path cleared = root / "cleared.toml";
     { std::ofstream{cleared} << std::format("[{}]\nfinished = true\nbest_seconds = 30.0\nbest_falls = 0\n"
                                             "best_revision = {}\n", kCourses[0].id, revision + 1); }
-    auto cleared_saved = save_progress_file(cleared, Progress{}) ? load_progress_file(cleared)
+    auto cleared_saved = save_progress_file(cleared, Progress{revs}) ? load(cleared)
                                                                  : std::unexpected(std::string{"save failed"});
     c.check(cleared_saved && cleared_saved->course(0).finished && !cleared_saved->course(0).best_seconds.has_value(),
             "merging a file whose best was dropped keeps the course finished");
@@ -2723,18 +2769,18 @@ void test_progress(Checker& c)
         }
         return nullptr;
     };
-    auto future = parse_progress("[level9]\nfinished = true\nbest_seconds = 42.25\nbest_falls = 2\n"
+    auto future = parse("[level9]\nfinished = true\nbest_seconds = 42.25\nbest_falls = 2\n"
                                  "best_revision = 3\n");
     const UnknownCourse* kept = future ? unknown_named(*future, "level9") : nullptr;
     c.check(kept && kept->finished && kept->best_seconds.value_or(0.0) == 42.25 && kept->best_falls == 2 &&
                 kept->best_revision.value_or(0) == 3,
             "an unknown course table is kept with its finish and best");
-    auto future_round = future ? parse_progress(serialize_progress(*future))
+    auto future_round = future ? parse(serialize_progress(*future))
                                : std::unexpected(std::string{"parse failed"});
     const UnknownCourse* round = future_round ? unknown_named(*future_round, "level9") : nullptr;
     c.check(round && round->best_seconds.value_or(0.0) == 42.25 && round->best_revision.value_or(0) == 3,
             "an unknown course survives a serialize round-trip");
-    auto future_ill = parse_progress("[level9]\nfinished = 1\nbest_seconds = \"soon\"\n");
+    auto future_ill = parse("[level9]\nfinished = 1\nbest_seconds = \"soon\"\n");
     const UnknownCourse* ill = future_ill ? unknown_named(*future_ill, "level9") : nullptr;
     c.check(ill && !ill->finished && !ill->best_seconds.has_value(),
             "an unknown course's ill-typed fields are skipped, never a parse failure");
@@ -2742,9 +2788,9 @@ void test_progress(Checker& c)
     // The downgrade save: this instance's memory holds no level9 (as an older build's wouldn't); the file does.
     const fs::path downgrade = root / "downgrade.toml";
     { std::ofstream{downgrade} << "[level9]\nfinished = true\nbest_seconds = 42.25\nbest_falls = 2\nbest_revision = 3\n"; }
-    Progress stale_instance;
+    Progress stale_instance{revs};
     stale_instance.set_last_course(0);
-    auto downgrade_loaded = save_progress_file(downgrade, stale_instance) ? load_progress_file(downgrade)
+    auto downgrade_loaded = save_progress_file(downgrade, stale_instance) ? load(downgrade)
                                                                           : std::unexpected(std::string{"save failed"});
     const UnknownCourse* survived = downgrade_loaded ? unknown_named(*downgrade_loaded, "level9") : nullptr;
     c.check(survived && survived->best_seconds.value_or(0.0) == 42.25 &&
@@ -2752,15 +2798,15 @@ void test_progress(Checker& c)
             "saving from an instance without the unknown course preserves its record");
 
     // Unknown records merge by the better-best rule, both ways.
-    auto mine = parse_progress("[level9]\nfinished = true\nbest_seconds = 50.0\nbest_falls = 0\nbest_revision = 3\n");
-    auto merged_down = (mine && save_progress_file(downgrade, *mine).has_value()) ? load_progress_file(downgrade)
+    auto mine = parse("[level9]\nfinished = true\nbest_seconds = 50.0\nbest_falls = 0\nbest_revision = 3\n");
+    auto merged_down = (mine && save_progress_file(downgrade, *mine).has_value()) ? load(downgrade)
                                                                                   : std::unexpected(std::string{"save failed"});
     const UnknownCourse* down = merged_down ? unknown_named(*merged_down, "level9") : nullptr;
     c.check(down && down->best_seconds.value_or(0.0) == 42.25,
             "the file's better unknown best wins the merge");
-    auto mine_better = parse_progress("[level9]\nfinished = true\nbest_seconds = 30.0\nbest_falls = 4\nbest_revision = 3\n");
+    auto mine_better = parse("[level9]\nfinished = true\nbest_seconds = 30.0\nbest_falls = 4\nbest_revision = 3\n");
     auto merged_up = (mine_better && save_progress_file(downgrade, *mine_better).has_value())
-                         ? load_progress_file(downgrade)
+                         ? load(downgrade)
                          : std::unexpected(std::string{"save failed"});
     const UnknownCourse* up = merged_up ? unknown_named(*merged_up, "level9") : nullptr;
     c.check(up && up->best_seconds.value_or(0.0) == 30.0 && up->best_falls == 4,
@@ -2770,16 +2816,16 @@ void test_progress(Checker& c)
     // record stands however fast a stale snapshot's obsolete-layout time looks.
     const fs::path revisions = root / "revisions.toml";
     { std::ofstream{revisions} << "[level9]\nfinished = true\nbest_seconds = 30.0\nbest_falls = 0\nbest_revision = 2\n"; }
-    auto stale_rev = parse_progress("[level9]\nfinished = true\nbest_seconds = 10.0\nbest_falls = 0\nbest_revision = 1\n");
-    auto merged_rev = (stale_rev && save_progress_file(revisions, *stale_rev).has_value()) ? load_progress_file(revisions)
+    auto stale_rev = parse("[level9]\nfinished = true\nbest_seconds = 10.0\nbest_falls = 0\nbest_revision = 1\n");
+    auto merged_rev = (stale_rev && save_progress_file(revisions, *stale_rev).has_value()) ? load(revisions)
                                                                                           : std::unexpected(std::string{"save failed"});
     const UnknownCourse* across = merged_rev ? unknown_named(*merged_rev, "level9") : nullptr;
     c.check(across && across->best_seconds.value_or(0.0) == 30.0 && across->best_revision.value_or(0) == 2,
             "across revisions the disk record stands; a stale faster obsolete best does not replace it");
 
     // A well-typed best_falls with no time is still part of the unknown record.
-    auto falls_only = parse_progress("[level9]\nfinished = true\nbest_falls = 7\n");
-    auto falls_round = falls_only ? parse_progress(serialize_progress(*falls_only))
+    auto falls_only = parse("[level9]\nfinished = true\nbest_falls = 7\n");
+    auto falls_round = falls_only ? parse(serialize_progress(*falls_only))
                                   : std::unexpected(std::string{"parse failed"});
     const UnknownCourse* falls_only_kept = falls_round ? unknown_named(*falls_round, "level9") : nullptr;
     c.check(falls_only_kept && falls_only_kept->best_falls == 7 && !falls_only_kept->best_seconds.has_value(),
@@ -2790,7 +2836,7 @@ void test_progress(Checker& c)
     for (int i = 0; i < 30000; ++i) {
         many += std::format("[u{}]\nfinished = true\n", i);
     }
-    auto crowded = parse_progress(many);
+    auto crowded = parse(many);
     const fs::path crowded_file = root / "crowded.toml";
     const std::string sentinel = std::format("[{}]\nfinished = true\n", kCourses[0].id);
     { std::ofstream{crowded_file} << sentinel; }
@@ -2808,10 +2854,10 @@ void test_progress(Checker& c)
     const std::string rejected = std::format("[{}]\nfinished = true\nbest_seconds = 30.0\nbest_falls = 1.0\n",
                                              kCourses[0].id);
     { std::ofstream{strict} << rejected; }
-    Progress fresh_session;
+    Progress fresh_session{revs};
     (void)fresh_session.record_finish(1, 50.0, 0);
     const bool strict_saved = save_progress_file(strict, fresh_session).has_value();
-    auto strict_loaded = load_progress_file(strict);
+    auto strict_loaded = load(strict);
     std::string backup;
     if (std::ifstream in{strict_bad}; in) {
         backup.assign(std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{});
@@ -2965,10 +3011,12 @@ void test_ghost(Checker& c)
     {
         std::ofstream{progress_file} << std::format("[{}]\nfinished = true\nbest_seconds = 30.0\nbest_falls = 1\n"
                                                     "best_revision = {}\n",
-                                                    kCourses[0].id, kCourses[0].revision + 1);
+                                                    kCourses[0].id, 4);
     }
-    const bool merged_saved = save_progress_file(progress_file, Progress{}).has_value();
-    const auto merged = load_progress_file(progress_file);
+    CourseRevisions revs{};
+    revs.fill(3u);
+    const bool merged_saved = save_progress_file(progress_file, Progress{revs}).has_value();
+    const auto merged = load_progress_file(progress_file, revs);
     c.check(merged_saved && merged && merged->course(0).newer.has_value() &&
                 merged->course(0).newer.value_or(NewerBest{}).seconds == 30.0 && merged->course(0).finished,
             "saving progress keeps a newer build's best from the file");
@@ -2979,12 +3027,14 @@ void test_ghost(Checker& c)
     settings.ghost = false;
     const auto reread = parse_settings(serialize_settings(settings));
     c.check(reread && !reread->ghost && !parse_settings("ghost = 1\n") && parse_settings("")->ghost &&
-                parse_progress("ghost = false\n").has_value(),
+                parse_progress("ghost = false\n", revs).has_value(),
             "the ghost setting round-trips through settings.toml and must be a boolean (progress ignores it)");
 
     CourseMenu menu;
     const std::size_t courses = kCourses.size();
-    Progress all;
+    CourseRevisions menu_revisions{};
+    menu_revisions.fill(1u);
+    Progress all{menu_revisions};
     for (std::size_t i = 0; i < courses; ++i) {
         (void)all.record_finish(i, 10.0, 0);
     }
@@ -3259,6 +3309,11 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
             if (!load_ok) {
                 kiln::log::error("Course switching test: {}", loaded.error());
             }
+            // Course 1's revision as the game read it from level1.toml, and its ghost file, named by it (PLAN 10.9).
+            const std::uint32_t revision0 = game.progress_.revision(0).value_or(0);
+            const std::filesystem::path ghost_file_r = switch_root / "ghosts" / std::format("level1-r{}.ghost", revision0);
+            c.check(revision0 >= 1 && game.ghost_path() == ghost_file_r,
+                    "the game reads course 1's revision and names its ghost file by it");
             if (load_ok) {
                 kiln::LoopControl control;
                 bool switched = game.course_index_.has_value(); // course 1: a fresh progress directory
@@ -3313,7 +3368,7 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                     }
                     ghost_ok = game.run_.state() == RunState::Finished && game.ghost_.has_value() &&
                                game.ghost_->samples.size() >= 5 &&
-                               std::filesystem::exists(switch_root / "ghosts" / "level1.ghost");
+                               std::filesystem::exists(ghost_file_r);
                 }
                 c.check(ghost_ok, "a course's first finish saves its run as the course's ghost");
                 bool replayed = false;
@@ -3370,11 +3425,11 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                 // An orphan ghost (not the saved best's run: a failed save) is removed on course entry.
                 bool orphan_removed = false;
                 if (tuned_ok) {
-                    const std::filesystem::path ghost_file = switch_root / "ghosts" / "level1.ghost";
+                    const std::filesystem::path& ghost_file = ghost_file_r;
                     GhostRun orphan = *game.ghost_;
                     orphan.seconds += 1.0;
                     const bool planted =
-                        kiln::write_file_atomic(ghost_file, serialize_ghost(orphan, kCourses[0].id, kCourses[0].revision))
+                        kiln::write_file_atomic(ghost_file, serialize_ghost(orphan, kCourses[0].id, revision0))
                             .has_value();
                     orphan_removed = planted && game.change_course(0, control) && !game.ghost_.has_value() &&
                                      !std::filesystem::exists(ghost_file);
@@ -3385,7 +3440,7 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                 // best in and races its ghost, never mistaking it for an orphan.
                 bool adopted = false;
                 if (orphan_removed && game.progress_path_.has_value()) {
-                    const std::filesystem::path ghost_file = switch_root / "ghosts" / "level1.ghost";
+                    const std::filesystem::path& ghost_file = ghost_file_r;
                     Progress other = game.progress_;
                     GhostRun better;
                     better.seconds = 0.05;
@@ -3393,7 +3448,7 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                     (void)other.record_finish(0, better.seconds, 0);
                     const bool planted =
                         save_progress_file(*game.progress_path_, other).has_value() &&
-                        kiln::write_file_atomic(ghost_file, serialize_ghost(better, kCourses[0].id, kCourses[0].revision))
+                        kiln::write_file_atomic(ghost_file, serialize_ghost(better, kCourses[0].id, revision0))
                             .has_value();
                     adopted = planted && game.change_course(0, control) && game.ghost_.has_value() &&
                               game.ghost_->seconds == better.seconds &&
@@ -3410,9 +3465,27 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                     (void)game.progress_.record_finish(0, 0.04, 0);
                     game.reconcile_ghost();
                     reconciled = kept && !game.ghost_.has_value() &&
-                                 std::filesystem::exists(switch_root / "ghosts" / "level1.ghost");
+                                 std::filesystem::exists(ghost_file_r);
                 }
                 c.check(reconciled, "a save that leaves the ghost behind the saved best hides it, keeping the file");
+
+                // A course file whose revision differs from the one read at startup (edited while running) saves
+                // nothing until a restart; entering it again with matching revisions saves as usual.
+                bool stale_ok = false;
+                if (reconciled) {
+                    const Progress saved_progress = game.progress_;
+                    CourseRevisions other = game.progress_.revisions();
+                    other[0] = revision0 + 1;
+                    game.progress_ = Progress{other};
+                    const bool stale = game.change_course(0, control) && game.layout_changed_ &&
+                                       !game.ghost_path().has_value();
+                    other[0].reset(); // unknown at startup: not a change, so a finish still counts
+                    game.progress_ = Progress{other};
+                    const bool unknown_counts = game.change_course(0, control) && !game.layout_changed_;
+                    game.progress_ = saved_progress;
+                    stale_ok = stale && unknown_counts && game.change_course(0, control) && !game.layout_changed_;
+                }
+                c.check(stale_ok, "a course file changed since startup saves nothing and shows no old ghost");
             }
         }
         std::filesystem::remove_all(switch_root, ignored);

@@ -647,6 +647,14 @@ In the same pass: `.coderabbit.yaml` also counts as docs for CI (it builds nothi
 level files and `.coderabbit.yaml` (nothing compiled changes), and CodeRabbit skips `docs/plan-history.md` (a verbatim
 archive of PLAN text it has already reviewed).
 
+
+### A-102 · 2026-12-21 · Course revisions live in the level files; ghosts are named by revision
+**Decision (user):** supersedes A-101's "a layout change bumps the course's revision in `courses.hpp`": each course's
+revision is the `revision` key in its level file (PLAN 10.9), read once at startup, so a redesign is level-only and
+gets A-101's skips. A course whose file doesn't load keeps its records untouched and sets no best; a file edited while
+the game runs saves nothing on that course until a restart. Ghost files are named by revision
+(`<id>-r<revision>.ghost`), so builds on different revisions sharing a profile never remove each other's ghost (review
+of PR #120). Old `<id>.ghost` files aren't read and have no migration code (user decision).
 ---
 
 ## Findings

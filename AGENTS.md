@@ -90,8 +90,8 @@ piece catalogue, open questions) before proposing or tuning anything.
      (one line linking the thread; say so in the thread) or decline them with the reasoning. Never silently
      drop a finding.
    - **Course redesign pushes skip the CodeRabbit round and the verify wrapper** (user decisions 2026-12-19,
-     2026-12-21, A-101): a push that only changes `game/levels/*.toml`, its docs (PLAN, GAME_DESIGN, README,
-     HANDBOOK) and course revisions in `game/src/courses.hpp` needs no local `coderabbit review`. GitHub's
+     2026-12-21, A-101): a push that only changes `game/levels/*.toml` and its docs (PLAN, GAME_DESIGN, README,
+     HANDBOOK) needs no local `coderabbit review`. GitHub's
      doesn't run when only level files changed (its check may pass or stay absent): don't wait for one, the
      round is done once CI is green. Instead of the verify wrapper, on the OS used:
      - configure and build Debug: `cmake --preset debug`, `cmake --build --preset debug` (Windows:
@@ -110,8 +110,9 @@ piece catalogue, open questions) before proposing or tuning anything.
      (`.github/workflows/ci.yml`), CodeQL's `paths-ignore`, CodeRabbit's `path_filters`, or a lighter local
      check. Keep a cheap check that still covers it (e.g. the self test loading every level), record the
      decision in HANDBOOK (A-101 precedent), and never skip what a required check or real bug could depend on.
-   - **A layout change bumps the course's revision** in `game/src/courses.hpp` (with a short comment saying
-     why), so the saved best and ghost from the old layout are dropped. Comment- or view-only edits don't.
+   - **A layout change bumps the course's revision** (A-102): the `revision` key in its level file (PLAN 10.9), with the
+     reason added to the comment above it, so the saved best and ghost from the old layout are dropped.
+     Comment- or view-only edits don't.
    <!-- BEGIN SHARED: pr-listener source=DevNotes/_shared/agent-workflow/pr-listener.md timeout=45m -->
    - **Waiting for reviews without polling (PR listener).** After opening or pushing to a PR, add a listener
      for it and run it in the background:

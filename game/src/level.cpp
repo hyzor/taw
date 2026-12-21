@@ -889,7 +889,7 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     }
     const toml::table& root = parsed.table();
     if (auto ok = p.check_keys(root,
-                               {"name", "kill_height", "camera_yaw", "start", "goal", "checkpoint", "platform", "ramp",
+                               {"name", "revision", "kill_height", "camera_yaw", "start", "goal", "checkpoint", "platform", "ramp",
                                 "block", "rail", "mover", "spinner", "peg", "view"},
                                "the level");
         !ok) {
@@ -903,6 +903,14 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
             return std::unexpected(p.error_at(name->source(), "'name' must be a string"));
         }
         level.name = *value;
+    }
+    if (const toml::node* revision = root.get("revision"); revision != nullptr) {
+        // value_exact: value<>() would also take 2.0 or true.
+        const std::optional<std::int64_t> value = revision->value_exact<std::int64_t>();
+        if (!value || *value < 1 || std::cmp_greater(*value, std::numeric_limits<std::uint32_t>::max())) {
+            return std::unexpected(p.error_at(revision->source(), "'revision' must be a positive integer"));
+        }
+        level.revision = static_cast<std::uint32_t>(*value);
     }
     if (const toml::node* kill = root.get("kill_height"); kill != nullptr) {
         auto value = p.number(*kill, "kill_height", -kMaxCoordinate, kMaxCoordinate);

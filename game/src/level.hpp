@@ -153,6 +153,9 @@ struct View {
 
 struct Level {
     std::string name;
+    // The layout's revision (`revision`, PLAN 10.9): a course bumps it when a redesign makes old times incomparable,
+    // and its saved best and ghost from another revision are dropped. Positive; 1 when the file doesn't say.
+    std::uint32_t revision = 1;
     glm::vec3 start{0.0f}; // on the surface: the marble's centre goes one radius above
     CourseLine goal;       // the finish line (PLAN 10.8a), across the platform it sits on
     // The checkpoint lines (PLAN 10.8a), in course order, each across the platform it sits on. A fall respawns on the

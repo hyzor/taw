@@ -519,6 +519,15 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
             }
         }
     }
+    // Records are judged against the revisions read at startup (PLAN 10.9): a course file edited since then may be
+    // another layout, so its runs save nothing until a restart reads the new revision (review of PR #121). An unknown
+    // startup revision (the file didn't load then) isn't a change: a finish still counts, and Progress sets no best.
+    layout_changed_ = course_index_.has_value() && progress_.revision(*course_index_).has_value() &&
+                      progress_.revision(*course_index_) != level->revision;
+    if (layout_changed_) {
+        kiln::log::warn("Course '{}' is revision {} now, {} at startup: restart to save records on it", level_id_,
+                        level->revision, progress_.revision(*course_index_).value_or(0));
+    }
     auto mesh = renderer_.meshes().add(upload, geometry.mesh);
     if (!mesh) {
         return std::unexpected("level mesh: " + mesh.error());
@@ -802,10 +811,21 @@ void TawGame::toggle_ghost()
 
 std::optional<std::filesystem::path> TawGame::ghost_path() const
 {
-    if (!progress_path_.has_value() || !course_index_.has_value()) {
+    // No ghost on a course file changed since startup: the saved one is another layout's run, so neither its replay
+    // nor its splits apply (review of PR #121).
+    if (!progress_path_.has_value() || !course_index_.has_value() || layout_changed_) {
         return std::nullopt;
     }
-    return progress_path_->parent_path() / "ghosts" / (std::string{kCourses[*course_index_].id} + ".ghost");
+    // No ghost for a course whose revision is unknown (its level file didn't load at startup): its saved ghost is
+    // left alone, like its best.
+    const std::optional<std::uint32_t> revision = progress_.revision(*course_index_);
+    if (!revision.has_value()) {
+        return std::nullopt;
+    }
+    // One file per revision ("level5-r4.ghost"): a build on another revision of the course, running at the same time
+    // on this profile, can then never remove or replace this revision's ghost (review of PR #120).
+    return progress_path_->parent_path() / "ghosts" /
+           std::format("{}-r{}.ghost", kCourses[*course_index_].id, *revision);
 }
 
 void TawGame::load_ghost()
@@ -813,7 +833,7 @@ void TawGame::load_ghost()
     ghost_.reset();
     if (const auto path = ghost_path(); path.has_value() && course_index_.has_value()) {
         const Course& course = kCourses[*course_index_];
-        auto loaded = load_ghost_file(*path, course.id, course.revision);
+        auto loaded = load_ghost_file(*path, course.id, progress_.revision(*course_index_).value_or(0));
         if (!loaded) {
             kiln::log::warn("Ghost: {}; no ghost on this course until a new best", loaded.error());
         } else if (const CourseProgress& best = progress_.course(*course_index_);
@@ -850,7 +870,7 @@ void TawGame::reconcile_ghost()
     ghost_.reset();
     if (const auto path = ghost_path(); path.has_value()) {
         const Course& course = kCourses[*course_index_];
-        if (auto loaded = load_ghost_file(*path, course.id, course.revision);
+        if (auto loaded = load_ghost_file(*path, course.id, progress_.revision(*course_index_).value_or(0));
             loaded && loaded->has_value() && matches(**loaded)) {
             ghost_ = std::move(**loaded);
         }
@@ -881,7 +901,7 @@ void TawGame::save_ghost()
     // another instance saved a better run (and its ghost): race that one.
     const CourseProgress& best = progress_.course(*course_index_);
     if (best.best_seconds != run_.seconds() || best.best_falls != run_.falls()) {
-        auto better = load_ghost_file(*path, course.id, course.revision);
+        auto better = load_ghost_file(*path, course.id, progress_.revision(*course_index_).value_or(0));
         ghost_.reset();
         if (better && better->has_value() && (*better)->seconds == best.best_seconds &&
             (*better)->falls == best.best_falls) {
@@ -890,7 +910,13 @@ void TawGame::save_ghost()
         kiln::log::info("Ghost: another instance saved a better run; racing that one");
         return;
     }
-    auto saved = save_ghost_file(*path, ghost_recorder_.run(), course.id, course.revision);
+    if (best.newer.has_value()) {
+        // A newer build's best is what the file keeps for this course, so this run's ghost isn't the saved best's
+        // run: it stays session-only (review of PR #121).
+        ghost_ = ghost_recorder_.run();
+        return;
+    }
+    auto saved = save_ghost_file(*path, ghost_recorder_.run(), course.id, progress_.revision(*course_index_).value_or(0));
     if (!saved) {
         // This session still races the new best; the file no longer matches it, so load_ghost() removes it.
         kiln::log::warn("Ghost: {}", saved.error());
@@ -960,6 +986,15 @@ void TawGame::load_progress()
     if (options_.benchmark || options_.screenshots) {
         return; // view runs neither show nor save progress, so never read (or rename a corrupt) progress.toml
     }
+    // The courses' revisions come from their level files (PLAN 10.9), read once here: the bests are judged against
+    // them on load, before any course loads. Read even when nothing is saved, so the session still keeps its bests.
+    CourseRevisions revisions{};
+    if (auto levels = levels_directory(); levels) {
+        revisions = read_course_revisions(*levels);
+    } else {
+        kiln::log::warn("Progress: {}; every course's revision is unknown, so no best is kept", levels.error());
+    }
+    progress_ = Progress{revisions};
     std::filesystem::path dir = options_.progress_dir;
     if (dir.empty()) {
         auto prefs = kiln::pref_path("Taw");
@@ -976,7 +1011,7 @@ void TawGame::load_progress()
         kiln::log::warn("Settings: {}; using the defaults", settings.error());
     }
     progress_path_ = dir / "progress.toml";
-    auto loaded = load_progress_file(*progress_path_);
+    auto loaded = load_progress_file(*progress_path_, revisions);
     if (!loaded) {
         kiln::log::warn("Progress: {}; starting fresh, progress won't be saved", loaded.error());
         progress_path_.reset();
@@ -1549,9 +1584,10 @@ void TawGame::tick(const kiln::TickContext& ctx)
         if (goal_ && last_marble_centre_ &&
             crosses_line(*goal_, *last_marble_centre_, position, kMarbleRadius) && run_.finish()) {
             finish_seconds_ = 0.0;
-            if (run_tuned_) {
+            if (run_tuned_ || layout_changed_) {
                 previous_best_ = course_index_ ? progress_.course(*course_index_).best_seconds : std::nullopt;
-                kiln::log::info("Finish not saved: the marble was tuned in the debug panel during the run");
+                kiln::log::info("Finish not saved: {}", run_tuned_ ? "the marble was tuned in the debug panel during the run"
+                                                                   : "the course file changed since startup");
             } else if (course_index_.has_value() && !options_.benchmark && !options_.screenshots) {
                 previous_best_ = progress_.course(*course_index_).best_seconds;
                 previous_falls_ = progress_.course(*course_index_).best_falls;

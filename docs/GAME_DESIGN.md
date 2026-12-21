@@ -205,8 +205,8 @@ rolls back if the player lets go; that is the intended tension, and the run-up s
 Levels are TOML pieces with comments (G-008). Keep the comments as design documentation: each section
 comment says what it asks of the player and the key numbers (widths, slopes, gaps), as levels 2 and 3
 now do. A level file should be tunable by editing numbers, without a rebuild (`--level <path>`).
-A redesign that changes a course's times (not a small tune) bumps its `revision` in `game/src/courses.hpp`
-(PLAN 10.3g): saved bests from the old layout are then cleared.
+A redesign that changes a course's times (not a small tune) bumps the `revision` key in its level file
+(PLAN 10.9; it was in `game/src/courses.hpp` before): saved bests and ghosts from the old layout are then dropped.
 
 ---
 
