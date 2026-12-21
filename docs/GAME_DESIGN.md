@@ -7,7 +7,7 @@
 > playtest wins and this document is updated in the same change.
 
 **Status:** five courses ship, with movers, spinners, pegs, rails, banks, checkpoints, a menu and saved bests
-(PLAN Step 10). Levels 1–5 are playtested and approved; medal times (PLAN 10.5) and the look pass (Step 11) follow. From here
+(PLAN Step 10). Levels 1–5 are playtested and approved, with medal times (PLAN 10.5); the look pass (Step 11) follows. From here
 the work is mostly game design, level design and aesthetics, with engine work in service of those.
 
 ---
@@ -357,7 +357,8 @@ with wood texture applied.
 - **Medals** (G-099, PLAN 10.5): every course has a gold, silver and bronze time. **Gold** is hard: reached
   by taking the shortcuts, or by a near-perfect run without them. It rewards kept momentum and tight
   manoeuvres, and is never expected on a first try (user direction 2026-12-21). **Silver** is a fast, clean run.
-  **Bronze** is what most players reach on a first finish or two, without the shortcuts, a fall included.
+  **Bronze** is what most players reach on a first finish or two, without the shortcuts, a fall included: its time allows
+  one early fall and the slower, safer path, plus a small buffer (user direction 2026-12-21).
 - **Race ghost** (G-107, PLAN 10.7): the best run replays as a faded copy of the player's marble on the run
   clock, so a retry races a line, not a number. Best runs only; `G` and the menu toggle it.
 - **Splits** (PLAN 10.8b): crossing a checkpoint the ghost took shows the difference to its time there under
@@ -415,7 +416,7 @@ Mapping to PLAN.md steps; engine work only where a design need pulls it:
 | 10.3 🚧 | Checkpoints, HUD and course menu (rudimentary), progression | Run state, debug menu (Dear ImGui), own game UI (text, HUD, menus), persistence |
 | 10.4 ✅ | Level 4 ("Full Tilt") that cannot be crawled: speed sections with a sideways shuttle and fast spinners (pegs, rails and banked turns as track pieces are course 5) | None beyond 10.2/10.3; level data and tuning |
 | 10.6 ✅ | Level 5 ("Halfpipe"): the downhill course — long descents, steel pegs at speed, two spinners, ramp-built halfpipes, one mid-course checkpoint | None; level data and tuning |
-| 10.5 ⏳ | Medal times per course, from playtests (§9) | Level keys, finish card, menu, progress |
+| 10.5 ✅ | Medal times per course, from playtests (§9) | Level keys, finish card, menu, progress |
 | 11 ⏳ | Aesthetics pass: colour coding, supports, environment, HUD, finish moment | Materials, background, UI rendering |
 | Track A 🚧 | Audio: rolling loop, impact knocks; later goal chime, mover creaks | Kiln audio module |
 | Later | Gamepad, curved channel, funnel, seeded courses | Input, procgen, generator |

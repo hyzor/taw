@@ -2428,6 +2428,35 @@ in levels 1–3, saving the marble seed or settings (with the menu that changes 
   `finale`), GAME_DESIGN §5/§7/§9.
 - **Done when:** the user has playtested both routes start to finish and the numbers are tuned from it.
 
+#### 10.5 Medal times · ✅ done (2026-12-21) (user decisions 2026-12-19 and 2026-12-21, G-099)
+- **Goal:** every course has a gold, silver and bronze time, and a hidden medal for beating the creator's time.
+- **Times** are set by hand per course (a formula didn't fit): gold and silver tight, bronze forgiving. At or under the
+  time as shown earns the medal; the hidden one needs a faster run than the creator's.
+
+  | Course | Creator | Gold | Silver | Bronze |
+  |---|---|---|---|---|
+  | 1 First steps | 8.458 | 9.0 | 10.0 | 16.0 |
+  | 2 Switchbacks | 14.649 | 15.5 | 17.0 | 25.0 |
+  | 3 The Gauntlet | 20.404 | 21.2 | 23.0 | 32.5 |
+  | 4 Full Tilt | 19.229 | 20.5 | 22.5 | 30.5 |
+  | 5 Halfpipe | 17.966 | 19.0 | 21.0 | 28.5 |
+
+- **Approach:** a `[medals]` table in the level file. A medal is worked out from the best time when shown, never saved,
+  so changed times apply to old bests. The finish card shows the medal earned and the next one's time, the course menu
+  each best's medal; nothing mentions the hidden medal until it is earned. A layout change needs new times.
+- **Done when:** the self test covers the boundaries and invalid tables, the verify wrapper passes, and the user has
+  checked the card and menu in play. Later: a special marble for all hidden medals.
+
+#### 10.10 Difficulty rating · ✅ done (2026-12-21) (user decision 2026-12-21)
+- **Goal:** every course shows the user's 1-5 rating: very easy, easy, intermediate, expert, insane (GAME_DESIGN §7).
+- **Approach:** an optional `difficulty` key (integer 1-5) in the level file, read at startup for the course menu the
+  way `revision` is (10.9); any other value is a load error, a missing key shows as unrated. The course menu shows
+  the name beside each course. Changing only the rating doesn't bump `revision`: times stay comparable.
+- **Files:** the level loader and course list (`game/src/level.*`, `courses.*`), `game/src/menu.*`, `self_test.cpp`,
+  `game/levels/level1-5.toml`, GAME_DESIGN §7.
+- **Done when:** the self test covers a valid, a missing and an out-of-range rating, the menu shows the ratings
+  (screenshot or user check), and the verify wrapper passes. The ratings come from the user, never guessed.
+
 ### Track C.7: Faster Windows CI · ✅ done (2026-12-18, PR #99; user decision the same day)
 The three Windows jobs were each round's slowest (PR #98: release build 7.6 min, runtime 5.6, debug build 4.9;
 Linux jobs 1–2.6 min).

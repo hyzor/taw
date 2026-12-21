@@ -12,8 +12,8 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 10. All five courses are playtested and approved (2026-12-21); medal times (10.5) and the
-difficulty rating (10.10) are in progress. The ghost of
+**Current step:** Step 10. All five courses are playtested and approved (2026-12-21); medal times (10.5) and
+difficulty ratings (10.10) are done. The ghost of
 the best run (10.7, #115), the checkpoint and finish lines (10.8a, #116) and splits (10.8b, #117) are done. Still
 open from done work: the Windows real-GPU runs of 10.2g, 10.2k, 10.3b–d, 10.7, 10.8a and 10.8b. Track A (audio): A.1 and A.2 in progress.
 
@@ -159,40 +159,14 @@ is tuned by playtest before new code depends on it.
 - 10.1c level 3 rework (#109), 10.4 level 4 "Full Tilt" and 10.6 level 5 "Halfpipe" (#113) (✅ 2026-12-21): all five
   courses are playtested and approved by the user. Later, if playtests want them: curved channel turns, a
   funnel/bowl, a seesaw, and surface types (felt, polished varnish).
+- 10.5 medal times, 10.10 difficulty rating (✅ 2026-12-21; G-110): gold, silver and bronze per course and a hidden
+  medal for beating the creator's time, from each level file's `[medals]`; the user's 1-5 `difficulty` in the course
+  menu. Later: a special marble for all hidden medals. Open: their Windows run.
 
 **Still open from the done work:** runs on the Windows machine's real GPU of 10.2g (reflection probe), 10.2k (TAA), 10.3b (debug menu),
 10.3c (game UI), 10.3d (course switching), 10.7 (the ghost's transparent draw) and 10.8a (the line bands and rods), before 10.3 is called ✅. Unmeasured costs: 10.2f's SSR march and
 second capture on their own (the same view with them off), and 10.2k's TAA cost with the marble rolling in play. Deferred from 10.3: the UI's final look
 (Step 11), a settings menu, gamepad navigation, checkpoints in levels 1–2, saving the marble seed or settings.
-
-#### 10.5 Medal times · 🚧 in progress (user decisions 2026-12-19 and 2026-12-21, G-099)
-- **Goal:** every course has a gold, silver and bronze time, and a hidden medal for beating the creator's time.
-- **Times** are set by hand per course (a formula didn't fit): gold and silver tight, bronze forgiving. At or under the
-  time as shown earns the medal; the hidden one needs a faster run than the creator's.
-
-  | Course | Creator | Gold | Silver | Bronze |
-  |---|---|---|---|---|
-  | 1 First steps | 8.458 | 9.0 | 10.0 | 16.5 |
-  | 2 Switchbacks | 14.649 | 15.5 | 17.0 | 28.0 |
-  | 3 The Gauntlet | 20.404 | 21.5 | 24.0 | 39.0 |
-  | 4 Full Tilt | 19.229 | 20.5 | 22.5 | 37.0 |
-  | 5 Halfpipe | 17.966 | 19.0 | 21.0 | 34.5 |
-
-- **Approach:** a `[medals]` table in the level file. A medal is worked out from the best time when shown, never saved,
-  so changed times apply to old bests. The finish card shows the medal earned and the next one's time, the course menu
-  each best's medal; nothing mentions the hidden medal until it is earned. A layout change needs new times.
-- **Done when:** the self test covers the boundaries and invalid tables, the verify wrapper passes, and the user has
-  checked the card and menu in play. Later: a special marble for all hidden medals.
-
-#### 10.10 Difficulty rating · 🚧 in progress (user decision 2026-12-21)
-- **Goal:** every course shows the user's 1-5 rating: very easy, easy, intermediate, expert, insane (GAME_DESIGN §7).
-- **Approach:** an optional `difficulty` key (integer 1-5) in the level file, read at startup for the course menu the
-  way `revision` is (10.9); any other value is a load error, a missing key shows as unrated. The course menu shows
-  the name beside each course. Changing only the rating doesn't bump `revision`: times stay comparable.
-- **Files:** the level loader and course list (`game/src/level.*`, `courses.*`), `game/src/menu.*`, `self_test.cpp`,
-  `game/levels/level1-5.toml`, GAME_DESIGN §7.
-- **Done when:** the self test covers a valid, a missing and an out-of-range rating, the menu shows the ratings
-  (screenshot or user check), and the verify wrapper passes. The ratings come from the user, never guessed.
 
 ### Step 11: Look pass · ⏳ planned (not yet specified)
 Styling deferred here by earlier steps: the game UI's wood-and-slate look and the finish moment (GAME_DESIGN §8),

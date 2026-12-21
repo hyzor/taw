@@ -23,7 +23,7 @@ camera_yaw = 0.0                # degrees: the camera's fixed heading (0 looks a
 [medals]
 gold = 9.0
 silver = 10.0
-bronze = 16.5
+bronze = 16.0
 creator = 8.458
 
 [start]
