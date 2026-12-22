@@ -90,6 +90,7 @@ struct GameOptions {
     std::string shipped_level = "level1.toml"; // a file in the levels directory (level_path empty)
     bool test_scene = false;           // the lighting test scene instead of a level (tests and debugging)
     bool fullscreen = false;           // start fullscreen (--fullscreen); F11 / Alt+Enter toggles at runtime
+    bool ambient_occlusion = true;     // --no-occlusion turns it off, to compare looks and cost (PLAN 12.2)
     bool benchmark = false;            // show the level's [[view]]s in turn, log their timings and quit (PLAN 10.2i)
     bool screenshots = false;          // show the level's [[view]]s (or `shot`), save one PNG each and quit
     std::string only_view;             // --view: of the level's [[view]]s, run only this one

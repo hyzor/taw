@@ -116,7 +116,7 @@ toggles it in game), `--debug-menu` (start with the `F1` debug panel open; bench
 it off), `--self-test` (run Kiln's and Taw's GPU self tests and exit with 0 on success),
 `--benchmark` (see below), `--probe-size <64..512>` and `--probe-interval <frames>` (the metal reflection probe's
 face size and capture cadence; defaults 256 and every 3rd frame), `--samples <1..16>` (temporal anti-aliasing: how many
-jittered frames each pixel accumulates; default 4, 1 turns it off).
+jittered frames each pixel accumulates; default 4, 1 turns it off), `--no-occlusion` (no ambient occlusion, to compare).
 
 **Benchmark:** `taw --benchmark` loads `levels/benchmark.toml` (every piece type in a compact space), shows each of
 its `[[view]]`s in turn for 4 s with the marble at rest and the movers restarted, and logs one table of fps and

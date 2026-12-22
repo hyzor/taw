@@ -121,6 +121,13 @@ struct ProbeInput {
     VkSampler sampler = VK_NULL_HANDLE;
 };
 
+// Screen-space ambient occlusion of the view being drawn (binding 8, ambient_occlusion.hpp), read with texelFetch. Null
+// handles: none; the BRDF LUT is bound in its place, and FrameData::shadow.z keeps shaders from reading it.
+struct AmbientOcclusionInput {
+    VkImageView visibility = VK_NULL_HANDLE;
+    VkSampler sampler = VK_NULL_HANDLE;
+};
+
 // What reflective and transparent materials read of the scene drawn before them: the color copy and the depth copy
 // (both SHADER_READ_ONLY_OPTIMAL; color sampled with `color_sampler`, depth read with texelFetch, so `depth_sampler`
 // must not filter). The depth is a copy, not the attachment: reflective draws write the attachment's depth while
@@ -133,7 +140,7 @@ struct SceneInputs {
 };
 
 struct LitPipelines {
-    // Set 0, pushed: irradiance, specular cube, BRDF LUT, shadow map, sun transmittance map, probe cube; for the
+    // Set 0, pushed: irradiance, specular cube, BRDF LUT, shadow map, sun transmittance map, probe cube, ambient occlusion; for the
     // reflective and transparent passes also scene color and scene depth.
     DescriptorSetLayout inputs;
     std::vector<MaterialPipelines> materials; // indexed by MeshDraw::material; [kDefaultMaterial] is lit.frag
@@ -165,7 +172,7 @@ void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const
                        const Environment& environment, const ShadowMap& shadow_map, VkDeviceAddress frame_data,
                        std::span<const MeshDraw> draws, MaterialPass pass = MaterialPass::Opaque,
                        const SceneInputs& scene = {}, bool mirrored_view = false,
-                       const ProbeInput& probe = {}) noexcept;
+                       const ProbeInput& probe = {}, const AmbientOcclusionInput& occlusion = {}) noexcept;
 
 // Depth-only pipeline for the sun shadow map (shadow.vert, no fragment shader): reverse-Z depth test and write,
 // slope-scaled depth bias, no culling (meshes are closed, and either handedness then works with one pipeline).
@@ -173,6 +180,17 @@ void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const
                                                                                 PipelineCache& cache,
                                                                                 VkFormat depth_format,
                                                                                 std::string_view debug_name);
+
+// Depth-only pipeline for the main view (mesh.vert, no fragment shader): reverse-Z depth test and write, no culling.
+[[nodiscard]] std::expected<GraphicsPipeline, std::string> create_depth_pipeline(const GpuContext& gpu,
+                                                                                PipelineCache& cache,
+                                                                                VkFormat depth_format,
+                                                                                std::string_view debug_name);
+
+// Records the draws of `draws` that write the scene's depth (opaque and reflective materials) with that pipeline, inside
+// an active depth-only rendering pass.
+void record_depth_draws(VkCommandBuffer cmd, const GraphicsPipeline& pipeline, const LitPipelines& materials,
+                        const MeshPool& pool, VkDeviceAddress frame_data, std::span<const MeshDraw> draws) noexcept;
 
 // Records `draws` into the shadow map inside an active depth-only rendering pass: binds the pool and the pipeline,
 // then per draw the push constants and an indexed draw. Draws that don't cast a shadow and singular models are

@@ -1815,6 +1815,9 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
     if (const std::optional<kiln::MeshDraw> ghost = ghost_draw(ctx.alpha)) {
         draws.insert(draws.begin(), *ghost);
     }
+    if (options_.ambient_occlusion) {
+        renderer_.draw_ambient_occlusion(*frame, draws);
+    }
     renderer_.begin_scene(*frame, glm::vec4{0.0f, 0.0f, 0.0f, 1.0f}); // fully covered by the sky
     renderer_.draw_sky(*frame);
     renderer_.draw_meshes(*frame, draws); // opaque: wood, spheres
@@ -1892,7 +1895,8 @@ std::span<const kiln::OverlayDraw> TawGame::build_debug_panel(const kiln::FrameC
     draw_debug_panel(readout, DebugTunables{.marble = &marble_tuning_,
                                             .sound = &sound_tuning_,
                                             .camera = &follow_camera_.settings(),
-                                            .camera_defaults = camera_defaults_});
+                                            .camera_defaults = camera_defaults_,
+                                            .ambient_occlusion = &options_.ambient_occlusion});
     debug_ui_->end_frame();
     overlays_[0] = debug_ui_->overlay();
     return overlays_;

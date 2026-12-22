@@ -2555,6 +2555,33 @@ contact shadow (`ball_ambient()`). Files: `wood.frag`, `groove.glsl`, `noise.gls
 
 Cost: 0.2-0.6 ms of GPU time a frame at 1280×720 (PERF.md). Open: its Windows real-GPU run.
 
+#### 12.2 Screen-space ambient occlusion · ✅ done (2026-12-22; approved by the user on Linux the same day)
+As planned below, with these changes: the radius is 1 m (at 0.5 m the shade was hard to see, at 2 m it dulled the open
+floor); without occlusion the lit set binds the BRDF lookup as a placeholder and `FrameData::shadow.z` keeps shaders from
+reading it, instead of a white image; metal's reflections are left alone. `--no-occlusion` compares looks and cost.
+Files: `ambient_occlusion.hpp/.cpp/.frag`, `ambient_occlusion_upsample.frag`, `lighting.glsl`, `mesh_draw.*`, `renderer.*`.
+
+Cost: 0.2-0.4 ms for the three passes at 1280×720 (PERF.md). Open: its Windows real-GPU run.
+
+The plan as written:
+
+- 12.2 screen-space ambient occlusion · ⏳ next (user request 2026-12-22: spinners and blocks look like they float):
+  grounds blocks, pegs, rails, ramps and spinners where they meet the floor. Refined plan:
+  1. **Depth pre-pass:** the opaque and reflective draws' depth, drawn for this alone and cleared again by the scene:
+     the scene copy that reflections march through must not hold the reflective pieces themselves. The glass marble stays
+     out: `ball_ambient()` covers it.
+  2. **AO pass** (new `ambient_occlusion.hpp/.cpp` and shaders): GTAO (Jimenez et al. 2016) at half resolution, normals
+     rebuilt from depth, radius in metres (start at 0.5) so contact shadows keep their size at any distance; then a
+     depth-aware upsample and blur. The pattern changes per frame, so TAA averages what noise is left. No library: about
+     200 lines, and Kiln's renderer is ours by design.
+  3. **Use:** a new sampled image in the lit set, read in `image_based_light()`'s callers and multiplied into
+     `AmbientVisibility`. It dims ambient light only, never the sun; metal's reflections get the specular part. The probe
+     capture and shadow pass bind a white image.
+  4. **Moving pieces:** occlusion is computed fresh each frame, without its own history, so nothing trails a spinner.
+  Tests: a box on a floor darkens the contact and leaves open floor at 1; the white fallback; resize. A timestamp of its
+  own in the frame stats, and a debug-menu toggle to compare. **Cost target:** at most 1 ms at 1280×720, all three
+  passes together.
+
 ### Track C.7: Faster Windows CI · ✅ done (2026-12-18, PR #99; user decision the same day)
 The three Windows jobs were each round's slowest (PR #98: release build 7.6 min, runtime 5.6, debug build 4.9;
 Linux jobs 1–2.6 min).

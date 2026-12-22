@@ -33,10 +33,11 @@ static_assert(sizeof(MeshPushConstants) <= 128, "push constants beyond the guara
 static_assert(offsetof(MeshPushConstants, frame_data) == 104, "std430 offset of mesh_push.glsl's frame reference");
 
 // Bindings of the lit set: 0-4 lighting, 5-6 scene inputs (reflective and transparent passes only), 7 the
-// reflection probe cube (every pass: an opaque conductor reaches it too, PLAN 10.2g). Bindings a pass doesn't
+// reflection probe cube (every pass: an opaque conductor reaches it too, PLAN 10.2g), 8 the ambient occlusion. Bindings a pass doesn't
 // push stay unwritten, which is valid as long as its shaders don't use them.
-constexpr std::uint32_t kLitBindings = 8;
-constexpr std::uint32_t kProbeBinding = 7;
+constexpr std::uint32_t kLitBindings = 9;
+constexpr std::uint32_t kSceneColorBinding = 5;
+constexpr std::uint32_t kSceneDepthBinding = 6;
 
 // Below this |determinant| the model collapses (at least) one axis: nothing visible, and no normal matrix.
 constexpr float kMinDeterminant = 1e-12f;
@@ -158,7 +159,8 @@ std::expected<LitPipelines, std::string> create_lit_pipelines(const GpuContext& 
     VkDescriptorSetLayoutBinding binding{.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                          .descriptorCount = 1,
                                          .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT};
-    // Irradiance, specular, BRDF LUT, shadow map, sun transmittance, scene color, scene depth, probe cube
+    // Irradiance, specular, BRDF LUT, shadow map, sun transmittance, scene color, scene depth, probe cube, ambient
+    // occlusion
     // (lighting.glsl, scene_inputs.glsl).
     std::array<VkDescriptorSetLayoutBinding, kLitBindings> bindings{};
     for (std::uint32_t i = 0; i < bindings.size(); ++i) {
@@ -195,7 +197,7 @@ std::expected<std::uint32_t, std::string> add_lit_material(const GpuContext& gpu
 void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const MeshPool& pool,
                        const Environment& environment, const ShadowMap& shadow_map, VkDeviceAddress frame_data,
                        std::span<const MeshDraw> draws, MaterialPass pass, const SceneInputs& scene,
-                       bool mirrored_view, const ProbeInput& probe) noexcept
+                       bool mirrored_view, const ProbeInput& probe, const AmbientOcclusionInput& occlusion) noexcept
 {
     if (draws.empty() || pipelines.materials.empty()) {
         return;
@@ -233,12 +235,17 @@ void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const
                                     .imageView = probe.cube,
                                     .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
             : map(environment.specular(), environment.sampler()),
+        occlusion.visibility != VK_NULL_HANDLE && occlusion.sampler != VK_NULL_HANDLE
+            ? VkDescriptorImageInfo{.sampler = occlusion.sampler,
+                                    .imageView = occlusion.visibility,
+                                    .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
+            : map(environment.brdf_lut(), environment.sampler()),
     };
-    // The opaque pass pushes the lighting bindings and the probe, skipping the scene inputs it must not read.
+    // The opaque pass pushes everything else, skipping the scene inputs it must not read.
     std::array<VkWriteDescriptorSet, kLitBindings> writes{};
     std::uint32_t binding_count = 0;
     for (std::uint32_t i = 0; i < kLitBindings; ++i) {
-        if (!reads_scene && i != kProbeBinding && i >= 5) {
+        if (!reads_scene && (i == kSceneColorBinding || i == kSceneDepthBinding)) {
             continue;
         }
         writes[binding_count++] = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
@@ -293,6 +300,40 @@ std::expected<GraphicsPipeline, std::string> create_shadow_pipeline(const GpuCon
                                      .depth_bias_slope = kShadowBiasSlope,
                                      .push_constant_size = sizeof(MeshPushConstants),
                                      .debug_name = debug_name});
+}
+
+std::expected<GraphicsPipeline, std::string> create_depth_pipeline(const GpuContext& gpu, PipelineCache& cache,
+                                                                    VkFormat depth_format, std::string_view debug_name)
+{
+    auto vertex = ShaderModule::load(gpu, "mesh.vert");
+    if (!vertex) {
+        return std::unexpected(std::move(vertex.error()));
+    }
+    return GraphicsPipeline::create(gpu, cache,
+                                    {.vertex = vertex->handle(),
+                                     .vertex_layout = kVertexLayout,
+                                     .cull_mode = VK_CULL_MODE_NONE,
+                                     .depth_format = depth_format,
+                                     .push_constant_size = sizeof(MeshPushConstants),
+                                     .debug_name = debug_name});
+}
+
+void record_depth_draws(VkCommandBuffer cmd, const GraphicsPipeline& pipeline, const LitPipelines& materials,
+                        const MeshPool& pool, VkDeviceAddress frame_data, std::span<const MeshDraw> draws) noexcept
+{
+    if (draws.empty()) {
+        return;
+    }
+    pool.bind(cmd);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.handle());
+    for (const MeshDraw& draw : draws) {
+        if (draw.material >= materials.materials.size() ||
+            materials.materials[draw.material].pass == MaterialPass::Transparent || draw_determinant(draw) == 0.0f) {
+            continue;
+        }
+        push_draw_constants(cmd, pipeline.layout(), draw, frame_data);
+        vkCmdDrawIndexed(cmd, draw.mesh.index_count, 1, draw.mesh.first_index, draw.mesh.vertex_offset, 0);
+    }
 }
 
 void record_shadow_draws(VkCommandBuffer cmd, const GraphicsPipeline& pipeline, const MeshPool& pool,

@@ -34,7 +34,7 @@ public:
 
     // Per-pass GPU times, logged as "(scene x, tonemap y ms)". Names must outlive the stats (string literals);
     // at most kMaxGpuPasses are kept.
-    static constexpr std::size_t kMaxGpuPasses = 8; // headroom over the renderer's six passes (shadow..overlay)
+    static constexpr std::size_t kMaxGpuPasses = 8; // headroom over the renderer's seven passes (shadow..overlay)
     void set_gpu_pass_names(std::span<const std::string_view> names) noexcept;
     void record_gpu_pass_times(std::span<const double> seconds) noexcept;
     [[nodiscard]] std::span<const std::string_view> gpu_pass_names() const noexcept

@@ -15,7 +15,7 @@ interpretation); this file keeps the numbers themselves.
   (skip warm-up/ramp-up samples). GPU clocks are **not pinned** unless a row says so — treat differences
   under ~10% as noise.
 - Passes are the renderer's GPU timestamps: `shadow`, `scene`, `transparent`, `tonemap` (PLAN 10.2g adds
-  `probe`; PLAN 10.3b adds `overlay`). Release-build numbers belong in a row too, labelled as such; the Debug/Release delta is itself
+  `probe`; PLAN 10.3b adds `overlay`; PLAN 12.2 adds `occlusion`, in its own table). Release-build numbers belong in a row too, labelled as such; the Debug/Release delta is itself
   worth tracking.
 - Summaries and targets live in PLAN/HANDBOOK; this file only records what was measured, with a pointer to
   the entry that interpreted it.
@@ -188,6 +188,23 @@ marble seed 1, unless noted. Rows are comparable only while the benchmark level 
 | 2026-12-22 | 12.1 dark joints, filtered grain | 1280×720, Release, clocks not pinned | movers | 222.2 | 4.50 | 4.370 | 0.097 | 0.530 | 2.803 | 0.637 | 0.305 |
 | 2026-12-22 | 12.1 dark joints, filtered grain | 1280×720, Release, clocks not pinned | spinner-ramp | 168.3 | 5.94 | 5.767 | 0.093 | 0.433 | 4.297 | 0.631 | 0.313 |
 | 2026-12-22 | 12.1 dark joints, filtered grain | 1280×720, Release, clocks not pinned | horizon | 198.8 | 5.03 | 4.889 | 0.095 | 0.500 | 3.204 | 0.764 | 0.326 |
+
+From PLAN 12.2 on, with the `occlusion` pass (all three of its passes together):
+
+| Date | Commit / step | Config | View | fps | frame ms | gpu ms | shadow | probe | occlusion | scene | transparent | tonemap |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-22 | 12.2 ambient occlusion | 1280×720, Release, clocks not pinned | overview | 191.0 | 5.24 | 5.082 | 0.094 | 0.496 | 0.245 | 3.434 | 0.516 | 0.297 |
+| 2026-12-22 | 12.2 ambient occlusion | 1280×720, Release, clocks not pinned | pegs-low | 187.6 | 5.33 | 5.148 | 0.094 | 0.546 | 0.309 | 3.169 | 0.711 | 0.319 |
+| 2026-12-22 | 12.2 ambient occlusion | 1280×720, Release, clocks not pinned | marble-pegs | 142.7 | 7.01 | 6.771 | 0.094 | 0.550 | 0.387 | 4.293 | 1.097 | 0.350 |
+| 2026-12-22 | 12.2 ambient occlusion | 1280×720, Release, clocks not pinned | movers | 207.7 | 4.81 | 4.673 | 0.096 | 0.539 | 0.209 | 2.891 | 0.632 | 0.305 |
+| 2026-12-22 | 12.2 ambient occlusion | 1280×720, Release, clocks not pinned | spinner-ramp | 154.2 | 6.49 | 6.273 | 0.094 | 0.444 | 0.286 | 4.500 | 0.635 | 0.315 |
+| 2026-12-22 | 12.2 ambient occlusion | 1280×720, Release, clocks not pinned | horizon | 179.8 | 5.56 | 5.394 | 0.096 | 0.518 | 0.275 | 3.398 | 0.776 | 0.330 |
+| 2026-12-22 | 12.2 with --no-occlusion | 1280×720, Release, clocks not pinned | overview | 192.8 | 5.19 | 5.027 | 0.096 | 0.517 | 0.000 | 3.599 | 0.517 | 0.298 |
+| 2026-12-22 | 12.2 with --no-occlusion | 1280×720, Release, clocks not pinned | pegs-low | 192.6 | 5.19 | 5.033 | 0.096 | 0.571 | 0.000 | 3.330 | 0.717 | 0.319 |
+| 2026-12-22 | 12.2 with --no-occlusion | 1280×720, Release, clocks not pinned | marble-pegs | 147.3 | 6.79 | 6.589 | 0.096 | 0.572 | 0.000 | 4.458 | 1.111 | 0.352 |
+| 2026-12-22 | 12.2 with --no-occlusion | 1280×720, Release, clocks not pinned | movers | 210.6 | 4.75 | 4.606 | 0.098 | 0.558 | 0.000 | 3.004 | 0.638 | 0.307 |
+| 2026-12-22 | 12.2 with --no-occlusion | 1280×720, Release, clocks not pinned | spinner-ramp | 157.6 | 6.34 | 6.158 | 0.096 | 0.458 | 0.000 | 4.648 | 0.640 | 0.316 |
+| 2026-12-22 | 12.2 with --no-occlusion | 1280×720, Release, clocks not pinned | horizon | 185.7 | 5.38 | 5.221 | 0.098 | 0.531 | 0.000 | 3.481 | 0.780 | 0.330 |
 
 ## Frame loop input gap
 

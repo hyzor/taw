@@ -29,6 +29,8 @@ layout(set = 0, binding = 4) uniform sampler2D sun_transmittance;
 // box-averaged reflection at roughness m / (mips - 1). Bound to the environment specular cube when the probe is
 // disabled or not yet captured, so it is always a valid descriptor; probe_enabled() says whether to sample it.
 layout(set = 0, binding = 7) uniform samplerCube probe_cube;
+// Share of the sky each pixel's opaque surface sees (ambient_occlusion.hpp); only while pc.frame.shadow.z is set.
+layout(set = 0, binding = 8) uniform sampler2D screen_occlusion;
 
 // probe_position.w flags (camera.hpp's kProbeFlag*): enabled (a usable capture is bound), capturing (recording
 // into the probe: bindings 5-6 are dummies, scene_inputs.glsl), stale (the marble moved past the trust limit
@@ -350,6 +352,15 @@ struct AmbientVisibility {
     float specular; // share of the reflected environment
 };
 
+// The screen-space ambient occlusion at this pixel: 1 without it, as in the reflection probe's own views. For opaque
+// surfaces: a transparent one would read what lies behind it.
+float screen_ambient()
+{
+    return pc.frame.shadow.z > 0.0 && !probe_capturing()
+               ? texelFetch(screen_occlusion, ivec2(gl_FragCoord.xy), 0).r
+               : 1.0;
+}
+
 AmbientVisibility open_ambient(vec3 n)
 {
     return AmbientVisibility(vec3(1.0), n, 1.0);
@@ -394,8 +405,16 @@ vec3 image_based_light(Material m, ClearCoat coat, vec3 n, vec3 v, AmbientVisibi
 
     const vec2 ab = textureLod(brdf_lut, vec2(n_dot_v, roughness), 0.0).rg;
     const float mips = float(textureQueryLevels(specular_cube));
-    const vec3 radiance = textureLod(specular_cube, r, roughness * (mips - 1.0)).rgb * visibility.specular;
-    const vec3 irradiance = textureLod(irradiance_cube, visibility.direction, 0.0).rgb * visibility.diffuse;
+    // Diffuse: light bouncing between the surfaces brings some back in their colour (Jimenez et al. 2016). Specular: the
+    // part of the lobe left open, from the visibility, the angle and the roughness (Lagarde and de Rousiers 2014).
+    const float open = screen_ambient();
+    const vec3 bounced = open / (1.0 - m.albedo * (1.0 - open));
+    const float coat_roughness = clamp(coat.roughness, kMinRoughness, 1.0);
+    const vec2 mirrored = visibility.specular *
+                          clamp(pow(vec2(n_dot_v + open), exp2(-16.0 * vec2(roughness, coat_roughness) - 1.0)) - 1.0 + open,
+                                0.0, 1.0);
+    const vec3 radiance = textureLod(specular_cube, r, roughness * (mips - 1.0)).rgb * mirrored.x;
+    const vec3 irradiance = textureLod(irradiance_cube, visibility.direction, 0.0).rgb * visibility.diffuse * bounced;
 
     // Single scattering f0 * A + B; the energy it misses (1 - A - B) comes back as multiple scattering, tinted by
     // the average Fresnel, and diffuse gets what neither reflects.
@@ -408,11 +427,10 @@ vec3 image_based_light(Material m, ClearCoat coat, vec3 n, vec3 v, AmbientVisibi
     if (coat.strength <= 0.0) {
         return base;
     }
-    const float coat_roughness = clamp(coat.roughness, kMinRoughness, 1.0);
     const vec2 coat_ab = textureLod(brdf_lut, vec2(n_dot_v, coat_roughness), 0.0).rg;
     const float coat_reflectance = coat.strength * (kDielectricF0 * coat_ab.x + coat_ab.y);
     const vec3 coat_radiance =
-        textureLod(specular_cube, r, coat_roughness * (mips - 1.0)).rgb * visibility.specular;
+        textureLod(specular_cube, r, coat_roughness * (mips - 1.0)).rgb * mirrored.y;
     return base * (1.0 - coat_reflectance) + coat_reflectance * coat_radiance;
 }
 

@@ -15,9 +15,9 @@
 namespace kiln {
 namespace {
 
-// Timestamps: frame start, after the shadow pass, after the probe capture, after the scene (opaque) pass, after
-// the transparent pass, after the tonemap pass.
-constexpr std::uint32_t kTimestampCount = 7;
+// Timestamps: frame start, after the shadow pass, after the probe capture, after the ambient occlusion, after
+// the scene (opaque) pass, after the transparent pass, after the tonemap pass, after the overlays.
+constexpr std::uint32_t kTimestampCount = 8;
 
 struct Transition {
     VkImage image = VK_NULL_HANDLE;
@@ -105,6 +105,11 @@ std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create(GpuContex
         return std::unexpected(std::move(scene_samplers.error()));
     }
     renderer->scene_samplers_ = std::move(*scene_samplers);
+    auto occlusion = AmbientOcclusion::create(gpu, renderer->pipeline_cache_, kDepthFormat);
+    if (!occlusion) {
+        return std::unexpected(std::move(occlusion.error()));
+    }
+    renderer->occlusion_ = std::move(*occlusion);
     if (auto targets = renderer->create_targets(); !targets) {
         return std::unexpected(std::move(targets.error()));
     }
@@ -307,7 +312,7 @@ std::expected<void, std::string> Renderer::create_targets()
     auto depth = Image::create(gpu_, {.format = kDepthFormat,
                                       .extent = extent,
                                       .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | kSceneDepthTargetUsage |
-                                               kTemporalDepthUsage,
+                                               kTemporalDepthUsage | kAmbientOcclusionDepthUsage,
                                       .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
                                       .debug_name = "depth"});
     if (!depth) {
@@ -327,6 +332,10 @@ std::expected<void, std::string> Renderer::create_targets()
                                             .debug_name = "scene depth copy"});
     if (!scene_depth) {
         return std::unexpected(std::move(scene_depth.error()));
+    }
+    auto occlusion_images = AmbientOcclusionImages::create(gpu_, extent);
+    if (!occlusion_images) {
+        return std::unexpected(std::move(occlusion_images.error()));
     }
     std::array<Image, 2> history;
     std::array<Image, 2> motion;
@@ -354,6 +363,7 @@ std::expected<void, std::string> Renderer::create_targets()
     depth_ = std::move(*depth);
     scene_color_ = std::move(*scene_color);
     scene_depth_ = std::move(*scene_depth);
+    occlusion_images_ = std::move(*occlusion_images);
     history_ = std::move(history);
     motion_images_ = std::move(motion);
     // New images hold nothing: the first resolve writes one without reading the other.
@@ -409,6 +419,7 @@ bool Renderer::recreate_swapchain()
     depth_ = {};
     scene_color_ = {};
     scene_depth_ = {};
+    occlusion_images_ = {};
     history_ = {};
     if (auto rebuilt = swapchain_.recreate(size); !rebuilt) {
         log::error("{}", rebuilt.error());
@@ -533,9 +544,9 @@ void Renderer::read_timestamps(FrameSlot& slot) noexcept
                 ((ticks[to] & timestamp_mask_) - (ticks[from] & timestamp_mask_)) & timestamp_mask_;
             return static_cast<double>(elapsed) * timestamp_period_ns_ * 1e-9;
         };
-        last_gpu_times_ = GpuFrameTimes{.total = seconds(0, 6),
+        last_gpu_times_ = GpuFrameTimes{.total = seconds(0, 7),
                                         .passes = {seconds(0, 1), seconds(1, 2), seconds(2, 3), seconds(3, 4),
-                                                   seconds(4, 5), seconds(5, 6)},
+                                                   seconds(4, 5), seconds(5, 6), seconds(6, 7)},
                                         .tag = slot.tag};
     }
     slot.timestamps_written = false;
@@ -744,6 +755,7 @@ std::optional<Frame> Renderer::begin_frame(std::uint64_t tag)
     reflective_drawn_ = false;
     shadows_recorded_ = false;
     probe_recorded_ = false;
+    occlusion_recorded_ = false;
     frame_data_written_ = false;
     motion_drawn_ = false;
     motion_recorded_ = false;
@@ -805,6 +817,34 @@ bool Renderer::capture_reflection_probe(const Frame& frame, std::span<const Mesh
     return true;
 }
 
+void Renderer::draw_ambient_occlusion(const Frame& frame, std::span<const MeshDraw> draws) noexcept
+{
+    KILN_ASSERT(!in_scene_ && !scene_recorded_ && !occlusion_recorded_,
+                "draw_ambient_occlusion must come once, before begin_scene");
+    KILN_ASSERT(frame_data_written_ || failed_, "draw_ambient_occlusion before set_frame_data");
+    if (!frame_data_written_ || in_scene_ || scene_recorded_ || occlusion_recorded_) {
+        return;
+    }
+    if (!shadows_recorded_) {
+        write_timestamp(frame.cmd, 1); // no shadow pass this frame: it takes no time
+        shadows_recorded_ = true;
+    }
+    if (!probe_recorded_) {
+        write_timestamp(frame.cmd, 2); // no probe capture this frame: it takes no time
+        probe_recorded_ = true;
+    }
+    record_ambient_occlusion(frame.cmd, occlusion_, occlusion_images_, depth_, lit_, meshes_, frame.frame_data, draws);
+    write_timestamp(frame.cmd, 3);
+    occlusion_recorded_ = true;
+    // Tells the scene's shaders to read it. Rewriting the mapped buffer before submission is safe, as in
+    // capture_reflection_probe(), whose own views have copies of the frame data without the flag.
+    frame_data_.shadow.z = 1.0f;
+    if (const VkResult r = slots_[slot_index_].frame_data.write(std::as_bytes(std::span{&frame_data_, 1}));
+        r != VK_SUCCESS) {
+        fail("frame data write", r);
+    }
+}
+
 void Renderer::begin_scene(const Frame& frame, const glm::vec4& clear_color) noexcept
 {
     KILN_ASSERT(!in_scene_ && !scene_recorded_, "begin_scene called twice in one frame");
@@ -813,6 +853,9 @@ void Renderer::begin_scene(const Frame& frame, const glm::vec4& clear_color) noe
     }
     if (!probe_recorded_) {
         write_timestamp(frame.cmd, 2); // no probe capture this frame: it takes no time
+    }
+    if (!occlusion_recorded_) {
+        write_timestamp(frame.cmd, 3); // no ambient occlusion this frame: it takes no time
     }
     const VkRenderingAttachmentInfo color{
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
@@ -854,9 +897,9 @@ void Renderer::end_scene(const Frame& frame) noexcept
     KILN_ASSERT(in_scene_, "end_scene without begin_scene");
     vkCmdEndRendering(frame.cmd);
     if (scene_pass_ == MaterialPass::Opaque) {
-        write_timestamp(frame.cmd, 3); // no capture this frame: the reflective/transparent pass takes no time
+        write_timestamp(frame.cmd, 4); // no capture this frame: the reflective/transparent pass takes no time
     }
-    write_timestamp(frame.cmd, 4);
+    write_timestamp(frame.cmd, 5);
     in_scene_ = false;
     scene_recorded_ = true;
 }
@@ -895,9 +938,13 @@ void Renderer::draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) 
     // Binding 7: the latest probe capture, or the environment specular cube before the first one. Whether
     // conductors sample it as a probe is the frame data's enabled flag (slice 3 sets it with the anchor).
     const ProbeInput probe = reflection_probe_.input();
+    const AmbientOcclusionInput occlusion =
+        occlusion_recorded_ ? AmbientOcclusionInput{.visibility = occlusion_images_.visibility.view(),
+                                                    .sampler = scene_samplers_.depth.handle()}
+                            : AmbientOcclusionInput{};
     if (scene_pass_ == MaterialPass::Opaque) {
         record_mesh_draws(frame.cmd, lit_, meshes_, environment_, shadow_map_, frame.frame_data, draws,
-                          MaterialPass::Opaque, {}, false, probe);
+                          MaterialPass::Opaque, {}, false, probe, occlusion);
         return;
     }
     if (scene_pass_ == MaterialPass::Reflective) {
@@ -911,7 +958,7 @@ void Renderer::draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) 
         }
     }
     record_mesh_draws(frame.cmd, lit_, meshes_, environment_, shadow_map_, frame.frame_data, draws, scene_pass_,
-                      scene_samplers_.inputs(scene_color_, scene_depth_), false, probe);
+                      scene_samplers_.inputs(scene_color_, scene_depth_), false, probe, occlusion);
 }
 
 void Renderer::capture_scene_color(const Frame& frame) noexcept
@@ -922,7 +969,7 @@ void Renderer::capture_scene_color(const Frame& frame) noexcept
         return;
     }
     if (scene_pass_ == MaterialPass::Opaque) {
-        write_timestamp(frame.cmd, 3); // inside the rendering pass: the opaque scene ends here
+        write_timestamp(frame.cmd, 4); // inside the rendering pass: the opaque scene ends here
         record_scene_color_capture(frame.cmd, hdr_, depth_, scene_color_, scene_depth_);
         scene_pass_ = MaterialPass::Reflective;
         return;
@@ -1009,13 +1056,13 @@ void Renderer::record_tonemap(const Frame& frame, const Image& source) noexcept
                        sizeof(exposure_), &exposure_);
     vkCmdDraw(frame.cmd, 3, 1, 0, 0);
     vkCmdEndRendering(frame.cmd);
-    write_timestamp(frame.cmd, 5);
+    write_timestamp(frame.cmd, 6);
 }
 
 void Renderer::record_overlays(const Frame& frame, std::span<const OverlayDraw> overlays) noexcept
 {
     if (overlays.empty()) {
-        write_timestamp(frame.cmd, 6); // no overlay this frame: it takes no time
+        write_timestamp(frame.cmd, 7); // no overlay this frame: it takes no time
         return;
     }
     // The tonemap's writes to the swapchain image come before the overlays blend over them.
@@ -1056,7 +1103,7 @@ void Renderer::record_overlays(const Frame& frame, std::span<const OverlayDraw> 
         }
     }
     vkCmdEndRendering(frame.cmd);
-    write_timestamp(frame.cmd, 6);
+    write_timestamp(frame.cmd, 7);
 }
 
 void Renderer::end_frame(const Frame& frame, std::span<const OverlayDraw> overlays)

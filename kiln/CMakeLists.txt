@@ -42,6 +42,7 @@ add_library(kiln STATIC
     src/render/sky_draw.cpp
     src/render/swapchain.cpp
     src/render/temporal_resolve.cpp
+    src/render/ambient_occlusion.cpp
     src/render/upload.cpp
     src/render/vma.cpp
     src/render/vulkan.cpp
@@ -113,6 +114,8 @@ kiln_add_shaders(kiln SOURCES
     shaders/sun_mesh.vert
     shaders/sun_transmittance_test.frag
     shaders/taa_resolve.frag
+    shaders/ambient_occlusion.frag
+    shaders/ambient_occlusion_upsample.frag
     shaders/tonemap.frag
     shaders/ui.frag
     shaders/ui.vert)

@@ -97,7 +97,7 @@ std::optional<Options> parse_options(std::span<char*> args)
     constexpr std::string_view kUsage =
         "Usage: taw [--run-for <seconds>] [--max-fps <n, 0 = uncapped>] [--present-mode mailbox|fifo|immediate] "
         "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--fullscreen] [--debug-menu] [--self-test] "
-        "[--benchmark] [--probe-size <64..512, power of two>] [--probe-interval <frames>] [--samples <1..16>] "
+        "[--benchmark] [--probe-size <64..512, power of two>] [--probe-interval <frames>] [--samples <1..16>] [--no-occlusion] "
         "[--screenshots] [--view <name>] [--screenshot --camera <x,y,z> --target <x,y,z> [--marble <x,y,z>] [--at <seconds>]] "
         "[--ui hud|finish|finish-creator|finish-slow|menu] [--shots <directory>] [--size <width>x<height>]";
     Options options;
@@ -206,6 +206,8 @@ std::optional<Options> parse_options(std::span<char*> args)
                 return std::nullopt;
             }
             options.probe.capture_interval_frames = *interval;
+        } else if (arg == "--no-occlusion") {
+            options.game.ambient_occlusion = false;
         } else if (arg == "--samples" && has_value) {
             const auto samples = parse_number<std::uint32_t>(args[next++]);
             if (!samples || *samples < 1 || *samples > kiln::kMaxTemporalSamples) {
