@@ -63,6 +63,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <string>
@@ -3247,9 +3248,34 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
     draw_hud(ui, "First steps", medal_run, {.previous_best = 9.4, .medals = medal_times});
     const bool card_drawn = !ui.empty() && ui.dropped_quads() == 0;
     (void)ui.begin_frame({.width = 1280, .height = 720});
-    CourseMenu{}.draw(ui, medal_courses, 0, medal_progress, true);
+    CourseMenu mouse_menu;
+    mouse_menu.open_menu();
+    const bool undrawn = mouse_menu.select_at(640.0f, 360.0f, kCourses.size(), medal_progress);
+    mouse_menu.draw(ui, medal_courses, 0, medal_progress, true);
     c.check(card_drawn && !ui.empty() && ui.dropped_quads() == 0,
             "the finish card and the course menu draw medals and ratings within the quad batch");
+
+    // The mouse in the menu (PLAN 11.3), down its middle a pixel at a time: every entry once, in order; none beside it,
+    // before the first draw, or on a locked course.
+    const auto entries_down = [&](const Progress& progress) {
+        std::vector<std::size_t> found;
+        for (int y = 0; y < 720; ++y) {
+            if (mouse_menu.select_at(640.0f, static_cast<float>(y), kCourses.size(), progress) &&
+                (found.empty() || found.back() != mouse_menu.selected())) {
+                found.push_back(mouse_menu.selected());
+            }
+        }
+        return found;
+    };
+    std::vector<std::size_t> all_entries(CourseMenu::entry_count(kCourses.size()));
+    std::ranges::iota(all_entries, std::size_t{0});
+    std::vector<std::size_t> open_entries = all_entries;
+    std::erase_if(open_entries, [](std::size_t entry) { return entry >= 2 && entry <= kCourses.size(); });
+    const bool all_found = entries_down(medal_progress) == all_entries;
+    const bool locked_skipped = entries_down(Progress{medal_revisions}) == open_entries;
+    const bool beside = mouse_menu.select_at(5.0f, 360.0f, kCourses.size(), medal_progress);
+    c.check(!undrawn && all_found && locked_skipped && !beside,
+            "the mouse finds each menu entry where it is drawn, but no locked course and nothing beside the menu");
 
     kiln::Keyboard keyboard;
     Run run;
