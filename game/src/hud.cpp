@@ -76,12 +76,11 @@ void draw_clock(kiln::Ui& ui, float x, float y, std::string_view number, const g
     ui.text(x + ui.text_width(number, size) + kUnitGap, y, kSecondsUnit, color, Align::Left, size);
 }
 
-// The split table's rows: "Split 1  8.42 s" (the time to beat, quiet), then "Split 1  -0.42 s" once
-// crossed; the finish last.
+// The split table's rows, a red flag for each checkpoint and a checkered one for the finish, last: "8.42 s" (the time
+// to beat, quiet), then "-0.42 s" once crossed.
 struct SplitRow {
-    std::array<char, 12> name_buffer{};
     std::array<char, 32> value_buffer{};
-    std::string_view name;
+    std::uint32_t icon = kCheckpointFlagIcon;
     std::string_view value;
     glm::vec4 color{0.0f};
 };
@@ -110,11 +109,7 @@ bool fill_split_row(SplitRow& row, const HudSplit& split, std::size_t index, std
     } else {
         return false;
     }
-    row.name = index + 1 == count
-                   ? std::string_view{"Finish"}
-                   : written(row.name_buffer, std::format_to_n(row.name_buffer.data(),
-                                                               static_cast<std::ptrdiff_t>(row.name_buffer.size()),
-                                                               "Split {}", index + 1));
+    row.icon = index + 1 == count ? kFinishFlagIcon : kCheckpointFlagIcon;
     return true;
 }
 
@@ -133,20 +128,18 @@ void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run,
     }
     const std::size_t last_start = splits.size() > rows.size() ? splits.size() - rows.size() : 0;
     const std::size_t start = std::min(crossed > rows.size() / 2 ? crossed - (rows.size() / 2) : 0, last_start);
-    float name_width = 0.0f;
     float value_width = 0.0f;
     for (std::size_t i = start; i < splits.size() && row_count < rows.size(); ++i) {
         SplitRow& row = rows[row_count];
         if (fill_split_row(row, splits[i], i, splits.size())) {
-            name_width = std::max(name_width, ui.text_width(row.name));
             value_width = std::max(value_width, ui.text_width(row.value));
             ++row_count;
         }
     }
-    const float splits_width = row_count > 0 ? name_width + kSplitGap + value_width : 0.0f;
 
     const float line = ui.line_height();
     const float time_line = ui.line_height(TextSize::Medium);
+    const float splits_width = row_count > 0 ? time_line + kSplitGap + value_width : 0.0f;
     const float clock_x = time_line + kTimerGap; // right of the stopwatch, as tall as the clock's line
     const float width =
         std::max({ui.text_width(course_name), clock_x + clock_width(ui, time, TextSize::Medium), splits_width});
@@ -161,7 +154,7 @@ void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run,
     draw_clock(ui, left + clock_x, y, time, kTitleColor, TextSize::Medium);
     y += time_line + kLineGap;
     for (const SplitRow& row : std::span{rows}.first(row_count)) {
-        ui.text(left, y, row.name, kStatusColor);
+        ui.icon(left + ((time_line - line) * 0.5f), y, line, row.icon); // centred below the stopwatch
         ui.text(left + width, y, row.value, row.color, Align::Right);
         y += line + kLineGap;
     }

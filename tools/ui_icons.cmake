@@ -63,3 +63,22 @@ cut(${timer} timer.png -alpha set
     "(" -size 1376x768 xc:none -fill white -draw "ellipse 688,412 318,314 0,360"
         -draw "roundrectangle 650.5,34.5 725.5,79 7,7" -draw "rectangle 667.5,78 709.5,102" ")"
     -compose DstIn -composite -compose Over -crop 700x700+338+31 +repage)
+
+# The split table's flags, a JPEG with a painted checkerboard and drop shadows: cut out by their outlines. Their poles are
+# cut shorter than drawn, so the flags are larger at a text row's height, and both crops start at the pole, so the flags
+# line up below each other.
+set(flags ${icons}/sources/Checkered_and_red_checkpoint_flags_0d7ab48d.jpg)
+set(checkered_outline
+    "253,230.5 280,219.8 307.5,216.5 333.8,219.2 360.8,225.8 387.5,233.5"
+    "414.2,241 440,245.5 467.5,247.5 495,243 520,233"
+    "520,431.7 495,441.7 467.5,446.2 440,444.2 414.2,439.7 387.5,432.2"
+    "360.8,424.5 333.8,417.9 307.5,415.2 280,418.5 253,429.2")
+list(JOIN checkered_outline " " checkered_outline)
+cut(${flags} flag_finish.png -alpha set
+    "(" -size 1376x768 xc:none -fill white -draw "roundrectangle 230,205 253.5,220 3,3" -draw "rectangle 233,219 252,567"
+        -draw "polygon ${checkered_outline}" ")"
+    -compose DstIn -composite -compose Over -crop 294x294+228+203 +repage)
+cut(${flags} flag_checkpoint.png -alpha set
+    "(" -size 1376x768 xc:none -fill white -draw "roundrectangle 898,205 921.5,220 3,3" -draw "rectangle 901.5,219 920,567"
+        -draw "polygon 920,229.5 1162.5,328 920,426 925.5,393 927.5,329 925.5,278" ")"
+    -compose DstIn -composite -compose Over -crop 294x294+896+203 +repage)

@@ -363,7 +363,8 @@ with wood texture applied.
 - **Race ghost** (G-107, PLAN 10.7): the best run replays as a faded copy of the player's marble on the run
   clock, so a retry races a line, not a number. Best runs only; `G` and the menu toggle it.
 - **Splits** (PLAN 10.8b, 11.1): the HUD lists the checkpoints and the finish for the whole run (up to six rows,
-  moving along with the run; a row without a best or a time yet is left out), so the player
+  moving along with the run; a row without a best or a time yet is left out), a red flag beside each
+  checkpoint's and a checkered one beside the finish's (user, 2026-12-22), so the player
   always knows their pace (user, 2026-12-22; before, a split showed for 4 s): the best run's time there until
   crossed, then the difference to it ("-1.23 s" green ahead, "+0.45 s" red behind, "0.00 s" grey even), ghost drawn
   or hidden; the finish card shows the split against the previous best under the time, except on a record,
