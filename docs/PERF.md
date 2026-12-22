@@ -190,7 +190,9 @@ marble seed 1, unless noted. Rows are comparable only while the benchmark level 
 | 2026-12-22 | 12.1 dark joints, filtered grain | 1280×720, Release, clocks not pinned | horizon | 198.8 | 5.03 | 4.889 | 0.095 | 0.500 | 3.204 | 0.764 | 0.326 |
 
 From PLAN 12.2 on, with the `occlusion` pass (all three of its passes together). The 12.2 rows were measured on PR #133's
-first commit (a9cb5ed), before two small shader fixes:
+first commit (a9cb5ed), before two small shader fixes. Both sets of 12.4 rows predate PR #137's rebase onto #134-#136, so
+they still have the polished pegs: "before" is main at #133 (b54237f) plus documentation and #133's review follow-ups,
+"near shadow layer" the same with 12.4's shadow changes:
 
 | Date | Commit / step | Config | View | fps | frame ms | gpu ms | shadow | probe | occlusion | scene | transparent | tonemap |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
