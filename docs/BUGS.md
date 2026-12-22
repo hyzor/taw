@@ -99,6 +99,16 @@ listed here; their reasoning lives in the review thread.
 - [ ] A failed progress save on course entry leaves a stale best that can remove another instance's valid ghost
   ([PR #115](https://github.com/hyzor/taw/pull/115#discussion_r4990495381)).
 
+## Marble and glass shaders (11.6)
+
+- [ ] Dispersion switches between the sky's and the platform's sample distance at a blend weight of 0.5, so a faint
+  coloured seam is possible where a platform edge meets the sky; blend the two corrections instead
+  ([PR #130](https://github.com/hyzor/taw/pull/130#discussion_r5011467337)).
+- [ ] The ribbons' streaks can lift a colour about 4% above 1, which `glass_shadow.frag` uses as transmittance; clamp it
+  there ([PR #130](https://github.com/hyzor/taw/pull/130#discussion_r5011467342)).
+- [ ] The ribbon search misses a fold crossed twice within one step, trimming a thin sliver at the fold's edge; revisit
+  if fold edges flicker ([PR #130](https://github.com/hyzor/taw/pull/130#discussion_r5011467349)).
+
 ## Level loading
 
 - [ ] The parser doesn't reject a `[start]` within reach of the goal's colliding pole
