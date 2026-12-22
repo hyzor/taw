@@ -312,7 +312,8 @@ with wood texture applied.
   so motion is readable before it is observed; brass/metal fittings as accents on movers, checkpoints
   and the goal; slate/sky for background and UI. Colour means something, consistently.
 - **Wood:** procedural grain in object space, species by vertex colour, a satin varnish that follows the grain (G-006,
-  A-105): the grain must stay visible with the sun straight on it.
+  A-105): the grain must stay visible with the sun straight on it. Boards differ (arches, ovals, uneven rings, a rare
+  knot), but the floor stays calm enough not to distract from the marble (G-112).
   Grain direction should follow the direction of travel on track pieces where that helps reading speed.
   Cheaper grain is a known cost (PLAN Later); aesthetics work must measure, not just add.
 - **Glass:** analytic sphere, refracted scene, seeded swirl (folded, striped ribbons round a core), tint (G-007, G-055). The marble is the

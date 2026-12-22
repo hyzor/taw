@@ -244,6 +244,14 @@ has no colour but its reflection); matte iron on the default material looked fla
 clouds. No screen-space march or probe: the game no longer draws with `metal.frag`, the shader behind the GPU hang
 (F-057).
 
+### G-112 · 2026-12-23 · Wood grain: varied rings from a repeating field, with relief
+Supersedes the pith in G-006. **Finding:** the pith sat within 0.45 m of the mesh's origin, and a level is one merged mesh:
+boards far from the origin had only straight, even lines. The shader can't tell where a board's middle is, so the rings
+are now contours of a smooth field that repeats in space and wanders along the grain: arches and ovals on any board.
+**Decision (user):** fewer, uneven rings, some faint and some strong, but calm: a stronger version distracted from the
+marble. The rings also tilt the normal, which keeps the grain visible in the sun's glare.
+**Filtering:** rings are averaged over the footprint once; a second fade on top smudged fine grain on the ramps.
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform

@@ -220,6 +220,18 @@ they still have the polished pegs: "before" is main at #133 (b54237f) plus docum
 | 2026-12-22 | 12.4 near shadow layer | 1280×720, Release, clocks not pinned | movers | 196.6 | 5.09 | 4.798 | 0.298 | 0.527 | 0.210 | 2.812 | 0.645 | 0.307 |
 | 2026-12-22 | 12.4 near shadow layer | 1280×720, Release, clocks not pinned | spinner-ramp | 149.9 | 6.67 | 6.323 | 0.298 | 0.435 | 0.283 | 4.343 | 0.646 | 0.317 |
 | 2026-12-22 | 12.4 near shadow layer | 1280×720, Release, clocks not pinned | horizon | 179.1 | 5.58 | 5.339 | 0.293 | 0.492 | 0.265 | 3.191 | 0.772 | 0.327 |
+| 2026-12-23 | 12.3 before (45cfb09) | RTX 5080, 1280×720, Release, clocks not pinned | overview | 1801.3 | 0.56 | 0.489 | 0.063 | 0.070 | 0.045 | 0.250 | 0.030 | 0.031 |
+| 2026-12-23 | 12.3 before (45cfb09) | RTX 5080, 1280×720, Release, clocks not pinned | pegs-low | 1684.9 | 0.59 | 0.527 | 0.063 | 0.075 | 0.061 | 0.261 | 0.035 | 0.031 |
+| 2026-12-23 | 12.3 before (45cfb09) | RTX 5080, 1280×720, Release, clocks not pinned | marble-pegs | 1369.0 | 0.73 | 0.655 | 0.064 | 0.075 | 0.066 | 0.374 | 0.045 | 0.032 |
+| 2026-12-23 | 12.3 before (45cfb09) | RTX 5080, 1280×720, Release, clocks not pinned | movers | 1901.5 | 0.53 | 0.462 | 0.063 | 0.073 | 0.041 | 0.220 | 0.034 | 0.032 |
+| 2026-12-23 | 12.3 before (45cfb09) | RTX 5080, 1280×720, Release, clocks not pinned | spinner-ramp | 1463.3 | 0.68 | 0.611 | 0.063 | 0.062 | 0.053 | 0.363 | 0.037 | 0.032 |
+| 2026-12-23 | 12.3 before (45cfb09) | RTX 5080, 1280×720, Release, clocks not pinned | horizon | 1656.8 | 0.60 | 0.536 | 0.062 | 0.070 | 0.054 | 0.275 | 0.043 | 0.032 |
+| 2026-12-23 | 12.3 wood grain | RTX 5080, 1280×720, Release, clocks not pinned | overview | 1757.5 | 0.57 | 0.506 | 0.063 | 0.072 | 0.045 | 0.265 | 0.030 | 0.031 |
+| 2026-12-23 | 12.3 wood grain | RTX 5080, 1280×720, Release, clocks not pinned | pegs-low | 1594.0 | 0.63 | 0.561 | 0.065 | 0.077 | 0.061 | 0.292 | 0.035 | 0.032 |
+| 2026-12-23 | 12.3 wood grain | RTX 5080, 1280×720, Release, clocks not pinned | marble-pegs | 1293.6 | 0.77 | 0.694 | 0.065 | 0.077 | 0.066 | 0.409 | 0.045 | 0.032 |
+| 2026-12-23 | 12.3 wood grain | RTX 5080, 1280×720, Release, clocks not pinned | movers | 1872.1 | 0.53 | 0.476 | 0.063 | 0.076 | 0.040 | 0.230 | 0.036 | 0.031 |
+| 2026-12-23 | 12.3 wood grain | RTX 5080, 1280×720, Release, clocks not pinned | spinner-ramp | 1404.5 | 0.71 | 0.635 | 0.063 | 0.064 | 0.053 | 0.385 | 0.039 | 0.031 |
+| 2026-12-23 | 12.3 wood grain | RTX 5080, 1280×720, Release, clocks not pinned | horizon | 1574.8 | 0.64 | 0.564 | 0.062 | 0.073 | 0.053 | 0.296 | 0.049 | 0.032 |
 
 ## Frame loop input gap
 

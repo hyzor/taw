@@ -2582,6 +2582,14 @@ The plan as written:
   own in the frame stats, and a debug-menu toggle to compare. **Cost target:** at most 1 ms at 1280×720, all three
   passes together.
 
+#### 12.3 Grain relief · ✅ done (2026-12-23; approved by the user on Linux the same day)
+
+A normal map's job done from the procedural grain: rings and pores tilt the normal
+slightly, faded out by the pixel's footprint so distant planks don't shimmer.
+**Added after the user's look:** the ramps' fine grain blurred into smudges (it was filtered twice), and the grain was too
+uniform: the rings followed a pith near the mesh's origin, so only boards there had arches. Now each board has its own
+arches, ovals, uneven rings and a rare knot, toned down so the floor doesn't distract (G-112).
+
 #### 12.4 Sharper sun shadows near the marble · ✅ done (2026-12-22; approved by the user on Linux the same day)
 
 the shadows of blocks, pegs and spinners start at their feet, equally sharp on every course.

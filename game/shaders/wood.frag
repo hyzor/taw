@@ -13,9 +13,10 @@
 //     that say which sides have a neighbour and how the plank is banked (taw::seam_offset());
 //   - pc.params: x = per-draw seed (combined with the plank seed, so draws sharing a mesh differ), y = varnish
 //     strength (0..1), z = varnish perceptual roughness (w unused).
-// Rings: distance from the pith (an axis parallel to the grain, off-centre per plank, slightly tilted, distorted by
-// noise), with a gradual early-wood to late-wood darkening and a sharp return; fine fibres along the grain and a few
-// pores. Ring and fibre contrast fade out where they get finer than a few pixels, measured along the footprint's
+// Rings: contours of a smooth, repeating field across the grain that wanders along it, bent round a few knots, with a
+// gradual early-wood to late-wood darkening and a sharp return; fine fibres along the grain and a few pores. The rings,
+// fibres and pores also tilt the normal a little (relief).
+// Ring and fibre contrast fade out where they get finer than a few pixels, measured along the footprint's
 // major axis from the pattern Jacobian (Step 10.2j), so distant and grazing planks don't shimmer.
 // Lit like shade_surface() (Kiln's lighting.glsl) under a clear coat, the varnish, plus a highlight from the fibres.
 
@@ -33,7 +34,7 @@ layout(location = 0) out vec4 out_color;
 
 // Feature sizes are scaled to the game's world, not to real wood: pieces are oversized (a 0.5 m wide plank, a 1 m
 // cube for a marble), so real 2-6 mm rings would be finer than a pixel over most of a piece and fade to a flat color.
-// Average ring spacing ~2.5 cm; per plank 0.75..1.25 of that.
+// Rings per metre of depth; per plank 0.5..1.05 of that, and they spread out where the depth changes slowly.
 const float kRingsPerMetre = 40.0;
 // Fibres: frequency across and along the grain (per metre).
 const float kFibreAcross = 140.0;
@@ -58,6 +59,20 @@ const float kSeamStain = 0.5;
 const float kSeamVarnish = 0.6;
 const float kSeamLine = 0.4; // albedo left in a joint drawn as a line: the stain and the shade in the groove
 
+// Relief: the grain's height, as slopes that tilt the normal (the surface itself stays flat). Dense late wood stands
+// proud of the softer early wood, and the pores are dents. Heights in metres, scaled up with the rings.
+const float kRingRelief = 0.002;
+const float kFibreRelief = 0.0003;
+const float kPoreRelief = 0.001;
+
+// The field the rings are contours of: its scale across the grain (it repeats after 2 pi times that), and how far it
+// wanders along it. Metres.
+const float kTrunkScale = 0.35;
+const float kTrunkBend = 0.06;
+// Knots: the cells that hold at most one each (metres, along the grain and across it) and the share that do.
+const vec2 kKnotCell = vec2(1.9, 0.7);
+const float kKnotShare = 0.06;
+
 float fbm2(vec3 p)
 {
     return value_noise(p) * 0.65 + value_noise(p * 2.03 + 11.7) * 0.35;
@@ -69,6 +84,15 @@ float ring_profile(float t)
 {
     const float w = fract(t);
     return smoothstep(0.5, 0.88, w) * (1.0 - smoothstep(0.9, 1.0, w));
+}
+
+// The late wood at ring phase `t`, whose whole part numbers the year: some years leave a strong line, some a faint one.
+// The profile is 0 where the number changes, so the lines join up.
+const float kLateMean = 0.26 * 0.45; // over many years: the profile's mean times the strengths'
+float late_wood(float t, uint seed)
+{
+    const float strength = mix(0.15, 0.75, hash01(seed ^ uint(int(floor(t)) + 4096), 12u));
+    return strength * ring_profile(t);
 }
 
 void main()
@@ -86,19 +110,52 @@ void main()
     const float along = p[axis];
     vec2 across = vec2(p[(axis + 1u) % 3u], p[(axis + 2u) % 3u]);
 
-    // The pith: off the board (0.12..0.45 m from its axis, so most boards are flat-sawn: long stripes on the faces,
-    // arcs on the ends), and tilted a little, so the stripes on the faces turn into slow cathedral arches.
-    const float angle = 6.2831853 * hash01(seed, 1u);
-    const float distance = mix(0.12, 0.45, hash01(seed, 2u));
-    const vec2 pith = distance * vec2(cos(angle), sin(angle));
-    const vec2 tilt = (vec2(hash01(seed, 3u), hash01(seed, 4u)) - 0.5) * 0.04;
-    across += along * tilt;
+    // The trunk isn't straight, so the board cuts its rings at a slowly changing depth: arches and ovals on the faces.
+    const vec2 bend = vec2(1.7, 1.15) * along + 6.2831853 * vec2(hash01(seed, 3u), hash01(seed, 4u));
+    across += kTrunkBend * sin(bend);
+    const vec2 tilt = kTrunkBend * vec2(1.7, 1.15) * cos(bend); // its slope along the grain
     // Gentle wobble of the rings, stretched along the grain.
     const vec3 noise_point = vec3(along * 0.5, across * 3.0) + vec3(hash01(seed, 5u) * 100.0);
     across += 0.03 * vec2(fbm2(noise_point), fbm2(noise_point + 37.1));
 
-    const float frequency = kRingsPerMetre * mix(0.75, 1.25, hash01(seed, 6u));
-    const float rings = length(across - pith) * frequency + 1.5 * fbm2(noise_point * 0.5);
+    const float frequency = kRingsPerMetre * mix(0.5, 1.05, hash01(seed, 6u));
+    // The rings' depth, in metres. Not the distance to a pith: a merged level mesh doesn't say where a board's middle
+    // is, and a pith far from it leaves only straight, even lines. This field looks alike everywhere; around its highs
+    // and lows the rings close.
+    const float angle = 6.2831853 * hash01(seed, 1u);
+    const mat2 turn = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+    const vec2 trunk = (across * turn) / kTrunkScale + 6.2831853 * vec2(hash01(seed, 2u), hash01(seed, 15u));
+    float depth = 0.7 * kTrunkScale * (sin(trunk.x) + sin(trunk.y));
+    const vec2 ring_dir = turn * (0.7 * cos(trunk)); // the depth's gradient: shorter than 1 where the rings spread out
+
+    // Knots, on the faces that look up or down: at most one in each cell, in few of them. The rings swell round it.
+    vec2 swell = vec2(0.0); // the depth's extra gradient, along the grain and across it
+    float knot = 0.0;
+    const uint side = axis == 0u ? 2u : 0u;
+    const float facing = axis == 1u ? 0.0 : smoothstep(0.7, 0.9, abs(normalize(cross(dFdx(p), dFdy(p))).y));
+    if (facing > 0.0) {
+        const vec2 place = vec2(along, p[side]);
+        const vec2 cell = floor(place / kKnotCell);
+        const uint id = hash(uint(int(cell.x) + 4096) ^ hash(uint(int(cell.y) + 4096) ^ seed));
+        if (hash01(id, 1u) < kKnotShare) {
+            const float size = mix(0.025, 0.05, hash01(id, 2u));
+            const vec2 middle = (cell + mix(vec2(0.3), vec2(0.7), vec2(hash01(id, 3u), hash01(id, 4u)))) * kKnotCell;
+            const vec2 reach = size * vec2(5.0, 2.2); // stretched along the grain
+            const vec2 d = (place - middle) / reach;
+            const float height = facing * 2.4 * size * exp(-dot(d, d));
+            depth += max(height - facing * 2.4 * size * 0.03, 0.0); // exactly 0 before the cell's edge: no step there
+            swell = -2.0 * height * d / reach;
+            const float pixel = length(fwidth(place));
+            const float from_middle = length((place - middle) * vec2(0.7, 1.0));
+            knot = facing * (1.0 - smoothstep(0.8 * size - pixel, size + pixel, from_middle));
+        }
+    }
+    const float even_rings = depth * frequency + 1.5 * fbm2(noise_point * 0.5);
+    // Good and bad years: the rings bunch up and spread out, by a sum of sines so that `density`, how much closer than
+    // average they are here, is exact (0.2 to 1.8: never negative, so no ring turns back on itself).
+    const vec2 year = vec2(0.6, 1.4) * even_rings + 6.2831853 * vec2(hash01(seed, 13u), hash01(seed, 14u));
+    const float rings = even_rings + dot(vec2(0.75, 0.25), sin(year));
+    const float density = 1.0 + dot(vec2(0.45, 0.35), cos(year));
     // Footprint of the undistorted plank coordinates (object-space derivatives are exact and smooth; the wobble
     // above is pixel noise by comparison): the Jacobian of `across` (tilt included) per screen axis.
     const vec3 dp_dx = dFdx(p);
@@ -107,22 +164,25 @@ void main()
     const vec2 across_dy = vec2(dp_dy[(axis + 1u) % 3u], dp_dy[(axis + 2u) % 3u]) + tilt * dp_dy[axis];
     // Ring phase extent across the pixel footprint along the ring normal, from the same Jacobian (the fbm term
     // is a small, slow distortion next to the ring frequency, and its own derivative would only add flicker).
-    const vec2 from_pith = across - pith;
-    const vec2 ring_dir = from_pith / max(length(from_pith), 1e-6);
-    const float ring_extent =
-        frequency * (abs(dot(ring_dir, across_dx)) + abs(dot(ring_dir, across_dy))); // cycles per footprint
-    // Average the ring profile over that extent (4 taps along the normal, like anisotropic filtering averages a
-    // texture over its footprint): lines compress into averaged bands instead of crawling or vanishing, and the
-    // sinc envelope settles the average to the profile mean (0.26) once the extent spans whole cycles.
-    const float t = fract(rings);
+    const vec2 rings_step =
+        frequency * density * vec2(dot(ring_dir, across_dx) + dot(swell, vec2(dp_dx[axis], dp_dx[side])),
+                                   dot(ring_dir, across_dy) + dot(swell, vec2(dp_dy[axis], dp_dy[side])));
+    const float ring_extent = length(rings_step); // cycles per footprint
+    // Average the rings over that extent (8 taps along the normal, like anisotropic filtering averages a texture over
+    // its footprint): lines compress into averaged bands instead of crawling or vanishing. The average settles to the
+    // mean once the extent spans a whole ring, and no sooner: fading it earlier too smudged the ramps' fine grain.
     float late_sum = 0.0;
     for (int i = 0; i < 8; ++i) {
-        late_sum += ring_profile(t + ring_extent * (float(i) + 0.5) / 8.0 - 0.5 * ring_extent);
+        late_sum += late_wood(rings + ring_extent * (float(i) + 0.5) / 8.0 - 0.5 * ring_extent, seed);
     }
     const float late_avg = late_sum * 0.125;
-    const float ring_att =
-        ring_extent < 1e-4 ? 1.0 : abs(sin(1.5707963 * ring_extent) / (1.5707963 * ring_extent));
-    const float late = mix(0.26, late_avg, clamp(ring_att, 0.0, 1.0));
+    const float late = mix(late_avg, kLateMean, smoothstep(0.6, 1.1, ring_extent));
+
+    // The rings' slope per metre of depth, averaged over the same extent: for a box filter that is the difference
+    // between its ends. It fades by itself as the footprint takes in a whole ring.
+    const float slope_extent = max(ring_extent, 0.02);
+    const float rise = late_wood(rings + 0.5 * slope_extent, seed) - late_wood(rings - 0.5 * slope_extent, seed);
+    const float ring_slope = kRingRelief * frequency * density * rise / slope_extent;
 
     const vec3 species = in_color.rgb;
     const vec3 early_color = species * 1.08;
@@ -131,7 +191,6 @@ void main()
 
     // Growth bands: runs of good and bad years, tinting groups of rings. They follow the rings but are several times
     // wider, so the figure of the board still reads where single rings have averaged out.
-    const vec2 rings_step = frequency * vec2(dot(ring_dir, across_dx), dot(ring_dir, across_dy));
     const float band = filtered_noise(vec3(rings * kBandsPerRing, along * kBandsAlong, hash01(seed, 9u) * 100.0),
                                       vec3(rings_step.x * kBandsPerRing, dp_dx[axis] * kBandsAlong, 0.0),
                                       vec3(rings_step.y * kBandsPerRing, dp_dy[axis] * kBandsAlong, 0.0));
@@ -150,8 +209,11 @@ void main()
     const vec3 fibre_dy = vec3(dp_dy[axis] * kFibreAlong, across_dy * kFibreAcross);
     // One tap: they are too fine for more to carry them further; the streaks take over.
     const float fibre_contrast = pattern_contrast(footprint_major3(fibre_dx, fibre_dy));
+    float fine_height = 0.0;
     if (fibre_contrast > 0.0) {
-        albedo *= 1.0 + 0.09 * value_noise(fibre_point) * fibre_contrast;
+        const float fibre = value_noise(fibre_point) * fibre_contrast;
+        albedo *= 1.0 + 0.09 * fibre;
+        fine_height = kFibreRelief * fibre;
     }
     // Pores are 2.2x finer than the fibres across the grain, so they fade out sooner. The contrast fades to zero,
     // but the term itself settles at its measured mean (0.028 for this noise and threshold, sampled offline), so
@@ -160,6 +222,11 @@ void main()
     const float pore_contrast = pattern_contrast(footprint_major3(fibre_dx * kPoreScale, fibre_dy * kPoreScale));
     const float pore = pore_contrast > 0.0 ? smoothstep(0.55, 0.85, value_noise(fibre_point * kPoreScale + 71.3)) : 0.0;
     albedo *= 1.0 - 0.3 * mix(0.028, pore, pore_contrast);
+    fine_height -= kPoreRelief * pore * pore_contrast;
+    const vec2 fine_step = vec2(dFdx(fine_height), dFdy(fine_height));
+
+    // A knot is the end of a branch: dark, dense wood.
+    albedo *= mix(vec3(1.0), vec3(0.55, 0.47, 0.42), knot * mix(0.75, 1.0, late));
 
     // No two planks alike: brightness and a slight warm/cool shift per plank.
     const float brightness = mix(0.86, 1.12, hash01(seed, 7u));
@@ -204,12 +271,12 @@ void main()
         const vec3 upright = n - lean.x * across_world - lean.y * grain;
         const vec3 face = dot(upright, upright) > 1e-4 ? normalize(upright) : n;
         const vec3 slant = v / max(dot(v, face), 0.02);
-        const vec3 rise = slant * kSeamBevel * (1.0 - dot(n, face));
+        const vec3 lift = slant * kSeamBevel * (1.0 - dot(n, face));
         const vec3 face_dx = dw_dx - slant * dot(dw_dx, face);
         const vec3 face_dy = dw_dy - slant * dot(dw_dy, face);
         const vec2 footprint = max(vec2(abs(dot(face_dx, across_world)) + abs(dot(face_dy, across_world)),
                                         abs(dot(face_dx, grain)) + abs(dot(face_dy, grain))), 1e-7);
-        const vec2 shifted = place * half_size + vec2(dot(rise, across_world), dot(rise, grain));
+        const vec2 shifted = place * half_size + vec2(dot(lift, across_world), dot(lift, grain));
         const vec2 to_low = half_size + shifted;
         const vec2 to_high = half_size - shifted;
         const vec3 r = reflect(-v, n);
@@ -232,6 +299,27 @@ void main()
     // faces. Without it a bevel facing the sun reads as a light line, not a gap.
     const float stained = smoothstep(0.1, 0.55, groove.lean);
     albedo *= mix(1.0, kSeamStain, stained) * mix(1.0, kSeamLine, groove.line);
+
+    // The relief's gradient along the surface: the rings' from their depth's gradient, the fine detail's from how
+    // its height changes across the screen (Mikkelsen 2010, "Bump Mapping Unparametrized Surfaces on the GPU").
+    const vec3 smooth_n = n;
+    vec3 ring_plank = vec3(0.0);
+    ring_plank[(axis + 1u) % 3u] = ring_dir.x;
+    ring_plank[(axis + 2u) % 3u] = ring_dir.y;
+    ring_plank[axis] += swell.x;
+    ring_plank[side] += swell.y;
+    const vec3 ring_object = vec3((yaw.x * ring_plank.x) + (yaw.y * ring_plank.z), ring_plank.y,
+                                  (yaw.x * ring_plank.z) - (yaw.y * ring_plank.x));
+    vec3 gradient = ring_slope * (mat3(pc.model) * ring_object);
+    const vec3 position_dx = dFdx(in_world_position);
+    const vec3 position_dy = dFdy(in_world_position);
+    const vec3 r1 = cross(position_dy, smooth_n);
+    const vec3 r2 = cross(smooth_n, position_dx);
+    const float area = dot(position_dx, r1);
+    gradient += sign(area) / max(abs(area), 1e-12) * (fine_step.x * r1 + fine_step.y * r2);
+    gradient -= dot(gradient, smooth_n) * smooth_n;
+    gradient *= (1.0 - stained) * (1.0 - groove.line);
+    n = normalize(smooth_n - gradient);
 
     // Late wood is denser, so it takes a slightly smoother finish under the varnish. The varnish follows the grain too:
     // it stands on the dense late wood and sinks into the open early wood and the pores, which reflect less and more
@@ -273,7 +361,8 @@ void main()
     // Light bouncing between the groove's walls takes on the wood's colour (Jimenez et al. 2016, multi-bounce).
     const vec3 bounced = groove.visible / (1.0 - albedo * (1.0 - groove.visible));
     const AmbientVisibility ambient =
-        AmbientVisibility(bounced * ball_ambient(in_world_position, n), groove.bent, groove.mirror);
-    const vec3 direct = brdf * sun_light(in_world_position, n, l) * groove.sun;
+        AmbientVisibility(bounced * ball_ambient(in_world_position, smooth_n), normalize(groove.bent - gradient),
+                          groove.mirror);
+    const vec3 direct = brdf * sun_light(in_world_position, smooth_n, l) * groove.sun;
     out_color = vec4(direct + image_based_light(material, varnish, n, v, ambient), 1.0);
 }
