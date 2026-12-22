@@ -125,7 +125,7 @@ and takes `--level` for another level with views. Resizing, minimizing or hiding
 a run stopped before its table exits with status 1. Use it for before/after numbers on rendering changes (docs/PERF.md)
 and to look at the same views every time. After each view it also saves a screenshot.
 
-`--ui hud|finish|finish-slow|menu` draws that piece of the game's UI with sample data over a screenshot or benchmark run,
+`--ui hud|finish|finish-creator|finish-slow|menu` draws that piece of the game's UI with sample data over a screenshot or benchmark run,
 to look at it or measure it, and `--size <width>x<height>` sets the window's size (default 1280x720).
 
 **Screenshots** go to `screenshots/` in the working directory (run from the repository root; git ignores it), and

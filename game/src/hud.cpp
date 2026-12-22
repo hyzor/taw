@@ -203,7 +203,7 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
             result_color = split_color(*split);
         }
     }
-    // The creator's medal has no icon yet (PLAN 11.2) and isn't announced before it is earned.
+    // The creator's medal isn't announced before it is earned, so earning it says what it is for.
     const std::string_view creator =
         medal == Medal::Creator ? std::string_view{"Creator's time beaten!"} : std::string_view{};
 
@@ -318,7 +318,7 @@ glm::vec4 medal_color(Medal medal) noexcept
     case Medal::Gold:
         return {1.0f, 0.62f, 0.08f, 1.0f};
     case Medal::Creator:
-        return {0.20f, 0.80f, 0.75f, 1.0f};
+        return {0.16f, 0.62f, 0.38f, 1.0f}; // its emerald
     }
     return kStatusColor;
 }

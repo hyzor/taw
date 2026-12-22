@@ -3165,6 +3165,15 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
 
     auto icons = load_icons(*base_ptr / "icons");
     auto* icons_ptr = c.expect(icons, "shipped icons loaded");
+    bool medal_icons_ok = !medal_icon(Medal::None) && !medal_disc_icon(Medal::None);
+    for (const auto& [medal, metal] : {std::pair{Medal::Bronze, "bronze.png"}, std::pair{Medal::Silver, "silver.png"},
+                                       std::pair{Medal::Gold, "gold.png"}, std::pair{Medal::Creator, "creator.png"}}) {
+        const auto whole = medal_icon(medal);
+        const auto disc = medal_disc_icon(medal);
+        medal_icons_ok = medal_icons_ok && whole && disc && kIconFiles.at(*whole) == std::string{"medal_"} + metal &&
+                         kIconFiles.at(*disc) == std::string{"disc_"} + metal;
+    }
+    c.check(medal_icons_ok, "every medal, the creator's too, has its own icon and disc");
     if (icons_ptr == nullptr) {
         return false;
     }

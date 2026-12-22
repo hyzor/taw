@@ -25,6 +25,9 @@ std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept
     if (name == "finish") {
         return UiPreview::Finish;
     }
+    if (name == "finish-creator") {
+        return UiPreview::FinishCreator;
+    }
     if (name == "finish-slow") {
         return UiPreview::FinishSlow;
     }
@@ -38,13 +41,13 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
                      std::span<const MenuCourse> courses)
 {
     if (preview == UiPreview::Menu) {
-        // All but the last course finished, one medal each from the best down, so every row's look shows.
+        // All but the last two courses finished, one medal each from the best down, so every row's look shows.
         CourseRevisions revisions{};
         revisions.fill(1U);
         Progress progress{revisions};
         for (std::size_t i = 0; i + 2 < courses.size(); ++i) {
             const MedalTimes medals = courses[i].medals.value_or(kSampleMedals);
-            const double seconds = i == 0 ? medals.gold : i == 1 ? medals.silver : medals.bronze;
+            const double seconds = i == 0 ? medals.creator * 0.99 : i == 1 ? medals.gold : medals.silver;
             (void)progress.record_finish(i, seconds, static_cast<std::uint32_t>(i));
         }
         CourseMenu{}.draw(ui, courses, std::min<std::size_t>(1, courses.size()), progress, true);
@@ -57,6 +60,14 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
         run.finish();
         draw_hud(ui, course_name, run,
                  {.enter_next = true, .previous_best = 42.05, .new_best = true, .medals = kSampleMedals});
+        return;
+    }
+    if (preview == UiPreview::FinishCreator) {
+        run.finish();
+        MedalTimes medals = kSampleMedals;
+        medals.creator = 41.5; // just beaten
+        draw_hud(ui, course_name, run,
+                 {.enter_next = true, .previous_best = 42.05, .new_best = true, .medals = medals});
         return;
     }
     if (preview == UiPreview::FinishSlow) {

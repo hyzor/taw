@@ -666,7 +666,7 @@ of PR #120). Old `<id>.ghost` files aren't read and have no migration code (user
 or oak. `ui.frag` draws plates, frames and carved letters from distances and noise, so they fit any size; icons are
 256x256 PNGs in one mipmapped texture array (one layer each: no bleeding, any scale), premultiplied in linear light before
 the mips because the source sheet hides noise in its transparent pixels. All of it stays one draw. Falls still break ties
-but show nowhere in the UI, and the HUD lists every split for the whole run (supersedes 10.8b's 4 seconds).
+but show nowhere in the UI, and the HUD lists the splits (up to six) for the whole run (supersedes 10.8b's 4 seconds).
 
 ---
 

@@ -18,15 +18,17 @@
 
 namespace taw {
 
-inline constexpr std::array<std::string_view, 6> kIconFiles{
-    "medal_bronze.png", "medal_silver.png", "medal_gold.png", // whole medals: tall, for the finish card
-    "disc_bronze.png",  "disc_silver.png",  "disc_gold.png",  // the discs alone: readable at a text row's height
+inline constexpr std::array<std::string_view, 8> kIconFiles{
+    // Whole medals: tall, for the finish card.
+    "medal_bronze.png", "medal_silver.png", "medal_gold.png", "medal_creator.png",
+    // The discs alone: readable at a text row's height.
+    "disc_bronze.png", "disc_silver.png", "disc_gold.png", "disc_creator.png",
 };
 
 // The share of its square a whole medal's icon fills across (its height fills it, but for the margin).
 inline constexpr float kMedalIconAspect = 0.58f;
 
-// Kiln::Ui icon indices. None for no medal, and for the creator's, which has no icon yet (PLAN 11.2).
+// Kiln::Ui icon indices. None for no medal.
 [[nodiscard]] std::optional<std::uint32_t> medal_icon(Medal medal) noexcept;
 [[nodiscard]] std::optional<std::uint32_t> medal_disc_icon(Medal medal) noexcept;
 

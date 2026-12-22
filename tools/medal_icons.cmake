@@ -1,6 +1,6 @@
-# Cuts the medal icons the game ships (game/assets/icons/*.png) out of their source sheet:
+# Cuts the medal icons the game ships (game/assets/icons/*.png) out of their source images:
 #   cmake -P tools/medal_icons.cmake
-# Needs ImageMagick 7 (`magick`). Run by hand when the sheet changes; the results are committed, the build only copies
+# Needs ImageMagick 7 (`magick`). Run by hand when a source changes; the results are committed, the build only copies
 # them. Each icon is a 256x256 PNG, large enough for the finish card at 4K, with a clear 4 px margin. The sheet's
 # transparent pixels hold noise in their colour channels: they are cleared, and all scaling is done in linear light.
 #
@@ -13,9 +13,9 @@ cmake_path(GET CMAKE_CURRENT_LIST_DIR PARENT_PATH root)
 set(icons ${root}/game/assets/icons)
 set(sheet ${icons}/sources/Minimalist_medal_icon_set_0ae63787.png)
 
-function(cut output)
+function(cut source output)
     execute_process(
-        COMMAND ${MAGICK} ${sheet} ${ARGN} -background none -alpha background -colorspace RGB -filter Lanczos
+        COMMAND ${MAGICK} ${source} ${ARGN} -background none -alpha background -colorspace RGB -filter Lanczos
                 -resize 248x248 -gravity center -extent 256x256 -colorspace sRGB -alpha background -strip -depth 8
                 PNG32:${icons}/${output}
         COMMAND_ERROR_IS_FATAL ANY)
@@ -27,8 +27,31 @@ foreach(medal gold:191 silver:559 bronze:928)
     string(REPLACE ":" ";" medal ${medal})
     list(GET medal 0 metal)
     list(GET medal 1 x)
-    cut(medal_${metal}.png -crop 226x389+${x}+150 +repage)
-    cut(disc_${metal}.png -crop 226x226+${x}+313 +repage
+    cut(${sheet} medal_${metal}.png -crop 226x389+${x}+150 +repage)
+    cut(${sheet} disc_${metal}.png -crop 226x226+${x}+313 +repage
         "(" -size 226x226 xc:none -fill white -draw "circle 112.5,112.5 112.5,1.5" ")"
         -compose DstIn -composite -compose Over)
 endforeach()
+
+# The creator's medal is a JPEG with a checkerboard painted behind it. Its background is what is light, colourless and
+# connected to the corner or to the gap in the ribbon's clasp; the rest is the medal, less the outermost pixel or so,
+# where the two mix. Its ribbon is cut shorter than drawn, so the disc is as large as the other medals'.
+set(creator ${icons}/sources/Minimalist_obsidian_and_emerald_0bf98b99.jpg)
+set(mask ${CMAKE_CURRENT_BINARY_DIR}/creator_mask.png)
+if(DEFINED ENV{TMPDIR})
+    set(mask $ENV{TMPDIR}/creator_mask.png)
+endif()
+execute_process(
+    COMMAND ${MAGICK} ${creator}
+            "(" -clone 0 -colorspace Gray -threshold 60% ")"
+            "(" -clone 0 -colorspace HCL -channel G -separate +channel -threshold 12% -negate ")"
+            -delete 0 -compose Darken -composite -morphology Close Disk:2 -type TrueColor
+            -fill red -draw "color 0,0 floodfill" -draw "color 684,380 floodfill"
+            -fill white +opaque red -fill black -opaque red -colorspace Gray -morphology Erode Disk:1.5 ${mask}
+    COMMAND_ERROR_IS_FATAL ANY)
+set(cutout ${mask} -alpha off -compose CopyOpacity -composite -compose Over)
+cut(${creator} medal_creator.png ${cutout} -crop 354x609+511+128 +repage)
+cut(${creator} disc_creator.png ${cutout} -crop 354x354+511+383 +repage
+    "(" -size 354x354 xc:none -fill white -draw "circle 177,177 177,3.5" ")"
+    -compose DstIn -composite -compose Over)
+file(REMOVE ${mask})

@@ -32,7 +32,4 @@ struct MedalGoal {
 // The medal above `medal` and its time; none from gold on (the creator's medal is never announced).
 [[nodiscard]] std::optional<MedalGoal> next_medal(Medal medal, const MedalTimes& times) noexcept;
 
-// "Gold", "Silver", "Bronze", "Creator"; empty for none.
-[[nodiscard]] std::string_view medal_name(Medal medal) noexcept;
-
 } // namespace taw

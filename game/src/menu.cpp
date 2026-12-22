@@ -139,9 +139,7 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std
         time_width = std::max(time_width, ui.text_width(times[1 + i]));
         medals[1 + i] = course_medal(course_list[i], i, progress);
         if (medals[1 + i] != Medal::None) {
-            // A disc as tall as the row; the creator's medal, without an icon, by name.
-            medal_width = std::max(medal_width, medal_disc_icon(medals[1 + i]) ? line
-                                                                               : ui.text_width(medal_name(medals[1 + i])));
+            medal_width = line; // a disc as tall as the row
         }
     }
     labels[1 + courses] = "Restart";
@@ -198,8 +196,6 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std
                 kiln::Ui::Align::Right);
         if (const std::optional<std::uint32_t> disc = medal_disc_icon(medals[i])) {
             ui.icon(right - line, row_y, line, *disc);
-        } else if (medals[i] != Medal::None) {
-            ui.text(right, row_y, medal_name(medals[i]), medal_color(medals[i]), kiln::Ui::Align::Right);
         }
         row_y += line + kRowGap;
         if (i == 0 || i == courses) {

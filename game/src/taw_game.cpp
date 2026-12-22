@@ -1884,14 +1884,17 @@ std::span<const HudSplit> TawGame::hud_splits(std::span<HudSplit, kGhostMaxCheck
     const auto time_at = [](std::span<const double> times, std::size_t i) {
         return i < times.size() && times[i] >= 0.0 ? std::optional{times[i]} : std::nullopt;
     };
+    // One run's pace: a ghost kept from before a best that couldn't be saved gives no times beside that best.
+    const CourseProgress& best = progress_.course(*course_index_);
+    const bool ghost_is_best = ghost_ && best.best_seconds == ghost_->seconds && best.best_falls == ghost_->falls;
     const std::size_t count = std::min(checkpoints_.size(), kGhostMaxCheckpoints);
     for (std::size_t i = 0; i < count; ++i) {
-        buffer[i] = {.best = ghost_ ? time_at(ghost_->checkpoint_seconds, i) : std::nullopt,
+        buffer[i] = {.best = ghost_is_best ? time_at(ghost_->checkpoint_seconds, i) : std::nullopt,
                      .run = (checkpoints_taken_ & (1U << i)) != 0 ? time_at(ghost_recorder_.run().checkpoint_seconds, i)
                                                                   : std::nullopt};
     }
     // A best from before the course's file changed is another layout's: no pace to follow (as the ghost, ghost_path()).
-    buffer[count] = {.best = layout_changed_ ? std::nullopt : progress_.course(*course_index_).best_seconds,
+    buffer[count] = {.best = layout_changed_ ? std::nullopt : best.best_seconds,
                      .run = std::nullopt};
     return buffer.first(count + 1);
 }

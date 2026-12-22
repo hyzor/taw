@@ -362,7 +362,8 @@ with wood texture applied.
   one early fall and the slower, safer path, plus a small buffer (user direction 2026-12-21).
 - **Race ghost** (G-107, PLAN 10.7): the best run replays as a faded copy of the player's marble on the run
   clock, so a retry races a line, not a number. Best runs only; `G` and the menu toggle it.
-- **Splits** (PLAN 10.8b, 11.1): the HUD lists every checkpoint and the finish for the whole run, so the player
+- **Splits** (PLAN 10.8b, 11.1): the HUD lists the checkpoints and the finish for the whole run (up to six rows,
+  moving along with the run; a row without a best or a time yet is left out), so the player
   always knows their pace (user, 2026-12-22; before, a split showed for 4 s): the best run's time there until
   crossed, then the difference to it ("-1.23 s" green ahead, "+0.45 s" red behind, "0.00 s" grey even), ghost drawn
   or hidden; the finish card shows the split against the previous best under the time, except on a record,
@@ -443,7 +444,8 @@ Decisions for the user, to be recorded in HANDBOOK when made:
    winter) with palette and lighting changes?
 5. **Rewards:** medals ✅ decided 2026-12-19 (gold/silver/bronze times, G-099, §9); marble palettes/seeds as
    unlocks still open. A hidden reward for beating the creator's time on a course (user idea
-   2026-12-21): a secret medal per course (PLAN 10.5); a special marble for all of them is a later idea.
+   2026-12-21): a secret medal per course (PLAN 10.5), a green marble
+   under a crown, in the user's own image (2026-12-22); a special marble for all of them is a later idea.
 6. **Audio priority:** ✅ decided 2026-12-14: the rolling sound now (PLAN A.1), impacts next (A.2); goal and
    mover sounds after, since timing pieces benefit from audible telegraphs. Each sound starts from a clip,
    compared by ear as rendered variants (G-049).
