@@ -5,8 +5,8 @@
 //     (HANDBOOK A-040) and through transparent sun occluders, analytic glass spheres (HANDBOOK A-044);
 //   - image-based ambient light from the environment (HANDBOOK A-039): diffuse irradiance and split-sum specular
 //     (prefiltered cube times the BRDF LUT's f0 scale and bias), with multiple-scattering energy compensation
-//     (Fdez-Aguera 2019), so rough metals don't lose the energy single-scattering GGX drops. Not shadowed (no ambient
-//     occlusion yet).
+//     (Fdez-Aguera 2019), so rough metals don't lose the energy single-scattering GGX drops. Not shadowed unless the
+//     material says how much of it reaches the point (AmbientVisibility).
 // Conductors (brdf.glsl's Conductor: anisotropic, F82 Fresnel) get the same light through shade_conductor(); a
 // reflective material also passes a ScreenReflection (screen_reflection.glsl) for the scene around it.
 // Mirrored on the CPU by the self tests (lit_reference()).
@@ -343,10 +343,49 @@ vec3 sun_occlusion(vec3 position, vec3 l)
     return sun_occlusion(position, vec3(0.0, 1.0, 0.0), l);
 }
 
+// How much of the environment's light reaches a surface point past what surrounds it. The sun isn't included.
+struct AmbientVisibility {
+    vec3 diffuse;   // share of the irradiance, per channel
+    vec3 direction; // unit direction the irradiance is read along: the mean unblocked one (the normal in the open)
+    float specular; // share of the reflected environment
+};
+
+AmbientVisibility open_ambient(vec3 n)
+{
+    return AmbientVisibility(vec3(1.0), n, 1.0);
+}
+
+// Ambient light left at `position` (unit normal `n`) beside the frame's sun occluders, glass balls: a contact shadow.
+// A ball (radius R, centre at distance d) fills cos(angle to its centre) (R / d)^2 of the cosine-weighted hemisphere,
+// exact while it is above the point's horizon, as for a ball on a floor. It passes light, filtered by its tint and, on
+// about half of the paths, its contents, less the reflection at its two surfaces (~8% each, averaged over angles).
+const float kBallContentsShare = 0.5;
+const float kBallSurfacesPass = 0.85;
+vec3 ball_ambient(vec3 position, vec3 n)
+{
+    vec3 light = vec3(1.0);
+    const int count = min(int(pc.frame.shadow.y), kMaxSunOccluders);
+    for (int i = 0; i < count; ++i) {
+        const vec4 sphere = pc.frame.occluder_spheres[i];
+        const vec4 glass = pc.frame.occluder_glass[i];
+        const vec3 to_centre = sphere.xyz - position;
+        const float d2 = max(dot(to_centre, to_centre), 1e-8);
+        if (sphere.w <= 0.0 || glass.a <= 1.0) {
+            continue; // empty, or optically neutral
+        }
+        const float filled = clamp(dot(n, to_centre) * inversesqrt(d2) * sphere.w * sphere.w / d2, 0.0, 1.0);
+        const vec3 contents = pc.frame.occluder_lens[i].yzw; // black: none
+        const float share = any(greaterThan(contents, vec3(0.0))) ? kBallContentsShare : 0.0;
+        const vec3 passed = kBallSurfacesPass * glass.rgb * mix(vec3(1.0), contents, share);
+        light *= 1.0 - filled * (1.0 - passed);
+    }
+    return light;
+}
+
 // Ambient light reflected towards v: diffuse and specular image-based lighting, under the clear coat if any. The coat
 // reflects its directional albedo strength * (0.04 A + B) (from the BRDF LUT at its own roughness) of the environment
 // and passes the rest to the base layer.
-vec3 image_based_light(Material m, ClearCoat coat, vec3 n, vec3 v)
+vec3 image_based_light(Material m, ClearCoat coat, vec3 n, vec3 v, AmbientVisibility visibility)
 {
     const float n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
     const float roughness = clamp(m.roughness, kMinRoughness, 1.0);
@@ -355,8 +394,8 @@ vec3 image_based_light(Material m, ClearCoat coat, vec3 n, vec3 v)
 
     const vec2 ab = textureLod(brdf_lut, vec2(n_dot_v, roughness), 0.0).rg;
     const float mips = float(textureQueryLevels(specular_cube));
-    const vec3 radiance = textureLod(specular_cube, r, roughness * (mips - 1.0)).rgb;
-    const vec3 irradiance = textureLod(irradiance_cube, n, 0.0).rgb;
+    const vec3 radiance = textureLod(specular_cube, r, roughness * (mips - 1.0)).rgb * visibility.specular;
+    const vec3 irradiance = textureLod(irradiance_cube, visibility.direction, 0.0).rgb * visibility.diffuse;
 
     // Single scattering f0 * A + B; the energy it misses (1 - A - B) comes back as multiple scattering, tinted by
     // the average Fresnel, and diffuse gets what neither reflects.
@@ -372,8 +411,14 @@ vec3 image_based_light(Material m, ClearCoat coat, vec3 n, vec3 v)
     const float coat_roughness = clamp(coat.roughness, kMinRoughness, 1.0);
     const vec2 coat_ab = textureLod(brdf_lut, vec2(n_dot_v, coat_roughness), 0.0).rg;
     const float coat_reflectance = coat.strength * (kDielectricF0 * coat_ab.x + coat_ab.y);
-    const vec3 coat_radiance = textureLod(specular_cube, r, coat_roughness * (mips - 1.0)).rgb;
+    const vec3 coat_radiance =
+        textureLod(specular_cube, r, coat_roughness * (mips - 1.0)).rgb * visibility.specular;
     return base * (1.0 - coat_reflectance) + coat_reflectance * coat_radiance;
+}
+
+vec3 image_based_light(Material m, ClearCoat coat, vec3 n, vec3 v)
+{
+    return image_based_light(m, coat, n, v, open_ambient(n));
 }
 
 // Sunlight reaching the surface point `position` (unit normal `n`) along l: its color past the shadow map and the sun
@@ -385,12 +430,17 @@ vec3 sun_light(vec3 position, vec3 n, vec3 l)
 
 // Light leaving the surface point `position` (world space, unit normal `n`) towards the camera: the sun, shadowed by
 // the shadow map and the sun occluders, plus image-based ambient light.
-vec3 shade_surface(Material m, ClearCoat coat, vec3 position, vec3 n)
+vec3 shade_surface(Material m, ClearCoat coat, vec3 position, vec3 n, AmbientVisibility visibility)
 {
     const vec3 l = pc.frame.sun_direction.xyz;
     const vec3 v = normalize(pc.frame.camera_position.xyz - position);
     const vec3 direct = brdf_directional_coated(m, coat, n, v, l, kSunSinRadius) * sun_light(position, n, l);
-    return direct + image_based_light(m, coat, n, v);
+    return direct + image_based_light(m, coat, n, v, visibility);
+}
+
+vec3 shade_surface(Material m, ClearCoat coat, vec3 position, vec3 n)
+{
+    return shade_surface(m, coat, position, n, open_ambient(n));
 }
 
 // ---- Local reflections ---------------------------------------------------------------------------------------------

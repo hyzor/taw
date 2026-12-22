@@ -34,6 +34,28 @@ float pattern_contrast(float rate)
     return 1.0 - smoothstep(0.08, 0.35, rate);
 }
 
+// value_noise() averaged along a pixel's footprint, whose sides move the pattern's point by `dx` and `dy`: up to four taps along
+// the longer side, as anisotropic filtering does for a texture. Seen at a low angle a footprint is long and thin, so
+// this keeps the detail across its short side where one tap would have to fade out for its long one.
+const int kNoiseTaps = 4;
+float filtered_noise(vec3 p, vec3 dx, vec3 dy)
+{
+    const bool x_longer = dot(dx, dx) > dot(dy, dy);
+    const vec3 longer = x_longer ? dx : dy;
+    const float contrast =
+        pattern_contrast(max(length(x_longer ? dy : dx), length(longer) / float(kNoiseTaps)));
+    if (contrast <= 0.0) {
+        return 0.0;
+    }
+    // As many taps as keep them within the step a single one shows at full contrast (pattern_contrast()): one up close.
+    const int taps = clamp(int(ceil(length(longer) / 0.08)), 1, kNoiseTaps);
+    float sum = 0.0;
+    for (int i = 0; i < taps; ++i) {
+        sum += value_noise(p + longer * ((float(i) + 0.5) / float(taps) - 0.5));
+    }
+    return sum / float(taps) * contrast;
+}
+
 // The largest singular value of a 3D pattern point's 3x2 Jacobian (columns `dx` and `dy`), from the
 // larger eigenvalue of its 2x2 Gram matrix. This is the rate at which the sampled noise itself moves per pixel
 // along the footprint's major axis — at grazing angles that axis runs along the surface, so a pattern that is

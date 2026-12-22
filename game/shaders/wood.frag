@@ -7,8 +7,10 @@
 //   - vertex color rgb (times the draw's color): the species' base albedo, linear;
 //   - vertex color alpha: grain axis (bits 0-1: 0 = X, 1 = Y, 2 = Z) and a plank seed (bits 2-7), packed by
 //     taw::wood_vertex_color() (game/src/wood.hpp);
-//   - vertex uv: (cos, sin) of the plank's turn about +Y (taw::paint_wood()), so a piece merged into the level mesh at
-//     an angle (a rail) has its grain along its own axis rather than the level's;
+//   - vertex uv: for a piece without seams, (cos, sin) of its turn about +Y (taw::paint_wood()), so a piece merged into
+//     the level mesh at an angle (a rail) has its grain along its own axis rather than the level's. For a plank with
+//     neighbours, its own coordinates across and along the grain (-1..1 edge to edge), plus 4 times whole numbers >= 1
+//     that say which sides have a neighbour and how the plank is banked (taw::seam_offset());
 //   - pc.params: x = per-draw seed (combined with the plank seed, so draws sharing a mesh differ), y = varnish
 //     strength (0..1), z = varnish perceptual roughness (w unused).
 // Rings: distance from the pith (an axis parallel to the grain, off-centre per plank, slightly tilted, distorted by
@@ -19,6 +21,7 @@
 
 #include "lighting.glsl"
 #include "noise.glsl"
+#include "groove.glsl"
 
 layout(location = 0) in vec3 in_world_position;
 layout(location = 1) in vec3 in_world_normal;
@@ -38,6 +41,9 @@ const float kFibreAlong = 3.0;
 // Growth bands: frequency per ring, and along the grain (per metre).
 const float kBandsPerRing = 0.16;
 const float kBandsAlong = 0.35;
+// Streaks of lighter and darker wood, wider than the fibres: the detail left on planks further away.
+const float kStreakAcross = 13.0;
+const float kStreakAlong = 0.6;
 
 // Sunlight reflected by the wood fibres themselves, under the varnish (after Marschner et al. 2005, "Measuring and
 // Modeling the Appearance of Finished Wood"): a highlight coloured by the wood, narrow along the fibres and wide across
@@ -46,6 +52,11 @@ const float kFibreShare = 0.3;        // of the wood's reflectance; the rest is 
 const float kFibreAlphaAlong = 0.2;   // GGX alphas
 const float kFibreAlphaAcross = 0.65;
 const float kFibreTilt = 0.16;        // largest slope of the fibres out of the surface
+
+// The bevels in the joints between planks: albedo and varnish left, against the faces'.
+const float kSeamStain = 0.5;
+const float kSeamVarnish = 0.6;
+const float kSeamLine = 0.4; // albedo left in a joint drawn as a line: the stain and the shade in the groove
 
 float fbm2(vec3 p)
 {
@@ -68,7 +79,8 @@ void main()
 
     // Plank space: `along` the grain axis, `across` it (the other two axes, right-handed order), with the plank's turn
     // about +Y undone (identity for pieces on the level's axes). A rotation, so the derivatives below stay exact.
-    const vec2 yaw = in_uv;
+    const bool seamed = in_uv.x > 2.0;
+    const vec2 yaw = seamed ? vec2(1.0, 0.0) : in_uv;
     const vec3 o = in_object_position;
     const vec3 p = vec3((yaw.x * o.x) - (yaw.y * o.z), o.y, (yaw.y * o.x) + (yaw.x * o.z));
     const float along = p[axis];
@@ -119,10 +131,16 @@ void main()
 
     // Growth bands: runs of good and bad years, tinting groups of rings. They follow the rings but are several times
     // wider, so the figure of the board still reads where single rings have averaged out.
-    const float band_along = kBandsAlong * max(abs(dp_dx[axis]), abs(dp_dy[axis]));
-    const float band_contrast = pattern_contrast(max(ring_extent * kBandsPerRing, band_along));
-    const float band = value_noise(vec3(rings * kBandsPerRing, along * kBandsAlong, hash01(seed, 9u) * 100.0)) * band_contrast;
+    const vec2 rings_step = frequency * vec2(dot(ring_dir, across_dx), dot(ring_dir, across_dy));
+    const float band = filtered_noise(vec3(rings * kBandsPerRing, along * kBandsAlong, hash01(seed, 9u) * 100.0),
+                                      vec3(rings_step.x * kBandsPerRing, dp_dx[axis] * kBandsAlong, 0.0),
+                                      vec3(rings_step.y * kBandsPerRing, dp_dy[axis] * kBandsAlong, 0.0));
     albedo *= 1.0 + band * vec3(0.20, 0.27, 0.33);
+
+    const float streak = filtered_noise(vec3(along * kStreakAlong, across * kStreakAcross) + hash01(seed, 11u) * 100.0,
+                                        vec3(dp_dx[axis] * kStreakAlong, across_dx * kStreakAcross),
+                                        vec3(dp_dy[axis] * kStreakAlong, across_dy * kStreakAcross));
+    albedo *= 1.0 + streak * vec3(0.13, 0.17, 0.20);
 
     // Fibres along the grain, and pores (small dark streaks), both faded out when finer than a few pixels.
     const vec3 fibre_point = vec3(along * kFibreAlong, across * kFibreAcross);
@@ -130,14 +148,17 @@ void main()
     // the fibre noise (slow along the grain, fast across it) still aliases row-to-row.
     const vec3 fibre_dx = vec3(dp_dx[axis] * kFibreAlong, across_dx * kFibreAcross);
     const vec3 fibre_dy = vec3(dp_dy[axis] * kFibreAlong, across_dy * kFibreAcross);
+    // One tap: they are too fine for more to carry them further; the streaks take over.
     const float fibre_contrast = pattern_contrast(footprint_major3(fibre_dx, fibre_dy));
-    albedo *= 1.0 + 0.09 * value_noise(fibre_point) * fibre_contrast;
+    if (fibre_contrast > 0.0) {
+        albedo *= 1.0 + 0.09 * value_noise(fibre_point) * fibre_contrast;
+    }
     // Pores are 2.2x finer than the fibres across the grain, so they fade out sooner. The contrast fades to zero,
     // but the term itself settles at its measured mean (0.028 for this noise and threshold, sampled offline), so
     // distance changes pore contrast without shifting average brightness — do not tune it as if the far term were 0.
     const vec3 kPoreScale = vec3(6.0, 2.2, 2.2);
     const float pore_contrast = pattern_contrast(footprint_major3(fibre_dx * kPoreScale, fibre_dy * kPoreScale));
-    const float pore = smoothstep(0.55, 0.85, value_noise(fibre_point * kPoreScale + 71.3));
+    const float pore = pore_contrast > 0.0 ? smoothstep(0.55, 0.85, value_noise(fibre_point * kPoreScale + 71.3)) : 0.0;
     albedo *= 1.0 - 0.3 * mix(0.028, pore, pore_contrast);
 
     // No two planks alike: brightness and a slight warm/cool shift per plank.
@@ -145,16 +166,8 @@ void main()
     const float warmth = (hash01(seed, 8u) - 0.5) * 0.1;
     albedo *= brightness * vec3(1.0 + warmth, 1.0, 1.0 - warmth);
 
-    // Late wood is denser, so it takes a slightly smoother finish under the varnish. The varnish follows the grain too:
-    // it stands on the dense late wood and sinks into the open early wood and the pores, which reflect less and more
-    // broadly. So the grain shows in the reflections as well, where the sun or a grazing sky outshines the wood's colour.
-    const float open_grain = clamp((1.0 - late) * 0.6 + 0.4 * pore * pore_contrast - 0.35 * band, 0.0, 1.0);
-    const Material material = Material(albedo, mix(0.62, 0.5, late), 0.0);
-    const ClearCoat varnish = ClearCoat(clamp(pc.params.y, 0.0, 1.0) * mix(1.0, 0.35, open_grain),
-                                        clamp(pc.params.z + 0.16 * open_grain, 0.0, 1.0));
-
-    // shade_surface(), with the fibres' share of the sunlight moved from the diffuse lobe to theirs.
-    const vec3 n = normalize(in_world_normal);
+    // The light's geometry, and the grain's direction.
+    vec3 n = normalize(in_world_normal);
     const vec3 v = normalize(pc.frame.camera_position.xyz - in_world_position);
     const vec3 l = pc.frame.sun_direction.xyz;
     vec3 grain_object = vec3(0.0);
@@ -163,6 +176,73 @@ void main()
     grain_object = vec3((yaw.x * grain_object.x) + (yaw.y * grain_object.z), grain_object.y,
                         (yaw.x * grain_object.z) - (yaw.y * grain_object.x));
     const vec3 grain = normalize(mat3(pc.model) * grain_object);
+
+    // Grooves to the neighbouring planks. Seamed pieces have their grain along X or Z and no yaw; across it they may be
+    // banked (their side towards +X or +Z raised).
+    Groove groove = open_groove(n);
+    if (seamed) {
+        const vec2 offset = round(in_uv * 0.25);
+        const uvec2 code = uvec2(offset) - 1u;
+        const vec2 place = in_uv - 4.0 * offset; // across and along the plank, -1..1
+        const float bank = (float((code.x >> 2u) * 32u + (code.y >> 2u)) / 1022.0 - 0.5) * 3.14159265;
+        const vec3 across_level = axis == 2u ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
+        const mat3 model = mat3(pc.model);
+        const vec3 across_object = cos(bank) * across_level + sin(bank) * vec3(0.0, 1.0, 0.0);
+        const vec3 across_world = normalize(model * across_object);
+        // The plank's size follows from how fast its coordinates and the position change across the screen.
+        const vec3 dw_dx = dFdx(in_world_position);
+        const vec3 dw_dy = dFdy(in_world_position);
+        const vec2 moved = vec2(abs(dot(dw_dx, across_world)) + abs(dot(dw_dy, across_world)),
+                                abs(dot(dw_dx, grain)) + abs(dot(dw_dy, grain)));
+        const vec2 half_size = max(moved, 1e-7) / max(abs(dFdx(in_uv)) + abs(dFdy(in_uv)), 1e-9);
+        // Distances and footprint where the view ray crosses the plank's face, not on the bevel below it: a bevel facing
+        // the camera has a smaller footprint than the face beside it, which broke fine joints into dashes.
+        const vec2 lean = vec2(((code.x & 1u) != 0u ? min(dot(n, across_world), 0.0) : 0.0) +
+                                   ((code.x & 2u) != 0u ? max(dot(n, across_world), 0.0) : 0.0),
+                               ((code.y & 1u) != 0u ? min(dot(n, grain), 0.0) : 0.0) +
+                                   ((code.y & 2u) != 0u ? max(dot(n, grain), 0.0) : 0.0));
+        const vec3 upright = n - lean.x * across_world - lean.y * grain;
+        const vec3 face = dot(upright, upright) > 1e-4 ? normalize(upright) : n;
+        const vec3 slant = v / max(dot(v, face), 0.02);
+        const vec3 rise = slant * kSeamBevel * (1.0 - dot(n, face));
+        const vec3 face_dx = dw_dx - slant * dot(dw_dx, face);
+        const vec3 face_dy = dw_dy - slant * dot(dw_dy, face);
+        const vec2 footprint = max(vec2(abs(dot(face_dx, across_world)) + abs(dot(face_dy, across_world)),
+                                        abs(dot(face_dx, grain)) + abs(dot(face_dy, grain))), 1e-7);
+        const vec2 shifted = place * half_size + vec2(dot(rise, across_world), dot(rise, grain));
+        const vec2 to_low = half_size + shifted;
+        const vec2 to_high = half_size - shifted;
+        const vec3 r = reflect(-v, n);
+        const float lobe = 0.1 + clamp(pc.params.z, 0.0, 1.0);
+        if ((code.x & 1u) != 0u) {
+            add_seam(groove, -across_world, n, l, r, lobe, SeamDistance(to_low.x, footprint.x, half_size.x));
+        }
+        if ((code.x & 2u) != 0u) {
+            add_seam(groove, across_world, n, l, r, lobe, SeamDistance(to_high.x, footprint.x, half_size.x));
+        }
+        if ((code.y & 1u) != 0u) {
+            add_seam(groove, -grain, n, l, r, lobe, SeamDistance(to_low.y, footprint.y, half_size.y));
+        }
+        if ((code.y & 2u) != 0u) {
+            add_seam(groove, grain, n, l, r, lobe, SeamDistance(to_high.y, footprint.y, half_size.y));
+        }
+        n = groove.normal;
+    }
+    // Stain and dust settle in the joints, and the varnish doesn't fill them: the bevels are darker and duller than the
+    // faces. Without it a bevel facing the sun reads as a light line, not a gap.
+    const float stained = smoothstep(0.1, 0.55, groove.lean);
+    albedo *= mix(1.0, kSeamStain, stained) * mix(1.0, kSeamLine, groove.line);
+
+    // Late wood is denser, so it takes a slightly smoother finish under the varnish. The varnish follows the grain too:
+    // it stands on the dense late wood and sinks into the open early wood and the pores, which reflect less and more
+    // broadly. So the grain shows in the reflections as well, where the sun or a grazing sky outshines the wood's colour.
+    const float open_grain = clamp((1.0 - late) * 0.6 + 0.4 * pore * pore_contrast - 0.35 * band, 0.0, 1.0);
+    const Material material = Material(albedo, mix(0.62, 0.5, late), 0.0);
+    const ClearCoat varnish = ClearCoat(clamp(pc.params.y, 0.0, 1.0) * mix(1.0, 0.35, open_grain) *
+                                            mix(1.0, kSeamVarnish, max(stained, groove.line)),
+                                        clamp(pc.params.z + 0.16 * open_grain, 0.0, 1.0));
+
+    // shade_surface(), with the fibres' share of the sunlight moved from the diffuse lobe to theirs.
     // End grain shows cut fibres, with no direction along the surface: the lobe fades out there.
     const vec3 in_surface = grain - dot(grain, n) * n;
     const float side_grain = smoothstep(0.3, 0.8, length(in_surface));
@@ -189,6 +269,11 @@ void main()
         const float through = 1.0 - varnish.strength * f_schlick(vec3(kDielectricF0), max(dot(v, h), 0.0)).x;
         brdf += fibre_share * albedo * d * visibility * dot(n, l) * through;
     }
-    const vec3 direct = brdf * sun_light(in_world_position, n, l);
-    out_color = vec4(direct + image_based_light(material, varnish, n, v), 1.0);
+
+    // Light bouncing between the groove's walls takes on the wood's colour (Jimenez et al. 2016, multi-bounce).
+    const vec3 bounced = groove.visible / (1.0 - albedo * (1.0 - groove.visible));
+    const AmbientVisibility ambient =
+        AmbientVisibility(bounced * ball_ambient(in_world_position, n), groove.bent, groove.mirror);
+    const vec3 direct = brdf * sun_light(in_world_position, n, l) * groove.sun;
+    out_color = vec4(direct + image_based_light(material, varnish, n, v, ambient), 1.0);
 }

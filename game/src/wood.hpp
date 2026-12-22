@@ -7,12 +7,15 @@
 
 #include <kiln/render/mesh.hpp>
 
+#include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 
 namespace taw {
 
@@ -49,17 +52,52 @@ inline constexpr std::uint32_t kPlankSeeds = 64;
     return kiln::pack_rgba8(glm::vec4{species_albedo(species), static_cast<float>(packed) / 255.0f});
 }
 
+// The sides on which a plank meets a neighbour at the same height, so their bevels form a groove (game/shaders/groove.glsl
+// darkens it). Along the grain and across it, towards the negative and positive level axis. `bank` (radians, up to a
+// quarter turn) turns the plank about its grain, positive raising its side towards the positive axis. Only for planks
+// with the grain along X or Z and no yaw.
+// `across` and `along` give a point's place on the plank from its position in the painted mesh's space, as dot products:
+// -1 on the low edge, 1 on the high one. wood.frag draws joints finer than a pixel from it.
+struct PlankSeams {
+    bool across_low = false;
+    bool across_high = false;
+    bool along_low = false;
+    bool along_high = false;
+    float bank = 0.0f;
+    glm::vec3 across{0.0f};
+    glm::vec3 along{0.0f};
+
+    [[nodiscard]] bool any() const noexcept { return across_low || across_high || along_low || along_high; }
+};
+
+// What wood.frag reads the seams from, added to the uv: 4 times a whole number per component, so the place on the plank
+// (-1..1) can be told apart. Each number is 1 + low side (bit 0), high side (bit 1) and half of the bank's 10 bits; small
+// enough that interpolation keeps the place to 1/30000 of the plank.
+[[nodiscard]] inline glm::vec2 seam_offset(const PlankSeams& seams) noexcept
+{
+    const float turn = std::clamp((seams.bank / std::numbers::pi_v<float>) + 0.5f, 0.0f, 1.0f);
+    const auto bank = static_cast<std::uint32_t>(std::lround(turn * 1022.0f)); // even, so no bank is exact
+    const std::uint32_t across = (seams.across_low ? 1U : 0U) | (seams.across_high ? 2U : 0U) | ((bank >> 5U) << 2U);
+    const std::uint32_t along = (seams.along_low ? 1U : 0U) | (seams.along_high ? 2U : 0U) | ((bank & 31U) << 2U);
+    return 4.0f * glm::vec2{static_cast<float>(across + 1U), static_cast<float>(along + 1U)};
+}
+
 // Paints every vertex of `mesh` as one plank. wood.frag generates the grain in object space along `axis`; a piece
 // turned about +Y by `grain_yaw` radians (a rail at an angle, merged into the level mesh in level space) turns its grain
 // with it: the vertex uv carries (cos, sin) of the yaw, so wood.frag turns the position back before it picks the axis.
+// A plank with seams has no yaw; its uv carries them and the place on the plank instead.
 inline void paint_wood(kiln::MeshData& mesh, WoodSpecies species, GrainAxis axis, std::uint32_t plank_seed,
-                       float grain_yaw = 0.0f)
+                       float grain_yaw = 0.0f, const PlankSeams& seams = {})
 {
     const std::uint32_t color = wood_vertex_color(species, axis, plank_seed);
     const glm::vec2 yaw{std::cos(grain_yaw), std::sin(grain_yaw)};
+    const bool seamed = seams.any();
+    const glm::vec2 offset = seam_offset(seams);
     for (kiln::Vertex& vertex : mesh.vertices) {
         vertex.color = color;
-        vertex.uv = yaw;
+        vertex.uv = seamed ? offset + glm::vec2{glm::dot(vertex.position, seams.across),
+                                                glm::dot(vertex.position, seams.along)}
+                           : yaw;
     }
 }
 

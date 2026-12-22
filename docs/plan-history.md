@@ -2542,6 +2542,19 @@ stronger sun; steel that looks like steel without overdoing it, cheap enough for
 
 **Open:** its run on the Windows machine's real GPU.
 
+### Step 12: Depth (completed sub-steps)
+
+#### 12.1 Joints, distant planks and marble contact · ✅ done (2026-12-22; approved by the user in the game on Linux the same day)
+`groove.glsl` works out in closed form how much sky, sun and
+reflection the neighbouring plank hides from a point on a bevel (the shadow map, centimetres per texel, can't resolve a
+3 cm groove), and the bevels take a darker stain. Planks carry which sides have a neighbour in their uv
+(`seam_offset()`), with the place on the plank, so outer edges stay light and joints finer than a pixel are drawn as
+lines averaged over the pixel's footprint (F-054). Distant planks keep more grain: patterns are averaged along the
+footprint (`filtered_noise()`), and wider streaks take over from the fibres. The glass marble, absent from the depth buffer, gets an analytic ambient
+contact shadow (`ball_ambient()`). Files: `wood.frag`, `groove.glsl`, `noise.glsl`, `line.frag`, `lighting.glsl`, `wood.hpp`, `level.cpp`.
+
+Cost: 0.2-0.6 ms of GPU time a frame at 1280×720 (PERF.md). Open: its Windows real-GPU run.
+
 ### Track C.7: Faster Windows CI · ✅ done (2026-12-18, PR #99; user decision the same day)
 The three Windows jobs were each round's slowest (PR #98: release build 7.6 min, runtime 5.6, debug build 4.9;
 Linux jobs 1–2.6 min).

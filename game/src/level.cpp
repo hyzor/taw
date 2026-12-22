@@ -54,6 +54,9 @@ constexpr std::int64_t kMaxLevelPieces = 1000;
 
 // Wood pieces (HANDBOOK A-041, G-006): bevel radii, plank sizes.
 constexpr float kPlankBevel = 0.015f;
+// Planks reach this far past each seam, so the touching bevels cross: planks that only met there left hairline cracks
+// between their edges, and the sky sparkled through.
+constexpr float kSeamOverlap = 0.0002f;
 constexpr float kBlockBevel = 0.03f;
 constexpr float kRailBevel = 0.015f; // a rail is as thin as 5 cm: a block's bevel would round it off
 constexpr float kTargetPlankWidth = 0.5f; // planks across a platform are as close to this as fits evenly
@@ -62,6 +65,9 @@ constexpr int kStaggerThirds = 3;         // rows shift their joints by 0, 2 or 
 constexpr std::array<int, kStaggerThirds> kRowShiftThirds{0, 2, 1};
 // The line bands' thickness and rounded rim: a 6 mm inlay the marble rolls over (no collision).
 constexpr float kLineThickness = 0.006f;
+
+constexpr glm::vec3 kAxisX{1.0f, 0.0f, 0.0f};
+constexpr glm::vec3 kAxisZ{0.0f, 0.0f, 1.0f};
 
 // The finish's checks on its flags (line.frag has the same for its line): black and cream (linear albedo).
 glm::vec3 checker_color(int column, int row) noexcept
@@ -634,11 +640,12 @@ Bounds vertex_bounds(std::span<const kiln::Vertex> vertices)
 class Builder {
 public:
     // Appends one wooden piece; each gets the next plank seed (wood.hpp), so merged pieces don't share a grain.
-    // `grain_yaw` turns the grain about +Y with a piece that `transform` turns off the level's axes (paint_wood()).
+    // `grain_yaw` turns the grain about +Y with a piece that `transform` turns off the level's axes, `seams` are the
+    // sides it shares with neighbouring planks (paint_wood()).
     void add(kiln::MeshData piece, WoodSpecies species, GrainAxis axis, const glm::mat4& transform,
-             float grain_yaw = 0.0f)
+             float grain_yaw = 0.0f, const PlankSeams& seams = {})
     {
-        paint_wood(piece, species, axis, next_seed_++, grain_yaw);
+        paint_wood(piece, species, axis, next_seed_++, grain_yaw, seams);
         kiln::procgen::append(geometry_.mesh, piece, transform);
     }
 
@@ -786,12 +793,29 @@ void build_platform(Builder& b, const Platform& platform, WoodSpecies species = 
             const float end = to == thirds ? l.length : l.length * static_cast<float>(to) / static_cast<float>(thirds);
             const float piece_length = end - start;
             const float offset_along = (-l.length * 0.5f) + start + (piece_length * 0.5f);
-            const glm::vec3 piece_half = l.along_z ? glm::vec3{row_width * 0.5f, half.y, piece_length * 0.5f}
-                                                   : glm::vec3{piece_length * 0.5f, half.y, row_width * 0.5f};
-            const glm::vec3 offset = l.along_z ? glm::vec3{offset_across, 0.0f, offset_along}
-                                               : glm::vec3{offset_along, 0.0f, offset_across};
+            const PlankSeams seams{.across_low = row > 0,
+                                   .across_high = row + 1 < l.rows,
+                                   .along_low = from > 0,
+                                   .along_high = to < thirds,
+                                   .bank = platform.bank,
+                                   .across = (l.along_z ? kAxisX : kAxisZ) * (2.0f / row_width),
+                                   .along = (l.along_z ? kAxisZ : kAxisX) * (2.0f / piece_length)};
+            // The plank reaches past its seams, not past the platform's outer edges, so its centre can move.
+            const float low_across = seams.across_low ? kSeamOverlap : 0.0f;
+            const float high_across = seams.across_high ? kSeamOverlap : 0.0f;
+            const float low_along = seams.along_low ? kSeamOverlap : 0.0f;
+            const float high_along = seams.along_high ? kSeamOverlap : 0.0f;
+            const float half_across = (row_width + low_across + high_across) * 0.5f;
+            const float half_along = (piece_length + low_along + high_along) * 0.5f;
+            const float centre_across = offset_across + ((high_across - low_across) * 0.5f);
+            const float centre_along = offset_along + ((high_along - low_along) * 0.5f);
+            const glm::vec3 piece_half = l.along_z ? glm::vec3{half_across, half.y, half_along}
+                                                   : glm::vec3{half_along, half.y, half_across};
+            const glm::vec3 offset = l.along_z ? glm::vec3{centre_across, 0.0f, centre_along}
+                                               : glm::vec3{centre_along, 0.0f, centre_across};
             b.add(kiln::procgen::bevelled_box(piece_half, kPlankBevel), species, axis,
-                  to_level * glm::translate(glm::mat4{1.0f}, offset));
+                  to_level * glm::translate(glm::mat4{1.0f}, offset), 0.0f,
+                  seams);
             from = to;
         }
     }
@@ -816,12 +840,22 @@ void build_ramp(Builder& b, const Ramp& ramp)
     const bool along_z = ramp.direction == Direction::Forward || ramp.direction == Direction::Back;
     const int rows = ramp_plank_count(ramp.width);
     kiln::procgen::RampDesc plank = desc;
-    plank.width = ramp.width / static_cast<float>(rows);
+    const float row_width = ramp.width / static_cast<float>(rows);
     const glm::mat4 to_level = glm::translate(glm::mat4{1.0f}, centre) * glm::mat4_cast(rotation);
+    // Whether the rows, laid towards the ramp's own +X, run towards the level's positive axis: +X turned by the yaw.
+    const glm::vec3 across = rotation * glm::vec3{1.0f, 0.0f, 0.0f};
+    const bool rows_ascend = across.x + across.z > 0.0f;
     for (int row = 0; row < rows; ++row) {
-        const float x = (-ramp.width * 0.5f) + ((static_cast<float>(row) + 0.5f) * plank.width);
+        // Past its seams, not past the ramp's outer sides, as on a platform.
+        const float left = row > 0 ? kSeamOverlap : 0.0f;
+        const float right = row + 1 < rows ? kSeamOverlap : 0.0f;
+        plank.width = row_width + left + right;
+        const float x = (-ramp.width * 0.5f) + ((static_cast<float>(row) + 0.5f) * row_width) + (0.5f * (right - left));
         b.add(kiln::procgen::ramp(plank), WoodSpecies::Maple, along_z ? GrainAxis::Z : GrainAxis::X,
-              to_level * glm::translate(glm::mat4{1.0f}, glm::vec3{x, 0.0f, 0.0f}));
+              to_level * glm::translate(glm::mat4{1.0f}, glm::vec3{x, 0.0f, 0.0f}), 0.0f,
+              {.across_low = rows_ascend ? row > 0 : row + 1 < rows,
+               .across_high = rows_ascend ? row + 1 < rows : row > 0,
+               .across = kAxisX * ((rows_ascend ? 2.0f : -2.0f) / row_width)});
     }
 }
 

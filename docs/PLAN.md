@@ -67,7 +67,7 @@ A glass marble is mostly reflection and refraction, so lighting is a core engine
   then prefiltered (specular mip chain + irradiance) and a BRDF lookup table, all generated on the GPU at startup.
 - **Directional sun + shadow map** (single cascade to start; the level is small), with PCF soft filtering.
   The glass marble casts a lighter, tinted shadow.
-- Later: SSAO or baked AO for the wooden joints; bloom on bright highlights.
+- Ambient occlusion: Step 12. Later: bloom on bright highlights.
 - Later: dither before 8-bit output in `tonemap.frag` (the smooth sky gradient shows 1-level banding, F-045);
   re-look at the environment cube's dark ground now that the visible world below is a cloud deck (G-042).
 
@@ -198,6 +198,38 @@ Not in this step: a settings menu, gamepad navigation.
 **Done when:** the user approved each look in the game; screenshots at 720p, 1080p and 4K hold up; the UI's GPU cost is
 measured before and after; `tools/verify.sh` and CI are green.
 
+### Step 12: Depth · 🚧 in progress (plan approved 2026-12-22)
+Goal: the courses look deep and solid: dark joints between planks, and pieces that sit on the floor instead of floating
+over it. The materials are already physically based; what was missing is light being *blocked*. No texture files and no
+new library. One PR per sub-step, each look approved by the user in the game; collision, and so times and ghosts, don't
+change.
+
+- 12.1 joints, distant planks and marble contact (✅ 2026-12-22; A-106;
+  [archived](plan-history.md#step-12-depth-completed-sub-steps)): dark joints between planks that hold up at a distance,
+  more grain on distant planks, a contact shadow under the marble. Open: its Windows real-GPU run.
+- 12.2 screen-space ambient occlusion · ⏳ next (user request 2026-12-22: spinners and blocks look like they float):
+  grounds blocks, pegs, rails, ramps and spinners where they meet the floor. Refined plan:
+  1. **Depth pre-pass:** the opaque and reflective draws' depth, drawn for this alone and cleared again by the scene:
+     the scene copy that reflections march through must not hold the reflective pieces themselves. The glass marble stays
+     out: `ball_ambient()` covers it.
+  2. **AO pass** (new `ambient_occlusion.hpp/.cpp` and shaders): GTAO (Jimenez et al. 2016) at half resolution, normals
+     rebuilt from depth, radius in metres (start at 0.5) so contact shadows keep their size at any distance; then a
+     depth-aware upsample and blur. The pattern changes per frame, so TAA averages what noise is left. No library: about
+     200 lines, and Kiln's renderer is ours by design.
+  3. **Use:** a new sampled image in the lit set, read in `image_based_light()`'s callers and multiplied into
+     `AmbientVisibility`. It dims ambient light only, never the sun; metal's reflections get the specular part. The probe
+     capture and shadow pass bind a white image.
+  4. **Moving pieces:** occlusion is computed fresh each frame, without its own history, so nothing trails a spinner.
+  Tests: a box on a floor darkens the contact and leaves open floor at 1; the white fallback; resize. A timestamp of its
+  own in the frame stats, and a debug-menu toggle to compare. **Cost target:** at most 1 ms at 1280×720, all three
+  passes together.
+- 12.3 grain relief · ⏳ planned: a normal map's job done from the procedural grain: rings and pores tilt the normal
+  slightly, faded out by the pixel's footprint so distant planks don't shimmer.
+- 12.4 sharper sun shadows near the marble · ⏳ only if still wanted after 12.1-12.3: a second, close shadow map.
+
+**Done when:** the user approved each look in the game; GPU cost is measured before and after each sub-step (PERF.md);
+nothing shimmers in motion; `tools/verify.sh` and CI are green.
+
 ### Track A: Audio · 🚧 in progress
 
 Sound effects, starting with the marble rolling on wood (GAME_DESIGN §audio, open question 6). Prototyped offline
@@ -278,7 +310,7 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
 ### Later (not in the first pass)
 - Brushed brass edge strip on the movers (split from 10.2e, user decision 2026-12-18): the metal material with a
   brushed mode along an object axis, so moving pieces read as fitted.
-- Bloom, SSAO or baked AO, fake caustics under the marble. (MSAA is the fallback if TAA ever loses a
+- Bloom, fake caustics under the marble. (MSAA is the fallback if TAA ever loses a
   playtest.)
 - Metal reflecting metal (HANDBOOK A-062): pegs draw after the scene capture they sample, so a peg never mirrors
   another peg. Would need a second reflective pass or capture; only worth it if dense peg fields look wrong.
