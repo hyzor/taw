@@ -1,8 +1,7 @@
-// Inputs of reflective and transparent materials (MaterialPass::Reflective / ::Transparent, HANDBOOK A-043, A-062):
-// the copies of the scene drawn before them (sky and opaque meshes, plus the reflective ones for the transparent
-// pass) and its depth, bindings 5 and 6 of the lit set, pushed only for those passes. Include after lighting.glsl:
-// the helpers read pc.frame, and probe_capturing() (lighting.glsl) says when bindings 5-6 hold dummy 1x1 copies
-// instead of the scene (recording into the reflection probe, PLAN 10.2g), so nothing may sample them then.
+// Inputs of transparent materials (MaterialPass::Transparent, HANDBOOK A-043): the copies of the scene drawn before
+// them (sky and opaque meshes) and its depth, bindings 5 and 6 of the lit set, pushed only for that pass. Include after
+// lighting.glsl: the helpers read pc.frame, and probe_capturing() (lighting.glsl) says when bindings 5-6 hold dummy
+// 1x1 copies instead of the scene (recording into the reflection probe, PLAN 10.2g), so nothing may sample them then.
 
 layout(set = 0, binding = 5) uniform sampler2D scene_color; // HDR, linear; bilinear, clamped
 layout(set = 0, binding = 6) uniform sampler2D scene_depth; // depth copy, reverse-Z, infinite far plane: 0 = sky

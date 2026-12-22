@@ -759,7 +759,6 @@ std::optional<Frame> Renderer::begin_frame(std::uint64_t tag)
 
     scene_recorded_ = false;
     scene_pass_ = MaterialPass::Opaque;
-    reflective_drawn_ = false;
     shadows_recorded_ = false;
     probe_recorded_ = false;
     occlusion_recorded_ = false;
@@ -904,7 +903,7 @@ void Renderer::end_scene(const Frame& frame) noexcept
     KILN_ASSERT(in_scene_, "end_scene without begin_scene");
     vkCmdEndRendering(frame.cmd);
     if (scene_pass_ == MaterialPass::Opaque) {
-        write_timestamp(frame.cmd, 4); // no capture this frame: the reflective/transparent pass takes no time
+        write_timestamp(frame.cmd, 4); // no capture this frame: the transparent pass takes no time
     }
     write_timestamp(frame.cmd, 5);
     in_scene_ = false;
@@ -954,38 +953,19 @@ void Renderer::draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) 
                           MaterialPass::Opaque, {}, false, probe, occlusion);
         return;
     }
-    if (scene_pass_ == MaterialPass::Reflective) {
-        // Remember whether anything reflective was actually drawn: the second capture is skipped without it.
-        for (const MeshDraw& draw : draws) {
-            if (draw.material < lit_.materials.size() &&
-                lit_.materials[draw.material].pass == MaterialPass::Reflective) {
-                reflective_drawn_ = true;
-                break;
-            }
-        }
-    }
     record_mesh_draws(frame.cmd, lit_, meshes_, environment_, shadow_map_, frame.frame_data, draws, scene_pass_,
                       scene_samplers_.inputs(scene_color_, scene_depth_), false, probe, occlusion);
 }
 
 void Renderer::capture_scene_color(const Frame& frame) noexcept
 {
-    KILN_ASSERT(in_scene_ && scene_pass_ != MaterialPass::Transparent,
-                "capture_scene_color: at most twice per frame, between begin_scene/end_scene");
-    if (!in_scene_ || scene_pass_ == MaterialPass::Transparent) {
+    KILN_ASSERT(in_scene_ && scene_pass_ == MaterialPass::Opaque,
+                "capture_scene_color: at most once per frame, between begin_scene/end_scene");
+    if (!in_scene_ || scene_pass_ != MaterialPass::Opaque) {
         return;
     }
-    if (scene_pass_ == MaterialPass::Opaque) {
-        write_timestamp(frame.cmd, 4); // inside the rendering pass: the opaque scene ends here
-        record_scene_color_capture(frame.cmd, hdr_, depth_, scene_color_, scene_depth_);
-        scene_pass_ = MaterialPass::Reflective;
-        return;
-    }
-    // The second capture: only when reflective draws changed the scene (otherwise the first copy is still current
-    // and the transparent pass can read it as it is).
-    if (reflective_drawn_) {
-        record_scene_color_capture(frame.cmd, hdr_, depth_, scene_color_, scene_depth_);
-    }
+    write_timestamp(frame.cmd, 4); // inside the rendering pass: the opaque scene ends here
+    record_scene_color_capture(frame.cmd, hdr_, depth_, scene_color_, scene_depth_);
     scene_pass_ = MaterialPass::Transparent;
 }
 

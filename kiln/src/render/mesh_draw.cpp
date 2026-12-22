@@ -32,7 +32,7 @@ static_assert(sizeof(MeshPushConstants) == 120, "MeshPushConstants must match me
 static_assert(sizeof(MeshPushConstants) <= 128, "push constants beyond the guaranteed 128 bytes");
 static_assert(offsetof(MeshPushConstants, frame_data) == 104, "std430 offset of mesh_push.glsl's frame reference");
 
-// Bindings of the lit set: 0-4 lighting, 5-6 scene inputs (reflective and transparent passes only), 7 the
+// Bindings of the lit set: 0-4 lighting, 5-6 scene inputs (transparent pass only), 7 the
 // reflection probe cube (every pass: an opaque conductor reaches it too, PLAN 10.2g), 8 the ambient occlusion. Bindings a pass doesn't
 // push stay unwritten, which is valid as long as its shaders don't use them.
 constexpr std::uint32_t kLitBindings = 9;
@@ -212,7 +212,7 @@ void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const
     };
     const bool reads_scene = pass != MaterialPass::Opaque;
     KILN_ASSERT(!reads_scene || (scene.color != VK_NULL_HANDLE && scene.depth != VK_NULL_HANDLE),
-                "the reflective and transparent passes need the scene inputs");
+                "the transparent pass needs the scene inputs");
     if (reads_scene && (scene.color == VK_NULL_HANDLE || scene.depth == VK_NULL_HANDLE)) {
         return;
     }

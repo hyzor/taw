@@ -2,11 +2,10 @@
 
 // Screen-space ambient occlusion (PLAN 12.2): the share of the sky each visible surface point sees past what surrounds
 // it, computed before the scene is lit so that lighting.glsl can dim the ambient light alone, never the sun. Three
-// passes: the opaque and reflective draws' depth; visibility at half resolution from that depth (GTAO,
+// passes: the opaque draws' depth; visibility at half resolution from that depth (GTAO,
 // ambient_occlusion.frag); and its average at full resolution (ambient_occlusion_upsample.frag).
 //
-// The depth is drawn for this alone and cleared again by the scene: the scene copy that reflections march through must
-// not hold the reflective pieces themselves. Transparent draws are left out: glass balls have ball_ambient().
+// The depth is drawn for this alone and cleared again by the scene. Transparent draws are left out: glass balls have ball_ambient().
 // Nothing is kept from frame to frame, so no shade trails a moving piece. Shared by the renderer
 // (Renderer::draw_ambient_occlusion()) and the self tests.
 

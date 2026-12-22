@@ -387,8 +387,8 @@ bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
     }
 
     const SceneInputs dummy = probe.dummy_samplers_.inputs(probe.dummy_color_, probe.dummy_depth_);
-    // Binding 7 inside the capture: the previous capture (current() before this one flips it), so reflective
-    // draws mirror each other one capture old and never the face being written. Before the first capture
+    // Binding 7 inside the capture: the previous capture (current() before this one flips it), so draws
+    // that sample it see it one capture old and never the face being written. Before the first capture
     // there is none: null handles bind the environment specular cube (mesh_draw.hpp).
     const ProbeInput previous = probe.input();
     const VkExtent2D extent{.width = probe.face_size_, .height = probe.face_size_};
@@ -440,12 +440,10 @@ bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe
         const VkDeviceAddress frame_data =
             buffer.device_address() + static_cast<VkDeviceAddress>(face * sizeof(FrameData));
         record_sky(cmd, sky, frame_data);
-        // The main view's pass order, minus the scene captures: reflective and transparent draws read the
-        // dummy inputs and take their no-scene path (capturing flag). Mirrored view: cube face winding.
+        // The main view's pass order, minus the scene capture: transparent draws read the dummy inputs and take
+        // their no-scene path (capturing flag). Mirrored view: cube face winding.
         record_mesh_draws(cmd, pipelines, pool, environment, shadow_map, frame_data, draws, MaterialPass::Opaque,
                           {}, true, previous);
-        record_mesh_draws(cmd, pipelines, pool, environment, shadow_map, frame_data, draws,
-                          MaterialPass::Reflective, dummy, true, previous);
         record_mesh_draws(cmd, pipelines, pool, environment, shadow_map, frame_data, draws,
                           MaterialPass::Transparent, dummy, true, previous);
         vkCmdEndRendering(cmd);

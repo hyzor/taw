@@ -74,7 +74,6 @@ namespace {
 
 using testing::Checker;
 using testing::read_back;
-using testing::record_offscreen_reflective_scene_test;
 using testing::record_offscreen_scene_test;
 using testing::record_offscreen_test;
 
@@ -4243,8 +4242,8 @@ void test_scene_color_capture(const GpuContext& gpu, Checker& c)
 }
 
 // Reflection probe capture (PLAN 10.2g slice 1): six faces rendered from the origin with no scene copies.
-// A red opaque box on +X, a reflective box on -X (its shader shows the capturing flag), a magenta transparent box on -Z and a green opaque
-// box on +Y must each land at the centre of their face, pinning the cube face placement (a wrong basis puts
+// A red opaque box on +X, a transparent box on -X (its shader shows the capturing flag), a magenta transparent box on
+// -Z and a green opaque box on +Y must each land at the centre of their face, pinning the cube face placement (a wrong basis puts
 // boxes on wrong faces or culls them). Centre samples alone do not pin the in-face axes (a 180° roll
 // preserves forward and winding), so two off-centre boxes on +X pin those: yellow above centre (+Y is up)
 // and cyan right of centre (-Z is right on +X). The 64² cube has 7 mip levels; the last mip's +X texel is
@@ -4270,13 +4269,13 @@ void test_reflection_probe_capture(const GpuContext& gpu, Checker& c)
     }
     auto mirror = add_lit_material(gpu, r.cache, *pipelines,
                                    {.fragment_shader = "probe_capture_test.frag",
-                                    .debug_name = "self-test probe mirror",
-                                    .pass = MaterialPass::Reflective});
+                                    .debug_name = "self-test probe flags",
+                                    .pass = MaterialPass::Transparent});
     auto glass = add_lit_material(gpu, r.cache, *pipelines,
                                   {.fragment_shader = "lit.frag",
                                    .debug_name = "self-test probe transparent",
                                    .pass = MaterialPass::Transparent});
-    if (!c.expect(mirror, "reflective material added") || !c.expect(glass, "transparent material added")) {
+    if (!c.expect(mirror, "flag-reading material added") || !c.expect(glass, "transparent material added")) {
         return;
     }
     const auto box_at = [](glm::vec3 position, float scale = 1.0f) {
@@ -4398,7 +4397,7 @@ void test_reflection_probe_capture(const GpuContext& gpu, Checker& c)
     // stand-in, and it must not be sampled as a local capture.
     c.check(glm::all(glm::lessThan(glm::abs(glm::vec3{centres[1]} - glm::vec3{0.125f, 0.625f, 0.375f}),
                                    glm::vec3{1e-3f})),
-            "the reflective box lands at the -X face centre shaded with capturing set and enabled clear");
+            "the flag-reading box lands at the -X face centre shaded with capturing set and enabled clear");
     c.check(centres[2].g > 0.2f && centres[2].g > 2.0f * centres[2].r,
             "the green opaque box lands at the +Y face centre");
     c.check(centres[5].r > 0.2f && centres[5].b > 0.2f && centres[5].g < 0.5f * centres[5].r,

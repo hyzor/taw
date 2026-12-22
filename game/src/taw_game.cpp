@@ -1826,8 +1826,6 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
     renderer_.draw_sky(*frame);
     renderer_.draw_meshes(*frame, draws); // opaque: wood, steel pegs, spheres
     renderer_.capture_scene_color(*frame);
-    renderer_.draw_meshes(*frame, draws); // reflective: none in the game since G-111
-    renderer_.capture_scene_color(*frame); // again, so the marble refracts reflective draws too (skipped without them)
     renderer_.draw_meshes(*frame, draws); // transparent: the glass marble, refracting the copy
     renderer_.end_scene(*frame);
     renderer_.draw_motion_vectors(*frame, draws); // the marble, movers and spinners: TAA by their own motion

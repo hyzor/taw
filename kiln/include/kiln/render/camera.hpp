@@ -76,7 +76,7 @@ struct FrameData {
 static_assert(sizeof(FrameData) == (7 * 64) + (11 * 16) + (3 * kMaxSunOccluders * 16),
               "FrameData must match frame_data.glsl");
 
-// probe_position.w flags (PLAN 10.2g). They combine: a reflective draw inside a capture whose previous cube is
+// probe_position.w flags (PLAN 10.2g). They combine: a transparent draw inside a capture whose previous cube is
 // already stale carries enabled|capturing|stale.
 inline constexpr float kProbeFlagEnabled = 1.0f;   // the probe holds (or is capturing) a usable image
 inline constexpr float kProbeFlagCapturing = 2.0f; // recording into the probe: no scene copies (dummy inputs)
