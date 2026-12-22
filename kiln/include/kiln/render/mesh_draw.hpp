@@ -69,8 +69,14 @@ struct MeshDraw {
     // transform), so the resolve reprojects its pixels by its own motion; static draws use camera reprojection.
     bool dynamic = false;
     glm::mat4 previous_model{1.0f};
+    // Cloth in the wind (ripple.glsl): metres of bend per metre from the model's Y axis, the cloth hanging along +X in
+    // the XY plane; 0 is rigid. Moved by FrameData::time.y; set `dynamic` too, for its motion vectors.
+    float ripple = 0.0f;
     std::uint32_t renderer_index = 0; // the source MeshRenderer (append_mesh_draws()): identifies the object
 };
+
+// MeshDraw::ripple as the shaders take it: a half float in the low 16 bits, the same in every pass so depths agree.
+[[nodiscard]] std::uint32_t pack_ripple(float ripple) noexcept;
 
 // Determinant of the model's 3×3 part, or 0 for draws every pass skips (singular or NaN): a collapsed model
 // covers no area and has no normal matrix. Its sign picks the normal or the mirrored pipeline.

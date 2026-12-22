@@ -149,7 +149,7 @@ is tuned by playtest before new code depends on it.
 - 10.7 ghost of the best run (✅ 2026-12-20, #115; G-107, G-108): the best run replays as a faded, blue-tinted
   marble on the run clock; `G` and the menu toggle it; tuned runs save nothing; every record was wiped.
 - 10.8a checkpoint and finish lines (✅ 2026-12-20, #116; G-109): checkpoints and the finish are lines across their
-  platform's full width, crossed by a swept test, drawn as a band with a flag on a thin matte rod at each end; every
+  platform's full width, crossed by a swept test, drawn as a band with a flag at each end (restyled in 11.4); every
   course's records were wiped again. Open: its Windows real-GPU run.
 - 10.8b splits (✅ 2026-12-20, #117): crossing a checkpoint the ghost took shows the split to its time there under
   the HUD clock for 4 s (green ahead, red behind, grey even); the finish card shows the split against the previous
@@ -168,7 +168,7 @@ is tuned by playtest before new code depends on it.
 second capture on their own (the same view with them off), and 10.2k's TAA cost with the marble rolling in play. Deferred from 10.3: the UI's final look
 (Step 11), a settings menu, gamepad navigation, checkpoints in levels 1–2, saving the marble seed or settings.
 
-### Step 11: Look pass · 🚧 in progress (plan approved 2026-12-21)
+### Step 11: Look pass · 🚧 built and approved on Linux (2026-12-22), Windows runs open (plan approved 2026-12-21)
 Goal: the game UI looks as crafted as the courses (GAME_DESIGN §8, the logo): **slate panels in a thin wood frame**
 (user's choice over full wooden boards: text reads better on slate), brass for selection and key hints. Panels are
 drawn procedurally by Kiln's UI shader, icons come from small PNGs: no new library, still one draw call. One PR per sub-step, each
@@ -183,8 +183,9 @@ look approved by the user in the game.
   real-GPU run.
 - 11.3 menu mouse (✅ 2026-12-22; [archived](plan-history.md#step-11-look-pass-completed-sub-steps)): moving the mouse
   selects the menu entry under it, a left click activates it. Open: its run on Windows.
-- **11.4 Checkpoint flags** · ⏳ planned (direction needed from the user first). Restyled flags and rods; the
-  red-to-green change when taken stays.
+- 11.4 flags and lines (✅ 2026-12-22; A-104; [archived](plan-history.md#step-11-look-pass-completed-sub-steps)): the
+  courses' flags look like the HUD's icons, on capped wooden poles, and their cloth ripples in the wind; the finish line
+  is checkered, a checkpoint's a thin plain line. Open: its Windows real-GPU run.
 
 Not in this step: a settings menu, gamepad navigation.
 **Done when:** the user approved each look in the game; screenshots at 720p, 1080p and 4K hold up; the UI's GPU cost is
@@ -268,9 +269,6 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   and the game's impact detection on synthetic velocities (rolling, flying, a bump, a landing, a double step).
 
 ### Later (not in the first pass)
-- A cloth ripple through the flags (split from 10.3a, user decision 2026-12-18; 10.3a sways them rigidly): a
-  material vertex shader in Kiln (materials only take a fragment shader today), the same displacement in the shadow
-  pass, and the previous frame's displacement for TAA's motion vectors. About 150–250 lines.
 - Brushed brass edge strip on the movers (split from 10.2e, user decision 2026-12-18): the metal material with a
   brushed mode along an object axis, so moving pieces read as fitted.
 - Bloom, SSAO or baked AO, fake caustics under the marble. (MSAA is the fallback if TAA ever loses a

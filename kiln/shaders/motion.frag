@@ -30,7 +30,7 @@ vec2 to_pixels(vec4 clip, vec2 size)
 void main()
 {
     const vec2 size = vec2(float(pc.packed_size & 0xFFFFu), float(pc.packed_size >> 16u));
-    const float identity = float(pc.identity);
+    const float identity = float(pc.identity & 0xFFFFu);
     const vec4 previous_clip = pc.frame.previous_view_projection * vec4(previous_world_position, 1.0);
     if (!drawn(previous_clip)) {
         out_motion = vec4(0.0, 0.0, kMotionInvalid, identity);

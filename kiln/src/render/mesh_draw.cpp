@@ -4,6 +4,7 @@
 #include "kiln/render/environment.hpp"
 #include "kiln/render/shadow.hpp"
 
+#include <glm/gtc/packing.hpp>
 #include <glm/mat3x3.hpp>
 #include <glm/matrix.hpp>
 
@@ -24,8 +25,10 @@ struct MeshPushConstants {
     float roughness;
     float metallic;
     VkDeviceAddress frame_data;
+    std::uint32_t ripple; // pack_ripple()
+    std::uint32_t padding = 0;
 };
-static_assert(sizeof(MeshPushConstants) == 112, "MeshPushConstants must match mesh_push.glsl");
+static_assert(sizeof(MeshPushConstants) == 120, "MeshPushConstants must match mesh_push.glsl");
 static_assert(sizeof(MeshPushConstants) <= 128, "push constants beyond the guaranteed 128 bytes");
 static_assert(offsetof(MeshPushConstants, frame_data) == 104, "std430 offset of mesh_push.glsl's frame reference");
 
@@ -51,7 +54,8 @@ void push_draw_constants(VkCommandBuffer cmd, VkPipelineLayout layout, const Mes
                                  .params = draw.params,
                                  .roughness = draw.roughness,
                                  .metallic = draw.metallic,
-                                 .frame_data = frame_data};
+                                 .frame_data = frame_data,
+                                 .ripple = pack_ripple(draw.ripple)};
     vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push),
                        &push);
 }
@@ -135,6 +139,11 @@ std::expected<MaterialPipelines, std::string> create_material_pipelines(const Gp
 }
 
 } // namespace
+
+std::uint32_t pack_ripple(float ripple) noexcept
+{
+    return glm::packHalf1x16(ripple);
+}
 
 float mesh_draw_determinant(const glm::mat4& model) noexcept
 {

@@ -668,6 +668,15 @@ or oak. `ui.frag` draws plates, frames and carved letters from distances and noi
 the mips because the source sheet hides noise in its transparent pixels. All of it stays one draw. Falls still break ties
 but show nowhere in the UI, and the HUD lists the splits (up to six) for the whole run (supersedes 10.8b's 4 seconds).
 
+### A-104 · 2026-12-22 · Cloth ripples in Kiln's shared vertex stage, by a per-draw strength
+**Decision:** the flags' ripple is `MeshDraw::ripple`, applied by `ripple.glsl` in every pass that draws a mesh (scene,
+shadow, sun transmittance, motion vectors), not a material vertex shader: a pass that doesn't bend the cloth the same way
+gives a wrong shadow, or TAA history rejected by the depth test. The motion pass's push constants are full (128 bytes), so
+the strength is a half float packed beside the object's identity, and the clock, now and in the previous frame, is in
+`FrameData::time`. No measurable cost for rigid meshes.
+**Look (user):** supersedes G-109's bands and matte rods: poles are wood (still not steel), the finish line is checkered
+and doesn't glow, a checkpoint's is a thin plain line.
+
 ---
 
 ## Findings

@@ -45,6 +45,7 @@ struct MeshRenderer {
     glm::vec4 params{0.0f};     // MeshDraw::params: material-specific values
     bool casts_shadow = true;   // MeshDraw::casts_shadow
     bool dynamic = false;       // MeshDraw::dynamic: set on entities the game moves (TAA motion vectors)
+    float ripple = 0.0f;        // MeshDraw::ripple: cloth in the wind (set `dynamic` too)
 };
 
 class Scene {

@@ -64,6 +64,7 @@ void append_mesh_draws(const Scene& scene, float alpha, std::pmr::vector<MeshDra
                                  .casts_shadow = renderers[i].casts_shadow,
                                  .dynamic = renderers[i].dynamic,
                                  .previous_model = previous,
+                                 .ripple = renderers[i].ripple,
                                  .renderer_index = static_cast<std::uint32_t>(i)});
     }
 }

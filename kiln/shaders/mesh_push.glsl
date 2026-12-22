@@ -7,4 +7,5 @@ layout(push_constant, std430) uniform MeshPush {
     float roughness; // perceptual, 0..1
     float metallic;  // 0..1
     FrameData frame; // per-frame data (frame_data.glsl)
+    uint ripple;     // cloth: unpack_ripple() (ripple.glsl)
 } pc;

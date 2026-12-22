@@ -106,6 +106,8 @@ listed here; their reasoning lives in the review thread.
 
 ## Screenshots and tests
 
+- [ ] The pointer's self test pushes SDL events from `debug_ui/self_test.cpp`; platform APIs belong in
+  `kiln/src/platform/` ([PR #127](https://github.com/hyzor/taw/pull/127#pullrequestreview-6451502649)).
 - [ ] View runs rotate `latest/` → `previous/` before the UI's startup checks, so a failed start can cost the previous
   set ([PR #103](https://github.com/hyzor/taw/pull/103)).
 - [ ] The switching self test calls `game.physics()` even when both the switch and the restore failed
