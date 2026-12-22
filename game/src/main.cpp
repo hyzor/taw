@@ -381,6 +381,7 @@ int main(int argc, char** argv) try
     // An image frame_ready() took for a frame that never came (the loop quit first) is given back here, not only in
     // the destructor, so a failed release reaches the exit code (A-018).
     (*renderer)->drop_held_images();
+    (*renderer)->wait_idle(); // likewise a GPU that hung in the last frames (HANDBOOK F-057)
     return (*renderer)->failed() ? 1 : 0;
 } catch (...) {
     kiln::log::error("Unhandled exception; exiting");

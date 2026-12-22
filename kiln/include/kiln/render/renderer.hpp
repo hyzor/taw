@@ -238,6 +238,9 @@ public:
     // vkDeviceWaitIdle; public so the presentation self test can check its result (failed() stays false). A slot
     // whose submit fails keeps its image (failed() is then true and no frame acquires on it again).
     void drop_held_images() noexcept;
+    // Waits until the GPU has finished every submitted frame. Call it before reading failed() for an exit code: a GPU
+    // hang in the last frames is only reported by a wait.
+    void wait_idle() noexcept;
     // Whether the next frame's slot holds an image frame_ready() acquired early (for the presentation self test).
     [[nodiscard]] bool holds_early_image() const noexcept { return slots_[slot_index_].image_held; }
 

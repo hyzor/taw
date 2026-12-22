@@ -519,6 +519,13 @@ bool Renderer::frame_ready() noexcept
     return true; // begin_frame() sees failed() and draws nothing
 }
 
+void Renderer::wait_idle() noexcept
+{
+    if (const VkResult r = vkDeviceWaitIdle(gpu_.device()); r != VK_SUCCESS) {
+        fail("vkDeviceWaitIdle", r);
+    }
+}
+
 void Renderer::fail(std::string_view what, VkResult result) noexcept
 {
     if (!failed_) {
