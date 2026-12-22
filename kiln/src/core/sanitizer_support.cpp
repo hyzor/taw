@@ -20,7 +20,17 @@ extern "C" const char* __lsan_default_suppressions()
 {
     // libwayland-client allocates a proxy for an object announced by the compositor (e.g. a clipboard
     // data offer on KDE) that SDL never destroys. One allocation, ~96 bytes, not ours.
-    return "leak:wl_proxy_create_for_id\n";
+    //
+    // NVIDIA's Linux driver (seen on CachyOS with 620.85.02; not the Windows driver) leaves a few small allocations
+    // at exit: 549 bytes, the same in every run. Its libraries have no symbols, so they can only be named as a
+    // whole. Leaked Vulkan objects are still reported by the
+    // validation layers and the GPU memory check (HANDBOOK F-056).
+    //
+    // libdbus (loaded by SDL) sometimes leaves a received message at exit.
+    return "leak:wl_proxy_create_for_id\n"
+           "leak:libnvidia-glcore.so\n"
+           "leak:libnvidia-glsi.so\n"
+           "leak:_dbus_message_loader_queue_messages\n";
 }
 
 #endif
