@@ -62,9 +62,8 @@ constexpr int kStaggerThirds = 3;         // rows shift their joints by 0, 2 or 
 constexpr std::array<int, kStaggerThirds> kRowShiftThirds{0, 2, 1};
 // The line bands' thickness and rounded rim: a 6 mm inlay the marble rolls over (no collision).
 constexpr float kLineThickness = 0.006f;
-constexpr float kLineBevel = 0.0025f;
 
-// The finish's checks, on its flags and its line: black and cream (linear albedo).
+// The finish's checks on its flags (line.frag has the same for its line): black and cream (linear albedo).
 glm::vec3 checker_color(int column, int row) noexcept
 {
     return (column + row) % 2 == 0 ? glm::vec3{0.02f} : glm::vec3{0.76f, 0.74f, 0.64f};
@@ -285,7 +284,11 @@ std::expected<CourseLine, std::string> parse_line(const Parser& p, const toml::t
         axis[across] = 1.0f;
         glm::vec3 middle = *position;
         middle[across] = platform.position[across]; // exactly on the centre line
-        return CourseLine{.position = middle, .across = axis, .half_length = platform.size[across] * 0.5f};
+        const glm::length_t heading = 2 - across;
+        return CourseLine{.position = middle,
+                          .across = axis,
+                          .half_length = platform.size[across] * 0.5f,
+                          .room = (platform.size[heading] * 0.5f) - std::abs(offset[heading])};
     }
     if (off_centre != nullptr) {
         const float off = (*position)[across] - off_centre->position[across];
@@ -1335,45 +1338,33 @@ std::expected<kiln::physics::BodyId, std::string> add_spinner_body(kiln::physics
                                     spinner_rotation(spinner, 0.0));
 }
 
-kiln::MeshData finish_band_mesh(const CourseLine& line)
+kiln::MeshData line_band_mesh(const CourseLine& line, bool finish)
 {
     const bool along_x = std::abs(line.across.x) > 0.5f;
     // Platforms are at least 0.2 m wide (parse_platform()), so this stays positive and inside the platform.
-    const float length = 2.0f * (line.half_length - kLineBandInset);
-    const int columns = std::max(static_cast<int>(std::lround(length / kFinishSquare)), 1); // whole squares, all alike
-    const float column_length = length / static_cast<float>(columns);
-    const glm::vec3 half = along_x ? glm::vec3{column_length, kLineThickness, kFinishSquare} * 0.5f
-                                   : glm::vec3{kFinishSquare, kLineThickness, column_length} * 0.5f;
-    const kiln::MeshData square = kiln::procgen::box(half);
-    kiln::MeshData mesh;
-    for (int row = 0; row < kFinishRows; ++row) {
-        const float across = (static_cast<float>(row) - (0.5f * static_cast<float>(kFinishRows - 1))) * kFinishSquare;
-        for (int column = 0; column < columns; ++column) {
-            const float along = ((static_cast<float>(column) + 0.5f) * column_length) - (0.5f * length);
-            const float y = kLineThickness * 0.5f; // the origin on the bottom face
-            const glm::vec3 centre = along_x ? glm::vec3{along, y, across} : glm::vec3{across, y, along};
-            const std::size_t first = mesh.vertices.size();
-            kiln::procgen::append(mesh, square, glm::translate(glm::mat4{1.0f}, centre));
-            const std::uint32_t color = kiln::pack_rgba8(glm::vec4{checker_color(column, row), 1.0f});
-            for (std::size_t i = first; i < mesh.vertices.size(); ++i) {
-                mesh.vertices[i].color = color;
-            }
-        }
+    const float half_length = line.half_length - kLineBandInset;
+    const float half_paint = line_band_params(line, finish).x;
+    const float half_width =
+        std::max(half_paint, std::min(half_paint + kLineBlendRoom, line.room - kLineBandInset)); // on the platform
+    const float half_thickness = kLineThickness * 0.5f;
+    kiln::MeshData mesh = kiln::procgen::box(along_x ? glm::vec3{half_length, half_thickness, half_width}
+                                                     : glm::vec3{half_width, half_thickness, half_length});
+    for (kiln::Vertex& v : mesh.vertices) {
+        v.uv = along_x ? glm::vec2{v.position.x + half_length, v.position.z}
+                       : glm::vec2{v.position.z + half_length, v.position.x};
+        v.position.y += half_thickness; // the origin on the bottom face
     }
     return mesh;
 }
 
-kiln::MeshData checkpoint_band_mesh(const CourseLine& line)
+glm::vec4 line_band_params(const CourseLine& line, bool finish) noexcept
 {
-    const bool along_x = std::abs(line.across.x) > 0.5f;
-    const float length = line.half_length - kLineBandInset;
-    const glm::vec3 half = along_x ? glm::vec3{length, kLineThickness * 0.5f, kCheckpointBandWidth * 0.5f}
-                                   : glm::vec3{kCheckpointBandWidth * 0.5f, kLineThickness * 0.5f, length};
-    kiln::MeshData mesh = kiln::procgen::bevelled_box(half, kLineBevel);
-    for (kiln::Vertex& v : mesh.vertices) {
-        v.position.y += kLineThickness * 0.5f; // the origin on the bottom face
+    if (!finish) {
+        return {kCheckpointBandWidth * 0.5f, 0.0f, 0.0f, 0.0f};
     }
-    return mesh;
+    const float length = 2.0f * (line.half_length - kLineBandInset);
+    const float columns = std::max(std::round(length / kFinishSquare), 1.0f);
+    return {0.5f * kFinishSquare * static_cast<float>(kFinishRows), kFinishSquare, length / columns, 0.0f};
 }
 
 std::array<glm::vec3, 2> line_poles(const CourseLine& line) noexcept

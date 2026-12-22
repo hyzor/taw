@@ -1910,30 +1910,49 @@ void test_checkpoints(Checker& c)
         }
         return b;
     };
-    const kiln::MeshData finish_band = finish_band_mesh(l->goal);
+    const kiln::MeshData finish_band = line_band_mesh(l->goal, true);
     const Bounds finish_bounds = bounds_of(finish_band);
-    const Bounds band_x = bounds_of(checkpoint_band_mesh(across_x));
-    const Bounds band_z = bounds_of(checkpoint_band_mesh(across_z));
+    const Bounds band_x = bounds_of(line_band_mesh(across_x, false));
+    const Bounds band_z = bounds_of(line_band_mesh(across_z, false));
     const auto near = [](float a, float b) { return std::abs(a - b) < 1e-4f; };
-    const float half_band = kCheckpointBandWidth * 0.5f;
+    // The mesh reaches past the paint by the filter's room, but not past the platform's edges, however near they are.
+    CourseLine at_edge = across_x;
+    at_edge.room = 0.1f;
+    CourseLine roomy = across_x;
+    roomy.room = 5.0f;
+    const float half_stripe = kCheckpointBandWidth * 0.5f;
+    c.check(near(bounds_of(line_band_mesh(at_edge, false)).max.z, 0.1f - kLineBandInset) &&
+                near(bounds_of(line_band_mesh(roomy, false)).max.z, half_stripe + kLineBlendRoom),
+            "a line's mesh has room to blend its paint, but stays on its platform");
+    const auto half_band = [&](const CourseLine& line) {
+        return std::min(half_stripe + kLineBlendRoom, line.room - kLineBandInset);
+    };
     c.check(!merged && g.shapes.size() == 2 && g.pegs.empty() && near(band_x.min.y, 0.0f) &&
                 near(band_x.max.y, 0.006f) && near(band_x.max.x, 5.0f - kLineBandInset) &&
-                near(band_x.min.x, -(5.0f - kLineBandInset)) && near(band_x.max.z, half_band) &&
-                near(band_z.max.z, 1.0f - kLineBandInset) && near(band_z.max.x, half_band),
+                near(band_x.min.x, -(5.0f - kLineBandInset)) && near(band_x.max.z, half_band(across_x)) &&
+                near(band_z.max.z, 1.0f - kLineBandInset) && near(band_z.max.x, half_band(across_z)),
             "a checkpoint's line is 6 mm thin across its platform, drawn on its own without collision; no line "
             "adds a peg");
     const bool finish_along_x = std::abs(l->goal.across.x) > 0.5f;
     const float finish_length = finish_along_x ? finish_bounds.max.x : finish_bounds.max.z;
     const float finish_width = finish_along_x ? finish_bounds.max.z : finish_bounds.max.x;
-    const auto black = std::ranges::count_if(finish_band.vertices, [](const kiln::Vertex& v) {
-        return v.color == kiln::pack_rgba8(glm::vec4{0.02f, 0.02f, 0.02f, 1.0f});
+    // The paint itself is line.frag's, from the uv (metres along and across the line) and the params.
+    const glm::vec4 paint = line_band_params(l->goal, true);
+    const glm::vec4 stripe = line_band_params(across_x, false);
+    const float painted_length = 2.0f * (l->goal.half_length - kLineBandInset);
+    const float columns = painted_length / paint.z;
+    const bool uv_in_metres = std::ranges::all_of(finish_band.vertices, [&](const kiln::Vertex& v) {
+        const float along = finish_along_x ? v.position.x : v.position.z;
+        const float across = finish_along_x ? v.position.z : v.position.x;
+        return near(v.uv.x, along + (0.5f * painted_length)) && near(v.uv.y, across);
     });
-    const auto squares = static_cast<std::ptrdiff_t>(finish_band.vertices.size());
     c.check(near(finish_bounds.min.y, 0.0f) && near(finish_bounds.max.y, 0.006f) &&
                 near(finish_length, l->goal.half_length - kLineBandInset) &&
-                near(finish_width, 0.5f * kFinishSquare * static_cast<float>(kFinishRows)) &&
-                std::abs((2 * black) - squares) <= 24, // an odd count has one black square more
-            "the finish line is checkered across its platform, black and cream like its flags");
+                near(finish_width, std::min(paint.x + kLineBlendRoom, l->goal.room - kLineBandInset)) && uv_in_metres &&
+                near(paint.x, 0.5f * kFinishSquare * static_cast<float>(kFinishRows)) && near(paint.y, kFinishSquare) &&
+                std::abs(columns - std::round(columns)) < 1e-3f && std::abs(paint.z - kFinishSquare) < 0.03f &&
+                near(stripe.x, kCheckpointBandWidth * 0.5f) && stripe.y == 0.0f,
+            "the finish line is checkered in whole squares across its platform, a checkpoint's line plain");
 
     // Flags: two on thin poles near each line's ends, only drawn (no peg, no collision).
     const std::array<glm::vec3, 2> poles = line_poles(across_x);

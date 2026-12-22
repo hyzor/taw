@@ -129,6 +129,7 @@ private:
     struct Materials {
         std::uint32_t wood = 0;
         std::uint32_t metal = 0;
+        std::uint32_t line = 0;
     };
     // Scene contents, after the materials exist: the level file's merged mesh, or the lighting test scene.
     [[nodiscard]] std::expected<void, std::string> load_level_scene(kiln::UploadBatch& upload,
