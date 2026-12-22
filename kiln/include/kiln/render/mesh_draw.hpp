@@ -9,12 +9,11 @@
 // draw picks one by index. Draws are recorded in list order; the pipeline is rebound only when it changes, so sort
 // draws by material where that matters.
 //
-// Material passes (HANDBOOK A-043, A-062): an opaque material writes depth and is drawn before the scene color copy;
-// a reflective one (e.g. metal) writes depth too, but is drawn after the copy and can read the copy and the copied
-// scene depth (bindings 5 and 6, scene_inputs.glsl) to reflect what surrounds it; a transparent one (e.g. glass) is
-// drawn after a second copy, tests depth without writing it, and reads the copy to compose what lies behind it.
-// record_mesh_draws() draws one pass per call, skipping the other passes' draws, so the same draw list can be passed
-// to each.
+// Material passes (HANDBOOK A-043): an opaque material writes depth and is drawn before the scene color copy; a
+// transparent one (e.g. glass) is drawn after it, tests depth without writing it, and reads the copy and the copied
+// scene depth (bindings 5 and 6, scene_inputs.glsl) to compose what lies behind it.
+// record_mesh_draws() draws one pass per call, skipping the other pass's draws, so the same draw list can be passed
+// to both.
 //
 // Each material has two pipelines with the same shaders: `normal` with counter-clockwise front faces, and
 // `mirrored` with clockwise ones for models with a negative determinant (a reflection reverses the screen-space
@@ -84,14 +83,13 @@ struct MeshDraw {
 
 enum class MaterialPass : std::uint8_t {
     Opaque,      // depth test and write; drawn before the scene color copy
-    Reflective,  // depth test and write; drawn after the copy, may read scene_color and scene_depth
-    Transparent, // depth test only; drawn after the second copy, may read scene_color and scene_depth
+    Transparent, // depth test only; drawn after the copy, may read scene_color and scene_depth
 };
 
 // A material's fragment shader, by name (as for ShaderModule::load(), e.g. "wood.frag"). It must declare the inputs
 // mesh.vert writes that it uses (location 0 world position, 1 world normal, 2 color, 3 object position), write
 // location 0, and use the lit pipeline layout: push constants as in mesh_push.glsl and, if it lights the surface,
-// set 0 as declared by lighting.glsl (reflective and transparent materials also scene_inputs.glsl). No pass blends: a
+// set 0 as declared by lighting.glsl (transparent materials also scene_inputs.glsl). No pass blends: a
 // transparent material writes the final color, composing the background from scene_color itself.
 //
 // `sun_transmittance_shader` (optional) draws the material's draws that don't cast a shadow into the sun transmittance
@@ -112,7 +110,7 @@ struct MaterialPipelines {
     GraphicsPipeline sun_transmittance; // null handle without a sun transmittance shader
 };
 
-// The reflection probe cube conductors sample (binding 7, lighting.glsl; PLAN 10.2g): the most recent capture,
+// The reflection probe cube shaders sample (binding 7, lighting.glsl; PLAN 10.2g): the most recent capture,
 // or the previous one for draws inside a capture. Null handles mean no probe image yet: record_mesh_draws()
 // binds the environment specular cube instead, so shaders never see a null descriptor (and the probe-disabled
 // frame-data flag keeps them from sampling it as a probe).
@@ -128,10 +126,9 @@ struct AmbientOcclusionInput {
     VkSampler sampler = VK_NULL_HANDLE;
 };
 
-// What reflective and transparent materials read of the scene drawn before them: the color copy and the depth copy
-// (both SHADER_READ_ONLY_OPTIMAL; color sampled with `color_sampler`, depth read with texelFetch, so `depth_sampler`
-// must not filter). The depth is a copy, not the attachment: reflective draws write the attachment's depth while
-// sampling the copy, which sampling the attachment itself would make a feedback loop.
+// What transparent materials read of the scene drawn before them: the color copy and the depth copy (both
+// SHADER_READ_ONLY_OPTIMAL; color sampled with `color_sampler`, depth read with texelFetch, so `depth_sampler` must not
+// filter).
 struct SceneInputs {
     VkImageView color = VK_NULL_HANDLE;
     VkSampler color_sampler = VK_NULL_HANDLE;
@@ -141,7 +138,7 @@ struct SceneInputs {
 
 struct LitPipelines {
     // Set 0, pushed: irradiance, specular cube, BRDF LUT, shadow map, sun transmittance map, probe cube, ambient occlusion; for the
-    // reflective and transparent passes also scene color and scene depth.
+    // transparent pass also scene color and scene depth.
     DescriptorSetLayout inputs;
     std::vector<MaterialPipelines> materials; // indexed by MeshDraw::material; [kDefaultMaterial] is lit.frag
     VkFormat color_format = VK_FORMAT_UNDEFINED;
@@ -149,7 +146,7 @@ struct LitPipelines {
 };
 
 // Creates the set layout and the default material (lit.frag). All material pipelines use the reverse-Z depth test
-// (GREATER) and cull back faces; opaque and reflective ones also write depth.
+// (GREATER) and cull back faces; opaque ones also write depth.
 [[nodiscard]] std::expected<LitPipelines, std::string>
 create_lit_pipelines(const GpuContext& gpu, PipelineCache& cache, VkFormat color_format, VkFormat depth_format,
                      std::string_view debug_name);
@@ -163,8 +160,8 @@ add_lit_material(const GpuContext& gpu, PipelineCache& cache, LitPipelines& pipe
 // shadow map (all in SHADER_READ_ONLY_OPTIMAL layout) and, per draw, binds the pipeline of its material matching the
 // model's handedness, the push constants (model, material values, `frame_data`) and an indexed draw. Draws with a
 // material index that `pipelines` doesn't have are skipped (and assert in debug builds). Only draws whose material
-// belongs to `pass` are recorded; the reflective and transparent passes also push `scene` (required for them,
-// ignored otherwise). `probe` is pushed for every pass (an opaque conductor reaches the probe too); null handles
+// belongs to `pass` are recorded; the transparent pass also pushes `scene` (required for it, ignored
+// otherwise). `probe` is pushed for every pass; null handles
 // bind the environment specular cube in its place. `mirrored_view` flips the pipeline choice: the reflection
 // probe's face views are mirrored (Vulkan cube convention, reflection_probe.hpp), which reverses screen-space
 // winding like a mirrored model does.
@@ -188,7 +185,7 @@ void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const
                                                                                 VkFormat depth_format,
                                                                                 std::string_view debug_name);
 
-// Records the draws of `draws` that write the scene's depth (opaque and reflective materials) with that pipeline, inside
+// Records the draws of `draws` that write the scene's depth (opaque materials) with that pipeline, inside
 // an active depth-only rendering pass.
 void record_depth_draws(VkCommandBuffer cmd, const GraphicsPipeline& pipeline, const LitPipelines& materials,
                         const MeshPool& pool, VkDeviceAddress frame_data, std::span<const MeshDraw> draws) noexcept;

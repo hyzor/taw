@@ -252,7 +252,7 @@ private:
     GameOptions options_;
     std::uint32_t marble_seed_ = 1;
     glm::vec3 marble_tint_{1.0f};     // the look's glass transmittance, for its sun occluder
-    glm::vec3 marble_contents_{0.0f}; // the look's average swirl colour, for its reflection proxy
+    glm::vec3 marble_contents_{0.0f}; // the look's average swirl colour, for the ambient light through it
     glm::vec3 spawn_position_{0.0f};
     kiln::ShadowBounds shadow_bounds_{};
     // The reflection probe's fixed parallax box (PLAN 10.2g): the level geometry's bounds centre and

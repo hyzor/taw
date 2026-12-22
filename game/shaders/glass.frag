@@ -35,7 +35,7 @@ vec3 environment(vec3 direction)
 // else that environment.
 vec3 fallback(vec3 origin, vec3 direction)
 {
-    return probe_enabled() ? probe_reflection(origin, direction, 0.0) : environment(direction);
+    return probe_enabled() ? probe_reflection(origin, direction) : environment(direction);
 }
 
 // Distance of `p` in front of the camera along its view axis (what scene depth encodes).

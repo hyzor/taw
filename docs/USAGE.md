@@ -17,8 +17,8 @@ Building and the game's controls are in the [README](../README.md).
 | `--max-fps <n>` | Frame cap, 0 = uncapped. `fifo` defaults to uncapped (vsync paces it), the others to the display's refresh rate |
 | `--samples <1..16>` | Temporal anti-aliasing: jittered frames each pixel accumulates (default 4; 1 = off) |
 | `--no-occlusion` | No ambient occlusion, to compare |
-| `--probe-size <64..512>` | Metal reflection probe's face size, a power of two (default 256) |
-| `--probe-interval <frames>` | Metal reflection probe's capture cadence (default: every 3rd frame) |
+| `--probe-size <64..512>` | Face size of the reflection probe the marble's glass shows, a power of two (default 256) |
+| `--probe-interval <frames>` | That probe's capture cadence (default: every 3rd frame) |
 | `--debug-menu` | Start with the debug panel open (never in benchmark and screenshot runs) |
 | `--run-for <seconds>` | Exit after this long |
 | `--self-test` | Run Kiln's and Taw's GPU self tests; exits with 0 on success |

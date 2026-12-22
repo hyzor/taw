@@ -1733,13 +1733,11 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
                                                  .ior = kGlassIor,
                                                  .softness = kMarbleShadowSoftness,
                                                  .contents = marble_contents_}};
-    // The reflection probe (PLAN 10.2g slice 3): capture at the desc's cadence (every 3rd frame by default, main.cpp),
-    // forced on level load, respawn/teleport and marble look change. The frame data carries the fixed
-    // parallax box and LOD scale every frame; the anchor and marble metadata describe the cube the main
-    // view samples -- on a capture frame that is the capture being recorded (the renderer rewrites the
-    // anchor/metadata to it after recording), on other frames the last capture, with the stale flag
-    // recomputed from where the marble is now. Before the first capture the probe stays disabled and
-    // conductors take the proxy path; the forced first-frame capture makes that a single frame at most.
+    // The reflection probe (PLAN 10.2g), which the marble's glass shows where the screen can't: captured at the desc's
+    // cadence (every 3rd frame by default, main.cpp), forced on level load, respawn/teleport and marble look change.
+    // The frame data carries the fixed parallax box every frame, and the anchor of the cube the main view samples: on a
+    // capture frame that of the capture being recorded, on other frames the last one's. Before the first capture the
+    // probe is disabled, for a single frame at most.
     const kiln::ReflectionProbe& probe = renderer_.reflection_probe();
     ++frames_since_probe_capture_;
     const bool capture_probe =
@@ -1770,22 +1768,12 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
         previous_jitter_ = jitter;
     }
     previous_view_projection_ = unjittered_view_projection;
-    const float lod_scale = static_cast<float>(std::max(probe.mip_levels(), 1u) - 1u);
-    frame_data.probe_box_centre = glm::vec4{probe_box_centre_, lod_scale};
-    if (capture_probe) {
-        // Recorded with the marble where it is now; all six faces record in this submission, so the
-        // capture's travel is 0 and it is fresh by construction.
-        frame_data.probe_position = glm::vec4{probe_anchor_.interpolated(ctx.alpha), kiln::kProbeFlagEnabled};
-        frame_data.probe_marble = glm::vec4{marble, kMarbleRadius};
-        frame_data.probe_box_half_extents = glm::vec4{probe_box_half_extents_, 0.0f};
-    } else {
-        const ProbeFrameMetadata last = probe_last_capture_metadata(
-            probe.captured(), probe.capture_position(), probe.capture_marble(), probe.capture_travel(),
-            probe.capture_stale(), marble, probe_box_half_extents_);
-        frame_data.probe_position = last.position;
-        frame_data.probe_marble = last.marble;
-        frame_data.probe_box_half_extents = last.box_half_extents;
-    }
+    frame_data.probe_box_centre =
+        glm::vec4{probe_box_centre_, static_cast<float>(std::max(probe.mip_levels(), 1u) - 1u)};
+    frame_data.probe_box_half_extents = glm::vec4{probe_box_half_extents_, 0.0f};
+    frame_data.probe_position = capture_probe
+                                    ? glm::vec4{probe_anchor_.interpolated(ctx.alpha), kiln::kProbeFlagEnabled}
+                                    : probe_last_capture(probe.captured(), probe.capture_position());
     renderer_.set_frame_data(*frame, frame_data);
 
     // The draw list lives in the frame arena: no heap allocation once warmed up. The glass marble is left out of the
@@ -1793,24 +1781,16 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
     std::pmr::vector<kiln::MeshDraw> draws{ctx.arena.resource()};
     kiln::append_mesh_draws(scene_, ctx.alpha, draws, &motion_history_);
     renderer_.draw_shadows(*frame, draws);
-    // After the shadow map (the capture reuses it), before the scene: pegs mirror the planks, blocks,
-    // other pegs and the marble's swirl from the anchor, one capture old for peg-in-peg.
+    // After the shadow map (the capture reuses it), before the scene.
     if (capture_probe) {
         if (renderer_.capture_reflection_probe(*frame, draws, glm::vec3{frame_data.probe_position})) {
             frames_since_probe_capture_ = 0;
             probe_force_capture_ = false;
         } else {
-            // The capture did not happen (face frame-data upload failed), but the frame data already
-            // describes it: restore the last completed capture's anchor/marble/travel with staleness
-            // recomputed, or disable the probe if there is none, so the main view never samples the
-            // previous cube (or the environment stand-in) under the failed capture's metadata. The
-            // capture stays due (and forced, if it was) next frame.
-            const ProbeFrameMetadata last = probe_last_capture_metadata(
-                probe.captured(), probe.capture_position(), probe.capture_marble(), probe.capture_travel(),
-                probe.capture_stale(), marble, probe_box_half_extents_);
-            frame_data.probe_position = last.position;
-            frame_data.probe_marble = last.marble;
-            frame_data.probe_box_half_extents = last.box_half_extents;
+            // The capture did not happen (face frame-data upload failed), but the frame data already describes it:
+            // restore the last completed one's anchor, or disable the probe if there is none, so the main view never
+            // samples the previous cube from the wrong place. The capture stays due (and forced, if it was).
+            frame_data.probe_position = probe_last_capture(probe.captured(), probe.capture_position());
             renderer_.set_frame_data(*frame, frame_data);
         }
     }
@@ -1826,8 +1806,6 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
     renderer_.draw_sky(*frame);
     renderer_.draw_meshes(*frame, draws); // opaque: wood, steel pegs, spheres
     renderer_.capture_scene_color(*frame);
-    renderer_.draw_meshes(*frame, draws); // reflective: none in the game since G-111
-    renderer_.capture_scene_color(*frame); // again, so the marble refracts reflective draws too (skipped without them)
     renderer_.draw_meshes(*frame, draws); // transparent: the glass marble, refracting the copy
     renderer_.end_scene(*frame);
     renderer_.draw_motion_vectors(*frame, draws); // the marble, movers and spinners: TAA by their own motion

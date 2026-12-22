@@ -67,7 +67,7 @@ void record_scene_color_capture(VkCommandBuffer cmd, const Image& color, const I
                 "the scene copies must match the color and depth targets");
     vkCmdEndRendering(cmd);
 
-    // Color and depth: attachment writes -> copy sources. Copies: an earlier reflective or transparent pass's reads
+    // Color and depth: attachment writes -> copy sources. Copies: an earlier transparent pass's reads
     // (write-after-read: an execution dependency suffices) -> copy destinations, old contents discarded.
     pipeline_barrier(
         cmd, std::array{
@@ -103,7 +103,7 @@ void record_scene_color_capture(VkCommandBuffer cmd, const Image& color, const I
                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &depth_region);
 
     // Color and depth: copy reads -> attachments again (write-after-read, plus load-op reads). Copies: written ->
-    // sampled. Depth resumes writable: the reflective pass writes it while sampling the copy (A-062).
+    // sampled. Depth resumes writable, as before the capture.
     pipeline_barrier(
         cmd, std::array{
                  barrier(color.handle(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,

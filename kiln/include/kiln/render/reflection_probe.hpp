@@ -1,17 +1,13 @@
 #pragma once
 
-// Dynamic reflection probe (PLAN 10.2g): the scene rendered into a cubemap from near the action, so polished
-// metal mirrors an actual image of its surroundings at every camera angle. Screen-space reflections alone
-// cannot do that: at low camera angles most reflection rays from a peg's side leave the screen, and every
-// fallback (environment, ground proxy, contents average) read wrong in a different way (HANDBOOK G-037 to
-// G-039).
+// Dynamic reflection probe (PLAN 10.2g): the scene rendered into a cubemap from near the action, for what a glass ball
+// shows of its surroundings where the scene copy can't tell: off screen, or hidden behind nearer geometry.
 //
-// This type owns the cubes and records the six face renders; conductors sample the result through binding 7
-// (lighting.glsl's probe_reflection(), slice 2). The game captures from a spring-smoothed anchor offset from
-// the marble, at the desc's cadence (slice 3, game/src/probe_anchor.hpp). Two cubes ping-pong per capture, so
-// reflective draws inside a capture sample the previous capture (peg-in-peg, one capture old) without a feedback
-// loop. Both cubes start cleared to black in SHADER_READ_ONLY_OPTIMAL layout, and a capture leaves the newly
-// written cube in that layout too, mips built.
+// This type owns the cubes and records the six face renders; shaders sample the result through binding 7
+// (lighting.glsl's probe_reflection()). The game captures from a spring-smoothed anchor offset from the marble, at the
+// desc's cadence (game/src/probe_anchor.hpp). Two cubes ping-pong per capture, so draws inside a capture that sample
+// the probe see the previous capture, without a feedback loop. Both cubes start cleared to black in
+// SHADER_READ_ONLY_OPTIMAL layout, and a capture leaves the newly written cube in that layout too, mips built.
 //
 // Face views follow the Vulkan cube convention (cube.glsl): layer 0..5 = +X, -X, +Y, -Y, +Z, -Z. Rasterising
 // into a face needs a mirrored view basis (the cube's texel axes are left-handed seen from the centre), which
@@ -82,18 +78,9 @@ public:
     [[nodiscard]] VkSampler sampler() const noexcept { return sampler_.handle(); }
     [[nodiscard]] bool captured() const noexcept { return captured_; }
     // The anchor current() was captured from (meaningful only once captured()): the position box projection
-    // and sphere-hit lookups must sample it from. Inside a capture, the face frame data carries the previous
+    // must sample it from. Inside a capture, the face frame data carries the previous
     // capture's anchor, since binding 7 holds that cube; the new anchor takes over for the main view.
     [[nodiscard]] glm::vec3 capture_position() const noexcept { return capture_position_; }
-    // The marble metadata current() was captured with (meaningful only once captured()): recorded centre and
-    // radius, the capture's travel, and whether it was already stale when recorded. They belong to the cube,
-    // not the frame: after a recapture the main view must sample the new cube with its own metadata, or
-    // freshness (probe_stale()) would keep describing the previous capture and never recover. The renderer
-    // writes these into the main-view frame data after a capture, alongside the anchor; inside a capture the
-    // face frame data carries the previous capture's, since binding 7 holds that cube.
-    [[nodiscard]] glm::vec4 capture_marble() const noexcept { return capture_marble_; }
-    [[nodiscard]] float capture_travel() const noexcept { return capture_travel_; }
-    [[nodiscard]] bool capture_stale() const noexcept { return capture_stale_; }
     // Binding 7 for the main view: the most recent capture, or null handles before the first one (the caller
     // then binds the environment specular cube, mesh_draw.hpp's ProbeInput).
     [[nodiscard]] ProbeInput input() const noexcept
@@ -119,40 +106,29 @@ private:
     std::uint32_t capture_interval_frames_ = 1;
     std::uint32_t current_ = 0; // index of the cube current() returns; a capture writes the other one
     glm::vec3 capture_position_{0.0f}; // anchor of the cube current() returns
-    glm::vec4 capture_marble_{0.0f};   // marble centre/radius recorded for that capture
-    float capture_travel_ = 0.0f;      // that capture's travel (rim guard)
-    bool capture_stale_ = false;       // that capture was already stale when recorded
     bool captured_ = false;
 };
 
-// Records a capture into `probe` outside any rendering pass: the six faces from `position`, each drawn like
-// the main view (sky, then opaque, reflective and transparent draws) minus the scene captures. Reflective and
-// transparent draws get the dummy scene inputs and the capturing flag (frame_data.glsl), so their shaders take
-// the no-scene path instead of sampling copies that don't exist inside the probe; every pass gets the previous
-// capture on binding 7 (the environment specular cube before the first capture), so reflective draws mirror
-// each other one capture old. `base` is the frame's data (sun, shadow matrix, occluders, probe box fields,
-// and the marble metadata this capture is recorded with: probe_marble, the travel in
-// probe_box_half_extents.w, base's stale flag); each face overrides the camera matrices, camera position and
-// probe fields with the previous capture's anchor and marble metadata (enabled|capturing flags, plus a
-// stale flag recomputed at capture time: the previous capture's own stale state, or the marble -- base's
-// recorded centre -- having moved since it was taken, displacement plus its travel past kProbeStaleLimit),
-// because binding 7 holds that cube and box projection and the rim guard must sample it as it
-// was taken. The new capture's metadata is stored on the probe for the main view;
-// before the first capture binding 7 is the environment stand-in, so only capturing is set and conductors
-// take the plain environment path instead of box-projecting the stand-in as a local capture. The shadow map
-// must already hold this frame's map if base has shadow bounds, as in the main view. `frame_slot` selects the
-// per-face frame-data buffer (< ReflectionProbe::kFrameSlots; the renderer passes its frame-in-flight index,
-// whose fence it has waited). Slot reuse restriction: the face data is written into the slot's mapped buffer
-// at record time, so a second capture with the same frame_slot before the first capture's submission has
-// finished reading it overwrites that data and both captures render from the second one's faces. The caller
-// must preserve a slot until its capture's GPU reads complete (the renderer does: one capture per frame,
-// slot = frame in flight, fence waited); standalone callers recording several captures before submitting
-// must give each its own slot or submit and wait between them. Afterwards probe.current() is the new capture,
-// in SHADER_READ_ONLY_OPTIMAL with mips built. The caller must not record a second capture into the same
-// probe in the same submission without a barrier between them for the cube the first one wrote (the
-// ping-pong makes consecutive captures in consecutive frames safe through the renderer's frame
-// serialisation). Returns false, recording nothing, when the face frame-data upload fails (or the probe was
-// never created); the caller may retry the capture later in the frame.
+// Records a capture into `probe` outside any rendering pass: the six faces from `position`, each drawn like the main
+// view (sky, then opaque and transparent draws) minus the scene capture. Transparent draws get the dummy scene inputs
+// and the capturing flag (frame_data.glsl), so their shaders take the no-scene path instead of sampling copies that
+// don't exist inside the probe; every pass gets the previous capture on binding 7 (the environment specular cube before
+// the first capture). `base` is the frame's data (sun, shadow matrix, occluders, probe box); each face overrides the
+// camera matrices, the camera position and probe_position: the previous capture's anchor, because binding 7 holds that
+// cube, with the enabled and capturing flags. Before the first capture binding 7 is the environment stand-in, so only
+// capturing is set, and shaders sample the environment plainly instead of box-projecting the stand-in as a local
+// capture. The shadow map must already hold this frame's map if base has shadow bounds, as in the main view.
+// `frame_slot` selects the per-face frame-data buffer (< ReflectionProbe::kFrameSlots; the renderer passes its
+// frame-in-flight index, whose fence it has waited). Slot reuse restriction: the face data is written into the slot's
+// mapped buffer at record time, so a second capture with the same frame_slot before the first capture's submission has
+// finished reading it overwrites that data and both captures render from the second one's faces. The caller must
+// preserve a slot until its capture's GPU reads complete (the renderer does: one capture per frame, slot = frame in
+// flight, fence waited); standalone callers recording several captures before submitting must give each its own slot or
+// submit and wait between them. Afterwards probe.current() is the new capture, in SHADER_READ_ONLY_OPTIMAL with mips
+// built. The caller must not record a second capture into the same probe in the same submission without a barrier
+// between them for the cube the first one wrote (the ping-pong makes consecutive captures in consecutive frames safe
+// through the renderer's frame serialisation). Returns false, recording nothing, when the face frame-data upload fails
+// (or the probe was never created); the caller may retry the capture later in the frame.
 bool record_reflection_probe_capture(VkCommandBuffer cmd, ReflectionProbe& probe, const LitPipelines& pipelines,
                                      const MeshPool& pool, const Environment& environment,
                                      const ShadowMap& shadow_map, const SkyPipeline& sky, const FrameData& base,

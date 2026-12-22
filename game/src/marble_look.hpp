@@ -87,7 +87,7 @@ struct MarbleLook {
 }
 
 // The average colour of a look's swirl ribbons, weighted towards the first two (the third is usually pale):
-// what the marble's reflection proxy shows inside the ball (SunOccluder::contents), so it reads as this
+// what tints the ambient light through the ball (SunOccluder::contents), so it reads as this
 // marble rather than clear glass. No orientation: the proxy can't show the ribbons themselves.
 [[nodiscard]] constexpr glm::vec3 marble_contents(const MarbleLook& look) noexcept
 {

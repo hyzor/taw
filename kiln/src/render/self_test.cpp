@@ -74,7 +74,6 @@ namespace {
 
 using testing::Checker;
 using testing::read_back;
-using testing::record_offscreen_reflective_scene_test;
 using testing::record_offscreen_scene_test;
 using testing::record_offscreen_test;
 
@@ -2967,159 +2966,14 @@ glm::vec3 conductor_brdf_reference(const ConductorParams& m, glm::vec3 n, glm::v
     return d * visibility * f82_reference(m.f0, m.tint, std::max(glm::dot(v, h), 0.0f)) * n_dot_l;
 }
 
-// CPU copy of lighting.glsl's image_based_light_conductor() in a uniform environment (where the bent reflection
-// vector doesn't matter).
-glm::vec3 conductor_ibl_reference(const ConductorParams& m, glm::vec3 n, glm::vec3 v, glm::vec3 irradiance,
-                                  glm::vec3 radiance, std::uint32_t lut_size)
-{
-    constexpr float kMinRoughness = 0.045f;
-    const float n_dot_v = std::clamp(glm::dot(n, v), 1e-4f, 1.0f);
-    const glm::vec3 abc = brdf_lut_sample_reference(n_dot_v, std::clamp(m.roughness, kMinRoughness, 1.0f), lut_size);
-    const glm::vec3 a = f82_factor_reference(m.f0, m.tint);
-    const glm::vec3 single = (m.f0 * abc.x) + abc.y - (a * abc.z);
-    const float missing = 1.0f - (abc.x + abc.y);
-    const glm::vec3 f_average = m.f0 + ((1.0f - m.f0) / 21.0f) - (a / 126.0f);
-    const glm::vec3 multiple = single * f_average / (1.0f - (missing * f_average)) * missing;
-    return (single * radiance) + (multiple * irradiance);
-}
-
-// lighting.glsl's GroundProxy.
-struct GroundParams {
-    float height = 0.0f;
-    glm::vec3 albedo{0.0f};
-    float reach = 0.0f;
-};
-
-// CPU copies of lighting.glsl's local reflection proxies in the lit tests' setup (uniform environment kLitAmbient at
-// every mip, no shadow map).
-float ground_distance_reference(const GroundParams& g, glm::vec3 origin, glm::vec3 r)
-{
-    if (g.reach <= 0.0f || r.y > -1e-4f || origin.y < g.height) {
-        return -1.0f;
-    }
-    return (g.height - origin.y) / r.y;
-}
-
-glm::vec3 ground_or_environment_reference(const FrameData& frame, const GroundParams& g, glm::vec3 origin,
-                                          glm::vec3 r, float travelled)
-{
-    const float t = ground_distance_reference(g, origin, r);
-    if (t < 0.0f) {
-        return kLitAmbient;
-    }
-    const glm::vec3 p = origin + (t * r);
-    const glm::vec3 l{frame.sun_direction};
-    const glm::vec3 sun =
-        glm::vec3{frame.sun_color} * sun_occlusion_reference(frame, p, glm::vec3{0.0f, 1.0f, 0.0f}, l) *
-        std::max(l.y, 0.0f) / std::numbers::pi_v<float>;
-    const glm::vec3 ground = g.albedo * (sun + kLitAmbient);
-    const float x = std::clamp((travelled + t - (0.5f * g.reach)) / (0.5f * g.reach), 0.0f, 1.0f);
-    const float fade = 1.0f - (x * x * (3.0f - (2.0f * x)));
-    return glm::mix(kLitAmbient, ground, fade);
-}
-
-glm::vec3 glass_sphere_reference(const FrameData& frame, glm::vec3 centre, glm::vec3 tint, float ior,
-                                 glm::vec3 contents, glm::vec3 p, glm::vec3 r, const GroundParams& g)
-{
-    constexpr float kMinRoughness = 0.045f;
-    const glm::vec3 ns = glm::normalize(p - centre);
-    const float cos_i = std::clamp(-glm::dot(r, ns), 0.0f, 1.0f);
-    const float fresnel = fresnel_dielectric_reference(cos_i, ior);
-    const glm::vec3 reflected = glm::reflect(r, ns);
-    const glm::vec3 l{frame.sun_direction};
-    glm::vec3 glint{0.0f};
-    const float n_dot_l = glm::dot(ns, l);
-    if (n_dot_l > 0.0f) {
-        const glm::vec3 h = glm::normalize(l - r);
-        const float alpha = std::max(kMinRoughness * kMinRoughness, kSunSinRadius);
-        const float a2 = alpha * alpha;
-        const float n_dot_h = std::max(glm::dot(ns, h), 0.0f);
-        const float denominator = (n_dot_h * n_dot_h * (a2 - 1.0f)) + 1.0f;
-        const float d = a2 / (std::numbers::pi_v<float> * denominator * denominator);
-        glint = d * v_smith_reference(std::max(cos_i, 1e-4f), n_dot_l, alpha) *
-                fresnel_dielectric_reference(std::max(glm::dot(-r, h), 0.0f), ior) * n_dot_l *
-                glm::vec3{frame.sun_color};
-    }
-    const glm::vec3 mirrored = fresnel * ground_or_environment_reference(frame, g, p, reflected, 0.0f);
-    const float sin_t = std::sqrt(1.0f - (cos_i * cos_i)) / ior;
-    const float cos_t = std::sqrt(std::max(1.0f - (sin_t * sin_t), 0.0f));
-    const float straight = 2.0f * std::max(glm::dot(centre - p, r), 0.0f);
-    const glm::vec3 behind = ground_or_environment_reference(frame, g, p + (r * straight), r, 0.0f);
-    // The contents (lighting.glsl): average swirl colour at fixed coverage, lit like a diffuse surface; the
-    // uniform environment stands in for the irradiance cube.
-    const float coverage =
-        0.6f * (std::max({contents.r, contents.g, contents.b}) > 0.001f ? 1.0f : 0.0f);
-    const glm::vec3 contents_radiance =
-        contents * (kLitAmbient + (glm::vec3{frame.sun_color} * std::max(l.y, 0.0f) / std::numbers::pi_v<float>));
-    const glm::vec3 through = glm::mix(glm::pow(tint, glm::vec3{cos_t}) * behind, contents_radiance, coverage);
-    return glint + mirrored + ((1.0f - fresnel) * (1.0f - fresnel) * through);
-}
-
-glm::vec3 local_reflection_reference(const FrameData& frame, glm::vec3 origin, glm::vec3 r, float roughness,
-                                     const GroundParams& g, bool trace_spheres)
-{
-    float nearest = 1e30f;
-    int hit = -1;
-    const int count = std::min(static_cast<int>(frame.shadow.y), static_cast<int>(kMaxSunOccluders));
-    for (int i = 0; i < count; ++i) {
-        const glm::vec4 sphere = frame.occluder_spheres[static_cast<std::size_t>(i)];
-        const glm::vec3 to_centre = glm::vec3{sphere} - origin;
-        const float along = glm::dot(to_centre, r);
-        const float miss2 = glm::dot(to_centre, to_centre) - (along * along);
-        const float r2 = sphere.w * sphere.w;
-        const glm::vec4 glass = frame.occluder_glass[static_cast<std::size_t>(i)];
-        const glm::vec4 lens = frame.occluder_lens[static_cast<std::size_t>(i)];
-        const glm::vec3 contents{lens.y, lens.z, lens.w};
-        const bool neutral = std::abs(glass.a - 1.0f) < 1e-4f &&
-                             glm::all(glm::greaterThan(glm::vec3{glass}, glm::vec3{1.0f - 1e-4f})) &&
-                             glm::all(glm::lessThanEqual(contents, glm::vec3{0.001f}));
-        if (sphere.w <= 0.0f || neutral || along <= 0.0f || miss2 >= r2 || glm::dot(to_centre, to_centre) <= r2) {
-            continue;
-        }
-        const float t = along - std::sqrt(r2 - miss2);
-        if (t < nearest) {
-            nearest = t;
-            hit = i;
-        }
-    }
-    const float ground = ground_distance_reference(g, origin, r);
-    const glm::vec3 past_spheres = ground_or_environment_reference(frame, g, origin, r, 0.0f);
-    const float x = std::clamp((roughness - 0.25f) / 0.35f, 0.0f, 1.0f);
-    const float sharpness = 1.0f - (x * x * (3.0f - (2.0f * x)));
-    if (trace_spheres && hit >= 0 && (ground < 0.0f || nearest < ground) && sharpness > 0.0f) {
-        const auto i = static_cast<std::size_t>(hit);
-        const glm::vec4 sphere = frame.occluder_spheres[i];
-        const glm::vec4 glass = frame.occluder_glass[i];
-        const glm::vec4 lens = frame.occluder_lens[i];
-        const glm::vec3 ball =
-            glass_sphere_reference(frame, glm::vec3{sphere}, glm::vec3{glass}, glass.a,
-                                   glm::vec3{lens.y, lens.z, lens.w}, origin + (nearest * r), r, g);
-        return glm::mix(past_spheres, ball, sharpness);
-    }
-    return past_spheres;
-}
-
-// CPU copy of shade_conductor() in the lit tests' setup (no shadow map, uniform environment), with the bent
-// reflection vector and the local reflection proxies (the frame's spheres unless `trace_spheres` is false, `ground`).
+// CPU copy of lit_conductor.frag in the lit tests' setup (no shadow map): the sun alone.
 glm::vec3 conductor_lit_reference(const FrameData& frame, const ConductorParams& m, glm::vec3 position, glm::vec3 n,
-                                  glm::vec3 t, const GroundParams& ground = {}, bool trace_spheres = true)
+                                  glm::vec3 t)
 {
-    constexpr float kMinRoughness = 0.045f;
     const glm::vec3 v = glm::normalize(glm::vec3{frame.camera_position} - position);
     const glm::vec3 l{frame.sun_direction};
-    const float roughness = std::clamp(m.roughness, kMinRoughness, 1.0f);
-    const float anisotropy = std::clamp(m.anisotropy, -1.0f, 1.0f);
-    const glm::vec3 smooth = anisotropy >= 0.0f ? glm::cross(n, t) : t;
-    const glm::vec3 anisotropic_normal = glm::cross(glm::cross(smooth, v), smooth);
-    const float bend = std::abs(anisotropy) * std::clamp(5.0f * roughness, 0.0f, 1.0f);
-    const glm::vec3 bent = glm::length(anisotropic_normal) > 1e-4f
-                               ? glm::normalize(glm::mix(n, glm::normalize(anisotropic_normal), bend))
-                               : n;
-    const glm::vec3 r = glm::reflect(-v, bent);
-    const glm::vec3 radiance = local_reflection_reference(frame, position, r, roughness, ground, trace_spheres);
-    return (conductor_brdf_reference(m, n, t, v, l, kSunSinRadius) * glm::vec3{frame.sun_color} *
-            sun_occlusion_reference(frame, position, n, l)) +
-           conductor_ibl_reference(m, n, v, kLitAmbient, radiance, kLitLutSize);
+    return conductor_brdf_reference(m, n, t, v, l, kSunSinRadius) * glm::vec3{frame.sun_color} *
+           sun_occlusion_reference(frame, position, n, l);
 }
 
 // CPU copy of lighting.glsl's probe_reflection() box projection: the sample direction from the capture
@@ -4098,15 +3952,14 @@ void test_clear_coat(const GpuContext& gpu, Checker& c)
     }
 }
 
-// The conductor model (HANDBOOK A-053): brdf.glsl's anisotropic GGX and F82 Fresnel, lighting.glsl's
-// shade_conductor(), through lit_conductor.frag as a custom material.
+// The conductor model (HANDBOOK A-053): brdf.glsl's anisotropic GGX and F82 Fresnel, through lit_conductor.frag as a
+// custom material.
 // CPU, on the reference functions:
 //   - anisotropic GGX is a normalized distribution (∫ D (n·h) dω = 1) for isotropic and strongly stretched lobes, and
 //     a white conductor's directional albedo (sun only) stays <= 1;
-//   - F82 equals Schlick at normal incidence and with tint 1, and tint × Schlick at 82°;
-//   - a white conductor in a white furnace reflects the environment exactly (IBL with the LUT's third channel).
+//   - F82 equals Schlick at normal incidence and with tint 1, and tint × Schlick at 82°.
 // GPU against the CPU reference: isotropic with tint 1 (= lit.frag's metal), tinted, anisotropic at the peak and off
-// it, grazing, and the furnace; and the highlight stretching along the tangent, not the bitangent.
+// it, and grazing; and the highlight stretching along the tangent, not the bitangent.
 void test_conductor(const GpuContext& gpu, Checker& c)
 {
     log::info("Self test: conductors (anisotropic GGX, F82 Fresnel; GPU vs CPU reference)");
@@ -4166,17 +4019,6 @@ void test_conductor(const GpuContext& gpu, Checker& c)
                                            glm::vec3{1e-6f})) &&
                     glm::all(glm::lessThan(glm::abs(untinted - schlick_reference(f0, 0.3f)), glm::vec3{1e-6f})),
                 "F82 Fresnel: f0 at normal incidence, tint x Schlick at 82 degrees, Schlick with tint 1");
-        float worst = 0.0f;
-        for (const float n_dot_v : {0.05f, 0.3f, 0.7f, 1.0f}) {
-            for (const float roughness : {0.1f, 0.5f, 1.0f}) {
-                const ConductorParams white{.roughness = roughness, .anisotropy = 0.5f};
-                const glm::vec3 reflected = conductor_ibl_reference(white, {0.0f, 0.0f, 1.0f},
-                                                                    {std::sqrt(1.0f - (n_dot_v * n_dot_v)), 0.0f, n_dot_v},
-                                                                    glm::vec3{1.0f}, glm::vec3{1.0f}, kLitLutSize);
-                worst = std::max(worst, glm::length(reflected - glm::vec3{1.0f}));
-            }
-        }
-        c.check(worst < 1e-4f, std::format("white furnace: a white conductor reflects all ambient light ({:.1e})", worst));
     }
 
     constexpr VkExtent2D kExtent{.width = 33, .height = 33};
@@ -4212,8 +4054,6 @@ void test_conductor(const GpuContext& gpu, Checker& c)
                           .anisotropy = -0.6f}},
         Case{.name = "grazing view", .turn = 1.25f, .sun = {0.0f, 1.0f, 0.4f}, .sun_power = 3.0f,
              .material = {.f0 = steel, .tint = {0.7f, 0.8f, 0.9f}, .roughness = 0.6f, .anisotropy = 0.4f}},
-        Case{.name = "white furnace", .turn = 0.7f, .sun = {0.0f, 1.0f, 0.0f}, .sun_power = 0.0f,
-             .material = {.roughness = 0.7f, .anisotropy = 0.7f}},
     };
     const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
     const glm::vec3 view{0.0f, 0.0f, 1.0f};
@@ -4255,16 +4095,15 @@ void test_conductor(const GpuContext& gpu, Checker& c)
         c.check(glm::all(glm::lessThan(error, glm::vec3{1e-3f})),
                 std::format("conductor matches the CPU reference ({})", test.name));
         if (test.material.anisotropy == 0.0f && test.material.tint == glm::vec3{1.0f}) {
-            // An isotropic conductor with tint 1 is lit.frag's metal of albedo f0.
-            const glm::vec3 metal = lit_reference(
-                data, MaterialParams{.albedo = test.material.f0, .roughness = test.material.roughness, .metallic = 1.0f},
-                position, normal);
+            // An isotropic conductor with tint 1 is lit.frag's metal of albedo f0, less its ambient light.
+            const MaterialParams params{.albedo = test.material.f0, .roughness = test.material.roughness,
+                                        .metallic = 1.0f};
+            const FrameData dark =
+                make_frame_data(camera, 1.0f, SunLight{.direction = sun_direction, .color = glm::vec3{0.0f}}, 0.0f);
+            const glm::vec3 metal =
+                lit_reference(data, params, position, normal) - lit_reference(dark, params, position, normal);
             c.check(glm::length(metal - expected) < 1e-4f * glm::length(metal),
                     "an isotropic conductor with tint 1 is the metallic/roughness metal");
-        }
-        if (test.name == "white furnace") {
-            c.check(glm::all(glm::lessThan(glm::abs(*actual - kLitAmbient), glm::vec3{2e-3f})),
-                    "white furnace on the GPU: a white anisotropic conductor reflects the environment");
         }
     }
     // The highlight stretches along the tangent with anisotropy > 0: the sun 0.35 rad off the mirror direction
@@ -4277,87 +4116,12 @@ void test_conductor(const GpuContext& gpu, Checker& c)
     const ConductorParams brushed{.f0 = steel, .tint = steel_tint, .roughness = 0.3f, .anisotropy = 0.8f};
     const auto along_t = render(turn, glm::normalize(mirror + (0.35f * tangent)), 3.0f, brushed);
     const auto along_b = render(turn, glm::normalize(mirror + (0.35f * bitangent)), 3.0f, brushed);
-    const auto ambient = render(turn, mirror, 0.0f, brushed);
-    if (!along_t || !along_b || !ambient) {
+    if (!along_t || !along_b) {
         return;
     }
-    // Local reflection proxies (A-054): the face turned to look down (normal (0, -sin, cos)), so its reflection ray
-    // (0, -sin 2a, cos 2a) meets lit_conductor.frag's ground at y = -1, once directly and once through a glass sphere
-    // placed on the ray; the ground and the ball must change the result clearly from the environment alone. A third
-    // case puts the same ball there with a contents colour: glass_sphere_reference's contents contribution must
-    // change the result again from the black-contents ball, or removing it from lighting.glsl would still pass.
-    {
-        constexpr float kTilt = 0.4f;
-        const glm::vec3 tilted_normal{0.0f, -std::sin(kTilt), std::cos(kTilt)};
-        const glm::vec3 tilted_position{0.0f, 0.0f, 0.5f / std::cos(kTilt)};
-        const glm::vec3 ray{0.0f, -std::sin(2.0f * kTilt), std::cos(2.0f * kTilt)};
-        const GroundParams ground{.height = -1.0f, .albedo = {0.6f, 0.5f, 0.4f}, .reach = 4.0f};
-        const ConductorParams steel_like{.f0 = steel, .tint = steel_tint, .roughness = 0.1f, .anisotropy = 0.3f};
-        const SunLight sun{.direction = {0.3f, 1.0f, 0.6f}, .color = glm::vec3{3.0f}};
-        const std::array ball{SunOccluder{.centre = tilted_position + (0.8f * ray) + glm::vec3{0.05f, 0.0f, 0.0f},
-                                          .radius = 0.3f,
-                                          .transmittance = {0.9f, 0.6f, 0.3f},
-                                          .ior = 1.5f}};
-        SunOccluder contents_ball = ball[0];
-        contents_ball.contents = {1.0f, 0.12f, 0.55f}; // distinct from the tint, so the contribution can't hide in it
-        const std::array ball_with_contents{contents_ball};
-        for (const int reflection_case : {0, 1, 2}) { // 0: ground, 1: ball (black contents), 2: ball with contents
-            std::span<const SunOccluder> occluders;
-            if (reflection_case == 1) {
-                occluders = ball;
-            } else if (reflection_case == 2) {
-                occluders = ball_with_contents;
-            }
-            const FrameData data = make_frame_data(camera, 1.0f, sun, 0.0f, {}, occluders);
-            if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
-                c.check(false, "frame data written");
-                return;
-            }
-            const glm::mat4 model =
-                glm::scale(glm::rotate(glm::mat4{1.0f}, kTilt, glm::vec3{1.0f, 0.0f, 0.0f}), glm::vec3{3.0f, 3.0f, 0.5f});
-            const MaterialParams params{.albedo = steel_like.f0, .roughness = steel_like.roughness,
-                                        .metallic = ground.reach, .material = *conductor,
-                                        .params = glm::vec4{steel_like.tint, steel_like.anisotropy}};
-            const auto pixels = render_lit_boxes(gpu, c, r, kExtent, model, params);
-            if (!pixels) {
-                return;
-            }
-            const glm::vec3 actual = (*pixels)[0];
-            const glm::vec3 expected =
-                conductor_lit_reference(data, steel_like, tilted_position, tilted_normal, {1.0f, 0.0f, 0.0f}, ground);
-            // The proxy under test removed, the rest unchanged: no ground in the ground case, no sphere reflection
-            // (still shading the sun) in the black-contents ball case, the black-contents ball in the contents case.
-            glm::vec3 baseline;
-            std::string_view name;
-            if (reflection_case == 0) {
-                baseline =
-                    conductor_lit_reference(data, steel_like, tilted_position, tilted_normal, {1.0f, 0.0f, 0.0f});
-                name = "reflecting the ground";
-            } else if (reflection_case == 1) {
-                baseline = conductor_lit_reference(data, steel_like, tilted_position, tilted_normal, {1.0f, 0.0f, 0.0f},
-                                                   ground, false);
-                name = "reflecting a glass ball";
-            } else {
-                const FrameData black_ball_data =
-                    make_frame_data(camera, 1.0f, sun, 0.0f, {}, std::span<const SunOccluder>{ball});
-                baseline = conductor_lit_reference(black_ball_data, steel_like, tilted_position, tilted_normal,
-                                                   {1.0f, 0.0f, 0.0f}, ground);
-                name = "reflecting a ball with contents";
-            }
-            log::info("         {:24}: centre ({:.4f}, {:.4f}, {:.4f}), reference ({:.4f}, {:.4f}, {:.4f}), "
-                      "without it ({:.4f}, {:.4f}, {:.4f})",
-                      name, actual.r, actual.g, actual.b, expected.r, expected.g, expected.b, baseline.r, baseline.g,
-                      baseline.b);
-            const glm::vec3 error = glm::abs(actual - expected) / glm::max(expected, glm::vec3{0.05f});
-            c.check(glm::all(glm::lessThan(error, glm::vec3{1e-3f})),
-                    std::format("conductor matches the CPU reference ({})", name));
-            c.check(glm::length(expected - baseline) > 0.05f * glm::length(baseline),
-                    std::format("the local proxy changes the reflection ({})", name));
-        }
-    }
-    log::info("         sun off the peak along the tangent: {:.4f}, along the bitangent: {:.4f} (ambient {:.4f})",
-              along_t->g, along_b->g, ambient->g);
-    c.check(along_t->g - ambient->g > 4.0f * (along_b->g - ambient->g),
+    log::info("         sun off the peak along the tangent: {:.4f}, along the bitangent: {:.4f}", along_t->g,
+              along_b->g);
+    c.check(along_t->g > 4.0f * along_b->g,
             "anisotropy > 0 stretches the highlight along the tangent");
 }
 
@@ -4477,365 +4241,13 @@ void test_scene_color_capture(const GpuContext& gpu, Checker& c)
             "a transparent draw behind opaque geometry is depth-tested away");
 }
 
-// Screen-space reflections (HANDBOOK A-062): a reflective box at the centre marches a ray (screen_reflection_test.frag)
-// at a red opaque box beside and behind it, through the production capture and reflective pass; the centre pixel must
-// read the red box's colour. A ray that leaves the screen, and a rough surface (confidence fades out by roughness
-// 0.35), must read the shader's grey fallback instead. The reflective box writes depth like an opaque one, which the
-// capture's resumed writable depth attachment allows while the march samples the depth copy.
-void test_screen_reflection(const GpuContext& gpu, Checker& c)
-{
-    log::info("Self test: screen-space reflections (reflective pass)");
-    constexpr VkExtent2D kExtent{.width = 65, .height = 65};
-    auto resources = create_lit_test_resources(gpu, c, kExtent);
-    if (!resources) {
-        return;
-    }
-    LitTestResources& r = *resources;
-    auto copy = Image::create(gpu, {.format = r.output.format(),
-                                    .extent = kExtent,
-                                    .usage = kSceneColorCopyUsage,
-                                    .debug_name = "self-test reflection color copy"});
-    auto depth_copy = Image::create(gpu, {.format = VK_FORMAT_D32_SFLOAT,
-                                          .extent = kExtent,
-                                          .usage = kSceneDepthCopyUsage,
-                                          .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
-                                          .debug_name = "self-test reflection depth copy"});
-    auto samplers = SceneSamplers::create(gpu);
-    auto mirror = add_lit_material(gpu, r.cache, r.pipelines,
-                                   {.fragment_shader = "screen_reflection_test.frag",
-                                    .debug_name = "self-test screen reflection",
-                                    .pass = MaterialPass::Reflective});
-    if (!c.expect(copy, "reflection color copy created") || !c.expect(depth_copy, "reflection depth copy created") ||
-        !c.expect(samplers, "scene samplers created") ||
-        !c.expect(mirror, "reflective material (screen_reflection_test.frag) added")) {
-        return;
-    }
-    const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
-    const FrameData data =
-        make_frame_data(camera, 1.0f, SunLight{.direction = {0.0f, 0.3f, 1.0f}, .color = glm::vec3{3.0f}}, 0.0f);
-    if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
-        c.check(false, "frame data written");
-        return;
-    }
-    const SceneInputs inputs = samplers->inputs(*copy, *depth_copy);
-    // The centre pixel, for a march direction and roughness. The red box (centre x = 1.5, z = -3, half extent 1) is
-    // in the copy; the mirror box (half extent 0.5 at the origin) is drawn after it and covers the centre.
-    const auto centre = [&](glm::vec3 direction, float roughness,
-                            bool capturing = false) -> std::optional<glm::vec3> {
-        FrameData variant = data;
-        variant.probe_position.w = capturing ? kProbeFlagEnabled + kProbeFlagCapturing : 0.0f;
-        if (r.frame_data.write(std::as_bytes(std::span{&variant, 1})) != VK_SUCCESS) {
-            c.check(false, "frame data written");
-            return std::nullopt;
-        }
-        const std::array draws{
-            MeshDraw{.model = glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{1.5f, 0.0f, -3.0f}),
-                                         glm::vec3{1.0f}),
-                     .mesh = r.box,
-                     .color = {0.8f, 0.1f, 0.1f, 1.0f}},
-            MeshDraw{.model = glm::scale(glm::mat4{1.0f}, glm::vec3{0.5f}),
-                     .mesh = r.box,
-                     .material = *mirror,
-                     .params = glm::vec4{direction, roughness}},
-        };
-        const std::size_t pixel_count = std::size_t{kExtent.width} * kExtent.height;
-        const auto opaque_pass = [&](VkCommandBuffer cmd) {
-            record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.shadow_map, r.frame_data.device_address(),
-                              draws);
-        };
-        const auto reflective_pass = [&](VkCommandBuffer cmd) {
-            record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.shadow_map, r.frame_data.device_address(),
-                              draws, MaterialPass::Reflective, inputs);
-        };
-        const std::vector<std::byte> bytes =
-            read_back(gpu, c, pixel_count * sizeof(glm::vec4), [&](VkCommandBuffer cmd, VkBuffer dst) {
-                record_offscreen_scene_test(cmd, dst, r.output, r.depth, *copy, *depth_copy, opaque_pass,
-                                            reflective_pass);
-            });
-        if (bytes.size() != pixel_count * sizeof(glm::vec4)) {
-            return std::nullopt;
-        }
-        std::vector<glm::vec4> pixels(pixel_count);
-        std::memcpy(pixels.data(), bytes.data(), bytes.size());
-        return glm::vec3{pixels[pixel_count / 2]};
-    };
-    // From the mirror's front face (z = 0.5) this ray lands on the red box's front face (z = -2) near x = 1.1.
-    const auto hit = centre({0.45f, 0.0f, -1.0f}, 0.06f);
-    const auto miss = centre({-0.45f, 0.8f, -0.4f}, 0.06f); // up and away: leaves the screen, hits nothing
-    const auto rough = centre({0.45f, 0.0f, -1.0f}, 0.6f);  // same hit, but roughness fades confidence out
-    // Same known hit with the capturing flag set (PLAN 10.2g no-scene path): the march must early-out, so the
-    // result is the grey fallback even though the ray would hit. Toggling only the flag is what makes this
-    // check able to fail.
-    const auto capturing = centre({0.45f, 0.0f, -1.0f}, 0.06f, true);
-    // Down and towards the camera: out of the frame's bottom over sky (no geometry in the copy's bottom row at
-    // the centre column), the cloud-sea-below-the-edge case (G-045). The march must report a floor exit
-    // (magenta in screen_reflection_test.frag), not a miss and not the sky colour clamped.
-    const auto floor_exit = centre({0.0f, -0.6f, 0.8f}, 0.06f);
-    // Down and away, shallow enough to stay in frame for the whole march and crossing nothing: a floor exit
-    // at the full march distance. Its confidence must not carry the march-distance fade (0 there), or the
-    // ground proxy lighting.glsl substitutes would blend at weight 0; the proxy's reach fade is the guard.
-    const auto full_distance_exit = centre({0.0f, -0.1f, -1.0f}, 0.06f);
-    // Steeper: the bottom crossing is ~10.8 m out and the first sampled exit ~11.3 m (the march steps
-    // are coarse by then), where the march-distance fade is ~0.04. A floor exit's confidence must not
-    // carry that fade (the full-distance exit above has none), or confidence would jump as the exit
-    // point crosses the march's end; the ground proxy's reach fade is the guard. Magenta at confidence
-    // 0.9 reads r = 0.925; with the fade it would read ~0.28. The ray must be this steep: at -0.85 the
-    // bottom crossing is ~12.5 m out, past the 12 m march limit, so the ray took the full-distance exit
-    // and this check passed even with the fade restored.
-    const auto late_bottom_exit = centre({0.0f, -0.9f, -1.0f}, 0.06f);
-    if (!hit || !miss || !rough || !capturing || !floor_exit || !full_distance_exit || !late_bottom_exit) {
-        return;
-    }
-    log::info("         mirror centre: hit ({:.4f}, {:.4f}, {:.4f}), miss ({:.4f}, {:.4f}, {:.4f}), rough ({:.4f}, "
-              "{:.4f}, {:.4f})",
-              hit->r, hit->g, hit->b, miss->r, miss->g, miss->b, rough->r, rough->g, rough->b);
-    c.check(hit->r > 0.2f && hit->r > 2.0f * hit->g && hit->r > 2.0f * hit->b,
-            "a mirror facing a red box reads the box's colour (screen-space reflection hit)");
-    c.check(glm::all(glm::lessThan(glm::abs(*miss - glm::vec3{0.25f}), glm::vec3{1e-4f})),
-            "a reflection ray that leaves the screen falls back (confidence 0)");
-    c.check(glm::all(glm::lessThan(glm::abs(*rough - glm::vec3{0.25f}), glm::vec3{1e-4f})),
-            "a rough surface's screen-space reflection fades out (confidence 0)");
-    c.check(glm::all(glm::lessThan(glm::abs(*capturing - glm::vec3{0.25f}), glm::vec3{1e-4f})),
-            "while capturing into the probe, the march early-outs on a ray that would otherwise hit");
-    log::info("         mirror centre: floor exit ({:.4f}, {:.4f}, {:.4f})", floor_exit->r, floor_exit->g,
-              floor_exit->b);
-    c.check(floor_exit->r > 0.5f && floor_exit->b > 0.5f && floor_exit->g < 0.2f,
-            "a downward ray out of the bottom over sky reports a floor exit, not a miss or clamped sky");
-    log::info("         mirror centre: full-distance floor exit ({:.4f}, {:.4f}, {:.4f})", full_distance_exit->r,
-              full_distance_exit->g, full_distance_exit->b);
-    c.check(full_distance_exit->r > 0.5f && full_distance_exit->b > 0.5f && full_distance_exit->g < 0.2f,
-            "a downward ray marching the full distance reports a floor exit at nonzero confidence");
-    log::info("         mirror centre: late bottom floor exit ({:.4f}, {:.4f}, {:.4f})", late_bottom_exit->r,
-              late_bottom_exit->g, late_bottom_exit->b);
-    c.check(late_bottom_exit->r > 0.8f && late_bottom_exit->b > 0.8f && late_bottom_exit->g < 0.2f,
-            "a late bottom floor exit keeps full confidence (no march-distance fade on floor exits)");
-}
-
-// The environment fallback of the production metal path (HANDBOOK A-062, PLAN 10.2f): a polished conductor in the
-// reflective pass (screen_reflection_conductor_test.frag: shade_conductor() with a screen-space reflection marched
-// along its own reflection vector, as game/shaders/metal.frag does) whose reflection ray leaves the screen past an
-// empty scene must read the environment: the GPU result equals the CPU reference of the plain conductor in the lit
-// tests' uniform environment, as in test_conductor. With a red box on the same ray, the result must move away from
-// that reference, so the fallback check can't pass by the shader ignoring the screen reflection.
-void test_screen_reflection_environment(const GpuContext& gpu, Checker& c)
-{
-    log::info("Self test: screen-space reflection falls back to the environment (production conductor path)");
-    constexpr VkExtent2D kExtent{.width = 65, .height = 65};
-    auto resources = create_lit_test_resources(gpu, c, kExtent);
-    if (!resources) {
-        return;
-    }
-    LitTestResources& r = *resources;
-    auto copy = Image::create(gpu, {.format = r.output.format(),
-                                    .extent = kExtent,
-                                    .usage = kSceneColorCopyUsage,
-                                    .debug_name = "self-test environment fallback color copy"});
-    auto depth_copy = Image::create(gpu, {.format = VK_FORMAT_D32_SFLOAT,
-                                          .extent = kExtent,
-                                          .usage = kSceneDepthCopyUsage,
-                                          .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
-                                          .debug_name = "self-test environment fallback depth copy"});
-    auto samplers = SceneSamplers::create(gpu);
-    auto metal = add_lit_material(gpu, r.cache, r.pipelines,
-                                  {.fragment_shader = "screen_reflection_conductor_test.frag",
-                                   .debug_name = "self-test reflective conductor",
-                                   .pass = MaterialPass::Reflective});
-    if (!c.expect(copy, "environment fallback color copy created") ||
-        !c.expect(depth_copy, "environment fallback depth copy created") ||
-        !c.expect(samplers, "scene samplers created") ||
-        !c.expect(metal, "reflective conductor material (screen_reflection_conductor_test.frag) added")) {
-        return;
-    }
-    // A polished, untinted, isotropic steel face turned by kTurn about +Y (normal (sin, 0, cos), tangent (cos, 0, -sin))
-    // seen from the camera at z = 5: its mirror ray (sin 2a, 0, cos 2a) runs right and slightly away from the camera,
-    // out of the screen's right edge. Polished (roughness 0.06), so the screen reflection is at full strength where
-    // it hits anything.
-    constexpr float kTurn = 0.9f;
-    const ConductorParams steel{.f0 = {0.53f, 0.51f, 0.50f}, .roughness = 0.06f};
-    const glm::vec3 normal{std::sin(kTurn), 0.0f, std::cos(kTurn)};
-    const glm::vec3 tangent{std::cos(kTurn), 0.0f, -std::sin(kTurn)};
-    const glm::vec3 position{0.0f, 0.0f, 0.5f / std::cos(kTurn)}; // the front face (half depth 0.5) at the centre
-    const glm::vec3 ray = glm::reflect(-glm::normalize(glm::vec3{0.0f, 0.0f, 5.0f} - position), normal);
-    const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
-    const FrameData data =
-        make_frame_data(camera, 1.0f, SunLight{.direction = {0.0f, 1.0f, 0.4f}, .color = glm::vec3{3.0f}}, 0.0f);
-    if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
-        c.check(false, "frame data written");
-        return;
-    }
-    const SceneInputs inputs = samplers->inputs(*copy, *depth_copy);
-    // The centre pixel with the steel face, and a red slab 1.5 m along its mirror ray (in the copy, on screen, in
-    // front of the steel face) when `with_box`.
-    const auto centre = [&](bool with_box) -> std::optional<glm::vec3> {
-        const MeshDraw steel_face{
-            .model = glm::scale(glm::rotate(glm::mat4{1.0f}, kTurn, glm::vec3{0.0f, 1.0f, 0.0f}),
-                                glm::vec3{3.0f, 3.0f, 0.5f}),
-            .mesh = r.box,
-            .color = {steel.f0, 1.0f},
-            .roughness = steel.roughness,
-            .material = *metal,
-            .params = glm::vec4{steel.tint, steel.anisotropy}};
-        // Wide and thin, its front face through the ray 1.5 m out: the ray, running mostly sideways, crosses that
-        // camera-facing face. A small cube would be entered through its side, which the camera can't see, and the
-        // march's thickness test would rightly reject it.
-        const glm::vec3 landing = position + (1.5f * ray);
-        const glm::mat4 slab = glm::translate(glm::mat4{1.0f}, landing - glm::vec3{0.0f, 0.0f, 0.2f});
-        const MeshDraw red_box{.model = glm::scale(slab, glm::vec3{0.6f, 0.6f, 0.2f}),
-                               .mesh = r.box,
-                               .color = {0.8f, 0.1f, 0.1f, 1.0f}};
-        const std::array with{red_box, steel_face};
-        const std::span<const MeshDraw> all{with};
-        const std::span<const MeshDraw> draws = with_box ? all : all.subspan(1);
-        const std::size_t pixel_count = std::size_t{kExtent.width} * kExtent.height;
-        const auto opaque_pass = [&](VkCommandBuffer cmd) {
-            record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.shadow_map, r.frame_data.device_address(),
-                              draws);
-        };
-        const auto reflective_pass = [&](VkCommandBuffer cmd) {
-            record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.shadow_map, r.frame_data.device_address(),
-                              draws, MaterialPass::Reflective, inputs);
-        };
-        const std::vector<std::byte> bytes =
-            read_back(gpu, c, pixel_count * sizeof(glm::vec4), [&](VkCommandBuffer cmd, VkBuffer dst) {
-                record_offscreen_scene_test(cmd, dst, r.output, r.depth, *copy, *depth_copy, opaque_pass,
-                                            reflective_pass);
-            });
-        if (bytes.size() != pixel_count * sizeof(glm::vec4)) {
-            return std::nullopt;
-        }
-        std::vector<glm::vec4> pixels(pixel_count);
-        std::memcpy(pixels.data(), bytes.data(), bytes.size());
-        return glm::vec3{pixels[pixel_count / 2]};
-    };
-    const auto miss = centre(false);
-    const auto hit = centre(true);
-    if (!miss || !hit) {
-        return;
-    }
-    const glm::vec3 expected = conductor_lit_reference(data, steel, position, normal, tangent);
-    log::info("         steel centre: miss ({:.4f}, {:.4f}, {:.4f}), box on the ray ({:.4f}, {:.4f}, {:.4f}), "
-              "environment reference ({:.4f}, {:.4f}, {:.4f})",
-              miss->r, miss->g, miss->b, hit->r, hit->g, hit->b, expected.r, expected.g, expected.b);
-    const glm::vec3 error = glm::abs(*miss - expected) / glm::max(expected, glm::vec3{0.05f});
-    c.check(glm::all(glm::lessThan(error, glm::vec3{1e-3f})),
-            "a metal reflection ray that leaves the screen reads the environment (CPU conductor reference)");
-    c.check(hit->r - expected.r > 0.05f * expected.r && hit->r > 1.5f * hit->b,
-            "with a box on the same ray, the screen-space reflection replaces the environment (the check is live)");
-}
-
-// The reflective-to-transparent handoff (HANDBOOK A-062): after the reflective pass, a second capture must put the
-// reflective draws into the copies the transparent pass samples, colour and depth alike, and the reflective draws
-// must have written the depth attachment. A green opaque box fills the centre; a reflective box in front of it
-// writes the screen-reflection shader's exact grey fallback (its ray misses); a transparent consumer in front of
-// that (scene_copy_test.frag) writes the copy's colour and depth distance at the centre; a magenta transparent
-// marker behind the reflective box must be depth-tested away by it. Without the second capture the centre reads
-// green at the opaque box's distance; with reflective depth writes disabled the copied distance is the opaque
-// box's and the marker shows through, overwriting the centre magenta.
-void test_reflective_capture(const GpuContext& gpu, Checker& c)
-{
-    log::info("Self test: reflective capture for the transparent pass");
-    constexpr VkExtent2D kExtent{.width = 65, .height = 65};
-    auto resources = create_lit_test_resources(gpu, c, kExtent);
-    if (!resources) {
-        return;
-    }
-    LitTestResources& r = *resources;
-    auto copy = Image::create(gpu, {.format = r.output.format(),
-                                    .extent = kExtent,
-                                    .usage = kSceneColorCopyUsage,
-                                    .debug_name = "self-test reflective color copy"});
-    auto depth_copy = Image::create(gpu, {.format = VK_FORMAT_D32_SFLOAT,
-                                          .extent = kExtent,
-                                          .usage = kSceneDepthCopyUsage,
-                                          .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
-                                          .debug_name = "self-test reflective depth copy"});
-    auto samplers = SceneSamplers::create(gpu);
-    auto mirror = add_lit_material(gpu, r.cache, r.pipelines,
-                                   {.fragment_shader = "screen_reflection_test.frag",
-                                    .debug_name = "self-test reflective capture mirror",
-                                    .pass = MaterialPass::Reflective});
-    auto consumer = add_lit_material(gpu, r.cache, r.pipelines,
-                                     {.fragment_shader = "scene_copy_test.frag",
-                                      .debug_name = "self-test reflective capture consumer",
-                                      .pass = MaterialPass::Transparent});
-    if (!c.expect(copy, "reflective color copy created") || !c.expect(depth_copy, "reflective depth copy created") ||
-        !c.expect(samplers, "scene samplers created") ||
-        !c.expect(mirror, "reflective material (screen_reflection_test.frag) added") ||
-        !c.expect(consumer, "transparent material (scene_copy_test.frag) added")) {
-        return;
-    }
-    const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
-    const FrameData data =
-        make_frame_data(camera, 1.0f, SunLight{.direction = {0.0f, 0.3f, 1.0f}, .color = glm::vec3{3.0f}}, 0.0f);
-    if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
-        c.check(false, "frame data written");
-        return;
-    }
-    const auto box_at = [](glm::vec3 position, glm::vec3 scale) {
-        return glm::scale(glm::translate(glm::mat4{1.0f}, position), scale);
-    };
-    constexpr glm::vec4 kMarker{1.0f, 0.0f, 1.0f, 1.0f};
-    const std::array draws{
-        // Opaque, behind everything: front face z = -1.5, centre distance 6.5 from the camera.
-        MeshDraw{.model = box_at({0.0f, 0.0f, -3.0f}, glm::vec3{1.5f}),
-                 .mesh = r.box,
-                 .color = {0.1f, 0.8f, 0.1f, 1.0f}},
-        // Reflective, in front of it: front face z = 0.5, centre distance 4.5. The march direction misses, so it
-        // writes the shader's exact grey (0.25) fallback.
-        MeshDraw{.model = box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}),
-                 .mesh = r.box,
-                 .material = *mirror,
-                 .params = {-0.45f, 0.8f, -0.4f, 0.06f}},
-        // Transparent consumer, in front of the reflective box: writes the second capture's colour (rgb) and depth
-        // distance (a) at the centre.
-        MeshDraw{.model = box_at({0.0f, 0.0f, 1.5f}, glm::vec3{0.5f}), .mesh = r.box, .material = *consumer},
-        // Transparent marker behind the reflective box (front face z = -0.8, centre distance 5.8), drawn after the
-        // consumer: only the reflective box's depth write keeps it from overwriting the centre.
-        MeshDraw{.model = box_at({0.0f, 0.0f, -1.0f}, glm::vec3{0.2f}),
-                 .mesh = r.box,
-                 .material = *consumer,
-                 .params = kMarker},
-    };
-    const SceneInputs inputs = samplers->inputs(*copy, *depth_copy);
-    const std::size_t pixel_count = std::size_t{kExtent.width} * kExtent.height;
-    const auto pass = [&](MaterialPass which) {
-        return [&, which](VkCommandBuffer cmd) {
-            record_mesh_draws(cmd, r.pipelines, r.pool, r.environment, r.shadow_map, r.frame_data.device_address(),
-                              draws, which, inputs);
-        };
-    };
-    const std::vector<std::byte> bytes =
-        read_back(gpu, c, pixel_count * sizeof(glm::vec4), [&](VkCommandBuffer cmd, VkBuffer dst) {
-            record_offscreen_reflective_scene_test(cmd, dst, r.output, r.depth, *copy, *depth_copy,
-                                                   pass(MaterialPass::Opaque), pass(MaterialPass::Reflective),
-                                                   pass(MaterialPass::Transparent));
-        });
-    if (bytes.size() != pixel_count * sizeof(glm::vec4)) {
-        return;
-    }
-    std::vector<glm::vec4> pixels(pixel_count);
-    std::memcpy(pixels.data(), bytes.data(), bytes.size());
-    const glm::vec4 centre = pixels[pixel_count / 2];
-    log::info("         centre: copied colour ({:.4f}, {:.4f}, {:.4f}), copied depth distance {:.5f} "
-              "(reflective front face: 4.5, opaque: 6.5)",
-              centre.r, centre.g, centre.b, centre.a);
-    c.check(glm::all(glm::lessThan(glm::abs(glm::vec3{centre} - glm::vec3{0.25f}), glm::vec3{1e-4f})),
-            "the second capture puts the reflective colour in the copy the transparent pass samples");
-    c.check(std::abs(centre.a - 4.5f) < 1e-4f,
-            "the second capture puts the reflective depth in the copy (reflective draws write depth)");
-    c.check(glm::vec3{centre} != glm::vec3{kMarker},
-            "a transparent draw behind reflective geometry is depth-tested away");
-}
-
-
 // Reflection probe capture (PLAN 10.2g slice 1): six faces rendered from the origin with no scene copies.
-// A red opaque box on +X, a reflective box on -X (its shader's grey fallback: the capturing flag early-outs
-// the march, and the dummy inputs must not be sampled), a magenta transparent box on -Z and a green opaque
-// box on +Y must each land at the centre of their face, pinning the cube face placement (a wrong basis puts
-// boxes on wrong faces or culls them). Centre samples alone do not pin the in-face axes (a 180° roll
-// preserves forward and winding), so two off-centre boxes on +X pin those: yellow above centre (+Y is up)
-// and cyan right of centre (-Z is right on +X). The 64² cube has 7 mip levels; the last mip's +X texel is
-// compared with the mean of the +X base face, proving the mip chain was built from the capture.
+// A red opaque box on +X, a transparent box on -X (its shader shows the capturing flag), a magenta transparent box on
+// -Z and a green opaque box on +Y must each land at the centre of their face, pinning the cube face placement (a wrong
+// basis puts boxes on wrong faces or culls them). Centre samples alone do not pin the in-face axes (a 180° roll
+// preserves forward and winding), so two off-centre boxes on +X pin those: yellow above centre (+Y is up) and cyan
+// right of centre (-Z is right on +X). The 64² cube has 7 mip levels; the last mip's +X texel is compared with the mean
+// of the +X base face, proving the mip chain was built from the capture.
 void test_reflection_probe_capture(const GpuContext& gpu, Checker& c)
 {
     log::info("Self test: reflection probe capture (six faces, no scene copies)");
@@ -4857,13 +4269,13 @@ void test_reflection_probe_capture(const GpuContext& gpu, Checker& c)
     }
     auto mirror = add_lit_material(gpu, r.cache, *pipelines,
                                    {.fragment_shader = "probe_capture_test.frag",
-                                    .debug_name = "self-test probe mirror",
-                                    .pass = MaterialPass::Reflective});
+                                    .debug_name = "self-test probe flags",
+                                    .pass = MaterialPass::Transparent});
     auto glass = add_lit_material(gpu, r.cache, *pipelines,
                                   {.fragment_shader = "lit.frag",
                                    .debug_name = "self-test probe transparent",
                                    .pass = MaterialPass::Transparent});
-    if (!c.expect(mirror, "reflective material added") || !c.expect(glass, "transparent material added")) {
+    if (!c.expect(mirror, "flag-reading material added") || !c.expect(glass, "transparent material added")) {
         return;
     }
     const auto box_at = [](glm::vec3 position, float scale = 1.0f) {
@@ -4980,13 +4392,12 @@ void test_reflection_probe_capture(const GpuContext& gpu, Checker& c)
     c.check(probe->captured(), "probe reports a capture");
     c.check(centres[0].r > 0.15f && centres[0].r > 2.0f * centres[0].g && centres[0].r > 2.0f * centres[0].b,
             "the red opaque box lands at the +X face centre");
-    // The -X box's material writes this colour only when probe_capturing() is set; without the flag its march
-    // towards the face camera would read the grey fallback instead, so this fails if the flag is not recorded.
+    // The -X box's material writes this colour only when probe_capturing() is set, grey without it.
     // Blue 0.375 (not 0.875) also pins enabled clear: this is the first capture, binding 7 is the environment
     // stand-in, and it must not be sampled as a local capture.
     c.check(glm::all(glm::lessThan(glm::abs(glm::vec3{centres[1]} - glm::vec3{0.125f, 0.625f, 0.375f}),
                                    glm::vec3{1e-3f})),
-            "the reflective box lands at the -X face centre shaded with capturing set and enabled clear");
+            "the flag-reading box lands at the -X face centre shaded with capturing set and enabled clear");
     c.check(centres[2].g > 0.2f && centres[2].g > 2.0f * centres[2].r,
             "the green opaque box lands at the +Y face centre");
     c.check(centres[5].r > 0.2f && centres[5].b > 0.2f && centres[5].g < 0.5f * centres[5].r,
@@ -5001,16 +4412,12 @@ void test_reflection_probe_capture(const GpuContext& gpu, Checker& c)
 }
 
 
-// Reflection probe sampling (PLAN 10.2g slice 2): conductors read binding 7 through shade_conductor(), with
-// the probe replacing the environment/ground/contents fallback, SSR winning where it has a nearer validated
-// hit, and the analytic sphere kept for distance arbitration and stale/rim sphere hits. A controlled-ray test
-// material (probe_sampling_test.frag) aims the reflection ray; the capture scenes are opaque boxes and a green
-// sphere standing in for the marble (its contents proxy is magenta, so probe colour and proxy colour can't be
-// confused). The main renders use a dim sun so the centre pixel is mostly the reflected radiance under test;
-// captures use a bright one so the captured scene is well lit.
+// Reflection probe sampling (PLAN 10.2g): binding 7 read along a ray of the test's choosing (probe_sampling_test.frag),
+// box-projected from the capture's anchor, in the main view and inside a capture, where it holds the previous one. The
+// captured scenes are opaque boxes under a bright sun.
 void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
 {
-    log::info("Self test: reflection probe sampling (conductors, arbitration, stale and rim marble)");
+    log::info("Self test: reflection probe sampling (box projection, previous capture)");
     constexpr VkExtent2D kExtent{.width = 65, .height = 65};
     auto resources = create_lit_test_resources(gpu, c, kExtent);
     if (!resources) {
@@ -5022,73 +4429,36 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
     auto sky = create_sky_pipeline(gpu, r.cache, ReflectionProbe::kFormat, ReflectionProbe::kDepthFormat,
                                    "self-test probe sampling sky");
     auto probe = ReflectionProbe::create(gpu, {.face_size = 64});
-    auto copy = Image::create(gpu, {.format = r.output.format(),
-                                    .extent = kExtent,
-                                    .usage = kSceneColorCopyUsage,
-                                    .debug_name = "self-test probe sampling color copy"});
-    auto depth_copy = Image::create(gpu, {.format = VK_FORMAT_D32_SFLOAT,
-                                          .extent = kExtent,
-                                          .usage = kSceneDepthCopyUsage,
-                                          .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
-                                          .debug_name = "self-test probe sampling depth copy"});
-    auto samplers = SceneSamplers::create(gpu);
     auto pool = MeshPool::create(gpu, {.max_vertices = 4096, .max_indices = 8192});
     if (!c.expect(pipelines, "probe lit pipelines created") || !c.expect(sky, "probe sky pipeline created") ||
-        !c.expect(probe, "reflection probe created") || !c.expect(copy, "scene color copy created") ||
-        !c.expect(depth_copy, "scene depth copy created") || !c.expect(samplers, "scene samplers created") ||
-        !c.expect(pool, "mesh pool created")) {
+        !c.expect(probe, "reflection probe created") || !c.expect(pool, "mesh pool created")) {
         return;
     }
     UploadBatch upload{gpu};
     auto box = pool->add(upload, procgen::box(glm::vec3{1.0f}));
-    auto sphere = pool->add(upload, procgen::icosphere(2));
     auto uploaded = upload.submit();
     auto sampling = add_lit_material(gpu, r.cache, r.pipelines,
                                      {.fragment_shader = "probe_sampling_test.frag",
-                                      .debug_name = "self-test probe sampling",
-                                      .pass = MaterialPass::Reflective});
-    auto opaque_conductor = add_lit_material(gpu, r.cache, r.pipelines,
-                                             {.fragment_shader = "lit_conductor.frag",
-                                              .debug_name = "self-test opaque conductor"});
-    auto probe_conductor = add_lit_material(gpu, r.cache, *pipelines,
-                                            {.fragment_shader = "screen_reflection_conductor_test.frag",
-                                             .debug_name = "self-test probe reflective conductor",
-                                             .pass = MaterialPass::Reflective});
-    auto bottom_exit = add_lit_material(gpu, r.cache, r.pipelines,
-                                        {.fragment_shader = "probe_bottom_exit_test.frag",
-                                         .debug_name = "self-test probe bottom exit",
-                                         .pass = MaterialPass::Reflective});
-    auto footprint = add_lit_material(gpu, r.cache, r.pipelines,
-                                      {.fragment_shader = "probe_footprint_test.frag",
-                                       .debug_name = "self-test probe footprint",
-                                       .pass = MaterialPass::Reflective});
-    // The controlled-ray material again, in the probe's format: a reflective draw inside a capture.
+                                      .debug_name = "self-test probe sampling"});
+    // Again in the probe's format, for a draw inside a capture.
     auto probe_sampling = add_lit_material(gpu, r.cache, *pipelines,
                                            {.fragment_shader = "probe_sampling_test.frag",
-                                            .debug_name = "self-test probe sampling in capture",
-                                            .pass = MaterialPass::Reflective});
-    if (!c.expect(box, "box added") || !c.expect(sphere, "sphere added") || !c.expect(uploaded, "meshes uploaded") ||
+                                            .debug_name = "self-test probe sampling in capture"});
+    if (!c.expect(box, "box added") || !c.expect(uploaded, "meshes uploaded") ||
         !c.expect(sampling, "probe sampling material added") ||
-        !c.expect(opaque_conductor, "opaque conductor material added") ||
-        !c.expect(probe_conductor, "probe reflective conductor material added") ||
-        !c.expect(bottom_exit, "probe bottom-exit material added") ||
-        !c.expect(footprint, "probe footprint material added") ||
         !c.expect(probe_sampling, "probe sampling-in-capture material added")) {
         return;
     }
-    const SceneInputs inputs = samplers->inputs(*copy, *depth_copy);
     const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
     constexpr float kLodScale = 6.0f; // 64² probe: 7 mips
     const auto frame = [&](float flags, glm::vec3 anchor, glm::vec3 box_centre, glm::vec3 half_extents,
-                           glm::vec4 recorded_marble = glm::vec4{0.0f}, float travel = 0.0f,
-                           std::span<const SunOccluder> occluders = {}, float sun_power = 0.3f) {
+                           float sun_power = 0.3f) {
         FrameData data = make_frame_data(camera, 1.0f,
                                          SunLight{.direction = {0.0f, 1.0f, 0.4f}, .color = glm::vec3{sun_power}},
-                                         0.0f, {}, occluders);
+                                         0.0f);
         data.probe_position = glm::vec4{anchor, flags};
-        data.probe_marble = recorded_marble;
         data.probe_box_centre = glm::vec4{box_centre, kLodScale};
-        data.probe_box_half_extents = glm::vec4{half_extents, travel};
+        data.probe_box_half_extents = glm::vec4{half_extents, 0.0f};
         return data;
     };
     const auto box_at = [&](glm::vec3 position, glm::vec3 scale, glm::vec3 color,
@@ -5167,8 +4537,8 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
         std::memcpy(&texel, bytes.data(), sizeof(texel));
         return glm::unpackHalf4x16(texel);
     };
-    // The centre pixel of the main view: opaque draws into the copy, then the reflective pass, both with the
-    // probe bound on binding 7 (or the environment stand-in for a null ProbeInput).
+    // The centre pixel of the main view, with the probe bound on binding 7 (or the environment stand-in for a null
+    // ProbeInput).
     const auto centre = [&](const FrameData& data, std::span<const MeshDraw> draws,
                             const ProbeInput& probe_input) -> std::optional<glm::vec3> {
         if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
@@ -5176,18 +4546,13 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
             return std::nullopt;
         }
         const std::size_t pixel_count = std::size_t{kExtent.width} * kExtent.height;
-        const auto opaque_pass = [&](VkCommandBuffer cmd) {
-            record_mesh_draws(cmd, r.pipelines, *pool, r.environment, r.shadow_map, r.frame_data.device_address(),
-                              draws, MaterialPass::Opaque, {}, false, probe_input);
-        };
-        const auto reflective_pass = [&](VkCommandBuffer cmd) {
-            record_mesh_draws(cmd, r.pipelines, *pool, r.environment, r.shadow_map, r.frame_data.device_address(),
-                              draws, MaterialPass::Reflective, inputs, false, probe_input);
-        };
         const std::vector<std::byte> bytes =
             read_back(gpu, c, pixel_count * sizeof(glm::vec4), [&](VkCommandBuffer cmd, VkBuffer dst) {
-                record_offscreen_scene_test(cmd, dst, r.output, r.depth, *copy, *depth_copy, opaque_pass,
-                                            reflective_pass);
+                record_offscreen_test(cmd, dst, r.output, &r.depth, [&](VkCommandBuffer pass) {
+                    record_mesh_draws(pass, r.pipelines, *pool, r.environment, r.shadow_map,
+                                      r.frame_data.device_address(), draws, MaterialPass::Opaque, {}, false,
+                                      probe_input);
+                });
             });
         if (bytes.size() != pixel_count * sizeof(glm::vec4)) {
             return std::nullopt;
@@ -5196,8 +4561,8 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
         std::memcpy(pixels.data(), bytes.data(), bytes.size());
         return glm::vec3{pixels[pixel_count / 2]};
     };
-    const auto steel = [&](glm::vec3 ray) {
-        return box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f}, *sampling, glm::vec4{ray, 0.06f});
+    const auto looking = [&](glm::vec3 ray) {
+        return box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f}, *sampling, glm::vec4{ray, 0.0f});
     };
     const auto show = [&](std::string_view name, glm::vec3 colour) {
         log::info("         {:28}: ({:.4f}, {:.4f}, {:.4f})", name, colour.r, colour.g, colour.b);
@@ -5214,56 +4579,55 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
                                           {0.0f, -1.0f, 0.0f}, glm::vec3{0.0f}) == glm::vec3{0.0f, -1.0f, 0.0f},
             "no probe box samples the ray plain");
 
-    // Reflective-in-probe: a conductor box on -X facing a red box on +X. The first capture samples the
-    // environment stand-in (no previous capture); the second samples the first capture and mirrors the red
-    // box; the third is identical to the second (determinism once warmed up).
+    // Probe in probe: a box on -X looking along +X at a red box. The first capture samples the environment (no previous
+    // capture); the second samples the first capture and shows the red box; the third is identical to the second
+    // (determinism once warmed up).
     {
         const std::array draws{
             box_at({3.0f, 0.0f, 0.0f}, glm::vec3{1.0f}, {0.8f, 0.1f, 0.1f}),
-            box_at({-3.0f, 0.0f, 0.0f}, glm::vec3{1.0f}, glm::vec3{1.0f}, *probe_conductor,
-                   glm::vec4{1.0f, 1.0f, 1.0f, 0.0f}),
+            box_at({-3.0f, 0.0f, 0.0f}, glm::vec3{1.0f}, glm::vec3{1.0f}, *probe_sampling,
+                   glm::vec4{1.0f, 0.0f, 0.0f, 0.0f}),
         };
-        const FrameData base = frame(0.0f, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{10.0f},
-                                     glm::vec4{0.0f}, 0.0f, {}, 3.0f);
+        const FrameData base = frame(0.0f, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{10.0f}, 3.0f);
         const auto first = capture_face_centre(draws, glm::vec3{0.0f}, base, 1); // -X face
         const auto second = capture_face_centre(draws, glm::vec3{0.0f}, base, 1);
         const auto third = capture_face_centre(draws, glm::vec3{0.0f}, base, 1);
         if (!first || !second || !third) {
             return;
         }
-        show("reflective in probe, first", glm::vec3{*first});
-        show("reflective in probe, second", glm::vec3{*second});
-        c.check(first->g > first->r, "the first capture's reflective draw samples the environment, not the red box");
+        show("probe in probe, first", glm::vec3{*first});
+        show("probe in probe, second", glm::vec3{*second});
+        c.check(first->g > first->r, "the first capture's draw samples the environment, not the red box");
         c.check(second->r > 1.5f * second->g && second->r > 1.5f * second->b,
-                "the second capture's reflective draw mirrors the red box from the previous capture");
+                "the second capture's draw shows the red box from the previous capture");
         c.check(glm::all(glm::lessThan(glm::abs(glm::vec3{*third} - glm::vec3{*second}), glm::vec3{1e-4f})),
                 "two captures of a static scene give identical centre pixels");
         c.check(probe->capture_position() == glm::vec3{0.0f}, "the probe records the capture anchor");
-        // Moved anchor: scene and anchor both shift +8 in Y. The conductor's ray (+X from (-2.5, 8, 0)) meets
+        // Moved anchor: scene and anchor both shift +8 in Y. The box's ray (+X from (-2.5, 8, 0)) meets
         // the probe box at (10, 8, 0); box-projected from the previous capture's anchor (the origin) that
         // samples the previous cube along (10, 8, 0), well above the red box, so it reads the environment
         // again. Sampling it from the new anchor (0, 8, 0) instead would aim along +X and mirror the red box,
         // so green-dominant here pins the previous anchor in the face frame data.
         const std::array moved_draws{
             box_at({3.0f, 8.0f, 0.0f}, glm::vec3{1.0f}, {0.8f, 0.1f, 0.1f}),
-            box_at({-3.0f, 8.0f, 0.0f}, glm::vec3{1.0f}, glm::vec3{1.0f}, *probe_conductor,
-                   glm::vec4{1.0f, 1.0f, 1.0f, 0.0f}),
+            box_at({-3.0f, 8.0f, 0.0f}, glm::vec3{1.0f}, glm::vec3{1.0f}, *probe_sampling,
+                   glm::vec4{1.0f, 0.0f, 0.0f, 0.0f}),
         };
         const auto moved = capture_face_centre(moved_draws, glm::vec3{0.0f, 8.0f, 0.0f}, base, 1);
         if (!moved) {
             return;
         }
-        show("reflective in probe, moved", glm::vec3{*moved});
+        show("probe in probe, moved", glm::vec3{*moved});
         c.check(moved->g > moved->r,
                 "a capture from a moved anchor samples the previous cube from its own anchor");
         c.check(probe->capture_position() == glm::vec3{0.0f, 8.0f, 0.0f},
                 "the probe records the moved capture anchor for the main view");
     }
 
-    // Mirror through the probe, with parallax: the ray (0.8, 0, -0.6) from the steel face (0, 0, 0.5) meets
+    // The main view, with parallax: the ray (0.8, 0, -0.6) from the box's face (0, 0, 0.5) meets
     // the probe box (centre origin, half extents 2) at (2, 0, -1); from the anchor (0, 2, 0.5) that direction
-    // holds a red box, while the uncorrected ray direction holds a blue one. SSR finds nothing (empty copy),
-    // so red at the centre is the probe, box-projected. Disabled, the same face reads the uniform environment
+    // holds a red box, while the uncorrected ray direction holds a blue one, so
+    // red at the centre is the probe, box-projected. Disabled, the same face reads the uniform environment
     // (green-dominant), identically whether binding 7 holds the probe or the environment stand-in.
     {
         const glm::vec3 anchor{0.0f, 2.0f, 0.5f};
@@ -5275,10 +4639,10 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
             box_at(anchor + (3.0f * ray), glm::vec3{0.35f}, {0.1f, 0.1f, 0.8f}),
         };
         if (!capture(capture_draws, anchor,
-                     frame(0.0f, anchor, glm::vec3{0.0f}, glm::vec3{2.0f}, glm::vec4{0.0f}, 0.0f, {}, 3.0f))) {
+                     frame(0.0f, anchor, glm::vec3{0.0f}, glm::vec3{2.0f}, 3.0f))) {
             return;
         }
-        const std::array draws{steel(ray)};
+        const std::array draws{looking(ray)};
         const auto enabled = centre(frame(kProbeFlagEnabled, anchor, glm::vec3{0.0f}, glm::vec3{2.0f}), draws,
                                     probe->input());
         const auto disabled = centre(frame(0.0f, anchor, glm::vec3{0.0f}, glm::vec3{2.0f}), draws, probe->input());
@@ -5287,323 +4651,16 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
         if (!enabled || !disabled || !disabled_stand_in) {
             return;
         }
-        show("mirror through probe", *enabled);
-        show("mirror, probe disabled", *disabled);
+        show("ray through probe", *enabled);
+        show("ray, probe disabled", *disabled);
         c.check(enabled->r > 1.5f * enabled->g && enabled->r > 1.5f * enabled->b,
-                "a mirror facing a red box reads it through the probe, box-projected (SSR forced to miss)");
+                "a ray towards a red box reads it through the probe, box-projected");
         c.check(disabled->g > disabled->r && disabled->g > disabled->b,
-                "with the probe disabled the same mirror reads the environment fallback");
+                "with the probe disabled the same ray reads the environment");
         c.check(glm::length(*disabled - *disabled_stand_in) < 1e-6f,
                 "probe disabled is identical with the probe or the environment bound on binding 7");
     }
 
-    // Opaque conductor: binding 7 is pushed for the opaque pass too. The front face reflects +Z, where the
-    // capture holds a blue box; disabled it reads the environment.
-    {
-        const std::array capture_draws{box_at({0.0f, 0.0f, 3.0f}, glm::vec3{1.0f}, {0.1f, 0.1f, 0.8f})};
-        if (!capture(capture_draws, glm::vec3{0.0f},
-                     frame(0.0f, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec4{0.0f}, 0.0f, {}, 3.0f))) {
-            return;
-        }
-        const std::array draws{box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f}, *opaque_conductor,
-                                      glm::vec4{1.0f, 1.0f, 1.0f, 0.0f})};
-        const auto enabled = centre(frame(kProbeFlagEnabled, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}),
-                                    draws, probe->input());
-        const auto disabled = centre(frame(0.0f, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}), draws,
-                                     probe->input());
-        if (!enabled || !disabled) {
-            return;
-        }
-        show("opaque conductor, probe", *enabled);
-        c.check(enabled->b > 1.5f * enabled->r && enabled->b > enabled->g,
-                "an opaque conductor samples the probe on binding 7");
-        c.check(disabled->g > disabled->r, "an opaque conductor with the probe disabled reads the environment");
-    }
-
-    // The marble: a green sphere on the reflection ray, captured from an anchor offset towards the camera and
-    // up (the slice-3 placement). Its contents proxy is magenta.
-    {
-        const glm::vec3 origin{0.0f, 0.0f, 0.5f}; // the steel face's centre
-        const glm::vec3 ray{0.8f, 0.0f, -0.6f};
-        const glm::vec3 marble = origin + (1.2f * ray);
-        const glm::vec3 anchor{0.672f, 0.8f, 1.354f}; // ~1.79 m from the marble centre
-        const std::array capture_draws{MeshDraw{.model = glm::scale(glm::translate(glm::mat4{1.0f}, marble),
-                                                                    glm::vec3{0.5f}),
-                                                .mesh = *sphere,
-                                                .color = {0.1f, 0.8f, 0.2f, 1.0f}}};
-        if (!capture(capture_draws, anchor,
-                     frame(0.0f, anchor, glm::vec3{0.0f}, glm::vec3{4.0f}, glm::vec4{marble, 0.5f}, 0.0f, {}, 3.0f))) {
-            return;
-        }
-        const auto occluder = [&](glm::vec3 centre_offset) {
-            return std::array{SunOccluder{.centre = marble + centre_offset,
-                                          .radius = 0.5f,
-                                          .transmittance = {0.9f, 0.9f, 0.9f},
-                                          .ior = 1.5f,
-                                          .contents = {0.8f, 0.05f, 0.8f}}};
-        };
-        const auto marble_frame = [&](float flags, std::span<const SunOccluder> occluders, float travel = 0.0f) {
-            return frame(flags, anchor, glm::vec3{0.0f}, glm::vec3{4.0f}, glm::vec4{marble, 0.5f}, travel,
-                         occluders);
-        };
-        const std::array draws{steel(ray)};
-        const auto fresh_occluders = occluder(glm::vec3{0.0f});
-        const auto enabled = centre(marble_frame(kProbeFlagEnabled, fresh_occluders), draws, probe->input());
-        const auto disabled = centre(marble_frame(0.0f, fresh_occluders), draws, probe->input());
-        if (!enabled || !disabled) {
-            return;
-        }
-        show("marble through probe", *enabled);
-        show("marble, probe disabled", *disabled);
-        c.check(enabled->g > 1.5f * enabled->r && enabled->g > 1.5f * enabled->b,
-                "the marble's colour comes through the probe, not the contents average");
-        c.check(disabled->r > disabled->g && disabled->b > disabled->g,
-                "with the probe disabled the marble reads the contents-average proxy");
-
-        // Arbitration: a red slab in the scene copy behind the marble. With the marble on the ray the probe
-        // marble wins over the SSR floor hit; without the marble the SSR hit replaces the probe fill.
-        const std::array slab_draws{
-            box_at(origin + (2.2f * ray) - glm::vec3{0.0f, 0.0f, 0.2f}, {0.6f, 0.6f, 0.2f}, {0.8f, 0.1f, 0.1f}),
-            steel(ray),
-        };
-        const auto occluded = centre(marble_frame(kProbeFlagEnabled, fresh_occluders), slab_draws, probe->input());
-        const auto unoccluded = centre(marble_frame(kProbeFlagEnabled, {}), slab_draws, probe->input());
-        if (!occluded || !unoccluded) {
-            return;
-        }
-        show("marble occludes SSR", *occluded);
-        show("SSR without marble", *unoccluded);
-        c.check(occluded->g > 1.5f * occluded->r,
-                "the marble occludes the SSR hit behind it (sphere-distance arbitration)");
-        c.check(unoccluded->r > 1.5f * unoccluded->g,
-                "without the marble the SSR hit replaces the probe fill");
-
-        // Stale: the marble moved 0.30 m without recapture and the stale flag is set: the contents proxy, not
-        // the probe background behind where the marble was. Moved 0.05 m, still trusted: the probe marble.
-        const auto stale_occluders = occluder({0.0f, 0.3f, 0.0f});
-        const auto stale = centre(marble_frame(kProbeFlagEnabled + kProbeFlagStale, stale_occluders), draws,
-                                  probe->input());
-        const auto moved_occluders = occluder({0.0f, 0.05f, 0.0f});
-        const auto moved = centre(marble_frame(kProbeFlagEnabled, moved_occluders), draws, probe->input());
-        if (!stale || !moved) {
-            return;
-        }
-        show("stale marble", *stale);
-        show("marble moved 0.05 m", *moved);
-        c.check(stale->r > stale->g && stale->b > stale->g,
-                "a stale marble reads the contents proxy, not the probe background");
-        c.check(moved->g > 1.5f * moved->r, "a marble moved 0.05 m still reads through the probe");
-
-        // Rim guard: at that same 0.05 m move, a ray grazing the far rim (hit direction 17° from the recorded
-        // centre as seen from the anchor, outside the recorded disc's 16.2°) reads the contents proxy while
-        // the centre ray above still reads the probe marble.
-        const std::array rim_draws{steel(glm::normalize(glm::vec3{0.541f, 0.279f, -0.794f}))};
-        const auto rim = centre(marble_frame(kProbeFlagEnabled, moved_occluders), rim_draws, probe->input());
-        if (!rim) {
-            return;
-        }
-        show("rim hit, marble moved", *rim);
-        // Magenta-ish like the stale proxy above (direct sun whitens this ray's normal, so r and g are close),
-        // and nothing like the probe marble's green (g eight times r there).
-        c.check(rim->b > rim->g && rim->g < 1.1f * rim->r,
-                "a rim hit outside the recorded disc reads the contents proxy (rim guard)");
-
-        // Per-face disc: the marble back at the recorded centre (displacement 0, stale flag off) but the
-        // capture travelled 0.05 m between faces. A ray whose hit direction is 15.4° from the recorded centre
-        // is inside the unshrunk disc (16.2°) and outside the travel-shrunk one (14.6°): proxy with the
-        // travel, probe marble without it.
-        const std::array edge_draws{steel(glm::normalize(glm::vec3{0.827f, -0.206f, -0.524f}))};
-        const auto edge_travelled =
-            centre(marble_frame(kProbeFlagEnabled, fresh_occluders, 0.05f), edge_draws, probe->input());
-        const auto edge_still = centre(marble_frame(kProbeFlagEnabled, fresh_occluders), edge_draws, probe->input());
-        if (!edge_travelled || !edge_still) {
-            return;
-        }
-        show("disc edge, travel 0.05 m", *edge_travelled);
-        show("disc edge, no travel", *edge_still);
-        c.check(edge_travelled->r > edge_travelled->g && edge_travelled->b > edge_travelled->g,
-                "a hit outside the travel-shrunk disc reads the contents proxy");
-        c.check(edge_still->g > edge_still->r && edge_still->g > edge_still->b,
-                "the same hit inside the unshrunk disc reads the probe marble");
-    }
-
-    // Footprint sampling (G-047): a red box on +Z in the capture. The footprint material's ray rotates
-    // about Y per screen pixel: at 0.001 rad/px the centre pixel magnifies the probe image (well under a
-    // texel per pixel on the 64² face) and reads the box at the plain roughness LOD; at 0.6 rad/px its
-    // footprint sweeps ~24 texels horizontally and none vertically -- a peg side's long thin ellipse -- so
-    // the footprint average must pull the sky beside the box into the centre pixel: the red
-    // desaturates towards the sky (blue up several-fold, red/blue ratio collapsing). Isotropic LOD at the
-    // roughness floor would read the box nearly as saturated as the slow sweep (the box fills the roughness
-    // blur), so this pins the footprint path, not just a blur.
-    {
-        const std::array capture_draws{box_at({0.0f, 0.0f, 3.0f}, glm::vec3{1.0f}, {0.8f, 0.1f, 0.1f})};
-        if (!capture(capture_draws, glm::vec3{0.0f},
-                     frame(0.0f, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec4{0.0f}, 0.0f, {}, 3.0f))) {
-            return;
-        }
-        const auto sweep = [&](float radians_per_pixel) {
-            const std::array draws{box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f}, *footprint,
-                                          glm::vec4{radians_per_pixel, 0.06f, 0.0f, 0.0f})};
-            return centre(frame(kProbeFlagEnabled, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}), draws,
-                          probe->input());
-        };
-        const auto slow = sweep(0.001f);
-        const auto fast = sweep(0.6f);
-        if (!slow || !fast) {
-            return;
-        }
-        show("probe footprint, slow sweep", *slow);
-        show("probe footprint, fast sweep", *fast);
-        c.check(slow->r > 1.5f * slow->g && slow->r > 1.5f * slow->b,
-                "a magnifying footprint reads the captured box at the roughness LOD");
-        c.check(fast->b > 2.0f * slow->b && fast->r < 2.0f * fast->b,
-                "a wide anisotropic footprint averages the scene beside the box into the centre pixel");
-    }
-
-    // Bottom-exit arbitration: the material hands shade_conductor() an unvalidated red fallback at 0.9
-    // confidence (probe_bottom_exit_test.frag). Enabled on a horizontal ray, it must not blend over the
-    // probe's blue box; disabled, it fills in over the environment as before the probe; downward, it is the
-    // floor below the frame and blends over the probe too (G-044).
-    {
-        const std::array capture_draws{box_at({0.0f, 0.0f, 3.0f}, glm::vec3{1.0f}, {0.1f, 0.1f, 0.8f})};
-        if (!capture(capture_draws, glm::vec3{0.0f},
-                     frame(0.0f, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec4{0.0f}, 0.0f, {}, 3.0f))) {
-            return;
-        }
-        const std::array draws{box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f}, *bottom_exit,
-                                      glm::vec4{0.0f, 0.0f, 1.0f, 0.06f})};
-        const auto enabled = centre(frame(kProbeFlagEnabled, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}),
-                                    draws, probe->input());
-        const auto disabled = centre(frame(0.0f, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}), draws,
-                                     probe->input());
-        if (!enabled || !disabled) {
-            return;
-        }
-        show("bottom exit, probe on", *enabled);
-        show("bottom exit, probe off", *disabled);
-        c.check(enabled->b > 1.5f * enabled->r,
-                "an unvalidated bottom-exit fallback does not blend over the probe image");
-        c.check(disabled->r > disabled->g && disabled->r > disabled->b,
-                "with the probe disabled the bottom-exit fallback still fills in");
-        // Downward, the same fallback is the floor below the frame and does blend over the probe: from the
-        // anchor behind a peg that floor is occluded by the peg itself in the capture, which read as a pale
-        // band down its camera-facing side (G-044).
-        const std::array downward_draws{box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f},
-                                               *bottom_exit, glm::vec4{0.0f, -0.6f, 0.8f, 0.06f})};
-        const auto downward = centre(frame(kProbeFlagEnabled, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}),
-                                     downward_draws, probe->input());
-        if (!downward) {
-            return;
-        }
-        show("bottom exit downward, probe on", *downward);
-        c.check(downward->r > downward->g && downward->r > downward->b,
-                "a downward bottom-exit fallback blends over the probe image");
-        // A floor exit (params longer than 1.5, probe_bottom_exit_test.frag): no radiance, a maple ground
-        // proxy below. Downward over the probe's blue box it must read floor-like (r > g > b, nothing like
-        // the blue), not the probe's cloud sea (G-045); horizontal, the gate keeps the probe image.
-        const std::array floor_draws{box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f}, *bottom_exit,
-                                            glm::vec4{0.0f, -1.2f, 1.6f, 0.06f})};
-        const auto floor_down = centre(frame(kProbeFlagEnabled, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}),
-                                       floor_draws, probe->input());
-        const std::array floor_side_draws{box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f},
-                                                 *bottom_exit, glm::vec4{0.0f, 0.0f, 2.0f, 0.06f})};
-        const auto floor_side = centre(frame(kProbeFlagEnabled, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}),
-                                       floor_side_draws, probe->input());
-        if (!floor_down || !floor_side) {
-            return;
-        }
-        show("floor exit downward, probe on", *floor_down);
-        show("floor exit horizontal, probe on", *floor_side);
-        // Floor-like, not the probe's blue: blue is the smallest channel and red is many times the probe
-        // image's red (the direct sun and ambient keep g close to r, so no r > g ordering is pinned).
-        c.check(floor_down->b < floor_down->r && floor_down->b < floor_down->g &&
-                    floor_down->r > 5.0f * enabled->r,
-                "a downward floor exit over the probe reads the ground proxy, not the probe image");
-        c.check(floor_side->b > 1.5f * floor_side->r,
-                "a horizontal floor exit does not blend over the probe image");
-    }
-
-    // Marble metadata belongs to the cube: a capture recorded stale with the marble at A, then a recapture
-    // with the marble moved to B, must leave the probe describing B and fresh -- the renderer writes exactly
-    // this metadata into the main view after a capture, so freshness recovers on recapture instead of
-    // describing the previous cube forever.
-    {
-        const glm::vec4 marble_a{0.0f, 0.5f, 0.0f, 0.5f};
-        const glm::vec4 marble_b{1.0f, 0.5f, 0.0f, 0.5f};
-        const std::array draws{box_at({0.0f, 0.0f, 3.0f}, glm::vec3{1.0f}, {0.1f, 0.1f, 0.8f})};
-        if (!capture(draws, glm::vec3{0.0f},
-                     frame(kProbeFlagStale, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{4.0f}, marble_a, 0.05f))) {
-            return;
-        }
-        c.check(probe->capture_marble() == marble_a && probe->capture_travel() == 0.05f && probe->capture_stale(),
-                "the probe records the capture's marble metadata, stale included");
-        if (!capture(draws, glm::vec3{0.0f},
-                     frame(0.0f, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{4.0f}, marble_b, 0.0f))) {
-            return;
-        }
-        c.check(probe->capture_marble() == marble_b && probe->capture_travel() == 0.0f && !probe->capture_stale(),
-                "a recapture switches the marble metadata with the cube, freshness recovered");
-    }
-
-    // Freshness inside a capture is recomputed, not replayed: the previous capture was fresh when recorded,
-    // but the marble has since moved 0.30 m, so a reflective draw in the next capture whose ray hits the
-    // moved marble (inside the recorded disc, so the rim guard passes) must read the contents proxy, not
-    // the previous cube's marble image. Stationary, the same draw reads the marble through the previous
-    // capture. The steel geometry and ray are the marble block's; the capture anchor sits on +Z of the
-    // steel face, so the -Z face centre is the steel centre pixel.
-    {
-        const glm::vec3 origin{0.0f, 0.0f, 0.5f}; // the steel face's centre
-        const glm::vec3 ray{0.8f, 0.0f, -0.6f};
-        const glm::vec3 marble = origin + (1.2f * ray);
-        const glm::vec3 anchor{0.672f, 0.8f, 1.354f}; // the marble capture's anchor, as above
-        const glm::vec3 steel_anchor{0.0f, 0.0f, 2.5f};
-        const std::array marble_draws{MeshDraw{.model = glm::scale(glm::translate(glm::mat4{1.0f}, marble),
-                                                                    glm::vec3{0.5f}),
-                                               .mesh = *sphere,
-                                               .color = {0.1f, 0.8f, 0.2f, 1.0f}}};
-        const std::array steel_draws{
-            box_at({0.0f, 0.0f, 0.0f}, glm::vec3{0.5f}, glm::vec3{1.0f}, *probe_sampling, glm::vec4{ray, 0.06f})};
-        const auto occluder = [&](glm::vec3 marble_centre) {
-            return std::array{SunOccluder{.centre = marble_centre,
-                                          .radius = 0.5f,
-                                          .transmittance = {0.9f, 0.9f, 0.9f},
-                                          .ior = 1.5f,
-                                          .contents = {0.8f, 0.05f, 0.8f}}};
-        };
-        const auto capture_marble = [&] {
-            return capture(marble_draws, anchor,
-                           frame(0.0f, anchor, glm::vec3{0.0f}, glm::vec3{4.0f}, glm::vec4{marble, 0.5f}, 0.0f,
-                                 {}, 3.0f));
-        };
-        if (!capture_marble()) {
-            return;
-        }
-        const glm::vec3 moved_marble = marble + glm::vec3{0.0f, 0.3f, 0.0f};
-        const auto moved_occluders = occluder(moved_marble);
-        const auto moved = capture_face_centre(
-            steel_draws, steel_anchor,
-            frame(0.0f, steel_anchor, glm::vec3{0.0f}, glm::vec3{4.0f}, glm::vec4{moved_marble, 0.5f}, 0.0f,
-                  moved_occluders),
-            5); // -Z face
-        if (!moved || !capture_marble()) {
-            return;
-        }
-        const auto fresh_occluders = occluder(marble);
-        const auto stationary = capture_face_centre(
-            steel_draws, steel_anchor,
-            frame(0.0f, steel_anchor, glm::vec3{0.0f}, glm::vec3{4.0f}, glm::vec4{marble, 0.5f}, 0.0f,
-                  fresh_occluders),
-            5);
-        if (!stationary) {
-            return;
-        }
-        show("in capture, marble moved", glm::vec3{*moved});
-        show("in capture, marble still", glm::vec3{*stationary});
-        c.check(moved->r > moved->g && moved->b > moved->g,
-                "a marble moved since the previous capture reads the contents proxy inside the next capture");
-        c.check(stationary->g > 1.5f * stationary->r && stationary->g > 1.5f * stationary->b,
-                "a stationary marble reads through the previous capture inside the next capture");
-    }
 }
 
 // lit.frag reads the specular mip of its roughness (lod = roughness × (mips − 1)): the lit tests' uniform specular
@@ -6483,9 +5540,6 @@ bool run_render_self_test(const GpuContext& gpu)
     test_clear_coat(gpu, checker);
     test_conductor(gpu, checker);
     test_scene_color_capture(gpu, checker);
-    test_screen_reflection(gpu, checker);
-    test_screen_reflection_environment(gpu, checker);
-    test_reflective_capture(gpu, checker);
     test_reflection_probe_capture(gpu, checker);
     test_reflection_probe_sampling(gpu, checker);
     test_specular_mips(gpu, checker);

@@ -210,7 +210,7 @@ change.
 - 12.2 screen-space ambient occlusion (✅ 2026-12-22; A-107;
   [archived](plan-history.md#step-12-depth-completed-sub-steps)): soft shade where blocks, pegs, ramps and spinners meet
   the floor. Open: its Windows real-GPU run.
-- 12.3 grain relief · ⏳ planned, next: a normal map's job done from the procedural grain: rings and pores tilt the normal
+- 12.3 grain relief · ⏳ planned, after step 13: a normal map's job done from the procedural grain: rings and pores tilt the normal
   slightly, faded out by the pixel's footprint so distant planks don't shimmer.
 - 12.4 sharper sun shadows near the marble (✅ 2026-12-22; A-108;
   [archived](plan-history.md#step-12-depth-completed-sub-steps)): a second, near view of the sun, so shadows start at
@@ -218,6 +218,34 @@ change.
 
 **Done when:** the user approved each look in the game; GPU cost is measured before and after each sub-step (PERF.md);
 nothing shimmers in motion; `tools/verify.sh` and CI are green.
+
+### Step 13: Remove the old metal · 🚧 in progress (plan approved 2026-12-23; built and measured, waiting for the user's look; before 12.3)
+Goal: delete the polished-metal shader and what only it used. The pegs are brushed steel since G-111, so only self tests
+still draw it, and its optimized build hangs NVIDIA's Linux driver (F-057). Nothing in the game may look different.
+
+**The reflection probe stays.** The marble's glass shows it where the screen can't (`fallback()` in `glass.frag`). Tried
+2026-12-22 in a scratch build: with the plain environment instead, the top of the glass turns dark grey; with a mirrored
+sky it loses the warm wood. It costs about 0.07 ms of 0.5-0.6 a frame (`--benchmark`, 1280×720).
+
+1. **The game's metal:** delete `metal.frag`, `metal.hpp/.cpp`, `test_metal()`, and the `UNOPTIMIZED` shader option, which
+   only `metal.frag` uses.
+2. **Screen-space reflections:** delete `screen_reflection.glsl`, its two test shaders and two self tests; from
+   `lighting.glsl` the conductor's reflections (`shade_conductor()`, `local_reflection()`, the ground and glass-ball
+   proxies, `probe_marble_cover()`). The conductor BRDF stays: brushed steel uses it. `lit_conductor.frag` shrinks to that
+   BRDF, so `test_conductor()` still checks it.
+3. **The reflective pass:** delete `MaterialPass::Reflective`, the second scene copy and its self test. The first copy
+   stays: the glass refracts it. `Renderer::capture_scene_color()` is then called once a frame.
+4. **The probe, cut down to what glass reads:** the sharp lookup, the box projection and the capture. The rough lookups,
+   the marble's recorded place, travel and staleness go, with their frame data and tests. `--probe-size` and
+   `--probe-interval` stay.
+
+One PR, one commit per part, each building and passing the self tests.
+**Checks:** the benchmark views and the test scene before and after, compared pixel by pixel: any visible difference is a
+bug; rolling runs in Release without a GPU hang; `--benchmark` before and after (no gain expected beyond noise: the pass
+was already empty); `tools/verify.sh`, the GCC build, one CodeRabbit review on GitHub (shared lighting, Vulkan passes).
+**Docs:** a HANDBOOK entry superseding A-062 and A-077 and narrowing A-065 to the glass; F-057 stays, as the driver bug
+could return with another shader; USAGE's wording of the probe options.
+**Done when:** the user sees no change in the game, and all checks pass on Linux. Open afterwards: a Windows real-GPU run.
 
 ### Track A: Audio · 🚧 in progress
 
@@ -297,15 +325,10 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   and the game's impact detection on synthetic velocities (rolling, flying, a bump, a landing, a double step).
 
 ### Later (not in the first pass)
-- **Remove the old metal shader:** since the pegs became brushed steel (G-111) only the self tests use `metal.frag` (whose
-  optimized build hangs NVIDIA's Linux driver, F-057). Decide what goes with it: `metal.hpp`, screen-space reflections, the
-  reflection probe and its options, and their tests and frame cost. Needs its own plan.
-- Brushed brass edge strip on the movers (split from 10.2e, user decision 2026-12-18): the metal material with a
-  brushed mode along an object axis, so moving pieces read as fitted.
+- Brushed brass edge strip on the movers (split from 10.2e, user decision 2026-12-18): `brushed_steel.frag` with a
+  brass colour and marks along an object axis, so moving pieces read as fitted.
 - Bloom, fake caustics under the marble. (MSAA is the fallback if TAA ever loses a
   playtest.)
-- Metal reflecting metal (HANDBOOK A-062): pegs draw after the scene capture they sample, so a peg never mirrors
-  another peg. Would need a second reflective pass or capture; only worth it if dense peg fields look wrong.
 - Per-occluder sun transmittance (array layers, one per SunOccluder): the shared map lets glass spheres that overlap as
   seen from the sun filter each other's light (HANDBOOK A-044). Only matters with several marbles.
 - Cheaper wood grain (HANDBOOK G-006): the procedural pattern roughly doubles the scene pass at 720p. Options: fewer

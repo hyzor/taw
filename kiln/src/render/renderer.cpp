@@ -759,7 +759,6 @@ std::optional<Frame> Renderer::begin_frame(std::uint64_t tag)
 
     scene_recorded_ = false;
     scene_pass_ = MaterialPass::Opaque;
-    reflective_drawn_ = false;
     shadows_recorded_ = false;
     probe_recorded_ = false;
     occlusion_recorded_ = false;
@@ -801,20 +800,15 @@ bool Renderer::capture_reflection_probe(const Frame& frame, std::span<const Mesh
                                          sky_, frame_data_, position, draws, slot_index_)) {
         return false; // skipped: begin_scene() writes the probe timestamp, and the capture may be retried
     }
-    // The main view samples the capture just recorded (draw_meshes binds it), so its frame data must carry
-    // this capture's anchor and marble metadata with enabled set, whatever the caller set for the previous
-    // cube: the recorded marble, travel and stale flag belong to the cube just written, and keeping the
-    // previous capture's would leave freshness describing it (stale forever, however often recaptured).
-    // Capturing is not set here: the main view has scene copies. The slot's fence was waited in
-    // begin_frame(), so rewriting the mapped buffer before submission is safe, as in set_frame_data().
-    frame_data_.probe_position =
-        glm::vec4{position, kProbeFlagEnabled + (reflection_probe_.capture_stale() ? kProbeFlagStale : 0.0f)};
-    frame_data_.probe_marble = reflection_probe_.capture_marble();
-    frame_data_.probe_box_half_extents.w = reflection_probe_.capture_travel();
+    // The main view samples the capture just recorded (draw_meshes binds it), so its frame data must carry this
+    // capture's anchor with enabled set, whatever the caller set for the previous cube. Capturing is not set here:
+    // the main view has scene copies. The slot's fence was waited in begin_frame(), so rewriting the mapped buffer
+    // before submission is safe, as in set_frame_data().
+    frame_data_.probe_position = glm::vec4{position, kProbeFlagEnabled};
     if (const VkResult r = slots_[slot_index_].frame_data.write(std::as_bytes(std::span{&frame_data_, 1}));
         r != VK_SUCCESS) {
         // Publication failed: the renderer has stopped (fail()), and reporting success would let the caller
-        // clear its forced-recapture state for a capture the main view never sampled under this metadata.
+        // clear its forced-recapture state for a capture the main view never sampled from its anchor.
         // Report failure like a skipped capture; begin_scene() writes the probe timestamp.
         fail("frame data write", r);
         return false;
@@ -904,7 +898,7 @@ void Renderer::end_scene(const Frame& frame) noexcept
     KILN_ASSERT(in_scene_, "end_scene without begin_scene");
     vkCmdEndRendering(frame.cmd);
     if (scene_pass_ == MaterialPass::Opaque) {
-        write_timestamp(frame.cmd, 4); // no capture this frame: the reflective/transparent pass takes no time
+        write_timestamp(frame.cmd, 4); // no capture this frame: the transparent pass takes no time
     }
     write_timestamp(frame.cmd, 5);
     in_scene_ = false;
@@ -943,7 +937,7 @@ void Renderer::draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) 
         return;
     }
     // Binding 7: the latest probe capture, or the environment specular cube before the first one. Whether
-    // conductors sample it as a probe is the frame data's enabled flag (slice 3 sets it with the anchor).
+    // shaders sample it as a probe is the frame data's enabled flag, which the game sets with the anchor.
     const ProbeInput probe = reflection_probe_.input();
     const AmbientOcclusionInput occlusion =
         occlusion_recorded_ ? AmbientOcclusionInput{.visibility = occlusion_images_.visibility.view(),
@@ -954,38 +948,19 @@ void Renderer::draw_meshes(const Frame& frame, std::span<const MeshDraw> draws) 
                           MaterialPass::Opaque, {}, false, probe, occlusion);
         return;
     }
-    if (scene_pass_ == MaterialPass::Reflective) {
-        // Remember whether anything reflective was actually drawn: the second capture is skipped without it.
-        for (const MeshDraw& draw : draws) {
-            if (draw.material < lit_.materials.size() &&
-                lit_.materials[draw.material].pass == MaterialPass::Reflective) {
-                reflective_drawn_ = true;
-                break;
-            }
-        }
-    }
     record_mesh_draws(frame.cmd, lit_, meshes_, environment_, shadow_map_, frame.frame_data, draws, scene_pass_,
                       scene_samplers_.inputs(scene_color_, scene_depth_), false, probe, occlusion);
 }
 
 void Renderer::capture_scene_color(const Frame& frame) noexcept
 {
-    KILN_ASSERT(in_scene_ && scene_pass_ != MaterialPass::Transparent,
-                "capture_scene_color: at most twice per frame, between begin_scene/end_scene");
-    if (!in_scene_ || scene_pass_ == MaterialPass::Transparent) {
+    KILN_ASSERT(in_scene_ && scene_pass_ == MaterialPass::Opaque,
+                "capture_scene_color: at most once per frame, between begin_scene/end_scene");
+    if (!in_scene_ || scene_pass_ != MaterialPass::Opaque) {
         return;
     }
-    if (scene_pass_ == MaterialPass::Opaque) {
-        write_timestamp(frame.cmd, 4); // inside the rendering pass: the opaque scene ends here
-        record_scene_color_capture(frame.cmd, hdr_, depth_, scene_color_, scene_depth_);
-        scene_pass_ = MaterialPass::Reflective;
-        return;
-    }
-    // The second capture: only when reflective draws changed the scene (otherwise the first copy is still current
-    // and the transparent pass can read it as it is).
-    if (reflective_drawn_) {
-        record_scene_color_capture(frame.cmd, hdr_, depth_, scene_color_, scene_depth_);
-    }
+    write_timestamp(frame.cmd, 4); // inside the rendering pass: the opaque scene ends here
+    record_scene_color_capture(frame.cmd, hdr_, depth_, scene_color_, scene_depth_);
     scene_pass_ = MaterialPass::Transparent;
 }
 

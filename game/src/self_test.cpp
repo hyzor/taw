@@ -8,7 +8,6 @@
 #include "marble.hpp"
 #include "marble_look.hpp"
 #include "menu.hpp"
-#include "metal.hpp"
 #include "probe_anchor.hpp"
 #include "progress.hpp"
 #include "settings.hpp"
@@ -1670,114 +1669,6 @@ void test_pegs(Checker& c)
             "the marble bounces off steel with steel's restitution, off wood with wood's");
 }
 
-// metal.frag through the production path, on a unit sphere in a white environment with no sun: each kind's Fresnel
-// constants (debug output) are taw::kMetalPresets', and those match the exact conductor Fresnel of the metal's
-// measured index; F82 follows the exact curve closely at every angle; shaded, polished steel reflects about its F0 at
-// the centre, brass is yellow, and a rough or anisotropic finish keeps the energy (furnace: at most the white
-// environment, and close to the polished result).
-void test_metal(const kiln::GpuContext& gpu, Checker& c)
-{
-    kiln::log::info("Self test: metal (presets from measured indices, metal.frag)");
-    for (const MetalPreset& preset : kMetalPresets) {
-        const MetalFresnel exact = metal_fresnel_from_ior(preset.ior);
-        c.check(glm::all(glm::lessThan(glm::abs(exact.f0 - preset.f0), glm::vec3{2e-4f})) &&
-                    glm::all(glm::lessThan(glm::abs(exact.f82_tint - preset.f82_tint), glm::vec3{2e-4f})),
-                std::format("{}: F0 and F82 tint are those of its measured complex index", preset.name));
-        // F82 against the exact Fresnel curve, over every angle.
-        float worst = 0.0f;
-        for (int i = 1; i <= 100; ++i) {
-            const float mu = static_cast<float>(i) / 100.0f;
-            const glm::vec3 schlick = preset.f0 + ((1.0f - preset.f0) * std::pow(1.0f - mu, 5.0f));
-            const float mu_bar = 1.0f / 7.0f;
-            const glm::vec3 schlick_bar = preset.f0 + ((1.0f - preset.f0) * std::pow(1.0f - mu_bar, 5.0f));
-            const glm::vec3 a = schlick_bar * (1.0f - preset.f82_tint) / (mu_bar * std::pow(1.0f - mu_bar, 6.0f));
-            const glm::vec3 f82 = schlick - (a * mu * std::pow(1.0f - mu, 6.0f));
-            const glm::vec3 error = glm::abs(f82 - conductor_reflectance(preset.ior, mu));
-            worst = std::max({worst, error.r, error.g, error.b});
-        }
-        kiln::log::info("         {}: F82 within {:.4f} of the exact Fresnel curve", preset.name, worst);
-        c.check(worst < 0.03f, std::format("{}: F82 Fresnel follows the exact curve at every angle", preset.name));
-    }
-
-    auto resources = create_glass_test_resources(gpu, c);
-    if (!resources) {
-        return;
-    }
-    GlassTestResources& r = *resources;
-    auto metal = kiln::add_lit_material(
-        gpu, r.cache, r.pipelines,
-        {.fragment_shader = "metal.frag", .debug_name = "metal test", .pass = kiln::MaterialPass::Reflective});
-    if (!c.expect(metal, "metal material added")) {
-        return;
-    }
-    const kiln::Camera camera{.position = kCameraPosition};
-    const kiln::FrameData data = kiln::make_frame_data(
-        camera, 1.0f, kiln::SunLight{.direction = {0.0f, 1.0f, 0.0f}, .color = glm::vec3{0.0f}}, 0.0f);
-    if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
-        c.check(false, "frame data written");
-        return;
-    }
-    const auto centre = [&](MetalKind kind, const MetalFinish& finish, float debug) -> std::optional<glm::vec3> {
-        glm::vec4 params = metal_params(kind, 7, finish);
-        params.w = -debug; // debug outputs are negative; 0: shaded, reflecting the (empty) scene copy
-        const std::array draws{kiln::MeshDraw{.model = glm::mat4{1.0f},
-                                              .mesh = r.sphere,
-                                              .roughness = finish.roughness,
-                                              .material = *metal,
-                                              .params = params}};
-        const VkDeviceAddress frame_data = r.frame_data.device_address();
-        const kiln::SceneInputs inputs = r.samplers.inputs(r.copy, r.depth_copy);
-        const std::vector<std::byte> bytes =
-            kiln::testing::read_back(gpu, c, kPixelCount * sizeof(glm::vec4), [&](VkCommandBuffer cmd, VkBuffer dst) {
-                kiln::testing::record_offscreen_scene_test(
-                    cmd, dst, r.output, r.depth, r.copy, r.depth_copy, [](VkCommandBuffer) {},
-                    [&](VkCommandBuffer pass) {
-                        kiln::record_mesh_draws(pass, r.pipelines, r.pool, r.environment, r.shadow_map, frame_data,
-                                                draws, kiln::MaterialPass::Reflective, inputs);
-                    });
-            });
-        if (bytes.size() != kPixelCount * sizeof(glm::vec4)) {
-            return std::nullopt;
-        }
-        std::vector<glm::vec4> pixels(kPixelCount);
-        std::memcpy(pixels.data(), bytes.data(), bytes.size());
-        return glm::vec3{pixels[kCentre]};
-    };
-    std::string a;
-    std::string b;
-    for (const MetalKind kind : {MetalKind::Steel, MetalKind::Brass}) {
-        const MetalPreset& preset = metal_preset(kind);
-        const auto f0 = centre(kind, {}, 1.0f);
-        const auto tint = centre(kind, {}, 2.0f);
-        if (!f0 || !tint) {
-            return;
-        }
-        c.check(close(*f0, preset.f0, 1e-4f) && close(*tint, preset.f82_tint, 1e-4f),
-                std::format("metal.frag's {} F0 and F82 tint are metal.hpp's", preset.name));
-    }
-    // Shaded: polished (near mirror) at normal incidence reflects F0 of the white environment, plus a little multiple
-    // scattering; rough and anisotropic finishes give back about as much (energy kept, none created).
-    const auto polished = centre(MetalKind::Steel, {.roughness = 0.0f, .anisotropy = 0.0f}, 0.0f);
-    const auto rough = centre(MetalKind::Steel, {.roughness = 0.6f, .anisotropy = 0.0f}, 0.0f);
-    const auto turned = centre(MetalKind::Steel, {.roughness = 0.3f, .anisotropy = 0.8f}, 0.0f);
-    const auto brass = centre(MetalKind::Brass, {.roughness = 0.0f, .anisotropy = 0.0f}, 0.0f);
-    if (!polished || !rough || !turned || !brass) {
-        return;
-    }
-    const glm::vec3 steel_f0 = metal_preset(MetalKind::Steel).f0;
-    kiln::log::info("         polished steel {}, F0 {}", format_vec(a, *polished), format_vec(b, steel_f0));
-    kiln::log::info("         rough {}, turned {}", format_vec(a, *rough), format_vec(b, *turned));
-    kiln::log::info("         polished brass {}", format_vec(a, *brass));
-    c.check(glm::all(glm::greaterThanEqual(*polished, steel_f0 * 0.98f)) &&
-                glm::all(glm::lessThanEqual(*polished, steel_f0 * 1.04f)),
-            "polished steel at normal incidence reflects its F0 of the environment (within the tool marks' 2%)");
-    c.check(glm::all(glm::lessThanEqual(*rough, glm::vec3{1.0f})) && glm::all(glm::lessThanEqual(*turned, glm::vec3{1.0f})) &&
-                close(*rough, *polished, 0.06f) && close(*turned, *polished, 0.06f),
-            "rough and turned steel keep the energy of polished steel (no loss, none created)");
-    c.check(brass->r > brass->g && brass->g > 1.5f * brass->b && brass->r > polished->r,
-            "brass reflects warm yellow, brighter than steel");
-}
-
 // The run: the clock starts on the first push and stops at the goal, falls count until then, R restarts; the title bar
 // text. (The finish line's crossing is test_checkpoints()': the same swept line.)
 void test_run(Checker& c)
@@ -2094,7 +1985,7 @@ void test_checkpoints(Checker& c)
 
 void test_probe_anchor(Checker& c)
 {
-    kiln::log::info("Taw self test: reflection probe anchor, cadence, staleness (CPU)");
+    kiln::log::info("Taw self test: reflection probe anchor and cadence (CPU)");
     const auto near = [](glm::vec3 a, glm::vec3 b, float tolerance) {
         return glm::length(a - b) <= tolerance;
     };
@@ -2154,35 +2045,10 @@ void test_probe_anchor(Checker& c)
                 probe_capture_due(4, 4, false) && probe_capture_due(1, 4, true) && probe_capture_due(1, 0, false),
             "capture cadence: every frame at interval 1, forced ignores the interval");
 
-    // Staleness: displacement plus travel against the 0.10 m trust limit (PLAN 10.2g).
-    c.check(!probe_marble_stale(marble, marble, 0.0f) &&
-                !probe_marble_stale(marble + glm::vec3{0.05f, 0.0f, 0.0f}, marble, 0.0f) &&
-                probe_marble_stale(marble + glm::vec3{0.30f, 0.0f, 0.0f}, marble, 0.0f) &&
-                probe_marble_stale(marble + glm::vec3{0.05f, 0.0f, 0.0f}, marble, 0.06f) &&
-                !probe_marble_stale(marble + glm::vec3{0.05f, 0.0f, 0.0f}, marble, 0.04f),
-            "the marble image is trusted within 0.10 m of displacement plus travel, stale beyond it");
-
-    // Last-capture metadata (non-capture frames, and the restore after a failed capture): the fields
-    // describe the completed capture, staleness recomputed from where the marble is now; with no capture
-    // the probe is disabled rather than enabled over the environment stand-in.
-    const glm::vec3 box{10.0f, 5.0f, 20.0f};
-    const glm::vec4 recorded{marble, 0.5f};
-    const ProbeFrameMetadata fresh =
-        probe_last_capture_metadata(true, placed, recorded, 0.02f, false, marble, box);
-    const ProbeFrameMetadata moved_meta = probe_last_capture_metadata(
-        true, placed, recorded, 0.02f, false, marble + glm::vec3{0.30f, 0.0f, 0.0f}, box);
-    const ProbeFrameMetadata was_stale =
-        probe_last_capture_metadata(true, placed, recorded, 0.02f, true, marble, box);
-    const ProbeFrameMetadata none =
-        probe_last_capture_metadata(false, placed, recorded, 0.02f, false, marble, box);
-    c.check(fresh.position == glm::vec4{placed, kiln::kProbeFlagEnabled} && fresh.marble == recorded &&
-                fresh.box_half_extents == glm::vec4{box, 0.02f} &&
-                moved_meta.position.w == kiln::kProbeFlagEnabled + kiln::kProbeFlagStale &&
-                was_stale.position.w == kiln::kProbeFlagEnabled + kiln::kProbeFlagStale,
-            "last-capture metadata carries its anchor/marble/travel, staleness recomputed");
-    c.check(none.position == glm::vec4{0.0f} && none.marble == glm::vec4{0.0f} &&
-                none.box_half_extents == glm::vec4{box, 0.0f},
-            "with no completed capture the restored metadata disables the probe");
+    // The last capture, for frames without one and after a failed one: its anchor, enabled; disabled if there is none.
+    c.check(probe_last_capture(true, placed) == glm::vec4{placed, kiln::kProbeFlagEnabled} &&
+                probe_last_capture(false, placed) == glm::vec4{0.0f},
+            "the last capture's anchor is enabled, and no completed capture disables the probe");
 }
 
 // The rolling sound's volume: silent at rest and in the air, fading in at a crawl, the clip's own level at the reference
@@ -3212,7 +3078,6 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
     test_pegs(checker);
     test_marble_looks(checker);
     test_glass(gpu, checker);
-    test_metal(gpu, checker);
     if (checker.failures() == 0) {
         kiln::log::info("Taw self test: all checks passed");
         return true;

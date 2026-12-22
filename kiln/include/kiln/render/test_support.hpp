@@ -183,8 +183,8 @@ void record_offscreen_test(VkCommandBuffer cmd, VkBuffer dst, const Image& outpu
     detail::end_offscreen_rendering(cmd, dst, output);
 }
 
-// record_offscreen_test() with a scene capture between two groups of draws, as the renderer does for reflective
-// and transparent materials: `draw_opaque(cmd)`, then record_scene_color_capture() into `color_copy` and
+// record_offscreen_test() with a scene capture between two groups of draws, as the renderer does for
+// transparent materials: `draw_opaque(cmd)`, then record_scene_color_capture() into `color_copy` and
 // `depth_copy` (which need kSceneColorCopyUsage / kSceneDepthCopyUsage, `output` kSceneColorTargetUsage and `depth`
 // kSceneDepthTargetUsage), then `draw_after_capture(cmd)`.
 template <class DrawOpaque, class DrawAfterCapture>
@@ -196,24 +196,6 @@ void record_offscreen_scene_test(VkCommandBuffer cmd, VkBuffer dst, const Image&
     std::forward<DrawOpaque>(draw_opaque)(cmd);
     record_scene_color_capture(cmd, output, depth, color_copy, depth_copy);
     std::forward<DrawAfterCapture>(draw_after_capture)(cmd);
-    detail::end_offscreen_rendering(cmd, dst, output);
-}
-
-// The renderer's full sequence with a reflective pass (HANDBOOK A-062): `draw_opaque(cmd)`, a capture,
-// `draw_reflective(cmd)` sampling it, a second capture (so transparent materials see the reflective draws), then
-// `draw_transparent(cmd)` sampling that.
-template <class DrawOpaque, class DrawReflective, class DrawTransparent>
-void record_offscreen_reflective_scene_test(VkCommandBuffer cmd, VkBuffer dst, const Image& output,
-                                            const Image& depth, const Image& color_copy, const Image& depth_copy,
-                                            DrawOpaque&& draw_opaque, DrawReflective&& draw_reflective,
-                                            DrawTransparent&& draw_transparent)
-{
-    detail::begin_offscreen_rendering(cmd, output, &depth);
-    std::forward<DrawOpaque>(draw_opaque)(cmd);
-    record_scene_color_capture(cmd, output, depth, color_copy, depth_copy);
-    std::forward<DrawReflective>(draw_reflective)(cmd);
-    record_scene_color_capture(cmd, output, depth, color_copy, depth_copy);
-    std::forward<DrawTransparent>(draw_transparent)(cmd);
     detail::end_offscreen_rendering(cmd, dst, output);
 }
 
