@@ -725,6 +725,16 @@ hold the reflective pieces, so the scene can't start from this depth.
 **No history of its own:** the pattern is averaged over 4×4 tiles and by TAA, so no shade trails a spinner.
 **Radius 1 m:** 0.5 m barely showed, 2 m dulled the open floor. **Cost:** 0.2-0.4 ms at 1280×720 (PERF.md).
 
+### A-108 · 2026-12-22 · The sun shadow map gets a second, near layer around the marble
+Extends A-040, whose one map had texels of 2.5 to 6.5 cm depending on the course, so shadows were soft and stood off
+their casters' feet.
+**Decision (user, approved in the game):** a two-layer map drawn in one multiview pass: the course's bounds, and 10 m
+around the marble at 1 cm a texel on every course, blended over its last metre. The near view keeps the bounds' depth
+range (a caster outside it still shades inside) and moves in whole texels (still edges don't crawl). The marble's
+coloured shadow uses the near view too, so its ribbons show.
+**Rejected:** one 4096² map (four times the fill, still 3.3 cm on course 5); cascades that follow the camera (they
+crawl as it turns). **Cost:** the shadow pass takes 0.3 ms instead of 0.1 at 1280×720 (PERF.md), plus 16 MiB.
+
 ---
 
 ## Findings
