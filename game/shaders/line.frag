@@ -57,5 +57,7 @@ void main()
     }
     const Material material = Material(mix(kFloorAlbedo, paint, coverage), pc.roughness, 0.0);
     const ClearCoat no_coat = ClearCoat(0.0, 0.0);
-    out_color = vec4(shade_surface(material, no_coat, in_world_position, normalize(in_world_normal)), 1.0);
+    const vec3 n = normalize(in_world_normal);
+    const AmbientVisibility ambient = AmbientVisibility(ball_ambient(in_world_position, n), n, 1.0);
+    out_color = vec4(shade_surface(material, no_coat, in_world_position, n, ambient), 1.0);
 }

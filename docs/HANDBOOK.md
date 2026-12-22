@@ -698,6 +698,15 @@ scalloped outline). Octaves on one lattice look regular: turn each one and bend 
 grain, and a share of the sunlight goes to an anisotropic, wood-coloured fibre lobe (Marschner et al. 2005).
 **Cost:** 1.2-1.8 ms of GPU time a frame at 1280×720 on the 780M (PERF.md); the deck's march is the first thing to cut.
 
+### A-106 · 2026-12-22 · Plank joints are shaded in closed form, not by the shadow map or screen-space AO
+**Decision (user, approved in the game):** on a rounded bevel the normal says how deep the point is, so what the
+neighbouring plank hides (sky, sun, reflection) has a closed form (`groove.glsl`). The shadow map (centimetres per texel)
+and screen-space AO can't resolve a 3 cm groove. Occlusion alone still left joints facing the sun as light lines: the
+bevels also need a stain.
+**At a distance** the joint becomes a line averaged over the pixel's footprint (F-054). Measure distance and footprint on
+the plank's face, not on the bevel hit: a bevel facing the camera has a smaller footprint, and the line broke into dashes.
+**Planks overlap by 0.2 mm:** bevels that only touch leave hairline cracks the sky sparkles through.
+
 ---
 
 ## Findings

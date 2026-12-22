@@ -16,6 +16,7 @@
 #include "shots.hpp"
 #include "sounds.hpp"
 #include "taw_game.hpp"
+#include "wood.hpp"
 
 #include <kiln/core/file.hpp>
 #include <kiln/core/log.hpp>
@@ -1253,6 +1254,38 @@ void test_rails_and_banks(Checker& c)
     c.check(highest(1).x > 31.0f && std::abs(highest(1).y - rise) < 0.01f && highest(2).z > 21.0f &&
                 std::abs(highest(2).y - rise) < 0.01f,
             "a positive bank raises the platform's +X side (along Z) or +Z side (along X), about its centre line");
+    // Each plank's uv names the sides it shares with a neighbour, and the bank it lies at (wood.frag darkens those
+    // grooves, not the platform's outer edges). A lone plank has none.
+    auto seamed = parse_level("[start]\nposition = [9, 0, 0]\n[goal]\nposition = [9, 0, 0]\n"
+                              "[[platform]]\nposition = [0, 0, 0]\nsize = [1.5, 0.3, 2.0]\nbank = 20\n"
+                              "[[platform]]\nposition = [9, 0, 0]\nsize = [0.5, 0.3, 2.0]\n",
+                              "seams.toml");
+    if (const Level* planks = c.expect(seamed, "a banked platform of three planks parses")) {
+        const LevelGeometry s = build_level(*planks);
+        const std::size_t plank = kiln::procgen::bevelled_box(glm::vec3{0.25f, 0.15f, 1.0f}, 0.015f).vertices.size();
+        // The uv less the seams is the vertex's place on its plank: within its edges, and reaching both.
+        const auto painted = [&](std::size_t index, const PlankSeams& seams) {
+            if (s.mesh.vertices.size() < (index + 1) * plank) {
+                return false;
+            }
+            glm::vec2 low{2.0f};
+            glm::vec2 high{-2.0f};
+            for (const kiln::Vertex& v : std::span{s.mesh.vertices}.subspan(index * plank, plank)) {
+                low = glm::min(low, v.uv - seam_offset(seams));
+                high = glm::max(high, v.uv - seam_offset(seams));
+            }
+            return glm::all(glm::lessThan(glm::abs(low + 1.0f), glm::vec2{0.01f})) &&
+                   glm::all(glm::lessThan(glm::abs(high - 1.0f), glm::vec2{0.01f}));
+        };
+        const float tilt = glm::radians(20.0f);
+        c.check(painted(0, {.across_high = true, .bank = tilt}) &&
+                    painted(1, {.across_low = true, .across_high = true, .bank = tilt}) &&
+                    painted(2, {.across_low = true, .bank = tilt}) &&
+                    std::ranges::all_of(std::span{s.mesh.vertices}.subspan(3 * plank),
+                                        [](const kiln::Vertex& v) { return v.uv == glm::vec2{1.0f, 0.0f}; }),
+                "planks know their seams and bank; outer edges have none");
+    }
+
     // The 45° rail's -Z end turns towards -X, and its grain turns with it (wood.frag reads the yaw from the uv). Its
     // vertices: within its bounds, above the floor's top face (y = 0), which its bounds' bottom also touches.
     const Bounds& angled = g.piece_bounds[4];
@@ -1270,7 +1303,7 @@ void test_rails_and_banks(Checker& c)
     }
     c.check(far_end.x < 8.0f - 1.5f && grain_turned, "a rail's yaw turns its -Z end towards -X, and its grain with it");
     c.check(std::ranges::all_of(std::span{g.mesh.vertices}.first(100),
-                                [](const kiln::Vertex& v) { return v.uv == glm::vec2{1.0f, 0.0f}; }),
+                                [](const kiln::Vertex& v) { return v.uv.x > 2.0f || v.uv == glm::vec2{1.0f, 0.0f}; }),
             "pieces on the level's axes keep their grain unturned");
 
     constexpr float kDt = 1.0f / 240.0f;

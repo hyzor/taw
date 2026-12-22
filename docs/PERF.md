@@ -182,6 +182,12 @@ marble seed 1, unless noted. Rows are comparable only while the benchmark level 
 | 2026-12-22 | 11.6 marble, glass and steel | 1280×720, Release, clocks not pinned | movers | 235.5 | 4.25 | 4.137 | 0.095 | 0.473 | 2.630 | 0.634 | 0.305 |
 | 2026-12-22 | 11.6 marble, glass and steel | 1280×720, Release, clocks not pinned | spinner-ramp | 189.6 | 5.27 | 5.126 | 0.091 | 0.400 | 3.706 | 0.621 | 0.307 |
 | 2026-12-22 | 11.6 marble, glass and steel | 1280×720, Release, clocks not pinned | horizon | 217.5 | 4.60 | 4.475 | 0.093 | 0.450 | 2.857 | 0.754 | 0.322 |
+| 2026-12-22 | 12.1 dark joints, filtered grain | 1280×720, Release, clocks not pinned | overview | 207.0 | 4.83 | 4.712 | 0.095 | 0.487 | 3.304 | 0.529 | 0.297 |
+| 2026-12-22 | 12.1 dark joints, filtered grain | 1280×720, Release, clocks not pinned | pegs-low | 208.5 | 4.80 | 4.663 | 0.094 | 0.525 | 3.012 | 0.715 | 0.317 |
+| 2026-12-22 | 12.1 dark joints, filtered grain | 1280×720, Release, clocks not pinned | marble-pegs | 158.1 | 6.33 | 6.163 | 0.094 | 0.530 | 4.087 | 1.100 | 0.351 |
+| 2026-12-22 | 12.1 dark joints, filtered grain | 1280×720, Release, clocks not pinned | movers | 222.2 | 4.50 | 4.370 | 0.097 | 0.530 | 2.803 | 0.637 | 0.305 |
+| 2026-12-22 | 12.1 dark joints, filtered grain | 1280×720, Release, clocks not pinned | spinner-ramp | 168.3 | 5.94 | 5.767 | 0.093 | 0.433 | 4.297 | 0.631 | 0.313 |
+| 2026-12-22 | 12.1 dark joints, filtered grain | 1280×720, Release, clocks not pinned | horizon | 198.8 | 5.03 | 4.889 | 0.095 | 0.500 | 3.204 | 0.764 | 0.326 |
 
 ## Frame loop input gap
 
