@@ -96,7 +96,9 @@ void test_marble_looks(Checker& c)
     kiln::log::info("Self test: marble looks from seeds (CPU)");
     bool in_range = true;
     bool deterministic = true;
-    std::array<int, 3> ribbon_counts{};
+    std::array<int, 4> ribbon_counts{};
+    std::array<int, kMarbleCores.size()> cores{};
+    std::array<int, 5> threads{};
     std::array<int, kMarblePalettes.size()> palettes{};
     std::array<int, kMarbleTints.size()> tints{};
     std::uint32_t differing_neighbours = 0;
@@ -106,14 +108,17 @@ void test_marble_looks(Checker& c)
         const MarbleLook again = marble_look(seed);
         deterministic = deterministic && look.ribbons == again.ribbons && look.palette == again.palette &&
                         look.twist == again.twist && look.thickness == again.thickness && look.tint == again.tint;
-        in_range = in_range && look.ribbons >= 2 && look.ribbons <= 4 && look.palette < kMarblePalettes.size() &&
-                   look.tint < kMarbleTints.size() && std::abs(look.twist) <= 3.0f && look.thickness >= 0.025f &&
-                   look.thickness <= 0.07f && look.core >= 0.0f && look.core <= 0.6f && look.reach >= 0.35f &&
-                   look.reach <= 0.65f;
+        in_range = in_range && look.ribbons >= 3 && look.ribbons <= 6 && look.palette < kMarblePalettes.size() &&
+                   look.tint < kMarbleTints.size() && std::abs(look.twist) >= 1.2f && std::abs(look.twist) <= 3.8f &&
+                   look.thickness >= 0.025f && look.thickness <= 0.07f && look.core < kMarbleCores.size() &&
+                   look.core_radius >= 0.07f && look.core_radius <= 0.26f && look.threads <= 4 &&
+                   look.reach >= 0.55f && look.reach <= 0.74f;
         if (!in_range) {
             break;
         }
-        ++ribbon_counts[look.ribbons - 2];
+        ++ribbon_counts[look.ribbons - 3];
+        ++cores[look.core];
+        ++threads[look.threads];
         ++palettes[look.palette];
         ++tints[look.tint];
         const MarbleLook next = marble_look(seed + 1);
@@ -122,7 +127,8 @@ void test_marble_looks(Checker& c)
         }
     }
     c.check(deterministic, "a seed always decodes to the same look");
-    c.check(in_range, "decoded looks stay in range (2-4 ribbons, palette, tint, twist, thickness, core, reach)");
+    c.check(in_range,
+            "decoded looks stay in range (3-6 ribbons, palette, tint, twist, thickness, core, threads, reach)");
     const auto all_used = [](std::span<const int> counts) {
         for (const int count : counts) {
             if (count == 0) {
@@ -131,8 +137,9 @@ void test_marble_looks(Checker& c)
         }
         return true;
     };
-    c.check(all_used(ribbon_counts) && all_used(palettes) && all_used(tints),
-            "every ribbon count, palette and tint occurs among the first 1000 seeds");
+    c.check(all_used(ribbon_counts) && all_used(palettes) && all_used(tints) && all_used(cores) &&
+                all_used(threads),
+            "every ribbon count, palette, tint, core and thread count occurs among the first 1000 seeds");
     c.check(differing_neighbours == kSeeds, "neighbouring seeds give different marbles");
 }
 
@@ -308,7 +315,8 @@ std::string_view format_vec(std::string& buffer, glm::vec3 v)
 //   - the seed decodes on the GPU to the CPU's MarbleLook (debug output);
 //   - IOR 1 and look strength 0: the glass is invisible (no reflection, no bending, no absorption);
 //   - IOR 1.5: the centre ray passes straight through, so the centre shows the point straight behind, weighted by
-//     (1 - F0)² for the two surfaces, plus F0 of the white environment; with a black backdrop only F0 = 0.04 remains;
+//     (1 - F0)² for the two surfaces, plus what both sides reflect of the white environment, F0 + F0 (1 - F0)²: all
+//     that remains with a black backdrop;
 //   - off centre, the image through the ball is flipped: to the right of the centre it shows what lies to the left.
 void test_glass(const kiln::GpuContext& gpu, Checker& c)
 {
@@ -361,10 +369,12 @@ void test_glass(const kiln::GpuContext& gpu, Checker& c)
     c.check(worst < 1e-4f, "glass with IOR 1 and no look passes the scene through unchanged");
 
     constexpr float kF0 = 0.04f; // ((1.5 - 1) / (1.5 + 1))²
+    // The white environment at the centre: off the near side, and off the far side's inside, out through the near one.
+    constexpr float kReflected = kF0 + ((1.0f - kF0) * kF0 * (1.0f - kF0));
     std::string a;
     std::string b;
     const glm::vec3 straight_behind = backdrop_color({0.0f, 0.0f, kBackdropZ});
-    const glm::vec3 expected_centre = (kF0 * glm::vec3{1.0f}) + ((1.0f - kF0) * (1.0f - kF0) * straight_behind);
+    const glm::vec3 expected_centre = (kReflected * glm::vec3{1.0f}) + ((1.0f - kF0) * (1.0f - kF0) * straight_behind);
     const glm::vec3 centre{glass[kCentre]};
     kiln::log::info("         IOR 1.5, centre: {}, expected {}", format_vec(a, centre), format_vec(b, expected_centre));
     c.check(close(centre, expected_centre, 1e-3f),
@@ -387,7 +397,8 @@ void test_glass(const kiln::GpuContext& gpu, Checker& c)
             "glass opacity fades the marble into the scene behind it (0: gone, 0.5: half the glass)");
     const glm::vec3 black_centre{black[kCentre]};
     kiln::log::info("         black backdrop, centre: {}", format_vec(a, black_centre));
-    c.check(close(black_centre, glm::vec3{kF0}, 1e-3f), "Fresnel at normal incidence is 0.04 (IOR 1.5)");
+    c.check(close(black_centre, glm::vec3{kReflected}, 1e-3f),
+            "at normal incidence both sides of the ball reflect 0.04 (IOR 1.5)");
 
     // Inside the sphere's image (radius ~11 pixels at this distance), 6 pixels either side of the centre.
     constexpr std::size_t kSide = 6;
@@ -411,7 +422,7 @@ void test_glass(const kiln::GpuContext& gpu, Checker& c)
     }
     const glm::vec3 sky_centre{sky[kCentre]};
     kiln::log::info("         sky behind, centre: {}", format_vec(a, sky_centre));
-    c.check(close(sky_centre, glm::vec3{kF0}, 1e-3f),
+    c.check(close(sky_centre, glm::vec3{kReflected}, 1e-3f),
             "sky-depth pixels refract the copy's sky colour, not the environment");
 
     // A platform edge behind the ball: the backdrop shifted so its edge runs through the centre, sky (black

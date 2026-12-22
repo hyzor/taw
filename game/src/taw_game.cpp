@@ -69,7 +69,7 @@ constexpr glm::vec3 kCameraBackOffset{0.0f, 1.1f, 9.1f};    // camera space: 1.9
 constexpr float kCameraBackStiffness = 2.0f;                // 1/s
 // Fixed in the world: high, behind the camera and to its right, so the faces turning towards the camera are lit.
 // Color = irradiance on a surface facing the sun.
-constexpr kiln::SunLight kSun{.direction = {0.5f, 0.6f, 0.6f}, .color = glm::vec3{1.0f, 0.9f, 0.75f} * 3.0f};
+constexpr kiln::SunLight kSun{.direction = {0.5f, 0.6f, 0.6f}, .color = glm::vec3{1.0f, 0.9f, 0.75f} * 3.75f};
 // The glass marble (HANDBOOK G-007): a unit icosphere scaled to the radius; glass.frag intersects the exact sphere, so
 // the mesh only needs to cover it (inscribed, 20480 triangles keep the facets inside the silhouette's pixel).
 constexpr std::uint32_t kMarbleSubdivisions = 5;
@@ -123,7 +123,7 @@ constexpr std::array kTestPegs{
     TestPeg{.peg = {.position = {4.6f, kFloorTop, -1.2f}, .radius = 0.45f, .height = 1.2f}, .kind = MetalKind::Brass},
 };
 // Turned steel pegs: a fine lathe finish, the marks stretching the highlight up and down the side.
-constexpr MetalFinish kPegFinish{.roughness = 0.06f, .anisotropy = 0.0f, .tone = 1.0f};
+constexpr MetalFinish kPegFinish{.roughness = 0.11f, .anisotropy = 0.5f, .tone = 1.0f};
 // The shadow map also covers this much around the level's bounds, so a marble on an edge still casts its shadow.
 constexpr float kShadowMargin = 1.0f;
 // The sun's shadow map covers the test floor and everything on it: the floor's half diagonal is 8.85 m.
@@ -2165,9 +2165,10 @@ void TawGame::apply_marble_seed()
     const MarbleLook look = marble_look(marble_seed_);
     marble_tint_ = kMarbleTints[look.tint].transmittance;
     marble_contents_ = marble_contents(look);
-    kiln::log::info("Marble seed {}: {} ribbons, {} palette, twist {:.2f}, thickness {:.3f}, {} glass, core {:.2f}",
+    kiln::log::info("Marble seed {}: {} ribbons, {} palette, twist {:.2f}, thickness {:.3f}, {} glass, {} core, "
+                    "{} outer strands",
                     marble_seed_, look.ribbons, kMarblePalettes[look.palette].name, look.twist, look.thickness,
-                    kMarbleTints[look.tint].name, look.core);
+                    kMarbleTints[look.tint].name, kMarbleCores[look.core], look.threads);
 }
 
 } // namespace taw

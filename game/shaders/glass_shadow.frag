@@ -2,9 +2,9 @@
 #extension GL_GOOGLE_include_directive : require
 
 // The glass marble's sun transmittance shader (HANDBOOK A-044, G-007): drawn from the sun into Kiln's sun
-// transmittance map, it marches the straight sun ray through the ball (the same interior as glass.frag, from the seed
-// in pc.params) and writes the light its swirl lets through: colored vanes pass their own color, the milky core
-// scatters light away. The glass tint isn't included: Kiln's sun occluder applies it. Kiln reads the map where the
+// transmittance map, it follows the straight sun ray through the ball (the same interior as glass.frag, from the seed
+// in pc.params) and writes the light its swirl lets through: the ribbons, core and threads pass
+// their own color. The glass tint isn't included: Kiln's sun occluder applies it. Kiln reads the map where the
 // light entered the ball, so the swirl's colors travel with the light into the caustic of the marble's shadow.
 
 #include "frame_data.glsl"
@@ -16,7 +16,14 @@ layout(location = 0) in vec3 in_world_position;
 
 layout(location = 0) out vec4 out_transmittance;
 
-const int kSteps = 48; // as glass.frag: about a vane's thickness per step across the diameter
+vec3 g_transmittance;
+float g_strength;
+
+float marble_hit(float t, vec3 normal, vec3 color, float alpha)
+{
+    g_transmittance *= 1.0 - alpha * g_strength * (1.0 - color); // colored glass passes its color
+    return max(g_transmittance.r, max(g_transmittance.g, g_transmittance.b));
+}
 
 void main()
 {
@@ -42,18 +49,10 @@ void main()
     const vec3 entry = centre + lateral + l * half_chord;
     const mat3 to_object = transpose(mat3(pc.model)) / (radius * radius); // inverse of rotation × uniform scale
     const vec3 start = to_object * (entry - centre);
-    const vec3 step_object = to_object * (-l * (2.0 * half_chord / float(kSteps)));
-    const float step_length = 2.0 * half_chord / (float(kSteps) * radius); // object units
+    const float footprint = max(length(fwidth(in_world_position)) / radius, 1e-3); // a shadow map texel
 
-    vec3 transmittance = vec3(1.0);
-    for (int i = 0; i < kSteps; ++i) {
-        const vec3 q = start + step_object * (float(i) + 0.5);
-        const MarbleInterior s = marble_interior(look, q);
-        for (uint ribbon = 0u; s.extent > 0.0 && ribbon < look.ribbons; ++ribbon) {
-            const float alpha = 1.0 - exp(-vane_density(look, s, q, ribbon) * step_length * strength);
-            transmittance *= 1.0 - alpha * (1.0 - ribbon_color(look, ribbon)); // colored glass passes its color
-        }
-        transmittance *= exp(-core_density(look, s) * step_length * strength);
-    }
-    out_transmittance = vec4(transmittance, 1.0);
+    g_transmittance = vec3(1.0);
+    g_strength = strength;
+    trace_marble(look, start, normalize(to_object * -l), footprint);
+    out_transmittance = vec4(g_transmittance, 1.0);
 }

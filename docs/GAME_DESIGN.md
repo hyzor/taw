@@ -315,7 +315,7 @@ with wood texture applied.
   A-105): the grain must stay visible with the sun straight on it.
   Grain direction should follow the direction of travel on track pieces where that helps reading speed.
   Cheaper grain is a known cost (PLAN Later); aesthetics work must measure, not just add.
-- **Glass:** analytic sphere, refracted scene, seeded swirl vanes, tint (G-007). The marble is the
+- **Glass:** analytic sphere, refracted scene, seeded swirl (folded, striped ribbons round a core), tint (G-007, G-055). The marble is the
   hero object; lighting and background exist partly to make it read. Marble palettes are curated, not
   random RGB.
 - **Lighting:** HDR, AgX tonemapping with a mild contrast and saturation look (vibrant, not washed out; A-105), PBR sun + soft shadows, procedural IBL environment. Time of day

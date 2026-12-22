@@ -6,9 +6,9 @@
 // around the piece's local Y axis (its turning axis):
 //   - the tool marks are fine rings around the axis, so the surface is rougher across them than along them: an
 //     anisotropic highlight stretched along the profile (up and down a peg's side, out from the centre of its cap);
-//   - their pattern (fine grooves of varying depth, and slower bands where the tool chattered) modulates the
-//     roughness, the anisotropy and, slightly, the reflectance, fading out where it gets finer than a pixel (then the
-//     anisotropy alone carries their effect).
+//   - their pattern (fine grooves of varying depth, and slower bands where the tool chattered) modulates the normal
+//     (the marks' flanks) and, slightly, the roughness and the reflectance, fading out where it gets finer than a
+//     pixel (then the anisotropy alone carries its effect).
 // Reflections mirror the scene around the piece (screen-space reflections, HANDBOOK A-062: this is a reflective
 // material, drawn after the scene copy) and the glass marble beside it. With the reflection probe enabled
 // (PLAN 10.2g, lighting.glsl) the probe image fills where the march finds nothing trustworthy, marble and
@@ -48,6 +48,7 @@ const vec3 kMetalF82Tint[kMetalKinds] = vec3[](vec3(0.7656, 0.7651, 0.7978), vec
 // 0.1 mm marks only as a flat average): a pitch of ~4 mm, and chatter bands ~10 cm apart.
 const float kMarksPerMetre = 250.0;
 const float kBandsPerMetre = 10.0;
+const float kGrooveSlope = 0.035; // steepest flank of a tool mark: a light finishing cut
 
 void main()
 {
@@ -64,7 +65,8 @@ void main()
     }
 
     const vec3 p = in_object_position;
-    const vec3 n = normalize(in_world_normal);
+    const vec3 surface_normal = normalize(in_world_normal);
+    vec3 n = surface_normal;
     // Around the turning axis (local Y); at the axis itself (a cap's centre) any direction will do.
     vec3 around = mat3(pc.model) * vec3(p.z, 0.0, -p.x);
     around -= n * dot(n, around);
@@ -72,7 +74,7 @@ void main()
         around = abs(n.x) < 0.9 ? cross(n, vec3(1.0, 0.0, 0.0)) : cross(n, vec3(0.0, 1.0, 0.0));
     }
     // The rougher direction, across the marks: along the profile.
-    const vec3 t = normalize(cross(normalize(around), n));
+    vec3 t = normalize(cross(normalize(around), n));
 
     // Distance along the profile, near enough: height on the side, distance from the axis on a cap.
     const float profile = p.y + length(p.xz);
@@ -88,13 +90,19 @@ void main()
     // Polishing takes the tool marks off with the grain: they show in full from anisotropy 0.4 (turned) and fade out
     // towards a polished, even finish (anisotropy 0).
     const float tooling = clamp(abs(pc.params.y) / 0.4, 0.0, 1.0);
-    const float roughness = clamp(pc.roughness * (1.0 + tooling * (0.3 * marks + 0.2 * bands)), 0.0, 1.0);
-    const float anisotropy = clamp(pc.params.y * (0.85 + 0.15 * bands), -1.0, 1.0);
+    // The grooves' flanks tilt the surface along the profile, so what it mirrors breaks up into fine rings round the
+    // piece. Where they are finer than a pixel the anisotropic roughness stands for them.
+    const float flank = tooling * kGrooveSlope * marks;
+    n = normalize(surface_normal + t * flank);
+    t = normalize(t - n * dot(n, t));
+    // Kept slight, and the anisotropy even: both bend the reflection, and a bend that varies reads as dents.
+    const float roughness = clamp(pc.roughness * (1.0 + tooling * (0.1 * marks + 0.05 * bands)), 0.0, 1.0);
+    const float anisotropy = clamp(pc.params.y, -1.0, 1.0);
     const vec3 f0 = kMetalF0[kind] * in_color.rgb * (1.0 + tooling * 0.015 * bands);
     const Conductor conductor = Conductor(f0, kMetalF82Tint[kind], roughness, anisotropy);
     const vec3 v = normalize(pc.frame.camera_position.xyz - in_world_position);
     const vec3 r = conductor_reflection_vector(conductor, n, t, v);
-    const ScreenReflection screen = screen_reflection(in_world_position, n, r, roughness);
+    const ScreenReflection screen = screen_reflection(in_world_position, surface_normal, r, roughness);
     const GroundProxy floor =
         GroundProxy((pc.model * vec4(0.0, 0.0, 0.0, 1.0)).y, kFloorAlbedo, max(pc.params.w, 0.0));
     out_color = vec4(shade_conductor(conductor, in_world_position, n, t, floor, screen), 1.0);
