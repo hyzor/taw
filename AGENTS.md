@@ -57,7 +57,8 @@ piece catalogue, open questions) before proposing or tuning anything.
      and any PLAN/HANDBOOK updates. The user reviews and merges; agents don't merge their own PRs.
    - After the merge, switch back to `main` and pull before starting the next branch.
    - **CodeRabbit reviews are scarce: spend them where a bug could hide** (user decision 2026-12-22). The paid trial has
-     expired, and the free plan reviews this repository only on request, 3 times per rolling hour. Per PR:
+     expired. The free plan gives 3 local reviews per rolling hour and, separately, as few as 1 on GitHub, which
+     this repository only gets on request. Per PR:
      - **None** for docs, course layouts, assets, tuning values and tool configuration.
      - **One local review** (`coderabbit review`, below) for small code changes.
      - **One local review and one on GitHub** (`@coderabbitai review`, see "Requesting a review" below) for big or risky
@@ -166,14 +167,14 @@ piece catalogue, open questions) before proposing or tuning anything.
      above is met (or the PR is merged/closed).
    - **Requesting a review:** CodeRabbit's free plan doesn't review small public repositories automatically (fewer
      than 10 stars): its check concludes `SKIPPED` ("manual review required"), and its PR comment says the
-     repository "does not receive automatic reviews". Included reviews are few (3 per rolling hour), so request
-     one only where the repository's own rules call for it; without a request, the round is done once CI is green.
+     repository "does not receive automatic reviews". PR reviews are few (open-source plan: 1 to 10 per
+     rolling hour, rising with the stars), so request one only where the repository's own rules call for it; without a request, the round is done once CI is green.
      To request one, batch everything first, then, with the listener running, comment `@coderabbitai review` on
      the PR: the check goes to "in progress" and the round continues as usual. Re-arm the listener with
      `--timeout 15m`, since it doesn't fire on comments: if neither a review nor a completed check has arrived by
      then, read CodeRabbit's reply on the PR. If it is out of reviews, wait for the window rather than asking
-     again, and tell the user. PR reviews and the CLI have separate allowances: `@coderabbitai reviews remaining?`
-     on the PR asks for the first, `coderabbit usage` shows the second.
+     again, and tell the user. The CLI has its own allowance (3 per rolling hour on the free plans):
+     `coderabbit usage` shows it, `@coderabbitai reviews remaining?` on the PR asks for the PR one.
    - **Paused reviews** (where reviews are automatic): after enough reviewed commits CodeRabbit pauses automatic reviews, saying "Reviews
      paused" in a PR comment (not a usage limit). The listener doesn't fire on comments, so after every push
      and every listener timeout check with
