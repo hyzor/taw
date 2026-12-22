@@ -63,6 +63,19 @@ struct HudSplit {
     std::optional<double> run;  // this run's, once it crossed the line
 };
 
+// The finish card's entrance (PLAN 11.2): the card fades in while it rises into place, then the medal falls onto it, from
+// nearer the eye, and gives a small bounce. Only a look: the keys work from the first frame.
+inline constexpr double kFinishMotionSeconds = 0.75;
+struct FinishMotion {
+    float card_opacity = 1.0f;
+    float card_drop = 0.0f; // units below its place
+    float medal_opacity = 1.0f;
+    float medal_lift = 0.0f; // units above its place
+    float medal_scale = 1.0f;
+};
+// `seconds` after the finish; settled from kFinishMotionSeconds on.
+[[nodiscard]] FinishMotion finish_motion(double seconds) noexcept;
+
 // What the finish card shows besides the run: whether Enter loads a next course, the course's best as it was before
 // this finish (none outside the shipped courses or on a first finish) and whether this finish beat it.
 struct HudFinish {
@@ -74,6 +87,8 @@ struct HudFinish {
     // The course's medal times (PLAN 10.5): the card shows the medal this run earned and the next one's time. None: no
     // medals here, or a run that isn't saved.
     std::optional<MedalTimes> medals;
+    // Since the finish, for finish_motion(); by default the card has settled.
+    double seconds = kFinishMotionSeconds;
 };
 
 // Draws the HUD in `ui`'s units: the top-left panel while the run is ready or running, the finish card once it is

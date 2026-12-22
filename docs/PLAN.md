@@ -178,9 +178,9 @@ look approved by the user in the game.
   slate plates in walnut frames, Fira Sans SemiBold headings, medal icons, a short finish card ("Course complete!"), the
   menu under a carved "taw", and splits listed for the whole run. Falls are shown nowhere in the UI. Open: its Windows
   real-GPU run.
-- **11.2 Finish moment** · ⏳ planned. (The creator's medal, a green marble under a crown from the user's own image, came
-  with 11.1.) The card rises in after the line is crossed and
-  the medal drops into place, under a second in all; `R` and `Enter` work immediately.
+- 11.2 finish moment (✅ 2026-12-22; [archived](plan-history.md#step-11-look-pass-completed-sub-steps)): the finish card
+  fades in and rises, then the medal drops onto it, 0.75 s in all; the keys work from the first frame. Open: its Windows
+  real-GPU run.
 - **11.3 Menu mouse** · ⏳ planned. Mouse hover and click. The menu's look came with 11.1 (user, 2026-12-22): "taw" in
   carved wood, the game dimmed behind, difficulty as dots, best time and medal in columns, no falls.
 - **11.4 Checkpoint flags** · ⏳ planned (direction needed from the user first). Restyled flags and rods; the

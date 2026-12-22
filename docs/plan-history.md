@@ -2477,6 +2477,16 @@ whole run instead of 4 s after a checkpoint; falls left the UI. From the user's 
 stopwatch beside the clock, and flags instead of the split table's words. GPU cost at 1080p (Release, docs/PERF.md): HUD 0.002 →
 0.023 ms, finish card 0.011 → 0.109 ms, open menu 0.007 → 0.248 ms.
 
+#### 11.2 Finish moment · ✅ done (2026-12-22; approved by the user in the game on Linux the same day)
+
+(The creator's medal, a green marble under a crown from the user's own image, came
+with 11.1.) The card rises in after the line is crossed and
+the medal drops into place, under a second in all; `R` and `Enter` work immediately.
+
+**Result:** `finish_motion()` (`game/src/hud.cpp`) gives the card's and the medal's place by the time since the finish: the
+card fades in over 0.3 s while rising 48 units, the medal falls from 0.2 to 0.5 s, larger and higher at first, and bounces
+once until 0.75 s. `kiln::Ui::set_opacity()` fades everything drawn after it.
+
 ### Track C.7: Faster Windows CI · ✅ done (2026-12-18, PR #99; user decision the same day)
 The three Windows jobs were each round's slowest (PR #98: release build 7.6 min, runtime 5.6, debug build 4.9;
 Linux jobs 1–2.6 min).

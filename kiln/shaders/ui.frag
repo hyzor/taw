@@ -82,7 +82,7 @@ vec4 plate(vec2 p, vec2 pixel)
     if (reach > 0.0) {
         const float ds = rounded_box(p - vec2(0.0, reach * 0.3), half_size, radius);
         const float s = 1.0 - smoothstep(-reach * 0.6, reach * 0.7, ds);
-        shadow = 0.55 * s * s;
+        shadow = 0.55 * s * s * in_color.a; // fades with the plate
     }
 
     if (inside == 0.0) {
