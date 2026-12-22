@@ -207,9 +207,22 @@ change.
 - 12.1 joints, distant planks and marble contact (✅ 2026-12-22; A-106;
   [archived](plan-history.md#step-12-depth-completed-sub-steps)): dark joints between planks that hold up at a distance,
   more grain on distant planks, a contact shadow under the marble. Open: its Windows real-GPU run.
-- 12.2 screen-space ambient occlusion (GTAO) · ⏳ planned: grounds blocks, pegs, rails, ramps and spinners. Needs a depth
-  pre-pass and a compute or full-screen pass before the opaque scene; dims ambient light only, never the sun. TAA hides
-  its noise. The largest part: refine its plan (resolution, normals, moving pieces, cost target) before coding.
+- 12.2 screen-space ambient occlusion · ⏳ next (user request 2026-12-22: spinners and blocks look like they float):
+  grounds blocks, pegs, rails, ramps and spinners where they meet the floor. Refined plan:
+  1. **Depth pre-pass:** the opaque and reflective draws' depth, drawn for this alone and cleared again by the scene:
+     the scene copy that reflections march through must not hold the reflective pieces themselves. The glass marble stays
+     out: `ball_ambient()` covers it.
+  2. **AO pass** (new `ambient_occlusion.hpp/.cpp` and shaders): GTAO (Jimenez et al. 2016) at half resolution, normals
+     rebuilt from depth, radius in metres (start at 0.5) so contact shadows keep their size at any distance; then a
+     depth-aware upsample and blur. The pattern changes per frame, so TAA averages what noise is left. No library: about
+     200 lines, and Kiln's renderer is ours by design.
+  3. **Use:** a new sampled image in the lit set, read in `image_based_light()`'s callers and multiplied into
+     `AmbientVisibility`. It dims ambient light only, never the sun; metal's reflections get the specular part. The probe
+     capture and shadow pass bind a white image.
+  4. **Moving pieces:** occlusion is computed fresh each frame, without its own history, so nothing trails a spinner.
+  Tests: a box on a floor darkens the contact and leaves open floor at 1; the white fallback; resize. A timestamp of its
+  own in the frame stats, and a debug-menu toggle to compare. **Cost target:** at most 1 ms at 1280×720, all three
+  passes together.
 - 12.3 grain relief · ⏳ planned: a normal map's job done from the procedural grain: rings and pores tilt the normal
   slightly, faded out by the pixel's footprint so distant planks don't shimmer.
 - 12.4 sharper sun shadows near the marble · ⏳ only if still wanted after 12.1-12.3: a second, close shadow map.

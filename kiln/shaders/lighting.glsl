@@ -374,8 +374,9 @@ vec3 ball_ambient(vec3 position, vec3 n)
             continue; // empty, or optically neutral
         }
         const float filled = clamp(dot(n, to_centre) * inversesqrt(d2) * sphere.w * sphere.w / d2, 0.0, 1.0);
-        const vec3 passed = kBallSurfacesPass * glass.rgb *
-                            mix(vec3(1.0), pc.frame.occluder_lens[i].yzw, kBallContentsShare);
+        const vec3 contents = pc.frame.occluder_lens[i].yzw; // black: none
+        const float share = any(greaterThan(contents, vec3(0.0))) ? kBallContentsShare : 0.0;
+        const vec3 passed = kBallSurfacesPass * glass.rgb * mix(vec3(1.0), contents, share);
         light *= 1.0 - filled * (1.0 - passed);
     }
     return light;
