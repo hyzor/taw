@@ -219,7 +219,7 @@ change.
 **Done when:** the user approved each look in the game; GPU cost is measured before and after each sub-step (PERF.md);
 nothing shimmers in motion; `tools/verify.sh` and CI are green.
 
-### Step 13: Remove the old metal · ⏳ planned (awaiting the user's review; before 12.3)
+### Step 13: Remove the old metal · 🚧 in progress (plan approved 2026-12-23; built and measured, waiting for the user's look; before 12.3)
 Goal: delete the polished-metal shader and what only it used. The pegs are brushed steel since G-111, so only self tests
 still draw it, and its optimized build hangs NVIDIA's Linux driver (F-057). Nothing in the game may look different.
 
