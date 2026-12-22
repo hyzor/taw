@@ -2611,6 +2611,34 @@ planks and ramps, courses 1, 3 and 5 side by side. **Cost target:** at most 0.3 
 0.1 ms today), plus 16 MiB of GPU memory.
 **Measured:** the shadow pass takes 0.3 ms instead of 0.1; the scene pass doesn't change measurably (PERF.md).
 
+### Step 13: Remove the old metal · ✅ done (2026-12-23, #138)
+Goal: delete the polished-metal shader and what only it used. The pegs are brushed steel since G-111, so only self tests
+still draw it, and its optimized build hangs NVIDIA's Linux driver (F-057). Nothing in the game may look different.
+
+**The reflection probe stays.** The marble's glass shows it where the screen can't (`fallback()` in `glass.frag`). Tried
+2026-12-22 in a scratch build: with the plain environment instead, the top of the glass turns dark grey; with a mirrored
+sky it loses the warm wood. It costs about 0.07 ms of 0.5-0.6 a frame (`--benchmark`, 1280×720).
+
+1. **The game's metal:** delete `metal.frag`, `metal.hpp/.cpp`, `test_metal()`, and the `UNOPTIMIZED` shader option, which
+   only `metal.frag` uses.
+2. **Screen-space reflections:** delete `screen_reflection.glsl`, its two test shaders and two self tests; from
+   `lighting.glsl` the conductor's reflections (`shade_conductor()`, `local_reflection()`, the ground and glass-ball
+   proxies, `probe_marble_cover()`). The conductor BRDF stays: brushed steel uses it. `lit_conductor.frag` shrinks to that
+   BRDF, so `test_conductor()` still checks it.
+3. **The reflective pass:** delete `MaterialPass::Reflective`, the second scene copy and its self test. The first copy
+   stays: the glass refracts it. `Renderer::capture_scene_color()` is then called once a frame.
+4. **The probe, cut down to what glass reads:** the sharp lookup, the box projection and the capture. The rough lookups,
+   the marble's recorded place, travel and staleness go, with their frame data and tests. `--probe-size` and
+   `--probe-interval` stay.
+
+One PR, one commit per part, each building and passing the self tests.
+**Checks:** the benchmark views and the test scene before and after, compared pixel by pixel: any visible difference is a
+bug; rolling runs in Release without a GPU hang; `--benchmark` before and after (no gain expected beyond noise: the pass
+was already empty); `tools/verify.sh`, the GCC build, one CodeRabbit review on GitHub (shared lighting, Vulkan passes).
+**Docs:** a HANDBOOK entry superseding A-062 and A-077 and narrowing A-065 to the glass; F-057 stays, as the driver bug
+could return with another shader; USAGE's wording of the probe options.
+**Done when:** the user sees no change in the game, and all checks pass on Linux. Open afterwards: a Windows real-GPU run.
+
 ### Track C.7: Faster Windows CI · ✅ done (2026-12-18, PR #99; user decision the same day)
 The three Windows jobs were each round's slowest (PR #98: release build 7.6 min, runtime 5.6, debug build 4.9;
 Linux jobs 1–2.6 min).
