@@ -36,6 +36,8 @@ if(kiln_frontend_is_msvc AND kiln_compiler_is_clang AND KILN_SANITIZE AND CMAKE_
         COMMENT "Copying the ASan runtime DLL next to taw")
 endif()
 
+# metal.frag's optimized SPIR-V hangs the GPU on NVIDIA's Linux driver once the marble rolls near steel pegs
+# (Xid 109; HANDBOOK F-057).
 kiln_add_shaders(taw SOURCES
     shaders/glass.frag
     shaders/glass_backdrop_test.frag
@@ -43,7 +45,8 @@ kiln_add_shaders(taw SOURCES
     shaders/line.frag
     shaders/metal.frag
     shaders/wood.frag
-    INCLUDE_DIRS ${KILN_SHADER_INCLUDE_DIR})
+    INCLUDE_DIRS ${KILN_SHADER_INCLUDE_DIR}
+    UNOPTIMIZED shaders/metal.frag)
 
 # Level files are data: copied next to the executable (<build>/levels) whenever they change, so editing one and
 # rebuilding is enough; `taw --level <path>` loads a file from anywhere without a rebuild.

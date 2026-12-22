@@ -850,3 +850,12 @@ beyond the allocator. Suppressed in `sanitizer_support.cpp`, extending F-005. Th
 `nvidia-utils` was repackaged that day (same driver version), and the older package wasn't tested. **Cost:** driver
 memory held by a Vulkan object we forget to destroy no longer shows in LeakSanitizer on NVIDIA; the validation layers
 and the VMA check still report the object.
+
+### F-057 · 2026-12-22 · Optimized metal.frag hangs the GPU on NVIDIA's Linux driver
+On CachyOS (driver 620.85.02, shaderc 2026.5) the Release build froze the whole desktop once the marble rolled in the
+playground: Xid 109, `CTX SWITCH TIMEOUT`. With glslc's `-O`, 8 of 8 runs with a rolling marble hung; swapping in
+only the unoptimized `metal.frag.spv` stopped it, and swapping any other group of shaders didn't. Its loops are bounded and
+validation is clean, so a miscompile (spirv-opt or driver) is likely but not proven. `metal.frag` is built with `-O0`
+through `kiln_add_shaders(... UNOPTIMIZED ...)`; try `-O` again after a driver or shaderc update, with work saved.
+The hung runs had exited with 0: the hang only showed in the wait at shutdown, so `main` now calls
+`Renderer::wait_idle()` before it reads `failed()`. A still marble doesn't trigger it, so the automated runs miss it.
