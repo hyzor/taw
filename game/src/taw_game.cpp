@@ -1394,7 +1394,12 @@ void TawGame::tick(const kiln::TickContext& ctx)
         if (ctx.keyboard.pressed(kiln::Key::Down)) {
             menu_.move(1, kCourses.size(), progress_);
         }
-        if (ctx.keyboard.pressed(kiln::Key::Return) && !ctx.keyboard.alt_enter_pressed()) {
+        // The mouse selects only when it moves, so one lying still doesn't undo the arrow keys.
+        const kiln::Pointer& pointer = window_.pointer();
+        const bool on_entry =
+            (pointer.moved || pointer.clicked) && menu_.select_at(pointer.x, pointer.y, kCourses.size(), progress_);
+        const bool entered = ctx.keyboard.pressed(kiln::Key::Return) && !ctx.keyboard.alt_enter_pressed();
+        if (entered || (pointer.clicked && on_entry)) {
             const CourseMenu::Choice choice = menu_.activate(kCourses.size());
             switch (choice.kind) {
             case CourseMenu::Kind::Resume:

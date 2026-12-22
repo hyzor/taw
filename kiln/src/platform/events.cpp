@@ -6,15 +6,25 @@
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_keycode.h>
+#include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_scancode.h>
+#include <SDL3/SDL_video.h>
 
 namespace kiln {
 
 void pump_events(Window& window, Keyboard& keyboard) noexcept
 {
     keyboard.begin_tick();
+    window.pointer_.moved = false;
+    window.pointer_.clicked = false;
 
     const EventListener listener = window.event_listener_;
+    // Mouse events come in the window's logical coordinates.
+    const auto point_at = [&window](float x, float y) {
+        const float density = SDL_GetWindowPixelDensity(window.window_);
+        window.pointer_.x = x * (density > 0.0f ? density : 1.0f);
+        window.pointer_.y = y * (density > 0.0f ? density : 1.0f);
+    };
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         const bool taken = listener.on_event != nullptr && listener.on_event(listener.user, event);
@@ -32,6 +42,22 @@ void pump_events(Window& window, Keyboard& keyboard) noexcept
                     (event.key.mod & SDL_KMOD_ALT) != 0) {
                     keyboard.latch_alt_enter();
                 }
+            }
+            break;
+
+        case SDL_EVENT_MOUSE_MOTION:
+            if (!taken && event.motion.windowID == window.id_ && !window.pointer_.clicked) { // a click keeps its place
+                point_at(event.motion.x, event.motion.y);
+                window.pointer_.moved = true;
+            }
+            break;
+
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            // The first click of a tick counts, where it was made.
+            if (!taken && event.button.windowID == window.id_ && event.button.button == SDL_BUTTON_LEFT &&
+                !window.pointer_.clicked) {
+                point_at(event.button.x, event.button.y);
+                window.pointer_.clicked = true;
             }
             break;
 

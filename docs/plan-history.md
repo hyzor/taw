@@ -2487,6 +2487,15 @@ the medal drops into place, under a second in all; `R` and `Enter` work immediat
 card fades in over 0.3 s while rising 48 units, the medal falls from 0.2 to 0.5 s, larger and higher at first, and bounces
 once until 0.75 s. `kiln::Ui::set_opacity()` fades everything drawn after it.
 
+#### 11.3 Menu mouse · ✅ done (2026-12-22; approved by the user in the game on Linux the same day)
+
+Mouse hover and click. The menu's look came with 11.1 (user, 2026-12-22): "taw" in
+carved wood, the game dimmed behind, difficulty as dots, best time and medal in columns, no falls.
+
+**Result:** `pump_events()` keeps the mouse in `Window::pointer()` (pixels; what the debug UI takes isn't in it).
+`CourseMenu` remembers where it last drew its rows and selects the one under the pointer, never a locked course. Only a
+moving mouse selects, so one lying still doesn't undo the arrow keys.
+
 ### Track C.7: Faster Windows CI · ✅ done (2026-12-18, PR #99; user decision the same day)
 The three Windows jobs were each round's slowest (PR #98: release build 7.6 min, runtime 5.6, debug build 4.9;
 Linux jobs 1–2.6 min).

@@ -222,6 +222,7 @@ bool DebugUi::on_event(void* user, const SDL_Event& event) noexcept
         return io.WantCaptureKeyboard;
     case SDL_EVENT_TEXT_INPUT:
         return io.WantCaptureKeyboard;
+    case SDL_EVENT_MOUSE_MOTION:
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_WHEEL:
         return io.WantCaptureMouse;

@@ -11,6 +11,9 @@
 #include "kiln/render/renderer.hpp"
 #include "kiln/render/test_support.hpp"
 
+#include <SDL3/SDL_video.h>
+#include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_events.h>
 #include <imgui.h>
 
 #include <array>
@@ -119,6 +122,44 @@ bool run_debug_ui_self_test(GpuContext& gpu, Window& window)
     Checker c;
     log::info("Self test: debug UI (Dear ImGui overlay)");
     Keyboard keyboard;
+
+    // The pointer (Window::pointer()): the window's mouse events in pixels, its edges for one pump only.
+    pump_events(window, keyboard); // whatever is queued already
+    const auto push_mouse = [&](std::uint32_t type, std::uint32_t window_id, std::uint8_t button) {
+        SDL_Event event{};
+        event.type = type;
+        if (type == SDL_EVENT_MOUSE_MOTION) {
+            event.motion.windowID = window_id;
+            event.motion.x = 40.0f;
+            event.motion.y = 30.0f;
+        } else {
+            event.button.windowID = window_id;
+            event.button.button = button;
+            event.button.down = true;
+            event.button.x = 50.0f;
+            event.button.y = 60.0f;
+        }
+        return SDL_PushEvent(&event);
+    };
+    const float density = SDL_GetWindowPixelDensity(window.native());
+    bool pushed = push_mouse(SDL_EVENT_MOUSE_MOTION, window.id(), 0);
+    pump_events(window, keyboard);
+    const Pointer moved = window.pointer();
+    pump_events(window, keyboard);
+    const Pointer still = window.pointer();
+    pushed = push_mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, window.id(), SDL_BUTTON_LEFT) && pushed;
+    pushed = push_mouse(SDL_EVENT_MOUSE_MOTION, window.id(), 0) && pushed; // moving on: the click keeps its place
+    pump_events(window, keyboard);
+    const Pointer clicked = window.pointer();
+    pushed = push_mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, window.id(), SDL_BUTTON_RIGHT) && pushed;
+    pushed = push_mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, window.id() + 1000, SDL_BUTTON_LEFT) && pushed;
+    pump_events(window, keyboard);
+    const Pointer other = window.pointer();
+    c.check(pushed && moved.moved && !moved.clicked && moved.x == 40.0f * density && moved.y == 30.0f * density &&
+                !still.moved && still.x == moved.x && clicked.clicked && clicked.x == 50.0f * density &&
+                clicked.y == 60.0f * density && !other.clicked,
+            "the pointer follows the window's mouse; a left click lasts one pump; other buttons and windows don't count");
+
     auto renderer_created = Renderer::create(gpu, window, {.present_mode = PresentMode::Fifo, .taa_samples = 1});
     std::unique_ptr<Renderer>* renderer_ptr = c.expect(renderer_created, "renderer created");
     if (renderer_ptr == nullptr) {

@@ -75,12 +75,31 @@ Medal course_medal(const MenuCourse& menu_course, std::size_t index, const Progr
 
 } // namespace
 
+bool CourseMenu::selectable(std::size_t entry, std::size_t courses, const Progress& progress) noexcept
+{
+    // Resume (0), Restart (courses+1), Ghost (courses+2) and Quit (courses+3) always; a course only when unlocked.
+    return entry == 0 || entry > courses || progress.unlocked(entry - 1);
+}
+
+bool CourseMenu::select_at(float x, float y, std::size_t courses, const Progress& progress) noexcept
+{
+    if (x < rows_left_ || x >= rows_right_) {
+        return false;
+    }
+    for (std::size_t i = 0; i < rows_drawn_; ++i) {
+        if (y >= row_spans_[i].top && y < row_spans_[i].bottom) {
+            if (!selectable(i, courses, progress)) {
+                return false;
+            }
+            selected_ = i;
+            return true;
+        }
+    }
+    return false;
+}
+
 void CourseMenu::move(int delta, std::size_t courses, const Progress& progress) noexcept
 {
-    const auto selectable = [&](std::size_t entry) {
-        // Resume (0), Restart (courses+1), Ghost (courses+2) and Quit (courses+3) always; a course only when unlocked.
-        return entry == 0 || entry > courses || progress.unlocked(entry - 1);
-    };
     const int count = static_cast<int>(entry_count(courses));
     int next = static_cast<int>(selected_);
     for (int step = 0; step < count; ++step) {
@@ -88,7 +107,7 @@ void CourseMenu::move(int delta, std::size_t courses, const Progress& progress) 
         if (next < 0) {
             next += count;
         }
-        if (selectable(static_cast<std::size_t>(next))) {
+        if (selectable(static_cast<std::size_t>(next), courses, progress)) {
             break;
         }
     }
@@ -113,7 +132,7 @@ CourseMenu::Choice CourseMenu::activate(std::size_t courses) const noexcept
 }
 
 void CourseMenu::draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std::optional<std::size_t> current,
-                      const Progress& progress, bool ghost_on) const
+                      const Progress& progress, bool ghost_on)
 {
     const std::size_t courses = course_list.size();
     const std::size_t rows = entry_count(courses);
@@ -175,7 +194,14 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std
     ui.carved_text(x + (width * 0.5f), y + kPadY - (title_line * kTitleRise), kTitle, kTitleWood,
                    kiln::Ui::Align::Center);
     float row_y = y + kPadY + title_height + kTitleGap;
+    // The mouse finds an entry anywhere across the panel's highlight, and between two at their halfway line.
+    const float pixels = 1.0f / ui.pixel();
+    rows_left_ = (x + (kPadX * 0.5f)) * pixels;
+    rows_right_ = (x + width - (kPadX * 0.5f)) * pixels;
+    rows_drawn_ = rows;
     for (std::size_t i = 0; i < rows; ++i) {
+        row_spans_[i] = {.top = (row_y - (kRowGap * 0.5f)) * pixels,
+                         .bottom = (row_y + line + (kRowGap * 0.5f)) * pixels};
         if (i == selected_) {
             ui.plate(x + (kPadX * 0.5f), row_y - 3.0f, width - kPadX, line + 6.0f, kSelectedStyle);
         }

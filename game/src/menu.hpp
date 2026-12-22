@@ -1,14 +1,16 @@
 #pragma once
 
-// The course menu (PLAN 10.3d): a centred panel over the paused game, driven by up/down/Enter/Esc. Entries are
-// Resume, the courses (the current one marked), Restart course and Quit, in that order. Drawn with Kiln's own UI,
-// the game dimmed behind it, under the game's name in wood. Falls aren't shown here (user, 2026-12-22).
+// The course menu (PLAN 10.3d): a centred panel over the paused game, driven by up/down/Enter/Esc or the mouse (11.3).
+// Entries are Resume, the courses (the current one marked), Restart, the ghost's toggle and Quit, in that order. Drawn
+// with Kiln's own UI, the game dimmed behind it, under the game's name in wood. Falls aren't shown here (user,
+// 2026-12-22).
 
 #include "medals.hpp"
 #include "progress.hpp"
 
 #include <kiln/ui/ui.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -37,14 +39,20 @@ public:
     void open_menu() noexcept
     {
         open_ = true;
+        rows_drawn_ = 0;
         error_.clear();
     }
     void close() noexcept { open_ = false; }
     // Opens without clearing a stored error (a failed load that started outside the menu, e.g. Enter on finish).
-    void open_keep_error() noexcept { open_ = true; }
+    void open_keep_error() noexcept
+    {
+        open_ = true;
+        rows_drawn_ = 0;
+    }
     void toggle() noexcept
     {
         open_ = !open_;
+        rows_drawn_ = 0;
         if (open_) {
             error_.clear();
         }
@@ -55,6 +63,10 @@ public:
     [[nodiscard]] std::size_t selected() const noexcept { return selected_; }
     // Moves the selection by `delta` entries (wrapping), skipping locked courses: they are unselectable.
     void move(int delta, std::size_t courses, const Progress& progress) noexcept;
+
+    // Selects the entry drawn under the window pixel (x, y), as the menu was last drawn since it opened. False, leaving
+    // the selection, when there is none there or it is a locked course.
+    bool select_at(float x, float y, std::size_t courses, const Progress& progress) noexcept;
 
     // What the selected entry does.
     [[nodiscard]] Choice activate(std::size_t courses) const noexcept;
@@ -68,11 +80,22 @@ public:
     // played, if any (marked); `progress` greys locked courses and shows each best (PLAN 10.3e); `ghost_on` is the
     // ghost setting's entry.
     void draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std::optional<std::size_t> current,
-              const Progress& progress, bool ghost_on) const;
+              const Progress& progress, bool ghost_on);
 
 private:
+    [[nodiscard]] static bool selectable(std::size_t entry, std::size_t courses, const Progress& progress) noexcept;
+
     bool open_ = false;
     std::size_t selected_ = 0;
+    // Where draw() put the entries, in pixels, for select_at(): their common sides, and each one's top and bottom.
+    struct RowSpan {
+        float top = 0.0f;
+        float bottom = 0.0f;
+    };
+    std::array<RowSpan, kCourses.size() + 4> row_spans_{}; // entry_count() isn't usable before the class is complete
+    std::size_t rows_drawn_ = 0;
+    float rows_left_ = 0.0f;
+    float rows_right_ = 0.0f;
     std::string error_;
 };
 

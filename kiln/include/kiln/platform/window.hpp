@@ -29,6 +29,14 @@ struct WindowDesc {
     bool fullscreen = false;  // start fullscreen (borderless, at the display's size)
 };
 
+// The mouse over the window, as the last pump_events() left it.
+struct Pointer {
+    float x = 0.0f; // pixels from the window's top-left, as pixel_size() counts them
+    float y = 0.0f;
+    bool moved = false;   // during that call
+    bool clicked = false; // the left button went down during that call, at (x, y)
+};
+
 class Window {
 public:
     [[nodiscard]] static std::expected<Window, std::string> create(const WindowDesc& desc);
@@ -47,6 +55,9 @@ public:
     // window's.
     [[nodiscard]] bool occluded() const noexcept { return occluded_; }
     [[nodiscard]] bool close_requested() const noexcept { return close_requested_; }
+
+    // For menus. What the event listener took for itself (the debug UI under the pointer) isn't in it.
+    [[nodiscard]] const Pointer& pointer() const noexcept { return pointer_; }
 
     // Refresh rate of the display the window is on, in Hz; 0 if unknown.
     [[nodiscard]] float display_refresh_rate() const noexcept;
@@ -104,6 +115,7 @@ private:
     bool hidden_ = false; // minimized or occluded since the last consume_hidden()
     bool fullscreen_pending_ = false; // a set_fullscreen() request SDL has not confirmed yet
     bool fullscreen_target_ = false;  // the state that request asked for
+    Pointer pointer_;
     EventListener event_listener_;
 };
 

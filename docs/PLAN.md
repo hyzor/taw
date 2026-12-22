@@ -181,8 +181,8 @@ look approved by the user in the game.
 - 11.2 finish moment (✅ 2026-12-22; [archived](plan-history.md#step-11-look-pass-completed-sub-steps)): the finish card
   fades in and rises, then the medal drops onto it, 0.75 s in all; the keys work from the first frame. Open: its Windows
   real-GPU run.
-- **11.3 Menu mouse** · ⏳ planned. Mouse hover and click. The menu's look came with 11.1 (user, 2026-12-22): "taw" in
-  carved wood, the game dimmed behind, difficulty as dots, best time and medal in columns, no falls.
+- 11.3 menu mouse (✅ 2026-12-22; [archived](plan-history.md#step-11-look-pass-completed-sub-steps)): moving the mouse
+  selects the menu entry under it, a left click activates it. Open: its run on Windows.
 - **11.4 Checkpoint flags** · ⏳ planned (direction needed from the user first). Restyled flags and rods; the
   red-to-green change when taken stays.
 
