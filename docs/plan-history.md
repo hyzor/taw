@@ -2467,7 +2467,7 @@ doesn't shift. The HUD uses them and stays small and quiet. `--ui hud|finish|men
 data in a screenshot run, and `--size <w>x<h>` sets the window size, so agents can look at the UI.
 Files: `kiln/{include/kiln,src}/ui/`, `kiln/shaders/ui.*`, `game/src/{hud,ui_preview,main,taw_game,self_test}.*`,
 `game/assets/fonts/`.
-Medal icons (the user's sheet, 2026-12-22) are here too: `tools/medal_icons.cmake` cuts it into 256x256 PNGs, `kiln::Ui`
+Medal icons (the user's sheet, 2026-12-22) are here too: `tools/ui_icons.cmake` cuts it into 256x256 PNGs, `kiln::Ui`
 holds them in a mipmapped texture array (one layer each), whole medals on the finish card, discs alone in the menu.
 
 **Result:** grew with the user's feedback to take in the finish card and the menu's look (planned as 11.2 and 11.3):

@@ -1,5 +1,5 @@
-# Cuts the medal icons the game ships (game/assets/icons/*.png) out of their source images:
-#   cmake -P tools/medal_icons.cmake
+# Cuts the UI icons the game ships (game/assets/icons/*.png) out of their source images:
+#   cmake -P tools/ui_icons.cmake
 # Needs ImageMagick 7 (`magick`). Run by hand when a source changes; the results are committed, the build only copies
 # them. Each icon is a 256x256 PNG, large enough for the finish card at 4K, with a clear 4 px margin. The sheet's
 # transparent pixels hold noise in their colour channels: they are cleared, and all scaling is done in linear light.
@@ -55,3 +55,11 @@ cut(${creator} disc_creator.png ${cutout} -crop 354x354+511+383 +repage
     "(" -size 354x354 xc:none -fill white -draw "circle 177,177 177,3.5" ")"
     -compose DstIn -composite -compose Over)
 file(REMOVE ${mask})
+
+# The timer's stopwatch is a JPEG with a painted checkerboard too, as grey as its steel rim: cut out by its outline (the
+# case, the crown and its stem), a pixel or two inside where they mix.
+set(timer ${icons}/sources/Timer_icon_for_platformer_game_1bd168e1.jpg)
+cut(${timer} timer.png -alpha set
+    "(" -size 1376x768 xc:none -fill white -draw "ellipse 688,412 318,314 0,360"
+        -draw "roundrectangle 650.5,34.5 725.5,79 7,7" -draw "rectangle 667.5,78 709.5,102" ")"
+    -compose DstIn -composite -compose Over -crop 700x700+338+31 +repage)

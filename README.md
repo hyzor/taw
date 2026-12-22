@@ -201,7 +201,7 @@ kiln/           The engine: platform, core, rendering, audio, physics wrapper, p
 game/           Taw itself: marble, levels, gameplay
   assets/audio/   Sound clips
   assets/fonts/   UI font (Fira Sans, SIL OFL) with its licence
-  assets/icons/   UI icons (medals), and the sheet tools/medal_icons.cmake cuts them from
+  assets/icons/   UI icons (medals, stopwatch), and the images tools/ui_icons.cmake cuts them from
 ```
 
 Kiln does not depend on the game; Taw depends on Kiln.

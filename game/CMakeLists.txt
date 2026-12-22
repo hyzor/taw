@@ -99,10 +99,10 @@ endforeach()
 add_custom_target(taw_fonts DEPENDS ${TAW_FONT_OUTPUTS})
 add_dependencies(taw taw_fonts)
 
-# Icons (PLAN 11.1), copied next to the executable (<build>/icons); tools/medal_icons.cmake cuts them from their sources.
+# Icons (PLAN 11.1), copied next to the executable (<build>/icons); tools/ui_icons.cmake cuts them from their sources.
 set(TAW_ICON_SOURCES assets/icons/medal_bronze.png assets/icons/medal_silver.png assets/icons/medal_gold.png
     assets/icons/medal_creator.png assets/icons/disc_bronze.png assets/icons/disc_silver.png assets/icons/disc_gold.png
-    assets/icons/disc_creator.png)
+    assets/icons/disc_creator.png assets/icons/timer.png)
 set(TAW_ICON_OUTPUTS)
 foreach(asset ${TAW_ICON_SOURCES})
     get_filename_component(name ${asset} NAME)
