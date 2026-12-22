@@ -49,40 +49,12 @@ inline constexpr float kProbeAnchorVerticalStiffness = 8.0f;    // 1/s
     return forced || frames_since_capture >= std::max(interval_frames, 1u);
 }
 
-// Whether a capture's marble image is stale for a marble now at `marble_centre`: its displacement from the
-// centre recorded at capture, plus that capture's travel, past the trust limit (PLAN 10.2g). The game sets
-// the stale flag from this on frames it does not capture; on a capture frame the recorded centre is the
-// marble's current centre and the travel is 0 (all six faces record in one submission), so it is fresh.
-[[nodiscard]] inline bool probe_marble_stale(glm::vec3 marble_centre, glm::vec3 recorded_centre,
-                                             float capture_travel) noexcept
+// FrameData::probe_position for the last completed capture, the cube the main view samples on a frame that doesn't
+// capture, and the state to restore when a capture attempt fails: its anchor, enabled. With no completed capture the
+// probe is disabled, and shaders read the environment.
+[[nodiscard]] inline glm::vec4 probe_last_capture(bool captured, glm::vec3 capture_position) noexcept
 {
-    return glm::length(marble_centre - recorded_centre) + capture_travel > kiln::kProbeStaleLimit;
-}
-
-// The frame-data probe fields describing the last completed capture -- the cube the main view actually
-// samples on a frame that does not capture, and the state to restore when a capture attempt fails (the
-// frame data was already written describing the capture that did not happen; without the restore the main
-// view would sample the previous cube, or the environment stand-in, under the failed capture's anchor and
-// marble metadata). The stale flag is recomputed from where the marble is now. With no completed capture
-// the probe is disabled (flags 0, no recorded marble) and conductors take the proxy path.
-struct ProbeFrameMetadata {
-    glm::vec4 position{0.0f};         // xyz: capture anchor; w: flags
-    glm::vec4 marble{0.0f};           // xyz: recorded marble centre; w: radius
-    glm::vec4 box_half_extents{0.0f}; // xyz: parallax-box half extents; w: capture travel
-};
-
-[[nodiscard]] inline ProbeFrameMetadata probe_last_capture_metadata(bool captured, glm::vec3 capture_position,
-                                                                    glm::vec4 capture_marble, float capture_travel,
-                                                                    bool capture_stale, glm::vec3 marble_centre,
-                                                                    glm::vec3 box_half_extents) noexcept
-{
-    if (!captured) {
-        return {.box_half_extents = glm::vec4{box_half_extents, 0.0f}};
-    }
-    const bool stale = capture_stale || probe_marble_stale(marble_centre, glm::vec3{capture_marble}, capture_travel);
-    return {.position = glm::vec4{capture_position, kiln::kProbeFlagEnabled + (stale ? kiln::kProbeFlagStale : 0.0f)},
-            .marble = capture_marble,
-            .box_half_extents = glm::vec4{box_half_extents, capture_travel}};
+    return captured ? glm::vec4{capture_position, kiln::kProbeFlagEnabled} : glm::vec4{0.0f};
 }
 
 class ProbeAnchor {

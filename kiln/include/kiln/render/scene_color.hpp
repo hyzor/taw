@@ -42,8 +42,9 @@ struct SceneSamplers {
 
 // Inside a rendering pass begun on `color` (COLOR_ATTACHMENT_OPTIMAL, stored) and `depth` (DEPTH_ATTACHMENT_OPTIMAL,
 // stored): ends the pass, copies `color` into `color_copy` and `depth` into `depth_copy` (same extents and formats;
-// their previous contents may still be sampled by an earlier transparent pass, which the copies wait for), and
-// resumes rendering with color and depth loaded, depth writable again, viewport and scissor covering the target. Afterwards both copies are in SHADER_READ_ONLY_OPTIMAL.
+// their previous contents may still be sampled by an earlier transparent pass, which the copies wait for), and resumes
+// rendering with color and depth loaded, depth writable again, viewport and scissor covering the target. Afterwards
+// both copies are in SHADER_READ_ONLY_OPTIMAL.
 void record_scene_color_capture(VkCommandBuffer cmd, const Image& color, const Image& depth, const Image& color_copy,
                                 const Image& depth_copy) noexcept;
 

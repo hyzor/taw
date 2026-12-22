@@ -12,5 +12,5 @@ layout(location = 0) out vec4 out_color;
 
 void main()
 {
-    out_color = probe_capturing() ? vec4(0.125, 0.625, probe_enabled() ? 0.875 : 0.375, 1.0) : vec4(0.25, 0.25, 0.25, 1.0);
+    out_color = probe_capturing() ? vec4(0.125, 0.625, probe_enabled() ? 0.875 : 0.375, 1.0) : vec4(vec3(0.25), 1.0);
 }

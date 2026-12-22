@@ -122,9 +122,8 @@ std::expected<std::unique_ptr<GpuContext>, std::string> GpuContext::create(const
     // The sun's shadow map draws both of its layers in one pass (shadow.hpp); required by 1.1, so always there.
     VkPhysicalDeviceVulkan11Features features11{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
     features11.multiview = VK_TRUE;
-    // Anisotropic filtering for the reflection probe's footprint sampling (G-047): a peg's side minifies the
-    // probe image around its circumference while magnifying it along its height, and isotropic mip selection
-    // streaks that. Universally supported on desktop parts and lavapipe.
+    // Anisotropic filtering for the reflection probe (reflection_probe.cpp). Universally supported on desktop parts and
+    // lavapipe.
     VkPhysicalDeviceFeatures features{};
     features.samplerAnisotropy = VK_TRUE;
 

@@ -150,14 +150,15 @@ public:
     void draw_shadows(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
     // Captures the reflection probe (PLAN 10.2g) from `position`: the six cube faces of `draws`, reusing this
     // frame's shadow map and frame data. Call after set_frame_data() (and draw_shadows(), when the frame data
-    // has shadow bounds) and before begin_scene(), at most once per frame. Conductors sample the capture on
+    // has shadow bounds) and before begin_scene(), at most once per frame. Shaders sample the capture on
     // binding 7 when the frame data's probe flag is enabled (draw_meshes() binds it, or the environment
     // specular cube before the first capture); after a successful capture the frame data's probe anchor and
     // enabled flag are rewritten to this capture, so the main view samples it from where it was taken. The
     // capture is timed as the "probe" GPU pass. Returns false when nothing was recorded (the face
     // frame-data upload failed): the caller keeps the capture due and retries next frame.
     bool capture_reflection_probe(const Frame& frame, std::span<const MeshDraw> draws, glm::vec3 position) noexcept;
-    // Ambient occlusion (PLAN 12.2, ambient_occlusion.hpp) of the opaque draws of `draws`, for this frame's draw_meshes(): materials lit through image_based_light() dim their ambient light by it. Call after
+    // Ambient occlusion (PLAN 12.2, ambient_occlusion.hpp) of the opaque draws of `draws`, for this frame's
+    // draw_meshes(): materials lit through image_based_light() dim their ambient light by it. Call after
     // set_frame_data() (and capture_reflection_probe(), which it doesn't affect) and before begin_scene(), at most once
     // per frame; a frame without it is lit unoccluded. Timed as the "occlusion" GPU pass.
     void draw_ambient_occlusion(const Frame& frame, std::span<const MeshDraw> draws) noexcept;

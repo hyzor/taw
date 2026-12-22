@@ -110,7 +110,7 @@ struct MaterialPipelines {
     GraphicsPipeline sun_transmittance; // null handle without a sun transmittance shader
 };
 
-// The reflection probe cube conductors sample (binding 7, lighting.glsl; PLAN 10.2g): the most recent capture,
+// The reflection probe cube shaders sample (binding 7, lighting.glsl; PLAN 10.2g): the most recent capture,
 // or the previous one for draws inside a capture. Null handles mean no probe image yet: record_mesh_draws()
 // binds the environment specular cube instead, so shaders never see a null descriptor (and the probe-disabled
 // frame-data flag keeps them from sampling it as a probe).
@@ -161,7 +161,7 @@ add_lit_material(const GpuContext& gpu, PipelineCache& cache, LitPipelines& pipe
 // model's handedness, the push constants (model, material values, `frame_data`) and an indexed draw. Draws with a
 // material index that `pipelines` doesn't have are skipped (and assert in debug builds). Only draws whose material
 // belongs to `pass` are recorded; the transparent pass also pushes `scene` (required for it, ignored
-// otherwise). `probe` is pushed for every pass (an opaque conductor reaches the probe too); null handles
+// otherwise). `probe` is pushed for every pass; null handles
 // bind the environment specular cube in its place. `mirrored_view` flips the pipeline choice: the reflection
 // probe's face views are mirrored (Vulkan cube convention, reflection_probe.hpp), which reverses screen-space
 // winding like a mirrored model does.

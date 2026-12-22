@@ -4243,11 +4243,11 @@ void test_scene_color_capture(const GpuContext& gpu, Checker& c)
 
 // Reflection probe capture (PLAN 10.2g slice 1): six faces rendered from the origin with no scene copies.
 // A red opaque box on +X, a transparent box on -X (its shader shows the capturing flag), a magenta transparent box on
-// -Z and a green opaque box on +Y must each land at the centre of their face, pinning the cube face placement (a wrong basis puts
-// boxes on wrong faces or culls them). Centre samples alone do not pin the in-face axes (a 180° roll
-// preserves forward and winding), so two off-centre boxes on +X pin those: yellow above centre (+Y is up)
-// and cyan right of centre (-Z is right on +X). The 64² cube has 7 mip levels; the last mip's +X texel is
-// compared with the mean of the +X base face, proving the mip chain was built from the capture.
+// -Z and a green opaque box on +Y must each land at the centre of their face, pinning the cube face placement (a wrong
+// basis puts boxes on wrong faces or culls them). Centre samples alone do not pin the in-face axes (a 180° roll
+// preserves forward and winding), so two off-centre boxes on +X pin those: yellow above centre (+Y is up) and cyan
+// right of centre (-Z is right on +X). The 64² cube has 7 mip levels; the last mip's +X texel is compared with the mean
+// of the +X base face, proving the mip chain was built from the capture.
 void test_reflection_probe_capture(const GpuContext& gpu, Checker& c)
 {
     log::info("Self test: reflection probe capture (six faces, no scene copies)");
@@ -4452,15 +4452,13 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
     const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
     constexpr float kLodScale = 6.0f; // 64² probe: 7 mips
     const auto frame = [&](float flags, glm::vec3 anchor, glm::vec3 box_centre, glm::vec3 half_extents,
-                           glm::vec4 recorded_marble = glm::vec4{0.0f}, float travel = 0.0f,
-                           std::span<const SunOccluder> occluders = {}, float sun_power = 0.3f) {
+                           float sun_power = 0.3f) {
         FrameData data = make_frame_data(camera, 1.0f,
                                          SunLight{.direction = {0.0f, 1.0f, 0.4f}, .color = glm::vec3{sun_power}},
-                                         0.0f, {}, occluders);
+                                         0.0f);
         data.probe_position = glm::vec4{anchor, flags};
-        data.probe_marble = recorded_marble;
         data.probe_box_centre = glm::vec4{box_centre, kLodScale};
-        data.probe_box_half_extents = glm::vec4{half_extents, travel};
+        data.probe_box_half_extents = glm::vec4{half_extents, 0.0f};
         return data;
     };
     const auto box_at = [&](glm::vec3 position, glm::vec3 scale, glm::vec3 color,
@@ -4581,16 +4579,16 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
                                           {0.0f, -1.0f, 0.0f}, glm::vec3{0.0f}) == glm::vec3{0.0f, -1.0f, 0.0f},
             "no probe box samples the ray plain");
 
-    // Probe in probe: a box on -X looking along +X at a red box. The first capture samples the environment (no
-    // previous capture); the second samples the first capture and shows the red box; the third is identical to the second (determinism once warmed up).
+    // Probe in probe: a box on -X looking along +X at a red box. The first capture samples the environment (no previous
+    // capture); the second samples the first capture and shows the red box; the third is identical to the second
+    // (determinism once warmed up).
     {
         const std::array draws{
             box_at({3.0f, 0.0f, 0.0f}, glm::vec3{1.0f}, {0.8f, 0.1f, 0.1f}),
             box_at({-3.0f, 0.0f, 0.0f}, glm::vec3{1.0f}, glm::vec3{1.0f}, *probe_sampling,
                    glm::vec4{1.0f, 0.0f, 0.0f, 0.0f}),
         };
-        const FrameData base = frame(0.0f, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{10.0f},
-                                     glm::vec4{0.0f}, 0.0f, {}, 3.0f);
+        const FrameData base = frame(0.0f, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{10.0f}, 3.0f);
         const auto first = capture_face_centre(draws, glm::vec3{0.0f}, base, 1); // -X face
         const auto second = capture_face_centre(draws, glm::vec3{0.0f}, base, 1);
         const auto third = capture_face_centre(draws, glm::vec3{0.0f}, base, 1);
@@ -4641,7 +4639,7 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
             box_at(anchor + (3.0f * ray), glm::vec3{0.35f}, {0.1f, 0.1f, 0.8f}),
         };
         if (!capture(capture_draws, anchor,
-                     frame(0.0f, anchor, glm::vec3{0.0f}, glm::vec3{2.0f}, glm::vec4{0.0f}, 0.0f, {}, 3.0f))) {
+                     frame(0.0f, anchor, glm::vec3{0.0f}, glm::vec3{2.0f}, 3.0f))) {
             return;
         }
         const std::array draws{looking(ray)};
@@ -4661,28 +4659,6 @@ void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)
                 "with the probe disabled the same ray reads the environment");
         c.check(glm::length(*disabled - *disabled_stand_in) < 1e-6f,
                 "probe disabled is identical with the probe or the environment bound on binding 7");
-    }
-
-    // Marble metadata belongs to the cube: a capture recorded stale with the marble at A, then a recapture
-    // with the marble moved to B, must leave the probe describing B and fresh -- the renderer writes exactly
-    // this metadata into the main view after a capture, so freshness recovers on recapture instead of
-    // describing the previous cube forever.
-    {
-        const glm::vec4 marble_a{0.0f, 0.5f, 0.0f, 0.5f};
-        const glm::vec4 marble_b{1.0f, 0.5f, 0.0f, 0.5f};
-        const std::array draws{box_at({0.0f, 0.0f, 3.0f}, glm::vec3{1.0f}, {0.1f, 0.1f, 0.8f})};
-        if (!capture(draws, glm::vec3{0.0f},
-                     frame(kProbeFlagStale, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{4.0f}, marble_a, 0.05f))) {
-            return;
-        }
-        c.check(probe->capture_marble() == marble_a && probe->capture_travel() == 0.05f && probe->capture_stale(),
-                "the probe records the capture's marble metadata, stale included");
-        if (!capture(draws, glm::vec3{0.0f},
-                     frame(0.0f, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{4.0f}, marble_b, 0.0f))) {
-            return;
-        }
-        c.check(probe->capture_marble() == marble_b && probe->capture_travel() == 0.0f && !probe->capture_stale(),
-                "a recapture switches the marble metadata with the cube, freshness recovered");
     }
 
 }

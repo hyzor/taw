@@ -735,6 +735,15 @@ coloured shadow uses the near view too, so its ribbons show.
 **Rejected:** one 4096² map (four times the fill, still 3.3 cm on course 5); cascades that follow the camera (they
 crawl as it turns). **Cost:** the shadow pass takes 0.3 ms instead of 0.1 at 1280×720 (PERF.md), plus 16 MiB.
 
+### A-109 · 2026-12-23 · The polished metal is gone; the reflection probe stays for the glass
+Supersedes A-062 and A-077, and narrows A-065 to the glass. Since the pegs became brushed steel (G-111) nothing in the
+game was drawn with `metal.frag`, screen-space reflections or the reflective pass, so they were removed. New metals build
+on `brushed_steel.frag` and the conductor BRDF.
+**Kept (tried without):** the probe. The marble's glass shows it where the screen can't: with the plain environment the
+top of the ball turns dark grey, with a mirrored sky it loses the warm wood. Its cost is 0.07 ms of 0.5-0.6 a frame. Its
+sampler's anisotropy stays too: NVIDIA's driver applies it even to `textureLod()`, and the glass changes without it.
+**Comparing screenshots:** use `--samples 1`. TAA's jitter lands on a different step each run and changes every edge.
+
 ---
 
 ## Findings

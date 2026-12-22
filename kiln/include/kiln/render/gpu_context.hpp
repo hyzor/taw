@@ -49,8 +49,7 @@ public:
     [[nodiscard]] VkQueue present_queue() const noexcept { return present_queue_; }
     [[nodiscard]] std::uint32_t present_family() const noexcept { return present_family_; }
 
-    // The device's anisotropic-filtering limit (samplerAnisotropy is a required feature, for the reflection
-    // probe's footprint sampling, HANDBOOK G-047).
+    // The device's anisotropic-filtering limit (samplerAnisotropy is a required feature, for the reflection probe).
     [[nodiscard]] float max_sampler_anisotropy() const noexcept { return max_sampler_anisotropy_; }
 
     // Nanoseconds per timestamp tick, and the number of valid bits in graphics-queue timestamps (0 = none).

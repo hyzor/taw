@@ -1985,7 +1985,7 @@ void test_checkpoints(Checker& c)
 
 void test_probe_anchor(Checker& c)
 {
-    kiln::log::info("Taw self test: reflection probe anchor, cadence, staleness (CPU)");
+    kiln::log::info("Taw self test: reflection probe anchor and cadence (CPU)");
     const auto near = [](glm::vec3 a, glm::vec3 b, float tolerance) {
         return glm::length(a - b) <= tolerance;
     };
@@ -2045,35 +2045,10 @@ void test_probe_anchor(Checker& c)
                 probe_capture_due(4, 4, false) && probe_capture_due(1, 4, true) && probe_capture_due(1, 0, false),
             "capture cadence: every frame at interval 1, forced ignores the interval");
 
-    // Staleness: displacement plus travel against the 0.10 m trust limit (PLAN 10.2g).
-    c.check(!probe_marble_stale(marble, marble, 0.0f) &&
-                !probe_marble_stale(marble + glm::vec3{0.05f, 0.0f, 0.0f}, marble, 0.0f) &&
-                probe_marble_stale(marble + glm::vec3{0.30f, 0.0f, 0.0f}, marble, 0.0f) &&
-                probe_marble_stale(marble + glm::vec3{0.05f, 0.0f, 0.0f}, marble, 0.06f) &&
-                !probe_marble_stale(marble + glm::vec3{0.05f, 0.0f, 0.0f}, marble, 0.04f),
-            "the marble image is trusted within 0.10 m of displacement plus travel, stale beyond it");
-
-    // Last-capture metadata (non-capture frames, and the restore after a failed capture): the fields
-    // describe the completed capture, staleness recomputed from where the marble is now; with no capture
-    // the probe is disabled rather than enabled over the environment stand-in.
-    const glm::vec3 box{10.0f, 5.0f, 20.0f};
-    const glm::vec4 recorded{marble, 0.5f};
-    const ProbeFrameMetadata fresh =
-        probe_last_capture_metadata(true, placed, recorded, 0.02f, false, marble, box);
-    const ProbeFrameMetadata moved_meta = probe_last_capture_metadata(
-        true, placed, recorded, 0.02f, false, marble + glm::vec3{0.30f, 0.0f, 0.0f}, box);
-    const ProbeFrameMetadata was_stale =
-        probe_last_capture_metadata(true, placed, recorded, 0.02f, true, marble, box);
-    const ProbeFrameMetadata none =
-        probe_last_capture_metadata(false, placed, recorded, 0.02f, false, marble, box);
-    c.check(fresh.position == glm::vec4{placed, kiln::kProbeFlagEnabled} && fresh.marble == recorded &&
-                fresh.box_half_extents == glm::vec4{box, 0.02f} &&
-                moved_meta.position.w == kiln::kProbeFlagEnabled + kiln::kProbeFlagStale &&
-                was_stale.position.w == kiln::kProbeFlagEnabled + kiln::kProbeFlagStale,
-            "last-capture metadata carries its anchor/marble/travel, staleness recomputed");
-    c.check(none.position == glm::vec4{0.0f} && none.marble == glm::vec4{0.0f} &&
-                none.box_half_extents == glm::vec4{box, 0.0f},
-            "with no completed capture the restored metadata disables the probe");
+    // The last capture, for frames without one and after a failed one: its anchor, enabled; disabled if there is none.
+    c.check(probe_last_capture(true, placed) == glm::vec4{placed, kiln::kProbeFlagEnabled} &&
+                probe_last_capture(false, placed) == glm::vec4{0.0f},
+            "the last capture's anchor is enabled, and no completed capture disables the probe");
 }
 
 // The rolling sound's volume: silent at rest and in the air, fading in at a crawl, the clip's own level at the reference

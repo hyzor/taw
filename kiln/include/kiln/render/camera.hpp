@@ -62,9 +62,8 @@ struct FrameData {
     // Dynamic reflection probe (PLAN 10.2g): xyz = capture anchor; w = flags (kProbeFlag* below, stored as a
     // float so the field stays a vec4; exact for these small integers).
     glm::vec4 probe_position{0.0f};
-    glm::vec4 probe_marble{0.0f};            // xyz: marble centre recorded at capture; w: its radius
-    glm::vec4 probe_box_centre{0.0f};        // xyz: fixed parallax-box centre; w: roughness LOD scale
-    glm::vec4 probe_box_half_extents{0.0f};  // xyz: per-axis half extents; w: capture travel (rim guard)
+    glm::vec4 probe_box_centre{0.0f};        // xyz: fixed parallax-box centre; w: the cube's mip count - 1
+    glm::vec4 probe_box_half_extents{0.0f};  // xyz: per-axis half extents; w reserved
     // Temporal anti-aliasing (PLAN 10.2k): world → the clip position where the previous frame's resolved image
     // holds that point. The previous frame's unjittered view_projection with this frame's jitter applied
     // (apply_temporal_jitter()); make_frame_data() sets it to view_projection, i.e. no camera motion.
@@ -73,17 +72,13 @@ struct FrameData {
     // previous frame's motion vectors were rasterized with). Both 0 without TAA (make_frame_data()).
     glm::vec4 jitter{0.0f};
 };
-static_assert(sizeof(FrameData) == (7 * 64) + (11 * 16) + (3 * kMaxSunOccluders * 16),
+static_assert(sizeof(FrameData) == (7 * 64) + (10 * 16) + (3 * kMaxSunOccluders * 16),
               "FrameData must match frame_data.glsl");
 
-// probe_position.w flags (PLAN 10.2g). They combine: a transparent draw inside a capture whose previous cube is
-// already stale carries enabled|capturing|stale.
+// probe_position.w flags (PLAN 10.2g). They combine: a draw inside a capture that has a previous cube to sample carries
+// both.
 inline constexpr float kProbeFlagEnabled = 1.0f;   // the probe holds (or is capturing) a usable image
 inline constexpr float kProbeFlagCapturing = 2.0f; // recording into the probe: no scene copies (dummy inputs)
-inline constexpr float kProbeFlagStale = 4.0f;     // the marble moved past the trust limit since the capture
-// The trust limit (PLAN 10.2g): a capture's marble image is trusted only while the marble's displacement
-// from the recorded centre plus that capture's travel stays within this many metres.
-inline constexpr float kProbeStaleLimit = 0.10f;
 
 struct SunLight {
     glm::vec3 direction{0.0f, 1.0f, 0.0f}; // towards the sun; normalized by make_frame_data()
@@ -116,9 +111,9 @@ struct SunOccluder {
     // Extra blur of the shadow's and the focused spot's edges, as a fraction of the radius (0: only the sun disc's,
     // which is sharp). Stands in for the light's real spread (sky, bounce) that makes real glass shadows diffuse.
     float softness = 0.0f;
-    // Average colour of what's inside the ball (a marble's swirl ribbons), linear; black: clear. Only the
-    // reflection proxy reads it (lighting.glsl's glass_sphere_radiance): the shadow and caustic keep the
-    // transmittance above, so a coloured marble still casts a glass-coloured shadow.
+    // Average colour of what's inside the ball (a marble's swirl ribbons), linear; black: clear. Only
+    // the ambient light through the ball reads it (lighting.glsl's ball_ambient()): the shadow and caustic keep the
+    // transmittance above.
     glm::vec3 contents{0.0f};
 };
 

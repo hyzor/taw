@@ -5,8 +5,8 @@
 // passes: the opaque draws' depth; visibility at half resolution from that depth (GTAO,
 // ambient_occlusion.frag); and its average at full resolution (ambient_occlusion_upsample.frag).
 //
-// The depth is drawn for this alone and cleared again by the scene. Transparent draws are left out: glass balls have ball_ambient().
-// Nothing is kept from frame to frame, so no shade trails a moving piece. Shared by the renderer
+// The depth is drawn for this alone and cleared again by the scene. Transparent draws are left out: glass balls have
+// ball_ambient(). Nothing is kept from frame to frame, so no shade trails a moving piece. Shared by the renderer
 // (Renderer::draw_ambient_occlusion()) and the self tests.
 
 #include "kiln/render/gpu_memory.hpp"

@@ -14,7 +14,7 @@ layout(location = 0) out vec4 out_color;
 void main()
 {
     const vec3 r = normalize(pc.params.xyz);
-    out_color = vec4(probe_enabled() ? probe_reflection(in_world_position, r, 0.0)
+    out_color = vec4(probe_enabled() ? probe_reflection(in_world_position, r)
                                      : textureLod(specular_cube, r, 0.0).rgb,
                      1.0);
 }

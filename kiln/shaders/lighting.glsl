@@ -26,16 +26,15 @@ layout(set = 0, binding = 3) uniform sampler2DArrayShadow shadow_map; // reverse
                                                                       // Layer 0: the shadow bounds; 1: the near view
 // The sun occluders' contents in the shadow map's near view (white: clear).
 layout(set = 0, binding = 4) uniform sampler2D sun_transmittance;
-// The dynamic reflection probe (PLAN 10.2g): the scene captured into a cube near the action, mip m the
-// box-averaged reflection at roughness m / (mips - 1). Bound to the environment specular cube when the probe is
-// disabled or not yet captured, so it is always a valid descriptor; probe_enabled() says whether to sample it.
+// The dynamic reflection probe (PLAN 10.2g): the scene captured into a cube near the action, with box-averaged mips.
+// Bound to the environment specular cube when the probe is disabled or not yet captured, so it is always a valid
+// descriptor; probe_enabled() says whether to sample it.
 layout(set = 0, binding = 7) uniform samplerCube probe_cube;
 // Share of the sky each pixel's opaque surface sees (ambient_occlusion.hpp); only while pc.frame.shadow.z is set.
 layout(set = 0, binding = 8) uniform sampler2D screen_occlusion;
 
 // probe_position.w flags (camera.hpp's kProbeFlag*): enabled (a usable capture is bound), capturing (recording
-// into the probe: bindings 5-6 are dummies, scene_inputs.glsl), stale (the marble moved past the trust limit
-// since the capture, so sphere hits fall back to the analytic contents proxy).
+// into the probe: bindings 5-6 are dummies, scene_inputs.glsl).
 bool probe_enabled()
 {
     return (uint(pc.frame.probe_position.w) & 1u) != 0u;
@@ -44,11 +43,6 @@ bool probe_enabled()
 bool probe_capturing()
 {
     return (uint(pc.frame.probe_position.w) & 2u) != 0u;
-}
-
-bool probe_stale()
-{
-    return (uint(pc.frame.probe_position.w) & 4u) != 0u;
 }
 
 // The unit direction from the capture anchor to what the ray `r` from `position` meets on the parallax box; `r` itself
@@ -71,70 +65,19 @@ vec3 probe_direction(vec3 position, vec3 r)
     return normalize(direction);
 }
 
-// Radiance the reflection probe holds along the unit ray `r` from the surface point `position`, at perceptual
-// `roughness`: box-projected parallax correction against the frame's fixed probe box (centre + half extents;
-// the ray is intersected with the box and the sample direction taken from the capture anchor to that point, so
-// reflections sit where the box's surfaces are instead of at infinity), then the cube at the roughness LOD
-// (probe_box_centre.w, the mip count - 1 the caller captured with; 0 reads it from the cube). A zero half
-// extent on any axis means no box: the direction is sampled plain, as from the anchor.
-float probe_lod_scale()
-{
-    return pc.frame.probe_box_centre.w > 0.0 ? pc.frame.probe_box_centre.w
-                                             : float(textureQueryLevels(probe_cube) - 1);
-}
+// Radiance the reflection probe holds along the unit ray `r` from the surface point `position`: box-projected parallax
+// correction against the frame's fixed probe box (the ray is intersected with the box and the sample direction taken
+// from the capture anchor to that point, so what it shows sits where the box's surfaces are instead of at infinity).
+// Read slightly blurred, at this share of the mip chain: a 256² face's texel spans ~0.35°, and magnified single texels
+// read as hard-edged boxes (G-043).
+const float kProbeBlur = 0.15;
 
-// Mip level for a probe sample at perceptual `roughness`. The probe's mips are box averages of the captured
-// image, not a GGX prefilter like the environment specular cube's, and a 256² face's texel spans ~0.35°: at
-// polished steel's roughness 0.06 the plain mapping reads mip 0.48, so a big peg's cap magnifies single texels
-// over tens of pixels and a cloud cell's edge reads as a hard white box, while a close peg's side streaks
-// (G-043). Flooring the roughness the LOD is taken at keeps the image recognisable and contrasty -- the direct
-// sun glint and any SSR hit stay sharp -- without the texel-scale shapes.
-const float kProbeMinRoughness = 0.15;
-
-float probe_lod(float roughness)
+vec3 probe_reflection(vec3 position, vec3 r)
 {
-    return max(roughness, kProbeMinRoughness) * probe_lod_scale();
-}
-
-vec3 probe_reflection(vec3 position, vec3 r, float roughness)
-{
-    const vec3 dir = probe_direction(position, r);
-    const float lod = probe_lod(roughness);
-    if (roughness <= 0.0) {
-        return textureLod(probe_cube, dir, lod).rgb; // glass: sharp, as before (its footprint is the swirl's)
-    }
-    // Footprint sampling (G-047): a pixel's reflection direction sweeps an ellipse of the probe image, and on
-    // a peg's side it is long and thin -- the direction rotates fast around the circumference (minified:
-    // several probe texels per pixel) and slowly along the height (magnified). The isotropic roughness LOD
-    // above blurs both axes by the same mip, so texel-scale shapes streak vertically down the side and the
-    // horizon transition stays hard at close camera. Averaging along the footprint's long axis at the
-    // roughness mip softens the streaks while the image keeps its contrast. The average is four explicit
-    // taps along the major gradient, not textureGrad with the anisotropic sampler: CI's lavapipe returned
-    // the footprint self test's fast sweep identical to its slow one -- no gradient averaging at all, despite
-    // samplerAnisotropy being a required feature -- so the hardware path cannot be relied on to average, and
-    // an availability check would not have caught it (F-046). Explicit taps average the same on every driver
-    // (and where anisotropy is unavailable or low, this is the fallback). The footprint is scaled up so the
-    // long axis covers at least the roughness blur (2^lod texels): footprint alone would sharpen polished
-    // steel back to the texel-scale shapes the roughness floor exists to hide (G-043). Where the footprint
-    // magnifies on both axes (a flat cap close up, a constant test ray) there is no ellipse to average along
-    // and the plain roughness LOD stands.
-    const vec3 grad_x = dFdx(dir);
-    const vec3 grad_y = dFdy(dir);
-    const float texel_angle = (0.5 * kPi) / max(float(textureSize(probe_cube, 0).x), 1.0);
-    const float major = max(length(grad_x), length(grad_y)) / texel_angle; // probe texels per pixel, long axis
-    if (major <= 1.0) {
-        return textureLod(probe_cube, dir, lod).rgb;
-    }
-    const vec3 major_grad = length(grad_x) >= length(grad_y) ? grad_x : grad_y;
-    const vec3 step = major_grad * max(1.0, exp2(lod) / major);
-    // Taps at +-3/8 and +-9/8 of the footprint step: a kernel a little over two pixels wide along the major
-    // axis, matching the span the anisotropic hardware average covered where it worked (the footprint self
-    // test's box subtends more than the +-3/8 taps alone reach, and they read it saturated).
-    vec3 sum = textureLod(probe_cube, dir - 1.125 * step, lod).rgb;
-    sum += textureLod(probe_cube, dir - 0.375 * step, lod).rgb;
-    sum += textureLod(probe_cube, dir + 0.375 * step, lod).rgb;
-    sum += textureLod(probe_cube, dir + 1.125 * step, lod).rgb;
-    return sum * 0.25;
+    // The mip count - 1 comes with the frame; 0 reads it from the cube.
+    const float mips = pc.frame.probe_box_centre.w > 0.0 ? pc.frame.probe_box_centre.w
+                                                         : float(textureQueryLevels(probe_cube) - 1);
+    return textureLod(probe_cube, probe_direction(position, r), kProbeBlur * mips).rgb;
 }
 
 // Normal offset in shadow map texels, scaled up as the surface turns away from the sun: moves the lookup off the
