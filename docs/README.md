@@ -10,6 +10,7 @@ where GitHub and agent tooling look for them.
 | [plan-history.md](plan-history.md) | Completed Steps 0–9 and Tracks C and X, archived verbatim out of PLAN.md (2026-12-15, A-083). |
 | [GAME_DESIGN.md](GAME_DESIGN.md) | Game design, level design, aesthetics: pillars, difficulty, piece catalogue, course roster. **Live document.** |
 | [HANDBOOK.md](HANDBOOK.md) | Decisions and findings that matter later (`G-`/`A-`/`F-` entries). **Selective, append-only.** |
+| [USAGE.md](USAGE.md) | Command-line options, debug keys, benchmark, screenshots, levels, saved files. |
 | [PERF.md](PERF.md) | Raw performance numbers over time, tabulated. **Append-only.** |
 
 `taw-logo.jpg` is the README's logo image, kept here with the documents it sits among.

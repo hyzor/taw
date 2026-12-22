@@ -1,0 +1,89 @@
+# Taw — Usage
+
+Reference for running Taw beyond playing it: options, debug keys, benchmark, screenshots, levels and saved files.
+Building and the game's controls are in the [README](../README.md).
+
+## Command-line options
+
+| Option | Effect |
+|---|---|
+| `--level <file.toml>` | Load a level file (default: `levels/level1.toml` next to the executable) |
+| `--playground` | The physics and handling playground: every piece as a test station |
+| `--test-scene` | The lighting test scene instead of a level |
+| `--marble-seed <n>` | The marble's look, 0 to 16777215 (default 1) |
+| `--fullscreen` | Start fullscreen |
+| `--size <width>x<height>` | Window size (default 1280x720) |
+| `--present-mode mailbox\|fifo\|immediate` | Default `fifo` (vsync); `mailbox` for `--benchmark` |
+| `--max-fps <n>` | Frame cap, 0 = uncapped. `fifo` defaults to uncapped (vsync paces it), the others to the display's refresh rate |
+| `--samples <1..16>` | Temporal anti-aliasing: jittered frames each pixel accumulates (default 4; 1 = off) |
+| `--no-occlusion` | No ambient occlusion, to compare |
+| `--probe-size <64..512>` | Metal reflection probe's face size, a power of two (default 256) |
+| `--probe-interval <frames>` | Metal reflection probe's capture cadence (default: every 3rd frame) |
+| `--debug-menu` | Start with the debug panel open (never in benchmark and screenshot runs) |
+| `--run-for <seconds>` | Exit after this long |
+| `--self-test` | Run Kiln's and Taw's GPU self tests; exits with 0 on success |
+| `--benchmark` | See [Benchmark](#benchmark) |
+| `--screenshots`, `--screenshot` | See [Screenshots](#screenshots) |
+| `--ui hud\|finish\|finish-creator\|finish-slow\|menu` | Draw that piece of UI with sample data over a benchmark or screenshot run |
+
+## Debug keys
+
+| Key | Action |
+|---|---|
+| `F1` | Debug panel: frame stats, marble state, live tuning (not saved). A run with tuned marble dynamics saves no best or ghost |
+| `F` | Fly camera: `W`/`S` forward/back, `A`/`D` strafe, `Q`/`E` down/up, arrow keys turn, `Shift` faster |
+
+## Benchmark
+
+`taw --benchmark` shows each `[[view]]` of `levels/benchmark.toml` for 4 s (measured after 1 s of settling), saves a
+screenshot of each, logs one table of fps and per-pass GPU times, then exits.
+
+- It runs uncapped unless `--max-fps` is given. `--level` picks another level with views.
+- Resizing, minimizing or hiding the window starts the run over.
+- A run stopped before its table exits with status 1.
+
+Use it for before/after numbers on rendering changes ([PERF.md](PERF.md)).
+
+## Screenshots
+
+Images go to `screenshots/` in the working directory (gitignored; run from the repository root), or to
+`--shots <directory>`.
+
+| Command | Saves |
+|---|---|
+| `taw --screenshots [--level <file>] [--view <name>]` | One PNG per `[[view]]` (default level `benchmark.toml`) in `<level>/latest/`; the run before is kept in `<level>/previous/` |
+| `taw --screenshot --camera x,y,z --target x,y,z` | One image from any pose, as `<level>/shot.png` (default level `level1.toml`) |
+| `F12` in play | The current frame, in `manual/` (the newest 20 are kept) |
+
+`--screenshot` also takes `--marble x,y,z`, `--level`, `--marble-seed` and `--at <seconds>` (how long the scene runs
+first; default 1).
+
+`F12` logs its pose as `--screenshot` flags and as a `[[view]]` block to paste into the level file. If the level's path
+contains an apostrophe, the flags hold a placeholder and the path is on the next log line.
+
+## Levels
+
+Levels are TOML files in `game/levels/`. The format is described by the comments in
+[level1.toml](../game/levels/level1.toml) and [playground.toml](../game/levels/playground.toml), which has every piece.
+
+- The build copies levels next to the executable. To try an edit without rebuilding:
+  `taw --level game/levels/level1.toml`.
+- A broken file stops the game with the file, line and key at fault.
+- Raise a course's `revision` when a layout change makes old times incomparable: its saved best and ghost are dropped.
+
+## Saved files
+
+Kept in `~/.local/share/Taw/` on Linux and `%APPDATA%\Taw\` on Windows:
+
+| File | Contents |
+|---|---|
+| `progress.toml` | Best times, unlocks, last course. An unparsable file is renamed `progress.toml.bad` and play starts fresh |
+| `ghosts/<course>-r<revision>.ghost` | Each course's best run. Unreadable or outdated ones are ignored |
+| `settings.toml` | The race ghost on/off setting |
+| `pipeline_cache.bin` | Vulkan pipeline cache; safe to delete |
+
+## Windows notes
+
+- The toolchain is clang-cl with the MSVC standard library; `cl.exe` is not supported.
+- `windows-debug` has AddressSanitizer only: UBSan and LeakSanitizer coverage comes from the Linux Debug build.
+- Runs need a real display and GPU, as SDL's offscreen driver has no headless Vulkan surface on Windows.

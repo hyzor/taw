@@ -842,3 +842,11 @@ The first sheet-based marble cost 12.9 ms instead of 2.9: about ten inlined look
 dynamic index gave the shader 270 KB of scratch per wave (RADV). Halving the march's steps changed nothing. Looking the
 colours up once when the look is decoded: no scratch, 1.2 ms. When a shader's cost doesn't follow its work, check
 `Scratch size` with `RADV_DEBUG=shaderstats,nocache`.
+
+### F-056 · 2026-12-22 · LeakSanitizer reports the NVIDIA Linux driver (CachyOS) and libdbus at exit
+On CachyOS with NVIDIA's Linux driver 620.85.02 (`nvidia-utils`), not Windows, every Debug run reported 549 bytes in 12 allocations from `libnvidia-glcore`
+and `libnvidia-glsi`, the same whatever the run's length, and one run a libdbus message; no stack had a frame of ours
+beyond the allocator. Suppressed in `sanitizer_support.cpp`, extending F-005. The cause isn't confirmed:
+`nvidia-utils` was repackaged that day (same driver version), and the older package wasn't tested. **Cost:** driver
+memory held by a Vulkan object we forget to destroy no longer shows in LeakSanitizer on NVIDIA; the validation layers
+and the VMA check still report the object.

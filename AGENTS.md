@@ -20,7 +20,8 @@ This project is largely LLM-driven: these rules keep it coherent, fast and maint
 | [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md) | Game design, level design, aesthetics: pillars, difficulty, piece catalogue, course roster | **Live document.** Update it when a playtest changes difficulty, a piece or course is added, or a design decision is made. |
 | [docs/HANDBOOK.md](docs/HANDBOOK.md) | Timestamped log of decisions and findings | **Append-only, selective.** Only decisions and findings that matter later (see Workflow step 4). |
 | [docs/BUGS.md](docs/BUGS.md) | Deferred Minor/Trivial review findings, one line each | **Live list.** Add a line when deferring a finding; delete it in the PR that fixes it. |
-| [README.md](README.md) | Public overview, build instructions | Keep in sync with what actually works. |
+| [README.md](README.md) | Public overview, build instructions | Essentials only; keep in sync with what actually works. |
+| [docs/USAGE.md](docs/USAGE.md) | Options, debug keys, benchmark, screenshots, levels, saved files | Update it when any of these change; details go here, not in README. |
 
 At the start of a session, read `docs/PLAN.md` (current step and status) and skim the recent `docs/HANDBOOK.md` entries.
 For game design, level design or aesthetics work, also read `docs/GAME_DESIGN.md` (pillars, difficulty numbers,
@@ -105,8 +106,7 @@ piece catalogue, open questions) before proposing or tuning anything.
      2026-12-21, A-101): a push that only changes `game/levels/*.toml` and its docs (PLAN, GAME_DESIGN, README,
      HANDBOOK) needs no local `coderabbit review`, and none is requested on GitHub (its check shows as skipped):
      the round is done once CI is green. Instead of the verify wrapper, on the OS used:
-     - configure and build Debug: `cmake --preset debug`, `cmake --build --preset debug` (Windows:
-       `windows-debug`);
+     - configure and build Debug: `cmake --workflow --preset debug` (Windows: `windows-debug`);
      - run the self test, which loads every level: `./build/debug/taw --self-test`
        (Windows: `build\windows-debug\taw.exe --self-test`);
      - look at the changed level: `--screenshots --level <file>` for its `[[view]]`s, or for a level without
@@ -370,7 +370,7 @@ PowerShell 7, which the documented setup doesn't require).
 
 Rendering, level and material changes are judged by how they look, so look at them (user direction 2026-12-15:
 agents take screenshots and review visuals themselves). The game writes the images; no desktop capture tool, window
-focus or key presses (README, "Screenshots"). Run from the repository root, so images land in the gitignored
+focus or key presses (docs/USAGE.md, "Screenshots"). Run from the repository root, so images land in the gitignored
 `screenshots/`:
 
 ```sh
