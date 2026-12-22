@@ -2473,7 +2473,8 @@ holds them in a mipmapped texture array (one layer each), whole medals on the fi
 **Result:** grew with the user's feedback to take in the finish card and the menu's look (planned as 11.2 and 11.3):
 walnut frame over oak; the finish card is "Course complete!", the medal, the time, the record or split, the next medal's
 time and the keys; the menu has the carved title, difficulty dots, best time and medal; the HUD lists every split for the
-whole run instead of 4 s after a checkpoint; falls left the UI. GPU cost at 1080p (Release, docs/PERF.md): HUD 0.002 →
+whole run instead of 4 s after a checkpoint; falls left the UI. From the user's own images: the creator's medal, a
+stopwatch beside the clock, and flags instead of the split table's words. GPU cost at 1080p (Release, docs/PERF.md): HUD 0.002 →
 0.023 ms, finish card 0.011 → 0.109 ms, open menu 0.007 → 0.248 ms.
 
 ### Track C.7: Faster Windows CI · ✅ done (2026-12-18, PR #99; user decision the same day)

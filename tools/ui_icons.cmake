@@ -56,13 +56,17 @@ cut(${creator} disc_creator.png ${cutout} -crop 354x354+511+383 +repage
     -compose DstIn -composite -compose Over)
 file(REMOVE ${mask})
 
-# The timer's stopwatch is a JPEG with a painted checkerboard too, as grey as its steel rim: cut out by its outline (the
-# case, the crown and its stem), a pixel or two inside where they mix.
-set(timer ${icons}/sources/Timer_icon_for_platformer_game_1bd168e1.jpg)
-cut(${timer} timer.png -alpha set
-    "(" -size 1376x768 xc:none -fill white -draw "ellipse 688,412 318,314 0,360"
-        -draw "roundrectangle 650.5,34.5 725.5,79 7,7" -draw "rectangle 667.5,78 709.5,102" ")"
-    -compose DstIn -composite -compose Over -crop 700x700+338+31 +repage)
+# The timer's stopwatch is a JPEG with a painted checkerboard and a drop shadow, both close to its dark outline: cut out by
+# its shape (the ring with its hole, the crown and its stem, the side button, the case), a pixel inside where they mix.
+set(timer ${icons}/sources/Minimalist_stopwatch_icon_a7cfe0d7.jpg)
+cut(${timer} timer.png
+    "(" -size 1376x768 xc:black -fill white -draw "circle 687.6,149.4 687.6,90.4"
+        -fill black -draw "circle 687.8,149.4 687.8,106.9"
+        -fill white -draw "roundrectangle 655.5,136.5 720.5,172 7,7" -draw "rectangle 666,170 711,205"
+        -draw "polygon 839.4,203.4 846.6,203.4 872.4,227.6 872,232.4 860,246.6 856,246.6 826.6,222.4 826.6,218.8"
+        -draw "polygon 830.4,227 817,240.6 841,261 852,245.6"
+        -draw "circle 688,414.5 688,195" ")"
+    -alpha off -compose CopyOpacity -composite -compose Over -crop 446x549+465+88 +repage)
 
 # The split table's flags, a JPEG with a painted checkerboard and drop shadows: cut out by their outlines. Their poles are
 # cut shorter than drawn, so the flags are larger at a text row's height, and both crops start at the pole, so the flags

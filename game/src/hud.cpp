@@ -43,7 +43,8 @@ constexpr float kDiscGap = 8.0f; // between the next medal's disc and its time
 // The clock's unit sits closer to its number than a space would put it.
 constexpr std::string_view kSecondsUnit = "s";
 constexpr float kUnitGap = 4.0f;
-constexpr float kTimerGap = 8.0f; // between the stopwatch and the running clock
+constexpr float kTimerGap = 10.0f;    // between the stopwatch and the running clock
+constexpr float kTimerShare = 0.8f;   // the stopwatch's height in the clock's line: near the flags' below it
 
 // Slate plates in a thin wood frame (PLAN 11.1); linear colours on the sRGB swapchain: warm off-white text
 // and a clear green record.
@@ -139,8 +140,9 @@ void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run,
 
     const float line = ui.line_height();
     const float time_line = ui.line_height(TextSize::Medium);
-    const float splits_width = row_count > 0 ? time_line + kSplitGap + value_width : 0.0f;
-    const float clock_x = time_line + kTimerGap; // right of the stopwatch, as tall as the clock's line
+    const float timer = time_line * kTimerShare; // the stopwatch's size, and the width of the icons' column
+    const float splits_width = row_count > 0 ? timer + kSplitGap + value_width : 0.0f;
+    const float clock_x = timer + kTimerGap;
     const float width =
         std::max({ui.text_width(course_name), clock_x + clock_width(ui, time, TextSize::Medium), splits_width});
     const float height = line + kLineGap + time_line + (static_cast<float>(row_count) * (kLineGap + line)) +
@@ -150,11 +152,11 @@ void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run,
     float y = kMargin + kPadY;
     ui.text(left, y, course_name, kStatusColor);
     y += line + kLineGap;
-    ui.icon(left, y, time_line, kTimerIcon);
+    ui.icon(left, y + ((time_line - timer) * 0.5f), timer, kTimerIcon);
     draw_clock(ui, left + clock_x, y, time, kTitleColor, TextSize::Medium);
     y += time_line + kLineGap;
     for (const SplitRow& row : std::span{rows}.first(row_count)) {
-        ui.icon(left + ((time_line - line) * 0.5f), y, line, row.icon); // centred below the stopwatch
+        ui.icon(left + ((timer - line) * 0.5f), y, line, row.icon); // centred below the stopwatch
         ui.text(left + width, y, row.value, row.color, Align::Right);
         y += line + kLineGap;
     }
