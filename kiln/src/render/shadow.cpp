@@ -28,7 +28,7 @@ void transition(VkCommandBuffer cmd, const Image& image, VkImageLayout from, VkI
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .image = image.handle(),
-        .subresourceRange = {.aspectMask = aspect, .levelCount = 1, .layerCount = 1},
+        .subresourceRange = {.aspectMask = aspect, .levelCount = 1, .layerCount = image.array_layers()},
     };
     const VkDependencyInfo dependency{
         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
@@ -49,7 +49,7 @@ void to_shader_read(VkCommandBuffer cmd, const Image& image) noexcept
                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }
 
-// Begins depth-only rendering into the whole map, cleared to 0 (reverse-Z far: nothing casts a shadow).
+// Begins depth-only rendering into both layers of the map, cleared to 0 (reverse-Z far: nothing casts a shadow).
 void begin_rendering(VkCommandBuffer cmd, const Image& image) noexcept
 {
     const VkRenderingAttachmentInfo depth{
@@ -63,7 +63,8 @@ void begin_rendering(VkCommandBuffer cmd, const Image& image) noexcept
     const VkRenderingInfo rendering{
         .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
         .renderArea = {.extent = image.extent()},
-        .layerCount = 1,
+        .layerCount = 1, // ignored with a view mask
+        .viewMask = ShadowMap::kViewMask,
         .pDepthAttachment = &depth,
     };
     vkCmdBeginRendering(cmd, &rendering);
@@ -127,6 +128,7 @@ std::expected<ShadowMap, std::string> ShadowMap::create(const GpuContext& gpu, P
                                      .extent = {.width = desc.size, .height = desc.size},
                                      .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                                               VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                                     .array_layers = ShadowMap::kLayers,
                                      .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
                                      .debug_name = "shadow map"});
     if (!image) {
@@ -197,7 +199,7 @@ std::expected<ShadowMap, std::string> ShadowMap::create(const GpuContext& gpu, P
     if (auto submitted = commands->submit_and_wait(); !submitted) {
         return std::unexpected(std::format("Clearing the shadow map: {}", submitted.error()));
     }
-    log::info("Shadow map: {}² D32, {} filtering; sun transmittance {}² RGBA8", desc.size,
+    log::info("Shadow map: 2 layers of {}² D32, {} filtering; sun transmittance {}² RGBA8", desc.size,
               linear ? "bilinear" : "point", transmittance_size);
     return shadow_map;
 }

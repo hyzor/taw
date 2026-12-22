@@ -210,9 +210,11 @@ change.
 - 12.2 screen-space ambient occlusion (✅ 2026-12-22; A-107;
   [archived](plan-history.md#step-12-depth-completed-sub-steps)): soft shade where blocks, pegs, ramps and spinners meet
   the floor. Open: its Windows real-GPU run.
-- 12.3 grain relief · ⏳ planned: a normal map's job done from the procedural grain: rings and pores tilt the normal
+- 12.3 grain relief · ⏳ planned, next: a normal map's job done from the procedural grain: rings and pores tilt the normal
   slightly, faded out by the pixel's footprint so distant planks don't shimmer.
-- 12.4 sharper sun shadows near the marble · ⏳ only if still wanted after 12.1-12.3: a second, close shadow map.
+- 12.4 sharper sun shadows near the marble (✅ 2026-12-22; A-108;
+  [archived](plan-history.md#step-12-depth-completed-sub-steps)): a second, near view of the sun, so shadows start at
+  their casters' feet and the marble's ribbons show in its shadow, on every course. Open: its Windows real-GPU run.
 
 **Done when:** the user approved each look in the game; GPU cost is measured before and after each sub-step (PERF.md);
 nothing shimmers in motion; `tools/verify.sh` and CI are green.

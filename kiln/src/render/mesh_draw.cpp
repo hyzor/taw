@@ -298,6 +298,7 @@ std::expected<GraphicsPipeline, std::string> create_shadow_pipeline(const GpuCon
                                      .depth_format = depth_format,
                                      .depth_bias_constant = kShadowBiasConstant,
                                      .depth_bias_slope = kShadowBiasSlope,
+                                     .view_mask = ShadowMap::kViewMask,
                                      .push_constant_size = sizeof(MeshPushConstants),
                                      .debug_name = debug_name});
 }

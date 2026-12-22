@@ -5874,6 +5874,163 @@ void test_shadows(const GpuContext& gpu, Checker& c)
     c.check(std::abs(visibility[2] - 1.0f) < 1e-3f, "PCF: a point outside the shadow gets all of it (no acne)");
 }
 
+// The sun shadow map's near layer (NearShadow), through the production recording paths:
+// - Matrices: the near view keeps the bounds' depth range and moves in whole texels; a radius that adds nothing is none.
+// - Contact: a block standing on the far box's front face, the sun 45 degrees to its right. 2 cm from the block's foot
+//   the near layer (1 cm texels) is dark, where the bounds' layer alone (8 cm texels) still lets sun in.
+// - Agreement: the near box shades the far box's face from outside the near view's radius. Wherever the bounds' layer
+//   alone says fully lit or fully dark, inside the near view, across its blend and outside, so does the pair.
+void test_near_shadow(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: sun shadow map's near layer (snapping, contact, blend)");
+    const glm::vec3 sun_direction = glm::normalize(glm::vec3{1.0f, 0.0f, 1.0f});
+    const SunLight sun{.direction = sun_direction, .color = glm::vec3{3.0f}};
+
+    // --- Matrices -----------------------------------------------------------------------------------------------
+    {
+        const glm::vec3 slanted = glm::normalize(glm::vec3{0.4f, 0.8f, 0.3f});
+        const ShadowBounds bounds{.centre = {3.0f, 1.0f, -50.0f}, .radius = 70.0f};
+        constexpr float kHalfTexels = 1024.0f; // clip units to texels of a 2048 map
+        const glm::vec4 still{2.0f, 0.5f, -41.0f, 1.0f};
+        const glm::vec4 in_bounds = sun_shadow_matrix(slanted, bounds) * still;
+        const auto project = [&](glm::vec3 centre) {
+            return sun_near_shadow_matrix(slanted, bounds, {.centre = centre, .radius = 10.0f, .map_size = 2048}) * still;
+        };
+        const glm::vec4 start = project({0.0f, 0.5f, -40.0f});
+        float worst_fraction = 0.0f;
+        float worst_depth = 0.0f;
+        float moved = 0.0f;
+        for (int i = 1; i <= 200; ++i) { // 0.6 m in steps of 3 mm, a third of a texel
+            const glm::vec4 now = project(glm::vec3{0.0f, 0.5f, -40.0f} + (0.003f * static_cast<float>(i) *
+                                                                           glm::vec3{0.6f, 0.0f, -0.8f}));
+            const glm::vec2 texels = glm::vec2{now - start} * kHalfTexels;
+            const glm::vec2 fraction = glm::abs(texels - glm::round(texels));
+            worst_fraction = std::max({worst_fraction, fraction.x, fraction.y});
+            worst_depth = std::max(worst_depth, std::abs(now.z - in_bounds.z));
+            moved = std::max({moved, std::abs(texels.x), std::abs(texels.y)});
+        }
+        log::info("         a still point moved up to {:.0f} texels, at most {:.4f} off a whole one", moved,
+                  worst_fraction);
+        c.check(moved > 10.0f && worst_fraction < 0.01f, "the near view follows its centre in whole texels");
+        c.check(worst_depth == 0.0f, "the near view keeps the shadow bounds' depth range");
+
+        const FrameData none = make_frame_data(Camera{}, 1.0f, sun, 0.0f, bounds);
+        const FrameData wider =
+            make_frame_data(Camera{}, 1.0f, sun, 0.0f, bounds, {}, {.radius = bounds.radius, .map_size = 2048});
+        c.check(none.shadow_near.x == 0.0f && none.sun_near_view_projection == none.sun_view_projection &&
+                    wider.shadow_near.x == 0.0f && wider.sun_near_view_projection == wider.sun_view_projection,
+                "without a near view, or with one no smaller than the bounds, the bounds' view alone is used");
+    }
+
+    constexpr VkExtent2D kExtent{.width = 65, .height = 65};
+    auto resources = create_lit_test_resources(gpu, c, kExtent);
+    if (!resources) {
+        return;
+    }
+    LitTestResources& r = *resources;
+    constexpr float kFaceZ = -1.5f; // the far box's front face, the receiver
+    const ShadowBounds bounds{.centre = {0.0f, 0.0f, -1.0f}, .radius = 2.5f};
+    // The point of the face behind a pixel's centre, for a camera looking along -Z.
+    const auto face_point = [&](const Camera& camera, std::uint32_t px, std::uint32_t py) {
+        const float reach = (camera.position.z - kFaceZ) * std::tan(camera.vertical_fov * 0.5f);
+        const glm::vec2 ndc = ((glm::vec2{px, py} + 0.5f) / static_cast<float>(kExtent.width) * 2.0f) - 1.0f;
+        return glm::vec3{camera.position.x + (ndc.x * reach), camera.position.y - (ndc.y * reach), kFaceZ};
+    };
+    const std::size_t pixel_count = std::size_t{kExtent.width} * kExtent.height;
+    // Share of the sun reaching every pixel, between the same picture without shadows and without the sun; empty on
+    // failure.
+    const auto visibilities = [&](const Camera& camera, const glm::mat4& block, const NearShadow& near_view) {
+        const FrameData shadowed = make_frame_data(camera, 1.0f, sun, 0.0f, bounds, {}, near_view);
+        const FrameData full = make_frame_data(camera, 1.0f, sun, 0.0f);
+        FrameData ambient = full;
+        ambient.sun_color = glm::vec4{0.0f};
+        std::array<std::vector<glm::vec4>, 3> images;
+        std::vector<float> result;
+        for (std::size_t i = 0; const FrameData* data : std::array<const FrameData*, 3>{&shadowed, &full, &ambient}) {
+            if (r.frame_data.write(std::as_bytes(std::span{data, 1})) != VK_SUCCESS) {
+                return result;
+            }
+            images[i] = render_lit_box_pixels(gpu, c, r, kExtent, block, {.albedo = {0.8f, 0.1f, 0.1f}}, true);
+            if (images[i].size() != pixel_count) {
+                return result;
+            }
+            ++i;
+        }
+        result.reserve(pixel_count);
+        for (std::size_t i = 0; i < pixel_count; ++i) {
+            result.push_back((images[0][i].g - images[2][i].g) / (images[1][i].g - images[2][i].g));
+        }
+        return result;
+    };
+
+    // --- Contact ------------------------------------------------------------------------------------------------
+    {
+        // A 20 cm block on the face, x within 10 cm of 0; its shadow runs from its foot at x = -0.1 to x = -0.3.
+        const glm::mat4 block =
+            glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.0f, kFaceZ + 0.1f}), glm::vec3{0.1f});
+        const Camera camera{.position = {-0.25f, 0.0f, kFaceZ + 0.4f}};
+        const std::vector<float> fine =
+            visibilities(camera, block, {.centre = {0.0f, 0.0f, kFaceZ}, .radius = 0.32f, .map_size = kLitShadowMapSize});
+        const std::vector<float> coarse = visibilities(camera, block, {});
+        if (fine.size() != pixel_count || coarse.size() != pixel_count) {
+            c.check(false, "contact shadow pixels read back");
+            return;
+        }
+        const std::uint32_t row = kExtent.height / 2;
+        std::uint32_t foot = 0; // the last pixel at least 1 cm clear of the block
+        while (foot + 1 < kExtent.width && face_point(camera, foot + 1, row).x < -0.11f) {
+            ++foot;
+        }
+        const std::size_t index = (std::size_t{row} * kExtent.width) + foot;
+        const float gap = -0.1f - face_point(camera, foot, row).x;
+        log::info("         {:.1f} cm from the block's foot: visibility {:.3f}, with the bounds' layer alone {:.3f}",
+                  gap * 100.0f, fine[index], coarse[index]);
+        c.check(gap < 0.02f && fine[index] < 0.1f, "a block's shadow starts within 2 cm of its foot");
+        c.check(coarse[index] > fine[index] + 0.2f, "which the bounds' layer alone can't show");
+    }
+
+    // --- Agreement ----------------------------------------------------------------------------------------------
+    {
+        const glm::mat4 block = glm::scale(glm::mat4{1.0f}, glm::vec3{0.5f}); // 1.9 m from the near view's centre
+        const Camera camera{.position = {0.0f, 0.0f, 5.0f}};
+        const NearShadow near_view{.centre = {-1.0f, 0.5f, kFaceZ}, .radius = 0.6f, .map_size = kLitShadowMapSize};
+        const std::vector<float> pair = visibilities(camera, block, near_view);
+        const std::vector<float> alone = visibilities(camera, block, {});
+        if (pair.size() != pixel_count || alone.size() != pixel_count) {
+            c.check(false, "near layer pixels read back");
+            return;
+        }
+        const glm::mat4 view = sun_near_shadow_matrix(sun_direction, bounds, near_view);
+        std::array<int, 2> inside{}; // pixels compared well inside the near view: dark, lit
+        int blended = 0;
+        float worst = 0.0f;
+        for (std::size_t i = 0; i < pixel_count; ++i) {
+            const glm::vec3 position = face_point(camera, static_cast<std::uint32_t>(i % kExtent.width),
+                                                  static_cast<std::uint32_t>(i / kExtent.width));
+            const bool dark = std::abs(alone[i]) < 1e-3f;
+            // The face's own pixels: within it, and left of the near box as the camera sees it.
+            if (position.x < -1.45f || position.x > -0.75f || std::abs(position.y) > 1.45f ||
+                (!dark && std::abs(alone[i] - 1.0f) > 1e-3f)) {
+                continue;
+            }
+            worst = std::isfinite(pair[i]) ? std::max(worst, std::abs(pair[i] - alone[i]))
+                                           : std::numeric_limits<float>::infinity();
+            const glm::vec2 across = glm::abs(glm::vec2{view * glm::vec4{position, 1.0f}});
+            const float edge = std::max(across.x, across.y);
+            if (edge < 0.75f) {
+                ++inside[dark ? 0 : 1];
+            } else if (edge < 0.87f) { // lighting.glsl blends from 1 - 8/64 - 0.1 to 1 - 8/64
+                ++blended;
+            }
+        }
+        log::info("         {} dark and {} lit pixels inside the near view, {} in its blend: worst difference {:.2e}",
+                  inside[0], inside[1], blended, worst);
+        c.check(inside[0] > 0 && inside[1] > 0 && blended > 0 && worst < 2e-3f,
+                "the near layer agrees with the bounds' layer inside, across the blend and outside, also for the shadow "
+                "of a caster outside its radius");
+    }
+}
+
 // Sun occluders (HANDBOOK A-044): a glass sphere between the overhead sun and a horizontal receiver face (the top of
 // a box at y = -1.5, camera above looking down), with no shadow casters. The receiver is a floor because that is what
 // the model is exact for: since A-066 the effect fades out on vertical receivers, which the last case checks. Every
@@ -6333,6 +6490,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_reflection_probe_sampling(gpu, checker);
     test_specular_mips(gpu, checker);
     test_shadows(gpu, checker);
+    test_near_shadow(gpu, checker);
     test_sun_occluders(gpu, checker);
     test_camera(checker);
     test_temporal_jitter(checker);

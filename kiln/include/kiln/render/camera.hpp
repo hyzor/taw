@@ -53,6 +53,9 @@ struct FrameData {
     glm::mat4 sun_view_projection{1.0f}; // world → sun shadow map clip space (sun_shadow_matrix())
     glm::vec4 shadow{0.0f}; // x: shadow bounds radius, 0 = no sun shadows; y: sun occluder count; z: 1 with ambient occlusion
                             // (set by Renderer::draw_ambient_occlusion()); w reserved
+    // The shadow map's second layer, a sharper view near the action (NearShadow). Without one, the matrix above again.
+    glm::mat4 sun_near_view_projection{1.0f};
+    glm::vec4 shadow_near{0.0f}; // x: the near view's radius, 0 = none; yzw reserved
     std::array<glm::vec4, kMaxSunOccluders> occluder_spheres{}; // xyz: centre, w: radius
     std::array<glm::vec4, kMaxSunOccluders> occluder_glass{};   // rgb: transmittance per diameter, a: IOR
     std::array<glm::vec4, kMaxSunOccluders> occluder_lens{}; // x: softness; yzw: contents colour (SunOccluder)
@@ -70,7 +73,7 @@ struct FrameData {
     // previous frame's motion vectors were rasterized with). Both 0 without TAA (make_frame_data()).
     glm::vec4 jitter{0.0f};
 };
-static_assert(sizeof(FrameData) == (6 * 64) + (10 * 16) + (3 * kMaxSunOccluders * 16),
+static_assert(sizeof(FrameData) == (7 * 64) + (11 * 16) + (3 * kMaxSunOccluders * 16),
               "FrameData must match frame_data.glsl");
 
 // probe_position.w flags (PLAN 10.2g). They combine: a reflective draw inside a capture whose previous cube is
@@ -94,6 +97,14 @@ struct ShadowBounds {
     float radius = 0.0f;
 };
 
+// The part of the shadow bounds drawn again at a higher resolution, around the action: across the sun's direction, the
+// square of half side `radius` around `centre`. Radius 0, or not smaller than the shadow bounds': none.
+struct NearShadow {
+    glm::vec3 centre{0.0f};
+    float radius = 0.0f;
+    std::uint32_t map_size = 0; // the shadow map's texels per side (Renderer::shadow_map_size()); 0: none
+};
+
 // A transparent sphere between the sun and the scene (a glass ball), shading the sun analytically instead of through
 // the shadow map (HANDBOOK A-044): lit surfaces behind it get its tinted, lens-focused light. Its mesh should not cast
 // a shadow (MeshDraw::casts_shadow = false).
@@ -115,10 +126,16 @@ struct SunOccluder {
 // depth 1 on the sun's side of it and 0 on the far side (nearer the sun is greater, like the main view). Shadow map
 // texture coordinates are clip.xy * 0.5 + 0.5. `sun_direction` (towards the sun) must be a unit vector.
 [[nodiscard]] glm::mat4 sun_shadow_matrix(glm::vec3 sun_direction, const ShadowBounds& bounds) noexcept;
+// Likewise for `near_view`, with the depth range of `bounds`, so casters anywhere in them shade the near view. The view
+// moves in whole texels, so the edges of still pieces don't crawl as the centre moves. Both must have a radius,
+// `near_view` a size.
+[[nodiscard]] glm::mat4 sun_near_shadow_matrix(glm::vec3 sun_direction, const ShadowBounds& bounds,
+                                               const NearShadow& near_view) noexcept;
 
 [[nodiscard]] FrameData make_frame_data(const Camera& camera, float aspect, const SunLight& sun, float time_seconds,
                                         const ShadowBounds& shadow = {},
-                                        std::span<const SunOccluder> occluders = {}) noexcept;
+                                        std::span<const SunOccluder> occluders = {},
+                                        const NearShadow& near_view = {}) noexcept;
 
 // Temporal anti-aliasing jitter (PLAN 10.2k). The sub-pixel offset, in NDC, for frame `index` of a repeating
 // 16-frame Halton (2, 3) sequence: within ±half a pixel of a `width` × `height` target on each axis.

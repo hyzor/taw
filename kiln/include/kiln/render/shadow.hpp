@@ -1,8 +1,9 @@
 #pragma once
 
-// The sun's shadow map (HANDBOOK A-040): one orthographic view of the shadow bounds (camera.hpp: ShadowBounds,
-// sun_shadow_matrix()), D32 with reverse-Z, drawn each frame from the scene's draw list with a depth-only pipeline
-// (mesh_draw.hpp) and read by lit.frag through a comparison sampler with PCF. With it, over the same view, the sun
+// The sun's shadow map (HANDBOOK A-040): two layers, an orthographic view of the shadow bounds (camera.hpp:
+// ShadowBounds, sun_shadow_matrix()) and a sharper one near the action (NearShadow), D32 with reverse-Z, drawn
+// together (multiview) each frame from the scene's draw list with a depth-only pipeline
+// (mesh_draw.hpp) and read by lit.frag through a comparison sampler with PCF. With it, over the near view, the sun
 // transmittance map (HANDBOOK A-044): RGBA8, white where nothing is drawn, multiplied by the sun transmittance shaders
 // of transparent occluders' materials; lighting.glsl reads it for the light passing through sun occluders. Shared by the renderer and the self
 // tests, so tests exercise the production recording path.
@@ -30,6 +31,8 @@ struct ShadowMapDesc {
 class ShadowMap {
 public:
     static constexpr VkFormat kFormat = VK_FORMAT_D32_SFLOAT;
+    static constexpr std::uint32_t kLayers = 2;      // 0: the shadow bounds, 1: the near view
+    static constexpr std::uint32_t kViewMask = 0b11; // both, for the pass and its pipeline
     static constexpr VkFormat kTransmittanceFormat = VK_FORMAT_R8G8B8A8_UNORM;
 
     // Creates the map cleared to 0 (nothing casts a shadow) and the transmittance map cleared to white, both in
@@ -37,7 +40,7 @@ public:
     [[nodiscard]] static std::expected<ShadowMap, std::string> create(const GpuContext& gpu, PipelineCache& cache,
                                                                     const ShadowMapDesc& desc);
 
-    // Usage DEPTH_STENCIL_ATTACHMENT | SAMPLED | TRANSFER_SRC (the self tests read it back).
+    // Two layers (kLayers). Usage DEPTH_STENCIL_ATTACHMENT | SAMPLED | TRANSFER_SRC (the self tests read it back).
     [[nodiscard]] const Image& image() const noexcept { return image_; }
     // Comparison sampler (reference >= texel: lit), clamped to a border of depth 0 (outside the map: lit); bilinear
     // (hardware 2×2 PCF) where the format supports linear filtering.
@@ -58,8 +61,8 @@ private:
 
 // Records the shadow pass outside any rendering pass: waits for earlier fragment shader reads of the maps (frames
 // in flight share them), clears the shadow map to 0 and draws `draws` from the sun (the frame data's
-// sun_view_projection), then clears the transmittance map to white and draws into it the draws that don't cast a
-// shadow and whose material (in `materials`) has a sun transmittance shader, and leaves both in
+// sun_view_projection and, in layer 1, sun_near_view_projection), then clears the transmittance map to white and
+// draws into it the draws that don't cast a shadow and whose material (in `materials`) has a sun transmittance shader, and leaves both in
 // SHADER_READ_ONLY_OPTIMAL for fragment shaders.
 void record_shadow_pass(VkCommandBuffer cmd, const ShadowMap& shadow_map, const LitPipelines& materials,
                         const MeshPool& pool, VkDeviceAddress frame_data, std::span<const MeshDraw> draws) noexcept;

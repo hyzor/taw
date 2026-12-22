@@ -4,6 +4,7 @@
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/mat3x3.hpp>
 #include <glm/matrix.hpp>
 
 #include <algorithm>
@@ -37,16 +38,28 @@ glm::mat4 projection_matrix(const Camera& camera, float aspect) noexcept
     return m;
 }
 
+namespace {
+
+// Light basis: z towards the sun, x and y across; any up hint not parallel to the sun will do.
+glm::mat3 sun_basis(glm::vec3 sun_direction) noexcept
+{
+    const glm::vec3 hint =
+        std::abs(sun_direction.y) < 0.99f ? glm::vec3{0.0f, 1.0f, 0.0f} : glm::vec3{0.0f, 0.0f, 1.0f};
+    const glm::vec3 x = glm::normalize(glm::cross(hint, sun_direction));
+    return glm::mat3{x, glm::cross(sun_direction, x), sun_direction};
+}
+
+} // namespace
+
 glm::mat4 sun_shadow_matrix(glm::vec3 sun_direction, const ShadowBounds& bounds) noexcept
 {
     if (bounds.radius <= 0.0f) {
         return glm::mat4{1.0f};
     }
-    // Light basis: z towards the sun, x and y across; any up hint not parallel to the sun will do.
-    const glm::vec3 z = sun_direction;
-    const glm::vec3 hint = std::abs(z.y) < 0.99f ? glm::vec3{0.0f, 1.0f, 0.0f} : glm::vec3{0.0f, 0.0f, 1.0f};
-    const glm::vec3 x = glm::normalize(glm::cross(hint, z));
-    const glm::vec3 y = glm::cross(z, x);
+    const glm::mat3 basis = sun_basis(sun_direction);
+    const glm::vec3 x = basis[0];
+    const glm::vec3 y = basis[1];
+    const glm::vec3 z = basis[2];
     const float inverse_radius = 1.0f / bounds.radius;
     // Rows: clip.x = x·(p - c) / r, clip.y = y·(p - c) / r, depth = 0.5 + 0.5 z·(p - c) / r, w = 1.
     glm::mat4 m{1.0f};
@@ -61,8 +74,28 @@ glm::mat4 sun_shadow_matrix(glm::vec3 sun_direction, const ShadowBounds& bounds)
     return m;
 }
 
+glm::mat4 sun_near_shadow_matrix(glm::vec3 sun_direction, const ShadowBounds& bounds,
+                                 const NearShadow& near_view) noexcept
+{
+    KILN_ASSERT(bounds.radius > 0.0f && near_view.radius > 0.0f && near_view.map_size > 0,
+                "a near shadow view of nothing");
+    const glm::mat3 basis = sun_basis(sun_direction);
+    const float texel = 2.0f * near_view.radius / static_cast<float>(near_view.map_size);
+    glm::mat4 m = sun_shadow_matrix(sun_direction, bounds); // keeps its depth row
+    for (int row = 0; row < 2; ++row) {
+        const glm::vec3 axis = basis[row];
+        const float centre = std::round(glm::dot(axis, near_view.centre) / texel) * texel;
+        for (int i = 0; i < 3; ++i) {
+            m[i][row] = axis[i] / near_view.radius;
+        }
+        m[3][row] = -centre / near_view.radius;
+    }
+    return m;
+}
+
 FrameData make_frame_data(const Camera& camera, float aspect, const SunLight& sun, float time_seconds,
-                          const ShadowBounds& shadow, std::span<const SunOccluder> occluders) noexcept
+                          const ShadowBounds& shadow, std::span<const SunOccluder> occluders,
+                          const NearShadow& near_view) noexcept
 {
     KILN_ASSERT(occluders.size() <= kMaxSunOccluders, "too many sun occluders");
     FrameData data;
@@ -75,6 +108,11 @@ FrameData make_frame_data(const Camera& camera, float aspect, const SunLight& su
     data.sun_color = glm::vec4{sun.color, 0.0f};
     data.time = glm::vec4{time_seconds, 0.0f, 0.0f, 0.0f};
     data.sun_view_projection = sun_shadow_matrix(glm::vec3{data.sun_direction}, shadow);
+    data.sun_near_view_projection = data.sun_view_projection;
+    if (near_view.radius > 0.0f && near_view.map_size > 0 && near_view.radius < shadow.radius) {
+        data.sun_near_view_projection = sun_near_shadow_matrix(glm::vec3{data.sun_direction}, shadow, near_view);
+        data.shadow_near.x = near_view.radius;
+    }
     const std::size_t count = std::min(occluders.size(), kMaxSunOccluders); // extras are ignored in Release
     for (std::size_t i = 0; i < count; ++i) {
         const SunOccluder& o = occluders[i];

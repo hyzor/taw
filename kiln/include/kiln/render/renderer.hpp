@@ -144,8 +144,10 @@ public:
     void end_scene(const Frame& frame) noexcept;
     // Writes this frame's camera, sun and time data; call once per frame before recording draws that read it.
     void set_frame_data(const Frame& frame, const FrameData& data) noexcept;
+    // Texels per side of the sun's shadow map (NearShadow::map_size).
+    [[nodiscard]] std::uint32_t shadow_map_size() const noexcept { return shadow_map_.image().extent().width; }
     // Draws the sun's shadow map from `draws` (usually the same list as draw_meshes()), seen from the sun through
-    // the frame data's shadow matrix. Call after set_frame_data() and before begin_scene(), in every frame whose
+    // the frame data's shadow matrices. Call after set_frame_data() and before begin_scene(), in every frame whose
     // frame data has shadow bounds (otherwise lit.frag reads an older map); without bounds, skip it.
     void draw_shadows(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
     // Captures the reflection probe (PLAN 10.2g) from `position`: the six cube faces of `draws`, reusing this

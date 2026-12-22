@@ -446,6 +446,7 @@ std::expected<GraphicsPipeline, std::string> GraphicsPipeline::create(const GpuC
     const VkPipelineRenderingCreateInfo rendering{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
         .pNext = &feedback_info,
+        .viewMask = desc.view_mask,
         .colorAttachmentCount = static_cast<std::uint32_t>(desc.color_formats.size()),
         .pColorAttachmentFormats = desc.color_formats.data(),
         .depthAttachmentFormat = desc.depth_format,

@@ -22,8 +22,9 @@
 layout(set = 0, binding = 0) uniform samplerCube irradiance_cube; // E / pi per normal
 layout(set = 0, binding = 1) uniform samplerCube specular_cube;   // mip m: roughness m / (mips - 1)
 layout(set = 0, binding = 2) uniform sampler2D brdf_lut;          // (A, B) per (n·v, roughness)
-layout(set = 0, binding = 3) uniform sampler2DShadow shadow_map;  // reverse-Z sun depth; compare ref >= texel: lit
-// The shadow map's view of the sun occluders' contents (white: clear).
+layout(set = 0, binding = 3) uniform sampler2DArrayShadow shadow_map; // reverse-Z sun depth; compare ref >= texel: lit.
+                                                                      // Layer 0: the shadow bounds; 1: the near view
+// The sun occluders' contents in the shadow map's near view (white: clear).
 layout(set = 0, binding = 4) uniform sampler2D sun_transmittance;
 // The dynamic reflection probe (PLAN 10.2g): the scene captured into a cube near the action, mip m the
 // box-averaged reflection at roughness m / (mips - 1). Bound to the environment specular cube when the probe is
@@ -140,27 +141,54 @@ vec3 probe_reflection(vec3 position, vec3 r, float roughness)
 // surface so it doesn't shadow itself (acne), without the large depth bias that detaches shadows (peter-panning).
 const float kShadowNormalOffset = 1.5;
 
-// Fraction of the sun visible from `position` (1 = fully lit): 4×4 taps one texel apart, each a hardware 2×2
-// comparison, so edges blur over ~5 texels.
-float sun_visibility(vec3 position, vec3 n, vec3 l)
+// Share of the near view's radius over which its shadows give way to the whole map's, at its edge.
+const float kShadowNearBlend = 0.1;
+
+// Fraction of the sun visible from `position` in one layer of the shadow map (`view`, half side `radius`): 4×4 taps one
+// texel apart, each a hardware 2×2 comparison, so edges blur over ~5 texels.
+float layer_visibility(float layer, mat4 view, float radius, vec3 position, vec3 n, vec3 l)
 {
-    const float radius = pc.frame.shadow.x;
-    if (radius <= 0.0) {
-        return 1.0;
-    }
-    const vec2 size = vec2(textureSize(shadow_map, 0));
+    const vec2 size = vec2(textureSize(shadow_map, 0).xy);
     const float texel = 2.0 * radius / size.x; // world size of one texel
     const float offset = kShadowNormalOffset * texel * (1.0 - 0.5 * clamp(dot(n, l), 0.0, 1.0));
-    const vec4 clip = pc.frame.sun_view_projection * vec4(position + n * offset, 1.0); // orthographic: w = 1
+    const vec4 clip = view * vec4(position + n * offset, 1.0); // orthographic: w = 1
     const vec2 uv = clip.xy * 0.5 + 0.5;
     const float reference = clamp(clip.z, 0.0, 1.0); // keeps points just past the depth range comparable
     float lit = 0.0;
     for (int y = 0; y < 4; ++y) {
         for (int x = 0; x < 4; ++x) {
-            lit += texture(shadow_map, vec3(uv + (vec2(x, y) - 1.5) / size, reference));
+            lit += texture(shadow_map, vec4(uv + (vec2(x, y) - 1.5) / size, layer, reference));
         }
     }
     return lit / 16.0;
+}
+
+// How much of the near view's shadow `position` gets: 1 inside, 0 outside and where its taps could leave the layer.
+float near_shadow_share(vec3 position)
+{
+    if (pc.frame.shadow_near.x <= 0.0) {
+        return 0.0;
+    }
+    const vec2 across = abs((pc.frame.sun_near_view_projection * vec4(position, 1.0)).xy);
+    const float edge = 1.0 - 8.0 / float(textureSize(shadow_map, 0).x); // 4 texels in: the taps' reach and the offset
+    return clamp((edge - max(across.x, across.y)) / kShadowNearBlend, 0.0, 1.0);
+}
+
+// Fraction of the sun visible from `position` (1 = fully lit): from the near view where it reaches, else the whole map.
+float sun_visibility(vec3 position, vec3 n, vec3 l)
+{
+    if (pc.frame.shadow.x <= 0.0) {
+        return 1.0;
+    }
+    const float near = near_shadow_share(position);
+    float lit = 0.0;
+    if (near > 0.0) {
+        lit = near * layer_visibility(1.0, pc.frame.sun_near_view_projection, pc.frame.shadow_near.x, position, n, l);
+    }
+    if (near < 1.0) {
+        lit += (1.0 - near) * layer_visibility(0.0, pc.frame.sun_view_projection, pc.frame.shadow.x, position, n, l);
+    }
+    return lit;
 }
 
 // Sunlight reaching `position` past the frame's sun occluders (transparent spheres, HANDBOOK A-044), per channel; 1
@@ -182,10 +210,10 @@ const int kLensSamples = 48;
 const float kTraceExtent = 3.0; // receivers traced out to this many radii off the axis,
 const float kTraceFade = 2.5;   // the occluder's effect fading out from here
 
-// Sun transmittance map at the world point `p` (the shadow map's view).
+// Sun transmittance map at the world point `p` (the shadow map's near view, or the bounds' without one).
 vec3 sun_transmittance_at(vec3 p)
 {
-    const vec2 uv = (pc.frame.sun_view_projection * vec4(p, 1.0)).xy * 0.5 + 0.5;
+    const vec2 uv = (pc.frame.sun_near_view_projection * vec4(p, 1.0)).xy * 0.5 + 0.5;
     return textureLod(sun_transmittance, uv, 0.0).rgb;
 }
 
@@ -407,7 +435,8 @@ vec3 image_based_light(Material m, ClearCoat coat, vec3 n, vec3 v, AmbientVisibi
     const float mips = float(textureQueryLevels(specular_cube));
     // Diffuse: light bouncing between the surfaces brings some back in their colour (Jimenez et al. 2016). Specular: the
     // part of the lobe left open, from the visibility, the angle and the roughness (Lagarde and de Rousiers 2014).
-    const float open = screen_ambient();
+    // At least the image's smallest step: at 0 a pure white surface would divide 0 by 0.
+    const float open = max(screen_ambient(), 1.0 / 255.0);
     const vec3 bounced = open / (1.0 - m.albedo * (1.0 - open));
     const float coat_roughness = clamp(coat.roughness, kMinRoughness, 1.0);
     const vec2 mirrored = visibility.specular *

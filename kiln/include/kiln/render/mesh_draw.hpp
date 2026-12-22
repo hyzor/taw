@@ -174,7 +174,8 @@ void record_mesh_draws(VkCommandBuffer cmd, const LitPipelines& pipelines, const
                        const SceneInputs& scene = {}, bool mirrored_view = false,
                        const ProbeInput& probe = {}, const AmbientOcclusionInput& occlusion = {}) noexcept;
 
-// Depth-only pipeline for the sun shadow map (shadow.vert, no fragment shader): reverse-Z depth test and write,
+// Depth-only pipeline for both layers of the sun shadow map (shadow.vert, multiview, no fragment shader):
+// reverse-Z depth test and write,
 // slope-scaled depth bias, no culling (meshes are closed, and either handedness then works with one pipeline).
 [[nodiscard]] std::expected<GraphicsPipeline, std::string> create_shadow_pipeline(const GpuContext& gpu,
                                                                                 PipelineCache& cache,
