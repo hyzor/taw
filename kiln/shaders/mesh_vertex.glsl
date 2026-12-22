@@ -5,6 +5,7 @@
 
 #include "frame_data.glsl"
 #include "mesh_push.glsl"
+#include "ripple.glsl"
 
 layout(location = 0) in vec3 in_position;
 layout(location = 1) in vec3 in_normal;
@@ -23,9 +24,12 @@ invariant gl_Position;
 
 void mesh_vertex(mat4 view_projection)
 {
-    const vec4 world = pc.model * vec4(in_position, 1.0);
+    const float ripple = unpack_ripple(pc.ripple);
+    const vec3 origin = pc.model[3].xyz;
+    const vec4 world = pc.model * vec4(ripple_position(in_position, ripple, origin, pc.frame.time.y), 1.0);
     // Inverse-transpose keeps normals perpendicular under non-uniform scale; per vertex, it is cheap enough.
-    out_world_normal = transpose(inverse(mat3(pc.model))) * in_normal;
+    out_world_normal = transpose(inverse(mat3(pc.model))) *
+                       ripple_normal(in_normal, in_position, ripple, origin, pc.frame.time.y);
     out_world_position = world.xyz;
     out_color = in_color * pc.color;
     out_object_position = in_position;

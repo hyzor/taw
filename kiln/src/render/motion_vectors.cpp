@@ -19,7 +19,7 @@ struct MotionPush {
     glm::mat4 model;
     std::array<glm::vec4, 3> previous_rows; // rows 0-2 of the previous model (an affine transform)
     VkDeviceAddress frame_data;
-    std::uint32_t identity;    // motion_identity(renderer_index)
+    std::uint32_t identity;    // motion_identity(renderer_index) | pack_ripple() << 16
     std::uint32_t packed_size; // target width | height << 16 (pixels, for the motion's units)
 };
 static_assert(sizeof(MotionPush) == 128, "MotionPush must match motion_push.glsl");
@@ -176,7 +176,7 @@ bool record_motion_vectors(VkCommandBuffer cmd, const MotionVectorPipelines& pip
         const MotionPush push{.model = draw.model,
                               .previous_rows = {rows[0], rows[1], rows[2]},
                               .frame_data = frame_data,
-                              .identity = motion_identity(draw.renderer_index),
+                              .identity = motion_identity(draw.renderer_index) | (pack_ripple(draw.ripple) << 16u),
                               .packed_size = packed_size};
         vkCmdPushConstants(cmd, pipeline.layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                            sizeof(push), &push);

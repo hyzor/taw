@@ -4,6 +4,7 @@
 
 #include <kiln/core/file.hpp>
 #include <kiln/platform/platform.hpp>
+#include <kiln/procgen/box.hpp>
 #include <kiln/procgen/cylinder.hpp>
 #include <kiln/procgen/mesh_merge.hpp>
 #include <kiln/render/fly_camera.hpp>
@@ -62,6 +63,12 @@ constexpr std::array<int, kStaggerThirds> kRowShiftThirds{0, 2, 1};
 // The line bands' thickness and rounded rim: a 6 mm inlay the marble rolls over (no collision).
 constexpr float kLineThickness = 0.006f;
 constexpr float kLineBevel = 0.0025f;
+
+// The finish's checks, on its flags and its line: black and cream (linear albedo).
+glm::vec3 checker_color(int column, int row) noexcept
+{
+    return (column + row) % 2 == 0 ? glm::vec3{0.02f} : glm::vec3{0.76f, 0.74f, 0.64f};
+}
 
 // ---- Parsing ------------------------------------------------------------------------------------------------------
 
@@ -1328,18 +1335,44 @@ std::expected<kiln::physics::BodyId, std::string> add_spinner_body(kiln::physics
                                     spinner_rotation(spinner, 0.0));
 }
 
-kiln::MeshData line_band_mesh(const CourseLine& line, bool finish)
+kiln::MeshData finish_band_mesh(const CourseLine& line)
 {
     const bool along_x = std::abs(line.across.x) > 0.5f;
     // Platforms are at least 0.2 m wide (parse_platform()), so this stays positive and inside the platform.
+    const float length = 2.0f * (line.half_length - kLineBandInset);
+    const int columns = std::max(static_cast<int>(std::lround(length / kFinishSquare)), 1); // whole squares, all alike
+    const float column_length = length / static_cast<float>(columns);
+    const glm::vec3 half = along_x ? glm::vec3{column_length, kLineThickness, kFinishSquare} * 0.5f
+                                   : glm::vec3{kFinishSquare, kLineThickness, column_length} * 0.5f;
+    const kiln::MeshData square = kiln::procgen::box(half);
+    kiln::MeshData mesh;
+    for (int row = 0; row < kFinishRows; ++row) {
+        const float across = (static_cast<float>(row) - (0.5f * static_cast<float>(kFinishRows - 1))) * kFinishSquare;
+        for (int column = 0; column < columns; ++column) {
+            const float along = ((static_cast<float>(column) + 0.5f) * column_length) - (0.5f * length);
+            const float y = kLineThickness * 0.5f; // the origin on the bottom face
+            const glm::vec3 centre = along_x ? glm::vec3{along, y, across} : glm::vec3{across, y, along};
+            const std::size_t first = mesh.vertices.size();
+            kiln::procgen::append(mesh, square, glm::translate(glm::mat4{1.0f}, centre));
+            const std::uint32_t color = kiln::pack_rgba8(glm::vec4{checker_color(column, row), 1.0f});
+            for (std::size_t i = first; i < mesh.vertices.size(); ++i) {
+                mesh.vertices[i].color = color;
+            }
+        }
+    }
+    return mesh;
+}
+
+kiln::MeshData checkpoint_band_mesh(const CourseLine& line)
+{
+    const bool along_x = std::abs(line.across.x) > 0.5f;
     const float length = line.half_length - kLineBandInset;
-    const glm::vec3 half = along_x ? glm::vec3{length, kLineThickness * 0.5f, kLineBandWidth * 0.5f}
-                                   : glm::vec3{kLineBandWidth * 0.5f, kLineThickness * 0.5f, length};
+    const glm::vec3 half = along_x ? glm::vec3{length, kLineThickness * 0.5f, kCheckpointBandWidth * 0.5f}
+                                   : glm::vec3{kCheckpointBandWidth * 0.5f, kLineThickness * 0.5f, length};
     kiln::MeshData mesh = kiln::procgen::bevelled_box(half, kLineBevel);
     for (kiln::Vertex& v : mesh.vertices) {
         v.position.y += kLineThickness * 0.5f; // the origin on the bottom face
     }
-    paint_wood(mesh, finish ? WoodSpecies::Walnut : WoodSpecies::Cherry, along_x ? GrainAxis::X : GrainAxis::Z, 0);
     return mesh;
 }
 
@@ -1351,13 +1384,25 @@ std::array<glm::vec3, 2> line_poles(const CourseLine& line) noexcept
 
 kiln::MeshData line_pole_mesh()
 {
-    kiln::MeshData mesh = kiln::procgen::cylinder({.radius = kLinePoleRadius,
-                                                   .height = kFlagPoleHeight,
-                                                   .rim_radius = 0.004f,
-                                                   .segments = 16,
-                                                   .rim_segments = 2});
+    constexpr float kHeight = kFlagPoleHeight - (kLineCapHeight * 0.5f); // up into the cap
+    kiln::MeshData mesh = kiln::procgen::cylinder(
+        {.radius = kLinePoleRadius, .height = kHeight, .rim_radius = 0.004f, .segments = 16, .rim_segments = 2});
     for (kiln::Vertex& v : mesh.vertices) {
-        v.position.y += kFlagPoleHeight * 0.5f; // the origin on the bottom face
+        v.position.y += kHeight * 0.5f; // the origin on the bottom face
+    }
+    paint_wood(mesh, WoodSpecies::Walnut, GrainAxis::Y, 0);
+    return mesh;
+}
+
+kiln::MeshData line_pole_cap_mesh()
+{
+    kiln::MeshData mesh = kiln::procgen::cylinder({.radius = kLineCapRadius,
+                                                   .height = kLineCapHeight,
+                                                   .rim_radius = 0.006f,
+                                                   .segments = 16,
+                                                   .rim_segments = 3});
+    for (kiln::Vertex& v : mesh.vertices) {
+        v.position.y += kFlagPoleHeight - (kLineCapHeight * 0.5f);
     }
     return mesh;
 }
@@ -1370,40 +1415,73 @@ glm::quat line_flag_rotation(const CourseLine& line, const glm::vec3& base) noex
     return glm::angleAxis(angle, glm::vec3{0.0f, 1.0f, 0.0f});
 }
 
-kiln::MeshData checkered_flag_mesh()
+namespace {
+
+// A flag's cloth: `cells` patches (columns from the pole, rows down), each in one color with its own vertices, so the
+// edges between colors stay sharp, and `steps` quads long, so a ripple is smooth. `outline` gives the place in the
+// flag's plane at (u, v), 0 to 1 from the pole and down, `color` a patch's.
+template <class Outline, class Color>
+kiln::MeshData cloth_mesh(glm::ivec2 cells, int steps, const Outline& outline, const Color& color)
 {
-    // 8 x 5 squares of 10 cm, each a thin box with its own black or white vertex color, merged into one mesh.
-    constexpr int kColumns = 8;
-    constexpr int kRows = 5;
-    constexpr float kCell = 0.1f;
-    constexpr float kDepth = 0.008f;
-    const kiln::MeshData cell = kiln::procgen::bevelled_box(glm::vec3{kCell * 0.5f, kCell * 0.5f, kDepth * 0.5f},
-                                                            0.002f, 1);
-    kiln::MeshData flag;
-    for (int row = 0; row < kRows; ++row) {
-        for (int column = 0; column < kColumns; ++column) {
-            const glm::vec3 centre{kLinePoleRadius + ((static_cast<float>(column) + 0.5f) * kCell),
-                                   -(static_cast<float>(row) + 0.5f) * kCell, 0.0f};
-            const std::size_t first = flag.vertices.size();
-            kiln::procgen::append(flag, cell, glm::translate(glm::mat4{1.0f}, centre));
-            const bool dark = ((row + column) % 2) == 0;
-            const std::uint32_t color = kiln::pack_rgba8(dark ? glm::vec4{0.02f, 0.02f, 0.02f, 1.0f}
-                                                              : glm::vec4{0.8f, 0.8f, 0.8f, 1.0f});
-            for (std::size_t i = first; i < flag.vertices.size(); ++i) {
-                flag.vertices[i].color = color;
+    kiln::MeshData mesh;
+    // One layer drawn from both sides: a front and a back face in the same place, each culled from behind.
+    for (const float side : {1.0f, -1.0f}) {
+        for (int row = 0; row < cells.y; ++row) {
+            for (int column = 0; column < cells.x; ++column) {
+                const std::uint32_t patch = kiln::pack_rgba8(glm::vec4{color(column, row), 1.0f});
+                const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
+                for (int step = 0; step <= steps; ++step) {
+                    const float along = static_cast<float>(step) / static_cast<float>(steps);
+                    const float u = (static_cast<float>(column) + along) / static_cast<float>(cells.x);
+                    for (int edge = 0; edge < 2; ++edge) {
+                        const float v = static_cast<float>(row + edge) / static_cast<float>(cells.y);
+                        mesh.vertices.push_back(
+                            {.position = glm::vec3{outline(u, v), 0.0f}, .normal = {0.0f, 0.0f, side}, .color = patch});
+                    }
+                }
+                for (int step = 0; step < steps; ++step) {
+                    const std::uint32_t at = first + (2 * static_cast<std::uint32_t>(step)); // top, bottom, next two
+                    if (side > 0.0f) {
+                        mesh.indices.insert(mesh.indices.end(), {at, at + 1, at + 3, at, at + 3, at + 2});
+                    } else {
+                        mesh.indices.insert(mesh.indices.end(), {at, at + 3, at + 1, at, at + 2, at + 3});
+                    }
+                }
             }
         }
     }
-    return flag;
+    return mesh;
+}
+
+} // namespace
+
+kiln::MeshData checkered_flag_mesh()
+{
+    const auto outline = [](float u, float v) {
+        return glm::vec2{kLinePoleRadius + (kCheckeredFlagSize.x * u), -kFlagDrop - (kCheckeredFlagSize.y * v)};
+    };
+    return cloth_mesh({5, 4}, 5, outline, checker_color);
 }
 
 kiln::MeshData pennant_mesh()
 {
-    // A triangle 0.45 m tall on the pole, pointing 0.7 m out along +X, 8 mm thick with slightly rounded edges.
-    const std::array<glm::vec2, 3> profile{glm::vec2{kLinePoleRadius, 0.0f},
-                                           glm::vec2{kLinePoleRadius, -0.45f},
-                                           glm::vec2{kLinePoleRadius + 0.7f, -0.225f}};
-    return kiln::procgen::rounded_prism(profile, 0.008f, 0.002f, 2);
+    constexpr glm::ivec2 kCells{16, 10};
+    const auto outline = [](float u, float v) {
+        const float slack = 0.012f * 4.0f * v * (1.0f - v) * (1.0f - u); // tied at its corners, a little off the pole
+        return glm::vec2{kLinePoleRadius + slack + ((kPennantSize.x - slack) * u),
+                         -kFlagDrop - (kPennantSize.y * ((0.5f * u) + (v * (1.0f - u))))};
+    };
+    const auto color = [](int column, int row) {
+        return glm::vec3{column == 0 || row == kCells.y - 1 ? 0.55f : 1.0f}; // the hems
+    };
+    return cloth_mesh(kCells, 2, outline, color);
+}
+
+float flag_ripple_clock(double seconds) noexcept
+{
+    // Whole turns are dropped in double precision: the shader's waves repeat every turn, so they stay smooth for hours.
+    const double turns = kFlagRippleRate * seconds;
+    return static_cast<float>(2.0 * std::numbers::pi * (turns - std::floor(turns)));
 }
 
 float flag_sway(double seconds, float phase) noexcept
@@ -1414,15 +1492,6 @@ float flag_sway(double seconds, float phase) noexcept
     const double swing = 0.3 * std::sin((kTwoPi * 0.45 * seconds) + offset);
     const double flutter = 0.1 * std::sin((kTwoPi * 1.2 * seconds) + (2.3 * offset));
     return static_cast<float>(swing + flutter);
-}
-
-float goal_glow(std::optional<double> seconds_since_finish) noexcept
-{
-    if (!seconds_since_finish.has_value()) {
-        return 0.0f;
-    }
-    const double flash = std::exp(-std::max(*seconds_since_finish, 0.0) / kGoalFlashSeconds);
-    return kGoalGlowSteady + (kGoalGlowFlash * static_cast<float>(flash));
 }
 
 } // namespace taw

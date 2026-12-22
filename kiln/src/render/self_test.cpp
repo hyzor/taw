@@ -3740,6 +3740,27 @@ void test_motion_vectors(const GpuContext& gpu, Checker& c)
                     texel_at(texels, kCentre, kCentre).b == kMotionInvalid,
                 "a dynamic box whose previous position was behind the camera writes the invalid sentinel");
     }
+    { // A rippling cloth (MeshDraw::ripple): the pass bends it like the scene pass, by each frame's own clock.
+        MeshDraw cloth = box({0.0f, 0.0f, 0.0f}, glm::vec3{0.8f}, true, translated({}, glm::vec3{0.8f}), 6);
+        cloth.ripple = 0.2f;
+        const std::array draws{cloth};
+        FrameData resting = still;
+        resting.time.y = resting.time.z = 1.0f;
+        FrameData blowing = resting;
+        blowing.time.z = 0.5f;
+        const auto count = [&](const std::vector<glm::vec4>& texels, float least_own) {
+            return std::ranges::count_if(texels, [&](const glm::vec4& texel) {
+                return texel.a == static_cast<float>(motion_identity(6)) && texel.b >= least_own;
+            });
+        };
+        const auto resting_texels = render(resting, draws);
+        const auto blowing_texels = render(blowing, draws);
+        const auto visible = count(resting_texels, 0.0f);
+        c.check(visible > 100 && count(resting_texels, 1e-2f) == 0 && count(blowing_texels, 0.0f) == visible &&
+                    count(blowing_texels, 0.1f) > visible / 2,
+                std::format("a rippling cloth writes its ripple's motion at the scene's depth, and none while the clock "
+                            "stands still ({} pixels)", visible));
+    }
     { // No dynamic draw: the recorder records nothing and says so.
         const std::array draws{box({0.0f, 0.0f, 0.0f}, glm::vec3{0.8f}, false, glm::mat4{1.0f}, 0)};
         auto one_shot = OneShotCommands::begin(gpu);

@@ -48,7 +48,8 @@ struct FrameData {
     glm::vec4 camera_position{0.0f}; // xyz; w unused
     glm::vec4 sun_direction{0.0f, 1.0f, 0.0f, 0.0f}; // xyz: unit vector towards the sun; w unused
     glm::vec4 sun_color{0.0f}; // rgb: linear radiance scale; w unused
-    glm::vec4 time{0.0f};      // x: seconds since start; yzw reserved
+    glm::vec4 time{0.0f};      // x: seconds since start; y, z: MeshDraw::ripple's clock now and in the previous
+                               // frame, in radians (equal: no motion); w reserved
     glm::mat4 sun_view_projection{1.0f}; // world → sun shadow map clip space (sun_shadow_matrix())
     glm::vec4 shadow{0.0f}; // x: shadow bounds radius, 0 = no sun shadows; y: sun occluder count; zw reserved
     std::array<glm::vec4, kMaxSunOccluders> occluder_spheres{}; // xyz: centre, w: radius

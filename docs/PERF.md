@@ -152,6 +152,18 @@ marble seed 1, unless noted. Rows are comparable only while the benchmark level 
 | 2026-12-16 | 10.2g close (main 1246036), **Release** | probe 256² every 3, TAA 4 samples (new default, F-052) | movers | 256.6 | 3.90 | 3.889 | 0.172 | 0.481 | 1.137 | 1.800 | 0.299 |
 | 2026-12-16 | 10.2g close (main 1246036), **Release** | probe 256² every 3, TAA 4 samples (new default, F-052) | spinner-ramp | 198.0 | 5.05 | 5.045 | 0.161 | 0.429 | 2.174 | 1.972 | 0.307 |
 | 2026-12-16 | 10.2g close (main 1246036), **Release** | probe 256² every 3, TAA 4 samples (new default, F-052) | horizon | 168.8 | 5.92 | 5.915 | 0.181 | 0.468 | 1.828 | 3.110 | 0.327 |
+| 2026-12-22 | main (ccf5087) | 1280×720, Release, clocks not pinned | overview | 318.8 | 3.14 | 3.053 | 0.185 | 0.474 | 1.293 | 0.809 | 0.292 |
+| 2026-12-22 | main (ccf5087) | 1280×720, Release, clocks not pinned | pegs-low | 217.2 | 4.60 | 4.484 | 0.173 | 0.508 | 1.751 | 1.735 | 0.316 |
+| 2026-12-22 | main (ccf5087) | 1280×720, Release, clocks not pinned | marble-pegs | 157.5 | 6.35 | 6.188 | 0.174 | 0.513 | 2.304 | 2.852 | 0.346 |
+| 2026-12-22 | main (ccf5087) | 1280×720, Release, clocks not pinned | movers | 246.5 | 4.06 | 3.953 | 0.177 | 0.490 | 1.156 | 1.834 | 0.297 |
+| 2026-12-22 | main (ccf5087) | 1280×720, Release, clocks not pinned | spinner-ramp | 189.5 | 5.28 | 5.138 | 0.167 | 0.439 | 2.216 | 2.015 | 0.302 |
+| 2026-12-22 | main (ccf5087) | 1280×720, Release, clocks not pinned | horizon | 161.7 | 6.18 | 6.022 | 0.184 | 0.479 | 1.855 | 3.186 | 0.318 |
+| 2026-12-22 | 11.4 flag ripple | 1280×720, Release, clocks not pinned | overview | 314.2 | 3.18 | 3.100 | 0.187 | 0.488 | 1.314 | 0.818 | 0.293 |
+| 2026-12-22 | 11.4 flag ripple | 1280×720, Release, clocks not pinned | pegs-low | 215.7 | 4.64 | 4.519 | 0.176 | 0.512 | 1.767 | 1.747 | 0.317 |
+| 2026-12-22 | 11.4 flag ripple | 1280×720, Release, clocks not pinned | marble-pegs | 157.1 | 6.37 | 6.191 | 0.175 | 0.512 | 2.307 | 2.851 | 0.345 |
+| 2026-12-22 | 11.4 flag ripple | 1280×720, Release, clocks not pinned | movers | 242.2 | 4.13 | 4.004 | 0.178 | 0.503 | 1.169 | 1.855 | 0.299 |
+| 2026-12-22 | 11.4 flag ripple | 1280×720, Release, clocks not pinned | spinner-ramp | 188.0 | 5.32 | 5.175 | 0.165 | 0.450 | 2.229 | 2.028 | 0.303 |
+| 2026-12-22 | 11.4 flag ripple | 1280×720, Release, clocks not pinned | horizon | 159.8 | 6.26 | 6.078 | 0.187 | 0.485 | 1.871 | 3.214 | 0.320 |
 
 ## Frame loop input gap
 

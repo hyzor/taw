@@ -663,8 +663,7 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     movers_.clear();
     spinners_.clear();
     flags_.clear();
-    checkpoint_flags_.clear();
-    finish_band_.reset();
+    checkpoint_draws_.clear();
     checkpoints_taken_ = 0;
     last_marble_centre_.reset();
     pegs_.clear();
@@ -1060,33 +1059,41 @@ std::expected<void, std::string> TawGame::load_lines(kiln::UploadBatch& upload, 
     auto checkered = renderer_.meshes().add(upload, checkered_flag_mesh());
     auto pennant = renderer_.meshes().add(upload, pennant_mesh());
     auto pole = renderer_.meshes().add(upload, line_pole_mesh());
-    if (!checkered || !pennant || !pole) {
-        return std::unexpected("flag or rod mesh: " +
-                               (!checkered ? checkered.error() : !pennant ? pennant.error() : pole.error()));
+    auto cap = renderer_.meshes().add(upload, line_pole_cap_mesh());
+    if (!checkered || !pennant || !pole || !cap) {
+        return std::unexpected("flag or pole mesh: " + (!checkered ? checkered.error()
+                                                        : !pennant ? pennant.error()
+                                                        : !pole    ? pole.error()
+                                                                   : cap.error()));
     }
-    // Draw seeds after the movers' and spinners', so the bands' grain differs from theirs and each other's.
+    // Draw seeds after the movers' and spinners', so the poles' grain differs from theirs and each other's.
     auto seed = static_cast<std::uint32_t>(level.movers.size() + level.spinners.size()) + 1;
     flags_.reserve(2 * (level.checkpoints.size() + 1));
-    checkpoint_flags_.reserve(2 * level.checkpoints.size());
-    // One line: its band (one mesh each: its length is its platform's width), and a rod at each end with a flag hanging
+    checkpoint_draws_.reserve(kCheckpointDraws * level.checkpoints.size());
+    // One line: its band (one mesh each: its length is its platform's width), and a pole at each end with a flag hanging
     // from its top, pointing along the line to the middle. Returns the band's draw, the two flags' entities.
     const auto add_line = [&](const CourseLine& line, bool finish, const kiln::MeshRenderer& flag)
         -> std::expected<std::pair<ChangingDraw, std::array<kiln::Entity, 2>>, std::string> {
-        auto band = renderer_.meshes().add(upload, line_band_mesh(line, finish));
+        auto band = renderer_.meshes().add(upload, finish ? finish_band_mesh(line) : checkpoint_band_mesh(line));
         if (!band) {
             return std::unexpected("line band mesh: " + band.error());
         }
-        const kiln::MeshRenderer band_renderer{.mesh = *band, .material = wood_material, .params = wood_params(seed++)};
+        // Painted, matte.
+        const kiln::MeshRenderer band_renderer{
+            .mesh = *band, .color = glm::vec4{finish ? glm::vec3{1.0f} : kFlagRed, 1.0f}, .roughness = 0.6f};
         const kiln::Entity band_entity = scene_.create(kiln::Transform{.position = line.position});
         scene_.set_mesh_renderer(band_entity, band_renderer);
         std::array<kiln::Entity, 2> flags{};
         const std::array<glm::vec3, 2> bases = line_poles(line);
         for (std::size_t i = 0; i < bases.size(); ++i) {
-            // A thin matte rod (lit.frag, no metal): it has no body, so the marble rolls through it, and it must not
-            // look like a steel peg that would stop it.
+            // A thin wooden pole: it has no body, so the marble rolls through it, and it must not look like a steel peg
+            // that would stop it (its cap is matte, not metal).
             scene_.set_mesh_renderer(
                 scene_.create(kiln::Transform{.position = bases[i]}),
-                kiln::MeshRenderer{.mesh = *pole, .color = glm::vec4{kLinePoleColor, 1.0f}, .roughness = 0.6f});
+                kiln::MeshRenderer{.mesh = *pole, .material = wood_material, .params = wood_params(seed++)});
+            scene_.set_mesh_renderer(
+                scene_.create(kiln::Transform{.position = bases[i]}),
+                kiln::MeshRenderer{.mesh = *cap, .color = glm::vec4{kLineCapColor, 1.0f}, .roughness = 0.45f});
             // Flags sway (sway_flags()), so they are dynamic draws: TAA reprojects them by their motion.
             const glm::quat rest = line_flag_rotation(line, bases[i]);
             flags[i] = scene_.create(kiln::Transform{.position = bases[i] + glm::vec3{0.0f, kFlagPoleHeight, 0.0f},
@@ -1097,20 +1104,25 @@ std::expected<void, std::string> TawGame::load_lines(kiln::UploadBatch& upload, 
         return std::pair{ChangingDraw{.entity = band_entity, .renderer = band_renderer}, flags};
     };
     // Cloth: rough, not metallic. The checkered flag's colors are in its vertices; a pennant's is the draw's.
-    auto finish = add_line(level.goal, true, kiln::MeshRenderer{.mesh = *checkered, .roughness = 0.8f, .dynamic = true});
+    auto finish = add_line(level.goal, true,
+                           kiln::MeshRenderer{
+                               .mesh = *checkered, .roughness = 0.8f, .dynamic = true, .ripple = kFlagRipple});
     if (!finish) {
         return std::unexpected(std::move(finish.error()));
     }
-    finish_band_ = finish->first;
     for (const CourseLine& checkpoint : level.checkpoints) {
-        const kiln::MeshRenderer flag{
-            .mesh = *pennant, .color = glm::vec4{kFlagRed, 1.0f}, .roughness = 0.8f, .dynamic = true};
+        const kiln::MeshRenderer flag{.mesh = *pennant,
+                                      .color = glm::vec4{kFlagRed, 1.0f},
+                                      .roughness = 0.8f,
+                                      .dynamic = true,
+                                      .ripple = kFlagRipple};
         auto added = add_line(checkpoint, false, flag);
         if (!added) {
             return std::unexpected(std::move(added.error()));
         }
+        checkpoint_draws_.push_back(added->first);
         for (const kiln::Entity entity : added->second) {
-            checkpoint_flags_.push_back({.entity = entity, .renderer = flag});
+            checkpoint_draws_.push_back({.entity = entity, .renderer = flag});
         }
     }
     return {};
@@ -1624,7 +1636,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
 void TawGame::sway_flags()
 {
     // Only about the pole's axis: the flag's edge stays on the pole. (Tilting it about any other axis slides that edge
-    // off the pole; a flag that bends while staying attached is the cloth ripple, PLAN Later.)
+    // off the pole; the cloth's own bend is its ripple, in the vertex shader.)
     for (const SwayingFlag& flag : flags_) {
         scene_.transform(flag.entity).rotation =
             flag.facing * glm::angleAxis(flag_sway(flag_seconds_, flag.phase), glm::vec3{0.0f, 1.0f, 0.0f});
@@ -1633,20 +1645,12 @@ void TawGame::sway_flags()
 
 void TawGame::update_lines(double dt)
 {
-    for (std::size_t i = 0; i < checkpoint_flags_.size(); ++i) {
-        ChangingDraw& flag = checkpoint_flags_[i];
-        const glm::vec3 color = (checkpoints_taken_ & (1U << (i / 2))) != 0 ? kFlagGreen : kFlagRed; // two each
-        if (glm::vec3{flag.renderer.color} != color) {
-            flag.renderer.color = glm::vec4{color, 1.0f};
-            scene_.set_mesh_renderer(flag.entity, flag.renderer); // in place: no allocation
-        }
-    }
-    if (finish_band_) {
-        const bool finished = run_.state() == RunState::Finished;
-        const float glow = goal_glow(finished ? std::optional<double>{finish_seconds_} : std::nullopt);
-        if (glow != finish_band_->renderer.params.w) {
-            finish_band_->renderer.params.w = glow;
-            scene_.set_mesh_renderer(finish_band_->entity, finish_band_->renderer);
+    for (std::size_t i = 0; i < checkpoint_draws_.size(); ++i) {
+        ChangingDraw& draw = checkpoint_draws_[i];
+        const glm::vec3 color = (checkpoints_taken_ & (1U << (i / kCheckpointDraws))) != 0 ? kFlagGreen : kFlagRed;
+        if (glm::vec3{draw.renderer.color} != color) {
+            draw.renderer.color = glm::vec4{color, 1.0f};
+            scene_.set_mesh_renderer(draw.entity, draw.renderer); // in place: no allocation
         }
     }
     finish_seconds_ += dt;
@@ -1739,9 +1743,13 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
         renderer_.reset_temporal_history();
         previous_view_projection_.reset();
         previous_jitter_.reset();
+        previous_ripple_clock_.reset();
         motion_history_.reset(); // teleports never streak: every object's previous model is its current one
         taa_frame_ = 0;
     }
+    const float ripple_clock = flag_ripple_clock(flag_seconds_);
+    frame_data.time.y = ripple_clock;
+    frame_data.time.z = previous_ripple_clock_.value_or(ripple_clock);
     const glm::mat4 unjittered_view_projection = frame_data.view_projection;
     if (renderer_.taa_samples() > 1) {
         const glm::vec2 jitter = kiln::temporal_jitter(taa_frame_++, frame->extent.width, frame->extent.height);
@@ -1852,6 +1860,7 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
         return false; // a failed submit drew nothing
     }
     motion_history_.commit(); // this frame was submitted: its models are the next frame's previous ones
+    previous_ripple_clock_ = ripple_clock;
     return true;
 }
 

@@ -6,10 +6,13 @@
 
 #include "frame_data.glsl"
 #include "mesh_push.glsl"
+#include "ripple.glsl"
 
 layout(location = 0) in vec3 in_position;
 
 void main()
 {
-    gl_Position = pc.frame.sun_view_projection * (pc.model * vec4(in_position, 1.0));
+    const vec3 position =
+        ripple_position(in_position, unpack_ripple(pc.ripple), pc.model[3].xyz, pc.frame.time.y);
+    gl_Position = pc.frame.sun_view_projection * (pc.model * vec4(position, 1.0));
 }

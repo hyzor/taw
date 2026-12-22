@@ -198,7 +198,7 @@ private:
     // Adds the finish's and checkpoints' bands, rods and flags to the scene (PLAN 10.8a; none of them collides).
     [[nodiscard]] std::expected<void, std::string> load_lines(kiln::UploadBatch& upload, const Level& level,
                                                               const Materials& materials);
-    // Turns taken checkpoints' flags green (and back to red on a restart) and lights the finish band after a finish.
+    // Turns taken checkpoints' lines and flags green (and back to red on a restart).
     void update_lines(double dt);
     // Turns every flag to its sway at the wind's clock.
     void sway_flags();
@@ -267,6 +267,7 @@ private:
     // probe_force_capture_ on camera cuts and applied by the next rendered frame.
     std::uint32_t taa_frame_ = 0;
     std::optional<glm::mat4> previous_view_projection_;
+    std::optional<float> previous_ripple_clock_; // the flags' ripple as last rendered (FrameData::time.z)
     std::optional<glm::vec2> previous_jitter_; // the last rendered frame's jitter (its motion vectors')
     // Each mesh renderer's model as last rendered, for the dynamic draws' motion vectors (slice 3); reset with
     // the history, committed only after a submitted frame.
@@ -279,15 +280,16 @@ private:
     // The marble's centre after the last tick, for the checkpoints' swept crossing test: a respawn sets it to the
     // respawn point (the teleport never crosses a line, the next tick is swept); none for a held view marble.
     std::optional<glm::vec3> last_marble_centre_;
-    // A draw whose look changes during a run (the finish band's glow, a checkpoint flag's color), kept to update it.
+    // A draw whose look changes during a run (a checkpoint's colors), kept to update it.
     struct ChangingDraw {
         kiln::Entity entity;
         kiln::MeshRenderer renderer;
     };
-    std::optional<ChangingDraw> finish_band_;     // glows once the run is finished (goal_glow())
-    std::vector<ChangingDraw> checkpoint_flags_; // red until taken, then green; two per checkpoint, in course order
+    // Red until taken, then green: each checkpoint's line and two flags (kCheckpointDraws), in course order.
+    static constexpr std::size_t kCheckpointDraws = 3;
+    std::vector<ChangingDraw> checkpoint_draws_;
     std::uint32_t checkpoints_taken_ = 0;         // bit i: checkpoint i taken this run (any order)
-    double finish_seconds_ = 0.0;                 // since the run finished (the goal's flash, the card's entrance)
+    double finish_seconds_ = 0.0;                 // since the run finished (the card's entrance)
     // Every flag, swaying in a slight wind (flag_sway()) about its pole from its rest facing.
     struct SwayingFlag {
         kiln::Entity entity;

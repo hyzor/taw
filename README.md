@@ -32,9 +32,9 @@ and lets a fast one hop it), moving platforms (`[[mover]]`: a slab travelling by
 spinners (`[[spinner]]`: one or two arms turning clockwise or counterclockwise about a pivot at a constant speed) and
 steel pegs (`[[peg]]`: round posts with a `radius` and `height`, which the marble bounces off far livelier than off
 wood) and checkpoints (`[[checkpoint]]`: a line across the flat platform under its `position`, centred on it, perpendicular
-to its `direction` and spanning the platform's width, marked by a cherry band with a pennant at each end; the pennants
+to its `direction` and spanning the platform's width, marked by a thin line with a pennant at each end; they
 turn from red to green when the marble crosses it; a fall then respawns on its middle instead of at the start, and `R` still restarts from the
-start). The goal (`[goal]`, with a `position` and `direction` like a checkpoint) is a finish line of the same kind: a walnut band with a checkered flag at each end, which glows green once the run is finished. A seeded glass marble rolls on them: a Jolt rigid body that rolls,
+start). The goal (`[goal]`, with a `position` and `direction` like a checkpoint) is a finish line of the same kind: a checkered line with a checkered flag at each end. A seeded glass marble rolls on them: a Jolt rigid body that rolls,
 climbs and descends ramps, and falls off open edges into a respawn. The arrow keys roll it in screen directions, seen
 by a smoothed follow camera with a fixed heading per level. Crossing the finish line ends the run; the time (from the
 first push) and the falls show in the title bar. Rendering: physically based (GGX) sun lighting, soft sun shadows

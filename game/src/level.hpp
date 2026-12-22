@@ -257,43 +257,54 @@ inline constexpr float kKillDepth = 5.0f;
 [[nodiscard]] LevelGeometry build_level(const Level& level);
 
 // The finish and the checkpoints are lines (PLAN 10.8a, user decisions 2026-12-20): a thin band across the platform
-// (6 mm, no collision; walnut for the finish, cherry for a checkpoint) with a flag on a thin painted rod at each end,
-// pointing along the line to its middle, so they can be seen from afar. The finish's flags are checkered; a
-// checkpoint's are plain triangular pennants, red until it is taken and green after. The rods have no collision (user
-// decisions 2026-12-18, 2026-12-20): the marble rolls through them, so they are thin and matte (lit.frag, no metal),
-// never mistaken for a steel peg, and cheap to draw. Bands and flags are drawn on their own, not merged into the
+// (6 mm, no collision; checkered for the finish, a thin plain line for a checkpoint) with a flag on a thin wooden pole
+// at each end, pointing along the line to its middle, so they can be seen from afar. The flags look like the HUD's
+// icons (PLAN 11.4): the finish's checkered, a checkpoint's a triangular pennant, red until it is taken and green
+// after. The poles have no collision (user decisions 2026-12-18, 2026-12-20): the marble rolls through them, so they
+// are thin and of wood, never mistaken for a steel peg. Bands and flags are drawn on their own, not merged into the
 // level mesh, so their look can change during a run.
 inline constexpr float kFlagPoleHeight = kLineHeight; // a hop over a line counts up to its rods' top
-// A band: this wide along the course, and kept this far inside the platform's edges (clear of their bevel).
-inline constexpr float kLineBandWidth = 0.15f;
+// The bands are kept this far inside the platform's edges (clear of their bevel). The finish's is this many rows of
+// squares this big; a checkpoint's one plain line this wide along the course (user direction 2026-12-22).
 inline constexpr float kLineBandInset = 0.02f;
-// The rods stand this far inside the platform's edges, this thin, painted this colour (linear albedo).
+inline constexpr float kFinishSquare = 0.1f;
+inline constexpr int kFinishRows = 3;
+inline constexpr float kCheckpointBandWidth = 0.05f;
+// The poles stand this far inside the platform's edges, this thin, under a small matte grey cap (linear albedo).
 inline constexpr float kLinePoleInset = 0.08f;
-inline constexpr float kLinePoleRadius = 0.012f;
-inline constexpr glm::vec3 kLinePoleColor{0.06f, 0.05f, 0.045f};
+inline constexpr float kLinePoleRadius = 0.02f;
+inline constexpr float kLineCapRadius = 0.027f;
+inline constexpr float kLineCapHeight = 0.05f;
+inline constexpr glm::vec3 kLineCapColor{0.38f, 0.38f, 0.39f};
 
 // The most [[checkpoint]]s a level may have.
 inline constexpr std::size_t kMaxCheckpoints = 16;
 
-// A line's band in its own space, painted for wood.frag (walnut for the finish, cherry for a checkpoint): 6 mm thick,
-// kLineBandWidth along the course and the line's length less kLineBandInset at each end, along `across`; the origin is
-// the centre of its bottom face (place it at the line's position).
-[[nodiscard]] kiln::MeshData line_band_mesh(const CourseLine& line, bool finish);
+// A line's band in its own space, for lit.frag: 6 mm thick, the line's length less kLineBandInset at each end along
+// `across`; the origin is the centre of its bottom face (place it at the line's position). The finish's is checkered like
+// its flags, in its vertex colors; a checkpoint's is white, tinted like its pennants.
+[[nodiscard]] kiln::MeshData finish_band_mesh(const CourseLine& line);
+[[nodiscard]] kiln::MeshData checkpoint_band_mesh(const CourseLine& line);
 
-// Where a line's two rods stand, on the surface: on the line, kLinePoleInset inside each end.
+// Where a line's two poles stand, on the surface: on the line, kLinePoleInset inside each end.
 [[nodiscard]] std::array<glm::vec3, 2> line_poles(const CourseLine& line) noexcept;
 
-// A rod in its own space, for lit.frag (white, tinted by the draw's color: kLinePoleColor): radius kLinePoleRadius,
-// kFlagPoleHeight tall, the origin on its axis at the bottom.
+// A pole in its own space, painted for wood.frag, and its cap, for lit.frag (white, tinted by the draw's color:
+// kLineCapColor). Together kFlagPoleHeight tall, the origin of both on the pole's axis at its foot.
 [[nodiscard]] kiln::MeshData line_pole_mesh();
+[[nodiscard]] kiln::MeshData line_pole_cap_mesh();
 
-// The rest rotation (about +Y) of the flag on the rod at `base`: its +X along the line, towards the middle.
+// The rest rotation (about +Y) of the flag on the pole at `base`: its +X along the line, towards the middle.
 [[nodiscard]] glm::quat line_flag_rotation(const CourseLine& line, const glm::vec3& base) noexcept;
 
-// A flag's mesh in its own space: the origin on the rod's axis at its top, the flag hanging from the top along +X in
-// the XY plane, from the rod's surface (kLinePoleRadius); turn it by line_flag_rotation(). The finish's checkered flag
-// is black and white in its vertex colors; a checkpoint's pennant white, tinted by the draw's color (kFlagRed,
+// A flag's mesh in its own space: the origin on the pole's axis at its top, the flag hanging from kFlagDrop below it along
+// +X in the XY plane, from the pole's surface (kLinePoleRadius); turn it by line_flag_rotation() and let it ripple
+// (kFlagRipple). One layer of cloth with a front and a back. The finish's checkered flag (5 x 4 squares) has its
+// colors in its vertices; a checkpoint's pennant is white with darker hems, tinted by the draw's color (kFlagRed,
 // kFlagGreen). For lit.frag.
+inline constexpr float kFlagDrop = 0.07f;
+inline constexpr glm::vec2 kCheckeredFlagSize{0.70f, 0.52f};
+inline constexpr glm::vec2 kPennantSize{0.64f, 0.50f};
 [[nodiscard]] kiln::MeshData checkered_flag_mesh();
 [[nodiscard]] kiln::MeshData pennant_mesh();
 inline constexpr glm::vec3 kFlagRed{0.55f, 0.03f, 0.02f};  // linear albedo: a checkpoint not yet taken
@@ -301,16 +312,15 @@ inline constexpr glm::vec3 kFlagGreen{0.04f, 0.42f, 0.07f}; // taken
 
 // A slight wind (user request 2026-12-18): each flag swings about its pole, by this angle (radians) at `seconds` of
 // game time, a slow swing plus a faster flutter so it doesn't look mechanical. `phase` (radians) differs per flag, so
-// they don't move in step. At most kFlagSwayMax either way. A cloth ripple through the flag is PLAN Later.
+// they don't move in step. At most kFlagSwayMax either way.
 [[nodiscard]] float flag_sway(double seconds, float phase) noexcept;
+// And its cloth ripples (user request 2026-12-22; MeshRenderer::ripple): waves run from the pole to the free end, this
+// strong (metres of bend per metre from the pole), this many a second. The clock is FrameData::time.y at `seconds` of
+// game time, in radians.
+inline constexpr float kFlagRipple = 0.09f;
+inline constexpr double kFlagRippleRate = 1.1;
+[[nodiscard]] float flag_ripple_clock(double seconds) noexcept;
 inline constexpr float kFlagSwayMax = 0.4f; // ≈ 23°: the two components' amplitudes together
-
-// The finish cue: how brightly the finish band glows green (wood.frag's emission, params.w). 0 until the run finishes; then a
-// flash that settles within about a second to a steady glow. `seconds_since_finish`: none while not finished.
-[[nodiscard]] float goal_glow(std::optional<double> seconds_since_finish) noexcept;
-inline constexpr float kGoalGlowSteady = 1.0f;
-inline constexpr float kGoalGlowFlash = 2.5f;    // added at the finish, decaying
-inline constexpr double kGoalFlashSeconds = 0.25; // the flash's decay time constant
 
 // Varnished wood (the marble's glass gives the bounce; Jolt combines restitutions by their maximum).
 inline constexpr kiln::physics::BodyMaterial kWoodMaterial{.friction = 0.5f, .restitution = 0.3f};

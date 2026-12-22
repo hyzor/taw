@@ -2496,6 +2496,18 @@ carved wood, the game dimmed behind, difficulty as dots, best time and medal in 
 `CourseMenu` remembers where it last drew its rows and selects the one under the pointer, never a locked course. Only a
 moving mouse selects, so one lying still doesn't undo the arrow keys.
 
+#### 11.4 Checkpoint flags · ✅ done (2026-12-22; approved by the user in the game on Linux the same day)
+
+Restyled flags and rods; the red-to-green change when taken stays.
+
+**Direction (user, 2026-12-22):** model them on the HUD's icons, let the cloth ripple in the wind, a checkered finish
+line that keeps its colors, a thinner and simpler checkpoint line.
+
+**Result:** wooden poles (4 cm) with a small matte cap; red pennants with darker hems; checkered flags of 5 x 4 black and
+cream squares. The cloth ripples in the vertex shader (`MeshRenderer::ripple`, A-104) on top of the sway. The finish line
+is three rows of 10 cm squares and no longer glows; a checkpoint's is a plain 5 cm line, red, green with its flags once
+taken. The crossing test is unchanged, so records stay. No measurable GPU cost (PERF, benchmark runs).
+
 ### Track C.7: Faster Windows CI · ✅ done (2026-12-18, PR #99; user decision the same day)
 The three Windows jobs were each round's slowest (PR #98: release build 7.6 min, runtime 5.6, debug build 4.9;
 Linux jobs 1–2.6 min).

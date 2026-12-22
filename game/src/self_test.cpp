@@ -1899,7 +1899,7 @@ void test_checkpoints(Checker& c)
     }
 
     // The bands are drawn on their own (so their look can change): not in the merged level mesh, no collision shape.
-    // A band is 6 mm thin, kLineBandWidth along the course and its platform's width less the inset across it.
+    // A band is 6 mm thin and its platform's width less the inset across it.
     const LevelGeometry g = build_level(*l);
     const bool merged = std::ranges::any_of(g.mesh.vertices, [](const kiln::Vertex& v) { return v.position.y > 1e-4f; });
     const auto bounds_of = [](const kiln::MeshData& mesh) {
@@ -1910,29 +1910,41 @@ void test_checkpoints(Checker& c)
         }
         return b;
     };
-    const kiln::MeshData finish_band = line_band_mesh(l->goal, true);
-    const kiln::MeshData checkpoint_band = line_band_mesh(across_x, false);
-    const Bounds band_x = bounds_of(checkpoint_band);
-    const Bounds band_z = bounds_of(line_band_mesh(across_z, false));
+    const kiln::MeshData finish_band = finish_band_mesh(l->goal);
+    const Bounds finish_bounds = bounds_of(finish_band);
+    const Bounds band_x = bounds_of(checkpoint_band_mesh(across_x));
+    const Bounds band_z = bounds_of(checkpoint_band_mesh(across_z));
     const auto near = [](float a, float b) { return std::abs(a - b) < 1e-4f; };
-    const float half_band = kLineBandWidth * 0.5f;
-    const bool species_differ = !finish_band.vertices.empty() && !checkpoint_band.vertices.empty() &&
-                                finish_band.vertices[0].color != checkpoint_band.vertices[0].color;
+    const float half_band = kCheckpointBandWidth * 0.5f;
     c.check(!merged && g.shapes.size() == 2 && g.pegs.empty() && near(band_x.min.y, 0.0f) &&
                 near(band_x.max.y, 0.006f) && near(band_x.max.x, 5.0f - kLineBandInset) &&
                 near(band_x.min.x, -(5.0f - kLineBandInset)) && near(band_x.max.z, half_band) &&
-                near(band_z.max.z, 1.0f - kLineBandInset) && near(band_z.max.x, half_band) && species_differ,
-            "a line's band is 6 mm thin across its platform, walnut for the finish and cherry for a checkpoint, drawn on "
-            "its own without collision; no line adds a peg");
+                near(band_z.max.z, 1.0f - kLineBandInset) && near(band_z.max.x, half_band),
+            "a checkpoint's line is 6 mm thin across its platform, drawn on its own without collision; no line "
+            "adds a peg");
+    const bool finish_along_x = std::abs(l->goal.across.x) > 0.5f;
+    const float finish_length = finish_along_x ? finish_bounds.max.x : finish_bounds.max.z;
+    const float finish_width = finish_along_x ? finish_bounds.max.z : finish_bounds.max.x;
+    const auto black = std::ranges::count_if(finish_band.vertices, [](const kiln::Vertex& v) {
+        return v.color == kiln::pack_rgba8(glm::vec4{0.02f, 0.02f, 0.02f, 1.0f});
+    });
+    const auto squares = static_cast<std::ptrdiff_t>(finish_band.vertices.size());
+    c.check(near(finish_bounds.min.y, 0.0f) && near(finish_bounds.max.y, 0.006f) &&
+                near(finish_length, l->goal.half_length - kLineBandInset) &&
+                near(finish_width, 0.5f * kFinishSquare * static_cast<float>(kFinishRows)) &&
+                std::abs((2 * black) - squares) <= 24, // an odd count has one black square more
+            "the finish line is checkered across its platform, black and cream like its flags");
 
-    // Flags: two on thin rods near each line's ends, only drawn (no peg, no collision).
+    // Flags: two on thin poles near each line's ends, only drawn (no peg, no collision).
     const std::array<glm::vec3, 2> poles = line_poles(across_x);
     const float reach = 5.0f - kLinePoleInset;
     const Bounds rod = bounds_of(line_pole_mesh());
+    const Bounds cap = bounds_of(line_pole_cap_mesh());
     c.check(poles[0] == glm::vec3{-reach, 0.0f, -6.0f} && poles[1] == glm::vec3{reach, 0.0f, -6.0f} &&
                 line_poles(across_z)[1] == glm::vec3{-8.0f, 0.005f, -12.0f + 1.0f - kLinePoleInset} &&
-                near(rod.min.y, 0.0f) && near(rod.max.y, kFlagPoleHeight) && near(rod.max.x, kLinePoleRadius),
-            "a line's rods stand on it inside both ends, thin, as tall as a hop that still counts");
+                near(rod.min.y, 0.0f) && near(rod.max.x, kLinePoleRadius) && near(cap.max.y, kFlagPoleHeight) &&
+                rod.max.y > cap.min.y && rod.max.y < cap.max.y && near(cap.max.x, kLineCapRadius),
+            "a line's capped poles stand on it inside both ends, thin, as tall as a hop that still counts");
     // Each flag points along its line, towards the middle, whatever way the line runs.
     bool inward = true;
     for (const CourseLine* line : {&across_x, &across_z, &l->goal}) {
@@ -1942,31 +1954,31 @@ void test_checkpoints(Checker& c)
         }
     }
     c.check(inward, "a line's flags point along it towards its middle");
-    const auto flag_ok = [](const kiln::MeshData& flag, float pole_radius, float length, float height) {
+    const auto flag_ok = [](const kiln::MeshData& flag, glm::vec2 size) {
         Bounds b = kEmptyBounds;
         for (const kiln::Vertex& v : flag.vertices) {
             b.min = glm::min(b.min, v.position);
             b.max = glm::max(b.max, v.position);
         }
-        // Within 1 cm of the sharp outline: rounded corners fall short of a sharp triangle's points.
-        constexpr float kSlack = 0.01f;
-        return !flag.vertices.empty() && std::abs(b.min.x - pole_radius) < kSlack &&
-               std::abs(b.max.x - (pole_radius + length)) < kSlack && b.max.y <= 1e-4f && b.max.y > -kSlack &&
-               std::abs(b.min.y + height) < kSlack && b.max.z - b.min.z < 0.01f;
+        // Every triangle's winding agrees with its normals, or culling would drop the wrong side.
+        bool wound = !flag.indices.empty();
+        for (std::size_t i = 0; i + 2 < flag.indices.size(); i += 3) {
+            const kiln::Vertex& first = flag.vertices[flag.indices[i]];
+            const glm::vec3 face = glm::cross(flag.vertices[flag.indices[i + 1]].position - first.position,
+                                              flag.vertices[flag.indices[i + 2]].position - first.position);
+            wound = wound && glm::dot(face, first.normal) > -1e-7f; // the pennant's tip: no area
+        }
+        return wound && std::abs(b.min.x - kLinePoleRadius) < 1e-3f &&
+               std::abs(b.max.x - (kLinePoleRadius + size.x)) < 1e-3f && std::abs(b.max.y + kFlagDrop) < 1e-3f &&
+               std::abs(b.min.y + kFlagDrop + size.y) < 1e-3f && b.min.z == 0.0f && b.max.z == 0.0f;
     };
     const kiln::MeshData checkered = checkered_flag_mesh();
     const auto dark = std::ranges::count_if(checkered.vertices, [](const kiln::Vertex& v) {
         return v.color == kiln::pack_rgba8(glm::vec4{0.02f, 0.02f, 0.02f, 1.0f});
     });
-    c.check(flag_ok(checkered, kLinePoleRadius, 0.8f, 0.5f) &&
-                flag_ok(pennant_mesh(), kLinePoleRadius, 0.7f, 0.45f) &&
+    c.check(flag_ok(checkered, kCheckeredFlagSize) && flag_ok(pennant_mesh(), kPennantSize) &&
                 dark * 2 == static_cast<std::ptrdiff_t>(checkered.vertices.size()),
-            "flags hang from the pole's top towards +X, thin; the checkered one half black squares, half white");
-    const float flash = goal_glow(0.0);
-    const float settled = goal_glow(2.0);
-    c.check(goal_glow(std::nullopt) == 0.0f && std::abs(flash - (kGoalGlowSteady + kGoalGlowFlash)) < 1e-5f &&
-                goal_glow(0.1) < flash && goal_glow(0.1) > settled && std::abs(settled - kGoalGlowSteady) < 0.01f,
-            "the goal doesn't glow before the finish; at the finish it flashes, then settles to a steady glow");
+            "flags hang below the pole's cap towards +X, flat; the checkered one is half black, half cream");
     float widest = 0.0f;
     float apart = 0.0f;
     for (int i = 0; i < 2400; ++i) { // 10 s at 240 Hz
@@ -1976,6 +1988,13 @@ void test_checkpoints(Checker& c)
     }
     c.check(widest <= kFlagSwayMax && widest > 0.5f * kFlagSwayMax && apart > 0.05f,
             std::format("flags sway slightly (at most {:.2f} rad, {:.2f} seen) and not in step", kFlagSwayMax, widest));
+
+    const double period = 1.0 / kFlagRippleRate;
+    c.check(flag_ripple_clock(0.0) == 0.0f &&
+                std::abs(flag_ripple_clock(period * 0.5) - std::numbers::pi_v<float>) < 1e-4f &&
+                std::abs(flag_ripple_clock((36000.0 * period) + (period * 0.25)) -
+                         flag_ripple_clock(period * 0.25)) < 1e-4f,
+            "the flags' ripple clock turns once a wave and stays exact after hours");
 
     // The run: which checkpoint a fall respawns on.
     const glm::vec3 start = l->start;

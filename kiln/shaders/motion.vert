@@ -8,6 +8,7 @@
 
 #include "frame_data.glsl"
 #include "motion_push.glsl"
+#include "ripple.glsl"
 
 layout(location = 0) in vec3 in_position;
 
@@ -20,8 +21,12 @@ invariant gl_Position;
 
 void main()
 {
-    const vec4 world = pc.model * vec4(in_position, 1.0);
+    const float ripple = unpack_ripple(pc.identity >> 16u);
+    const vec3 origin = pc.model[3].xyz;
+    const vec3 previous_origin = vec3(pc.previous_rows[0].w, pc.previous_rows[1].w, pc.previous_rows[2].w);
+    const vec4 world = pc.model * vec4(ripple_position(in_position, ripple, origin, pc.frame.time.y), 1.0);
     out_world_position = world.xyz;
-    out_previous_world_position = vec4(in_position, 1.0) * pc.previous_rows;
+    out_previous_world_position =
+        vec4(ripple_position(in_position, ripple, previous_origin, pc.frame.time.z), 1.0) * pc.previous_rows;
     gl_Position = pc.frame.view_projection * world;
 }

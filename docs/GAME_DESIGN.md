@@ -198,7 +198,7 @@ rolls back if the player lets go; that is the intended tension, and the run-up s
    and every run takes it at the same place, so splits compare. Put it where the course runs straight.
 6. **Start, checkpoints and finish are readable at a glance** (§8). The finish is a line like a checkpoint
    (user decision 2026-12-20, supersedes the round goal pad): a gate across its platform's middle, told
-   apart by its checkered flags and walnut band, so it can't be missed either. Overshoot after the line
+   apart by its checkered flags and checkered line, so it can't be missed either. Overshoot after the line
    costs nothing; a deck too small to stop on still risks flying over the line before reaching it.
 7. **Length is a difficulty lever.** 30–40 s teaches, 45–60 s tests, 60–90 s is a full course with
    checkpoints. Longer than that is a different game mode (endurance / seeded), not a normal course.
@@ -242,8 +242,8 @@ Status: ✅ exists · 🚧 Step 10 · ⏳ later. Cost is engine work, not level 
 | Spinner ✅ | Sweeping arm; wait or dash | `length`, `speed` (°/s), `direction` (clockwise or counterclockwise), `angle`, one or two `arms`; arm 0.6 m tall, over the marble's centre, so it sweeps instead of being ridden | Kinematic rotation; cherry arm on a walnut hub (G-027) |
 | Peg ✅ | Round slalom, bumper deflection; **steel**, the metal fitting among the wood | `radius` (0.15 m default), `height` (0.6 m), spacing ≥ 1.4 m clear for the 1 m marble; steel bounces livelier than wood (restitution 0.7 vs 0.3) and grips less | Rounded cylinder mesh + collision; polished turned-steel conductor (G-029, A-053); reflections from SSR over a dynamic probe near the marble (A-062, A-065, A-077) |
 | Rail ✅ | Channel edge; catches slow, hops fast | length, height (0.15 m default: hopped straight on from roughly 2 m/s, an estimate), width, yaw | Box mesh/collision; grain turned with the yaw (10.2e) |
-| Checkpoint ✅ | Respawn point; section boundaries; splits | position, direction; a line across its flat platform (centred, its full width): a cherry band with a pennant on a thin matte rod (no collision) at each end, pointing along the line, red until taken | Run state + band and flag drawing (10.3a), swept line trigger (10.8a) |
-| Finish line ✅ | End of the run; the last split | `[goal]` position, direction; a line like a checkpoint's: a walnut band with a checkered flag on a thin matte rod at each end, glowing green once crossed | Swept line trigger, band glow (10.8a; a round pad before) |
+| Checkpoint ✅ | Respawn point; section boundaries; splits | position, direction; a line across its flat platform (centred, its full width): a thin plain line with a rippling pennant on a thin wooden pole (no collision) at each end, pointing along the line, all red until taken, then green | Run state + line and flag drawing (10.3a, 11.4), swept line trigger (10.8a) |
+| Finish line ✅ | End of the run; the last split | `[goal]` position, direction; a line like a checkpoint's: three rows of black and cream squares with a checkered flag on a thin wooden pole at each end | Swept line trigger (10.8a; a round pad before), look 11.4 |
 | Banked platform ✅ | Banked turn, camber, funnel wall | bank ±45° about the long axis, through the top's centre line; pulls to the low side at 5/7 g sin(bank) | Rotated box (10.2e) |
 
 Mover design rules:
@@ -328,10 +328,10 @@ with wood texture applied.
   shapes must never be mistaken for track. Depth cues matter: a player judging a drop needs the shadow
   and the landing to read clearly.
 - **Readability rules:** start, goal and checkpoints have consistent, distinct looks, seen from afar (PLAN 10.3a,
-  10.8a): the finish and the checkpoints are gates: a
-  band across their platform with a flag on a thin matte rod at each end, pointing inward (never steel: the marble
-  rolls through the rods, so they must not look like a peg). The finish has a walnut band, checkered flags and a
-  green glow once crossed; a checkpoint a cherry band and pennants that turn from red to green when taken; danger edges
+  10.8a, 11.4): the finish and the checkpoints are gates: a
+  line across their platform with a flag on a thin wooden pole at each end, pointing inward (never steel: the marble
+  rolls through the poles, so they must not look like a peg), the flags as on the HUD's icons. The finish has a checkered
+  line and checkered flags; a checkpoint a thin line and pennants that turn from red to green when taken; danger edges
   are open and visible; moving pieces are colour-coded and their travel path is legible (rails, slots,
   or end stops); nothing decorative sits where a player might think it is solid, unless it is.
 
@@ -341,7 +341,7 @@ with wood texture applied.
   palette that match the wooden/slate identity. No HUD element may cover the marble's landing zone.
 - Menus: course select with best time and medal per course (falls left out: less text, user 2026-12-22), marble seed/palette choice, settings. Keep the
   menu as crafted as the courses: wood, slate, dawn sky, the logo.
-- Finish moment: a clear, brief celebration — the finish line's glow, time and medal, next-course
+- Finish moment: a clear, brief celebration — time and medal, next-course
   prompt — without taking control away for long. Retry is one key, immediately.
 - **Audio** (PLAN Track A; the rolling loop first, HANDBOOK G-049): glass rolling on wood tied to speed — a
   recorded loop whose volume follows speed, chosen by ear over synthesis — then a soft knock for
