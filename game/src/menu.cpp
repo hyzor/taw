@@ -1,6 +1,7 @@
 #include "menu.hpp"
 
 #include "hud.hpp"
+#include "icons.hpp"
 #include "level.hpp"
 
 #include <glm/vec4.hpp>
@@ -15,47 +16,54 @@ namespace taw {
 namespace {
 
 // Layout in Kiln UI units (1 unit = 1/1080 of the window height).
-constexpr float kPadX = 28.0f;
-constexpr float kPadY = 20.0f;
-constexpr float kRowGap = 4.0f;
-constexpr float kMedalGap = 14.0f; // between a course's label and its best's medal
+constexpr float kPadX = 40.0f;
+constexpr float kPadY = 34.0f;
+constexpr float kRowGap = 9.0f;
+constexpr float kColumnGap = 36.0f; // between a course's name, difficulty and time
+constexpr float kMedalGap = 14.0f;  // between its time and its medal
+constexpr float kTitleGap = 26.0f;
+// Of the title's line box: how far down its tallest letter ("t") starts, and the height its letters take.
+constexpr float kTitleRise = 0.18f;
+constexpr float kTitleShare = 0.62f;
+constexpr int kDots = 5; // the difficulty scale
+constexpr float kDotSize = 9.0f;
+constexpr float kDotGap = 5.0f;
 constexpr float kErrorGap = 12.0f;
 // The course list is set apart from Resume above and Restart/Quit below: a gap with a thin line across its middle.
-constexpr float kSectionGap = 22.0f;
+constexpr float kSectionGap = 30.0f;
 constexpr float kSeparatorThickness = 1.5f;
 
-constexpr glm::vec4 kPanelColor{0.008f, 0.010f, 0.014f, 0.88f};
-constexpr glm::vec4 kTitleColor{0.86f, 0.84f, 0.78f, 1.0f};
+constexpr kiln::UiPlateStyle kPanelStyle{.radius = 18.0f, .frame = 9.0f, .shadow = 34.0f};
+constexpr std::string_view kTitle = "taw"; // as the logo writes it
+constexpr glm::vec4 kTitleWood{0.30f, 0.115f, 0.045f, 1.0f};
+constexpr glm::vec4 kDimColor{0.0f, 0.0f, 0.0f, 0.40f};
 constexpr glm::vec4 kTextColor{0.72f, 0.71f, 0.67f, 1.0f};
 constexpr glm::vec4 kSelectedColor{0.95f, 0.93f, 0.88f, 1.0f};
-constexpr glm::vec4 kSelectedBackground{0.30f, 0.32f, 0.38f, 0.85f};
+constexpr kiln::UiPlateStyle kSelectedStyle{
+    .slate = {0.62f, 0.36f, 0.11f, 0.38f}, .radius = 7.0f, .frame = 0.0f, .shadow = 0.0f}; // brass over the slate
+constexpr glm::vec4 kPlayingColor{0.95f, 0.66f, 0.26f, 1.0f}; // the course being played: amber
+constexpr glm::vec4 kDotColor{0.80f, 0.58f, 0.28f, 1.0f};
+constexpr glm::vec4 kEmptyDotColor{0.12f, 0.125f, 0.13f, 1.0f};
 constexpr glm::vec4 kErrorColor{0.85f, 0.35f, 0.30f, 1.0f};
 constexpr glm::vec4 kLockedColor{0.45f, 0.45f, 0.44f, 0.55f};
 constexpr glm::vec4 kSeparatorColor{0.40f, 0.40f, 0.42f, 0.45f};
 
-std::string_view current_suffix(std::size_t index, std::optional<std::size_t> current) noexcept
+// The text right of a course's name: its best time, if any.
+std::string course_time(std::size_t index, const Progress& progress)
 {
-    return current.has_value() && *current == index ? "  · playing" : "";
+    const std::optional<double>& best = progress.course(index).best_seconds;
+    return progress.unlocked(index) && best ? std::format("{:.2f} s", *best) : std::string{};
 }
 
-std::string course_label(const MenuCourse& menu_course, std::size_t index, std::optional<std::size_t> current,
-                         const Progress& progress)
+// A course's 1-5 rating as so many of five dots.
+void draw_difficulty(kiln::Ui& ui, float x, float centre_y, std::uint8_t difficulty, float alpha)
 {
-    const std::string_view name = menu_course.name;
-    const bool locked = !progress.unlocked(index);
-    const CourseProgress& course = progress.course(index);
-    std::string label{name};
-    label += std::format(" · {}", menu_course.difficulty ? difficulty_name(*menu_course.difficulty) : "unrated");
-    if (locked) {
-        label += " · locked";
-    } else if (course.best_seconds.has_value() && !menu_course.counts_falls) {
-        label += std::format(" · {:.2f} s", *course.best_seconds);
-    } else if (course.best_seconds.has_value()) {
-        label += std::format(" · {:.2f} s · {} {}", *course.best_seconds, course.best_falls,
-                             course.best_falls == 1 ? "fall" : "falls");
+    for (int i = 0; i < kDots; ++i) {
+        glm::vec4 color = std::cmp_less(i, difficulty) ? kDotColor : kEmptyDotColor;
+        color.a *= alpha;
+        ui.plate(x + (static_cast<float>(i) * (kDotSize + kDotGap)), centre_y - (kDotSize * 0.5f), kDotSize, kDotSize,
+                 {.slate = color, .radius = kDotSize * 0.5f, .frame = 0.0f, .shadow = 0.0f});
     }
-    label += current_suffix(index, current);
-    return label;
 }
 
 // The medal of a course's best (none while locked).
@@ -114,54 +122,80 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std
         return;
     }
 
-    std::array<std::string, entry_count(kCourses.size())> labels{};
-    if (rows > labels.size()) {
+    constexpr std::size_t kMaxRows = entry_count(kCourses.size());
+    if (rows > kMaxRows) {
         return; // more courses than the shipped catalog: not a list this menu draws
     }
+    // Four columns: the names, then for courses their difficulty, best time and medal.
+    std::array<std::string_view, kMaxRows> labels{};
+    std::array<std::string, kMaxRows> times{};
+    std::array<Medal, kMaxRows> medals{};
     labels[0] = "Resume";
-    for (std::size_t i = 0; i < courses; ++i) {
-        labels[1 + i] = course_label(course_list[i], i, current, progress);
-    }
-    labels[1 + courses] = "Restart course";
-    labels[2 + courses] = ghost_on ? "Ghost: on" : "Ghost: off";
-    labels[3 + courses] = "Quit";
-
-    float content_width = ui.text_width("Taw");
-    // Medals sit in a column of their own, right of the labels.
-    std::array<Medal, entry_count(kCourses.size())> medals{};
+    float time_width = 0.0f;
     float medal_width = 0.0f;
     for (std::size_t i = 0; i < courses; ++i) {
+        labels[1 + i] = course_list[i].name;
+        times[1 + i] = course_time(i, progress);
+        time_width = std::max(time_width, ui.text_width(times[1 + i]));
         medals[1 + i] = course_medal(course_list[i], i, progress);
         if (medals[1 + i] != Medal::None) {
-            medal_width = std::max(medal_width, kMedalGap + ui.text_width(medal_name(medals[1 + i])));
+            medal_width = line; // a disc as tall as the row
         }
     }
+    labels[1 + courses] = "Restart";
+    labels[2 + courses] = ghost_on ? "Ghost: on" : "Ghost: off";
+    labels[3 + courses] = "Quit";
+    float name_width = 0.0f;
     for (std::size_t i = 0; i < rows; ++i) {
-        content_width = std::max(content_width, ui.text_width(labels[i]) + medal_width);
+        name_width = std::max(name_width, ui.text_width(labels[i]));
     }
-    const float error_width = error_.empty() ? 0.0f : ui.text_width(error_);
-    content_width = std::max(content_width, error_width);
+    const float dots_width = (static_cast<float>(kDots) * (kDotSize + kDotGap)) - kDotGap;
+    const float time_column = time_width > 0.0f ? kColumnGap + time_width : 0.0f;
+    const float medal_column = medal_width > 0.0f ? kMedalGap + medal_width : 0.0f;
+    const float title_width = ui.text_width(kTitle, kiln::Ui::TextSize::Title);
+    const float content_width =
+        std::max({name_width + kColumnGap + dots_width + time_column + medal_column, title_width,
+                  error_.empty() ? 0.0f : ui.text_width(error_)});
 
     const float width = content_width + (2.0f * kPadX);
     // Separators after Resume and after the last course: one place when there are no courses.
     const float separators = (courses > 0 ? 2.0f : 1.0f) * (kSectionGap - kRowGap);
-    const float height = (2.0f * kPadY) + line + kRowGap + (static_cast<float>(rows) * (line + kRowGap)) -
+    // The title's line box has room for ascenders and descenders that "taw" doesn't use: its letters take less.
+    const float title_line = ui.line_height(kiln::Ui::TextSize::Title);
+    const float title_height = title_line * kTitleShare;
+    const float height = (2.0f * kPadY) + title_height + kTitleGap + (static_cast<float>(rows) * (line + kRowGap)) -
                          kRowGap + separators + (error_.empty() ? 0.0f : kErrorGap + line);
     const float x = (ui.width_units() - width) * 0.5f;
     const float y = (kiln::Ui::kHeightUnits - height) * 0.5f;
+    const float left = x + kPadX;
+    const float right = x + width - kPadX;
 
-    ui.panel(x, y, width, height, kPanelColor);
-    ui.text(x + width * 0.5f, y + kPadY, "Taw", kTitleColor, kiln::Ui::Align::Center);
-    float row_y = y + kPadY + line + kRowGap;
+    ui.panel(0.0f, 0.0f, ui.width_units(), kiln::Ui::kHeightUnits, kDimColor); // the paused game, set back
+    ui.plate(x, y, width, height, kPanelStyle);
+    ui.carved_text(x + (width * 0.5f), y + kPadY - (title_line * kTitleRise), kTitle, kTitleWood,
+                   kiln::Ui::Align::Center);
+    float row_y = y + kPadY + title_height + kTitleGap;
     for (std::size_t i = 0; i < rows; ++i) {
         if (i == selected_) {
-            ui.panel(x + kPadX * 0.5f, row_y - 2.0f, width - kPadX, line + 4.0f, kSelectedBackground);
+            ui.plate(x + (kPadX * 0.5f), row_y - 3.0f, width - kPadX, line + 6.0f, kSelectedStyle);
         }
-        const bool locked = i >= 1 && i <= courses && !progress.unlocked(i - 1);
-        const glm::vec4 color = locked ? kLockedColor : (i == selected_ ? kSelectedColor : kTextColor);
-        ui.text(x + kPadX, row_y, labels[i], color);
-        if (medals[i] != Medal::None) {
-            ui.text(x + width - kPadX, row_y, medal_name(medals[i]), medal_color(medals[i]), kiln::Ui::Align::Right);
+        const bool course_row = i >= 1 && i <= courses;
+        const bool locked = course_row && !progress.unlocked(i - 1);
+        const bool playing = course_row && current == i - 1;
+        ui.text(left, row_y, labels[i],
+                locked         ? kLockedColor
+                : playing      ? kPlayingColor
+                : i == selected_ ? kSelectedColor
+                                 : kTextColor);
+        const std::optional<std::uint8_t> difficulty = course_row ? course_list[i - 1].difficulty : std::nullopt;
+        if (difficulty) {
+            draw_difficulty(ui, right - medal_column - time_column - dots_width, row_y + (line * 0.5f),
+                            *difficulty, locked ? kLockedColor.a : 1.0f);
+        }
+        ui.text(right - medal_column, row_y, times[i], i == selected_ ? kSelectedColor : kTextColor,
+                kiln::Ui::Align::Right);
+        if (const std::optional<std::uint32_t> disc = medal_disc_icon(medals[i])) {
+            ui.icon(right - line, row_y, line, *disc);
         }
         row_y += line + kRowGap;
         if (i == 0 || i == courses) {
@@ -169,13 +203,13 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std
             const float gap = kSectionGap - kRowGap;
             // At least one physical pixel, so a short window doesn't lose the line between pixel centres.
             const float thickness = std::max(kSeparatorThickness, ui.pixel());
-            ui.panel(x + kPadX, row_y - kRowGap + ((kSectionGap - thickness) * 0.5f), width - (2.0f * kPadX),
-                     thickness, kSeparatorColor);
+            ui.panel(left, row_y - kRowGap + ((kSectionGap - thickness) * 0.5f), content_width, thickness,
+                     kSeparatorColor);
             row_y += gap;
         }
     }
     if (!error_.empty()) {
-        ui.text(x + kPadX, row_y - kRowGap + kErrorGap, error_, kErrorColor);
+        ui.text(left, row_y - kRowGap + kErrorGap, error_, kErrorColor);
     }
 }
 

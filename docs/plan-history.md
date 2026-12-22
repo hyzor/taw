@@ -2457,6 +2457,26 @@ in levels 1–3, saving the marble seed or settings (with the menu that changes 
 - **Done when:** the self test covers a valid, a missing and an out-of-range rating, the menu shows the ratings
   (screenshot or user check), and the verify wrapper passes. The ratings come from the user, never guessed.
 
+### Step 11: Look pass (completed sub-steps)
+
+#### 11.1 Materials, HUD, medals and menu look · ✅ done (2026-12-22; plan approved by the user 2026-12-21, looks approved in screenshots 2026-12-22)
+
+`kiln::Ui` gets a plate (rounded slate, bevelled wood frame, soft
+shadow), a heading face (Fira Sans SemiBold for Medium and Large text) and fixed-width digits, so a running clock
+doesn't shift. The HUD uses them and stays small and quiet. `--ui hud|finish|menu` draws that piece of UI with sample
+data in a screenshot run, and `--size <w>x<h>` sets the window size, so agents can look at the UI.
+Files: `kiln/{include/kiln,src}/ui/`, `kiln/shaders/ui.*`, `game/src/{hud,ui_preview,main,taw_game,self_test}.*`,
+`game/assets/fonts/`.
+Medal icons (the user's sheet, 2026-12-22) are here too: `tools/ui_icons.cmake` cuts it into 256x256 PNGs, `kiln::Ui`
+holds them in a mipmapped texture array (one layer each), whole medals on the finish card, discs alone in the menu.
+
+**Result:** grew with the user's feedback to take in the finish card and the menu's look (planned as 11.2 and 11.3):
+walnut frame over oak; the finish card is "Course complete!", the medal, the time, the record or split, the next medal's
+time and the keys; the menu has the carved title, difficulty dots, best time and medal; the HUD lists every split for the
+whole run instead of 4 s after a checkpoint; falls left the UI. From the user's own images: the creator's medal, a
+stopwatch beside the clock, and flags instead of the split table's words. GPU cost at 1080p (Release, docs/PERF.md): HUD 0.002 →
+0.023 ms, finish card 0.011 → 0.109 ms, open menu 0.007 → 0.248 ms.
+
 ### Track C.7: Faster Windows CI · ✅ done (2026-12-18, PR #99; user decision the same day)
 The three Windows jobs were each round's slowest (PR #98: release build 7.6 min, runtime 5.6, debug build 4.9;
 Linux jobs 1–2.6 min).

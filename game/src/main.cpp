@@ -17,6 +17,7 @@
 #include <kiln/render/renderer.hpp>
 #include <kiln/render/self_test.hpp>
 
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include <bit>
@@ -42,6 +43,7 @@ struct Options {
     // benchmark puts it at 0.43-0.50 ms against 1.28-1.46 ms every frame, with no visible lag (PLAN 10.2g, F-052).
     kiln::ReflectionProbeDesc probe{.capture_interval_frames = 3};
     std::uint32_t taa_samples = kiln::RendererDesc{}.taa_samples; // --samples (PLAN 10.2k): 1 = TAA off
+    glm::uvec2 window_size{1280, 720}; // --size
     taw::GameOptions game;
 };
 
@@ -75,6 +77,21 @@ std::optional<glm::vec3> parse_vec3(std::string_view text)
     return v;
 }
 
+// "<width>x<height>" in pixels, 320x180 to 7680x4320.
+std::optional<glm::uvec2> parse_size(std::string_view text)
+{
+    const std::size_t cross = text.find('x');
+    if (cross == std::string_view::npos) {
+        return std::nullopt;
+    }
+    const auto width = parse_number<std::uint32_t>(text.substr(0, cross));
+    const auto height = parse_number<std::uint32_t>(text.substr(cross + 1));
+    if (!width || !height || *width < 320 || *width > 7680 || *height < 180 || *height > 4320) {
+        return std::nullopt;
+    }
+    return glm::uvec2{*width, *height};
+}
+
 std::optional<Options> parse_options(std::span<char*> args)
 {
     constexpr std::string_view kUsage =
@@ -82,7 +99,7 @@ std::optional<Options> parse_options(std::span<char*> args)
         "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--fullscreen] [--debug-menu] [--self-test] "
         "[--benchmark] [--probe-size <64..512, power of two>] [--probe-interval <frames>] [--samples <1..16>] "
         "[--screenshots] [--view <name>] [--screenshot --camera <x,y,z> --target <x,y,z> [--marble <x,y,z>] [--at <seconds>]] "
-        "[--shots <directory>]";
+        "[--ui hud|finish|finish-creator|finish-slow|menu] [--shots <directory>] [--size <width>x<height>]";
     Options options;
     // --screenshot's pose, checked once all arguments are read.
     std::optional<glm::vec3> camera;
@@ -144,6 +161,19 @@ std::optional<Options> parse_options(std::span<char*> args)
             options.game.only_view = args[next++];
         } else if (arg == "--shots" && has_value) {
             options.game.shots_root = args[next++];
+        } else if (arg == "--ui" && has_value) {
+            options.game.ui_preview = taw::parse_ui_preview(args[next++]);
+            if (!options.game.ui_preview) {
+                kiln::log::error("Invalid --ui value. {}", kUsage);
+                return std::nullopt;
+            }
+        } else if (arg == "--size" && has_value) {
+            const auto size = parse_size(args[next++]);
+            if (!size) {
+                kiln::log::error("Invalid --size value (320x180 to 7680x4320). {}", kUsage);
+                return std::nullopt;
+            }
+            options.window_size = *size;
         } else if (arg == "--camera" && has_value) {
             if (!vec3_option(arg, camera)) {
                 return std::nullopt;
@@ -217,6 +247,10 @@ std::optional<Options> parse_options(std::span<char*> args)
         kiln::log::error("--camera, --target, --marble and --at go with --screenshot. {}", kUsage);
         return std::nullopt;
     }
+    if (options.game.ui_preview && !options.game.screenshots && !options.game.benchmark) {
+        kiln::log::error("--ui goes with --screenshot, --screenshots or --benchmark. {}", kUsage);
+        return std::nullopt;
+    }
     if (options.game.benchmark && options.game.screenshots) {
         kiln::log::error("--benchmark already saves a screenshot per view; use it or --screenshots/--screenshot. {}",
                          kUsage);
@@ -259,7 +293,8 @@ int main(int argc, char** argv) try
     }
 
     auto window = kiln::Window::create(
-        {.title = "Taw", .width = 1280, .height = 720, .fullscreen = options->game.fullscreen});
+        {.title = "Taw", .width = options->window_size.x, .height = options->window_size.y,
+         .fullscreen = options->game.fullscreen});
     if (!window) {
         kiln::log::error("{}", window.error());
         return 1;

@@ -24,6 +24,12 @@ constexpr VkDeviceSize align_up(VkDeviceSize value, VkDeviceSize alignment) noex
     return (value + alignment - 1) / alignment * alignment;
 }
 
+// The size of mip level `level` of an image of `extent`.
+VkExtent2D level_extent(VkExtent2D extent, std::uint32_t level) noexcept
+{
+    return {.width = std::max(extent.width >> level, 1u), .height = std::max(extent.height >> level, 1u)};
+}
+
 // The final layouts add_image() supports, each with the image usage it requires.
 constexpr bool layout_allowed(VkImageLayout layout, VkImageUsageFlags usage) noexcept
 {
@@ -249,15 +255,36 @@ void UploadBatch::add_buffer(const Buffer& dst, std::span<const std::byte> data,
 
 void UploadBatch::add_image(const Image& dst, std::span<const std::byte> data, VkImageLayout final_layout)
 {
+    const bool single_layer = dst.array_layers() == 1; // several layers need add_image_levels()'s layout
+    KILN_ASSERT(single_layer, "UploadBatch::add_image: the image has several array layers");
+    if (!single_layer) {
+        invalid_ = true;
+        return;
+    }
+    queue_image(dst, data, 1, final_layout);
+}
+
+void UploadBatch::add_image_levels(const Image& dst, std::span<const std::byte> data, VkImageLayout final_layout)
+{
+    queue_image(dst, data, dst.mip_levels(), final_layout);
+}
+
+void UploadBatch::queue_image(const Image& dst, std::span<const std::byte> data, std::uint32_t levels,
+                              VkImageLayout final_layout)
+{
     const std::uint32_t texel = texel_size(dst.format());
     const VkExtent2D extent = dst.extent();
-    // Single-layer images only: the copy and the layout transitions cover layer 0 (A-038).
-    const bool valid = dst && texel != 0 && dst.aspect() == VK_IMAGE_ASPECT_COLOR_BIT && dst.array_layers() == 1 &&
+    VkDeviceSize texels = 0;
+    for (std::uint32_t level = 0; level < levels; ++level) {
+        const VkExtent2D size = level_extent(extent, level);
+        texels += VkDeviceSize{size.width} * size.height * dst.array_layers();
+    }
+    const bool valid = dst && texel != 0 && dst.aspect() == VK_IMAGE_ASPECT_COLOR_BIT &&
                        (dst.usage() & VK_IMAGE_USAGE_TRANSFER_DST_BIT) != 0 &&
-                       data.size() == VkDeviceSize{extent.width} * extent.height * texel &&
+                       data.size() == texels * texel &&
                        layout_allowed(final_layout, dst.usage()) &&
                        std::ranges::none_of(images_, [&](const ImageCopy& other) { return other.dst == dst.handle(); });
-    KILN_ASSERT(valid, "UploadBatch::add_image: unsupported format, usage or final layout, data size doesn't "
+    KILN_ASSERT(valid, "UploadBatch: unsupported image format, usage or final layout, data size doesn't "
                        "match the image, or the image is already in this batch");
     if (!valid) {
         invalid_ = true;
@@ -266,6 +293,9 @@ void UploadBatch::add_image(const Image& dst, std::span<const std::byte> data, V
     images_.push_back({.dst = dst.handle(),
                        .extent = extent,
                        .mip_levels = dst.mip_levels(),
+                       .array_layers = dst.array_layers(),
+                       .copied_levels = levels,
+                       .texel_size = texel,
                        .final_layout = final_layout,
                        .src_offset = stage(data)});
 }
@@ -321,7 +351,7 @@ std::expected<UploadStats, std::string> UploadBatch::record_and_submit()
     auto all_levels = [](const ImageCopy& image) {
         return VkImageSubresourceRange{.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
                                        .levelCount = image.mip_levels,
-                                       .layerCount = 1};
+                                       .layerCount = image.array_layers};
     };
 
     // Images: UNDEFINED → TRANSFER_DST (discarding old contents) before the copies.
@@ -350,12 +380,19 @@ std::expected<UploadStats, std::string> UploadBatch::record_and_submit()
         vkCmdCopyBuffer(cmd, staging->handle(), copy.dst, 1, &region);
     }
     for (const ImageCopy& image : images_) {
-        const VkBufferImageCopy region{
-            .bufferOffset = image.src_offset,
-            .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
-            .imageExtent = {.width = image.extent.width, .height = image.extent.height, .depth = 1},
-        };
-        vkCmdCopyBufferToImage(cmd, staging->handle(), image.dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        VkDeviceSize offset = image.src_offset;
+        for (std::uint32_t level = 0; level < image.copied_levels; ++level) {
+            const VkExtent2D size = level_extent(image.extent, level);
+            const VkBufferImageCopy region{
+                .bufferOffset = offset,
+                .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                                     .mipLevel = level,
+                                     .layerCount = image.array_layers},
+                .imageExtent = {.width = size.width, .height = size.height, .depth = 1},
+            };
+            vkCmdCopyBufferToImage(cmd, staging->handle(), image.dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+            offset += VkDeviceSize{size.width} * size.height * image.array_layers * image.texel_size;
+        }
     }
 
     // Make the copies visible to everything submitted later on this queue: the fence alone only covers the host.

@@ -64,13 +64,13 @@ finish → time + falls → next course, or retry for a cleaner run
   look at the course first. That looking time is part of level design: the first section should be
   readable from the start position.
 - **Falling** respawns at the start, or on the furthest checkpoint reached in course order (PLAN 10.3a). Falls
-  are counted and the clock keeps running: a fall is a time penalty, not a life. Falls are shown only on
-  courses with checkpoints (PLAN 10.3f): without them a fall is a restart in all but the clock, so the time says it
-  all. There are no lives and no game over.
-- **Finishing** stops the camera where it is and shows a card in the middle of the screen: "Finish!", the
-  green "New record!" under it on a new best, with what it gained (the time to the millisecond, since the
-  card's hundredths can show two ticks apart as equal, or the falls saved at the same time), the time with the previous best in parentheses beside it, the falls,
-  R to restart and Enter for the next course (PLAN 10.3f). The marble no longer rolls on input and isn't respawned until the player picks one. A best
+  are counted and the clock keeps running: a fall is a time penalty, not a life. Falls are not
+  shown in the UI (user, 2026-12-22): the time says it all. There are no lives and no game over.
+- **Finishing** stops the camera where it is and shows a card in the middle of the screen, short on text
+  (user, 2026-12-22): "Course complete!", the medal earned, the time large, under it the green "New
+  record!" with what it gained (to the millisecond, since the card's hundredths can show two ticks apart as equal) or
+  else the split against the best, the next medal's disc and time, and the keys: R restart, Enter next (PLAN 10.3f,
+  11.1). The marble no longer rolls on input and isn't respawned until the player picks one. A best
   (time, then falls) is recorded per course (PLAN 10.3e). Par times and medals come once
   courses are stable (see §9).
 - **Retry is free and instant.** Any design that makes retrying slow — long unskippable intros, slow
@@ -336,11 +336,11 @@ with wood texture applied.
 
 ### UI and presentation
 
-- HUD replaces the title bar (PLAN 10.3c, rudimentary; styled in Step 11): time, falls, course name, small and quiet, in a typeface and
+- HUD replaces the title bar (PLAN 10.3c, rudimentary; styled in Step 11): time, splits, course name, small and quiet, in a typeface and
   palette that match the wooden/slate identity. No HUD element may cover the marble's landing zone.
-- Menus: course select with best time/falls per course, marble seed/palette choice, settings. Keep the
+- Menus: course select with best time and medal per course (falls left out: less text, user 2026-12-22), marble seed/palette choice, settings. Keep the
   menu as crafted as the courses: wood, slate, dawn sky, the logo.
-- Finish moment: a clear, brief celebration — the finish line's glow, time/falls summary, next-course
+- Finish moment: a clear, brief celebration — the finish line's glow, time and medal, next-course
   prompt — without taking control away for long. Retry is one key, immediately.
 - **Audio** (PLAN Track A; the rolling loop first, HANDBOOK G-049): glass rolling on wood tied to speed — a
   recorded loop whose volume follows speed, chosen by ear over synthesis — then a soft knock for
@@ -352,7 +352,8 @@ with wood texture applied.
 
 ## 9. Scoring, persistence and accessibility
 
-- **Score is time, then falls.** Best per course stored locally. Par times and medals (bronze/silver/
+- **Score is time, then falls.** Falls break ties but are shown nowhere in the
+  UI (user, 2026-12-22). Best per course stored locally. Par times and medals (bronze/silver/
   gold) are set from playtest times once a course is stable, never guessed in advance.
 - **Medals** (G-099, PLAN 10.5): every course has a gold, silver and bronze time. **Gold** is hard: reached
   by taking the shortcuts, or by a near-perfect run without them. It rewards kept momentum and tight
@@ -361,9 +362,12 @@ with wood texture applied.
   one early fall and the slower, safer path, plus a small buffer (user direction 2026-12-21).
 - **Race ghost** (G-107, PLAN 10.7): the best run replays as a faded copy of the player's marble on the run
   clock, so a retry races a line, not a number. Best runs only; `G` and the menu toggle it.
-- **Splits** (PLAN 10.8b): crossing a checkpoint the ghost took shows the difference to its time there under
-  the clock for 4 s ("-1.23 s" green ahead, "+0.45 s" red behind, "±0.00 s" grey even), drawn ghost or
-  hidden; the finish card shows the split against the previous best beside the time, except on a record,
+- **Splits** (PLAN 10.8b, 11.1): the HUD lists the checkpoints and the finish for the whole run (up to six rows,
+  moving along with the run; a row without a best or a time yet is left out), a red flag beside each
+  checkpoint's and a checkered one beside the finish's (user, 2026-12-22), so the player
+  always knows their pace (user, 2026-12-22; before, a split showed for 4 s): the best run's time there until
+  crossed, then the difference to it ("-1.23 s" green ahead, "+0.45 s" red behind, "0.00 s" grey even), ghost drawn
+  or hidden; the finish card shows the split against the previous best under the time, except on a record,
   whose "New record! -0.617 s" line already says it (user playtest 2026-12-20). Both times are
   compared as shown, to the hundredth, so a split never disagrees with the times on screen.
 - **Fair records** (G-108): a run with the marble's dynamics tuned in the debug panel saves nothing (no best,
@@ -441,7 +445,8 @@ Decisions for the user, to be recorded in HANDBOOK when made:
    winter) with palette and lighting changes?
 5. **Rewards:** medals ✅ decided 2026-12-19 (gold/silver/bronze times, G-099, §9); marble palettes/seeds as
    unlocks still open. A hidden reward for beating the creator's time on a course (user idea
-   2026-12-21): a secret medal per course (PLAN 10.5); a special marble for all of them is a later idea.
+   2026-12-21): a secret medal per course (PLAN 10.5), a green marble
+   under a crown, in the user's own image (2026-12-22); a special marble for all of them is a later idea.
 6. **Audio priority:** ✅ decided 2026-12-14: the rolling sound now (PLAN A.1), impacts next (A.2); goal and
    mover sounds after, since timing pieces benefit from audible telegraphs. Each sound starts from a clip,
    compared by ear as rendered variants (G-049).

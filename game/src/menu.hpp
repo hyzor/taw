@@ -1,8 +1,8 @@
 #pragma once
 
 // The course menu (PLAN 10.3d): a centred panel over the paused game, driven by up/down/Enter/Esc. Entries are
-// Resume, the courses (the current one marked), Restart course and Quit, in that order. Drawn with Kiln's own UI
-// (the widgets the menus need: a panel, labels and a vertical list with a selected row).
+// Resume, the courses (the current one marked), Restart course and Quit, in that order. Drawn with Kiln's own UI,
+// the game dimmed behind it, under the game's name in wood. Falls aren't shown here (user, 2026-12-22).
 
 #include "medals.hpp"
 #include "progress.hpp"
@@ -18,11 +18,9 @@
 
 namespace taw {
 
-// A shipped course as the menu lists it: its name, and whether falls count there (only with checkpoints; without,
-// a fall goes back to the start, so the best is shown as a time alone).
+// A shipped course as the menu lists it: its name, its difficulty as dots, and (from Progress) its best time and medal.
 struct MenuCourse {
     std::string name;
-    bool counts_falls = true;
     std::optional<std::uint8_t> difficulty; // its 1-5 rating (PLAN 10.10), if rated
     std::optional<MedalTimes> medals;       // its medal times (PLAN 10.5), if any
 };

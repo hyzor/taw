@@ -69,7 +69,7 @@ performance numbers, tabulated) · [AGENTS.md](AGENTS.md) (working rules for con
 | `F` | Toggle the fly camera (debug): `W`/`S` forward/back, `A`/`D` strafe, `Q`/`E` down/up, arrow keys turn, `Shift` faster |
 | `F1` | Debug panel: frame stats, marble state and live tuning (not saved). A run with tuned marble dynamics saves no best or ghost |
 | `G` | Race ghost on/off: a faded, blue-tinted copy of the marble replays the course's best run on the run clock (saved; also in the `Esc` menu) |
-| `H` | Hide/show the HUD (top-left course name, time, split against the ghost after a checkpoint and falls, and the finish card; for clean `F12` shots). Benchmark and screenshot runs never show it |
+| `H` | Hide/show the HUD (top-left course name, time and splits against your best, and the finish card; for clean `F12` shots). Benchmark and screenshot runs never show it |
 | `F11` or `Alt+Enter` | Toggle fullscreen (borderless, at the display's size; `--fullscreen` starts that way) |
 | `F12` | Screenshot to `screenshots/manual/` (the newest 20 are kept); the log gives the camera pose to reproduce it |
 | `Esc` | Open/close the course menu (pauses the game; `↑`/`↓` + `Enter` choose; Quit is in the menu; locked courses can't be picked). In benchmark/screenshot runs `Esc` quits |
@@ -87,8 +87,8 @@ performance numbers, tabulated) · [AGENTS.md](AGENTS.md) (working rules for con
 | Math | GLM |
 | Shaders | GLSL compiled to SPIR-V with `glslc` |
 
-Third-party libraries are fetched and pinned by CMake at configure time. The HUD's font is **Fira Sans Regular**
-(SIL Open Font License 1.1), shipped in `game/assets/fonts/` with its licence and rasterised with stb_truetype.
+Third-party libraries are fetched and pinned by CMake at configure time. The UI's font is **Fira Sans** (Regular and
+SemiBold, SIL Open Font License 1.1), shipped in `game/assets/fonts/` with its licence and rasterised with stb_truetype.
 
 ## Building
 
@@ -124,6 +124,9 @@ per-pass GPU times (measured after a 1 s settle per view), then exits. It runs u
 and takes `--level` for another level with views. Resizing, minimizing or hiding the window starts the run over;
 a run stopped before its table exits with status 1. Use it for before/after numbers on rendering changes (docs/PERF.md)
 and to look at the same views every time. After each view it also saves a screenshot.
+
+`--ui hud|finish|finish-creator|finish-slow|menu` draws that piece of the game's UI with sample data over a screenshot or benchmark run,
+to look at it or measure it, and `--size <width>x<height>` sets the window's size (default 1280x720).
 
 **Screenshots** go to `screenshots/` in the working directory (run from the repository root; git ignores it), and
 never pile up. `taw --screenshots` saves one PNG per `[[view]]` of a level (default `benchmark.toml`, `--level` for
@@ -197,7 +200,8 @@ kiln/           The engine: platform, core, rendering, audio, physics wrapper, p
   shaders/        Engine shaders (post-processing, lighting)
 game/           Taw itself: marble, levels, gameplay
   assets/audio/   Sound clips
-  assets/fonts/   HUD font (Fira Sans, SIL OFL) with its licence
+  assets/fonts/   UI font (Fira Sans, SIL OFL) with its licence
+  assets/icons/   UI icons (medals, stopwatch, flags), and the images tools/ui_icons.cmake cuts them from
 ```
 
 Kiln does not depend on the game; Taw depends on Kiln.

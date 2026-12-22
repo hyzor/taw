@@ -1,5 +1,7 @@
 #include "taw_game.hpp"
 
+#include "icons.hpp"
+
 #include "hud.hpp"
 #include "level.hpp"
 #include "marble.hpp"
@@ -287,7 +289,15 @@ std::expected<void, std::string> TawGame::load_ui()
     if (!font) {
         return std::unexpected("UI font: " + font.error());
     }
-    auto ui = kiln::Ui::create(renderer_, std::span<const std::byte>{*font});
+    auto heading_font = kiln::read_file(*base / "fonts" / kHudHeadingFontFile, std::size_t{1} << 24);
+    if (!heading_font) {
+        return std::unexpected("UI font: " + heading_font.error());
+    }
+    const auto icons = load_icons(*base / "icons");
+    if (!icons) {
+        return std::unexpected(icons.error());
+    }
+    auto ui = kiln::Ui::create(renderer_, {.text = *font, .heading = *heading_font}, {.icons = *icons});
     if (!ui) {
         return std::unexpected(ui.error());
     }
@@ -705,7 +715,6 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     probe_force_capture_ = true;
     taa_reset_ = true;
     run_.restart();
-    split_.reset();
     new_best_ = false;
     run_tuned_ = false;
     previous_best_.reset();
@@ -776,7 +785,6 @@ void TawGame::load_menu_courses()
                 if (!level->name.empty()) {
                     entry.name = level->name;
                 }
-                entry.counts_falls = !level->checkpoints.empty();
                 entry.difficulty = level->difficulty;
                 entry.medals = level->medals;
             }
@@ -789,7 +797,6 @@ void TawGame::restart_run()
 {
     run_.restart(); // first: the restarted run has no checkpoint, so the marble goes back to the start
     checkpoints_taken_ = 0;
-    split_.reset();
     new_best_ = false;
     run_tuned_ = false;
     previous_best_.reset();
@@ -1566,16 +1573,6 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 run_.state() == RunState::Finished) {
                 continue;
             }
-            if ((checkpoints_taken_ & (1U << index)) == 0) {
-                // The first crossing this run, as the ghost's time is its first (PLAN 10.8b). One the ghost never
-                // took has no split, and an earlier checkpoint's still showing would read as this one's.
-                split_.reset();
-                if (ghost_.has_value() && i < ghost_->checkpoint_seconds.size() &&
-                    ghost_->checkpoint_seconds[i] >= 0.0) {
-                    split_ = split_hundredths(run_.seconds(), ghost_->checkpoint_seconds[i]);
-                    split_seconds_ = 0.0;
-                }
-            }
             checkpoints_taken_ |= 1U << index; // the flags turn green, even for a line behind the respawn point
             ghost_recorder_.reach_checkpoint(index, run_.seconds());
             if (run_.reach_checkpoint(index)) {
@@ -1587,12 +1584,12 @@ void TawGame::tick(const kiln::TickContext& ctx)
             crosses_line(*goal_, *last_marble_centre_, position, kMarbleRadius) && run_.finish()) {
             finish_seconds_ = 0.0;
             if (run_tuned_ || layout_changed_) {
-                previous_best_ = course_index_ ? progress_.course(*course_index_).best_seconds : std::nullopt;
+                // previous_best_ stays empty: a tuned run's card shows no split, and a changed file's saved best is
+                // another layout's.
                 kiln::log::info("Finish not saved: {}", run_tuned_ ? "the marble was tuned in the debug panel during the run"
                                                                    : "the course file changed since startup");
             } else if (course_index_.has_value() && !options_.benchmark && !options_.screenshots) {
                 previous_best_ = progress_.course(*course_index_).best_seconds;
-                previous_falls_ = progress_.course(*course_index_).best_falls;
                 new_best_ = progress_.record_finish(*course_index_, run_.seconds(), run_.falls());
                 // On the finishing tick (PLAN 10.3e). A best that didn't reach the disk gets no ghost either: the
                 // ghost on disk stays the saved best's run (PLAN 10.7).
@@ -1612,12 +1609,6 @@ void TawGame::tick(const kiln::TickContext& ctx)
         last_marble_centre_.reset();
     } else if (!respawned) {
         last_marble_centre_ = position;
-    }
-    if (split_.has_value()) {
-        split_seconds_ += ctx.dt;
-        if (split_seconds_ >= kSplitShowSeconds) {
-            split_.reset();
-        }
     }
     update_lines(ctx.dt);
     flag_seconds_ += ctx.dt;
@@ -1826,7 +1817,6 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
             const HudFinish finish{
                 .enter_next = next_course_open(),
                 .previous_best = previous_best_,
-                .previous_falls = previous_falls_,
                 .new_best = new_best_,
                 .tuned = run_tuned_,
                 // Only a run that counts earns one: not tuned, on the layout read at startup.
@@ -1834,11 +1824,14 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
                               ? menu_courses_[*course_index_].medals
                               : std::nullopt,
             };
-            // Without checkpoints a fall goes back to the start: falls don't count there (only the time does).
-            draw_hud(*ui_, level_name_, run_, !checkpoints_.empty(), finish, split_);
+            std::array<HudSplit, kGhostMaxCheckpoints + 1> splits{};
+            draw_hud(*ui_, level_name_, run_, finish, hud_splits(splits));
         }
         if (menu_.open()) {
             menu_.draw(*ui_, menu_courses_, course_index_, progress_, settings_.ghost);
+        }
+        if (options_.ui_preview && (options_.screenshots || options_.benchmark)) {
+            draw_ui_preview(*ui_, *options_.ui_preview, level_name_, menu_courses_);
         }
         if (!ui_->empty()) {
             overlays[overlay_count++] = ui_->overlay();
@@ -1882,6 +1875,30 @@ std::span<const kiln::OverlayDraw> TawGame::build_debug_panel(const kiln::FrameC
     return overlays_;
 }
 
+std::span<const HudSplit> TawGame::hud_splits(std::span<HudSplit, kGhostMaxCheckpoints + 1> buffer) const noexcept
+{
+    if (!course_index_) {
+        return {}; // no best to pace against
+    }
+    // The recorder keeps the first crossing of each checkpoint this run, as the ghost does (negative: never).
+    const auto time_at = [](std::span<const double> times, std::size_t i) {
+        return i < times.size() && times[i] >= 0.0 ? std::optional{times[i]} : std::nullopt;
+    };
+    // One run's pace: a ghost kept from before a best that couldn't be saved gives no times beside that best.
+    const CourseProgress& best = progress_.course(*course_index_);
+    const bool ghost_is_best = ghost_ && best.best_seconds == ghost_->seconds && best.best_falls == ghost_->falls;
+    const std::size_t count = std::min(checkpoints_.size(), kGhostMaxCheckpoints);
+    for (std::size_t i = 0; i < count; ++i) {
+        buffer[i] = {.best = ghost_is_best ? time_at(ghost_->checkpoint_seconds, i) : std::nullopt,
+                     .run = (checkpoints_taken_ & (1U << i)) != 0 ? time_at(ghost_recorder_.run().checkpoint_seconds, i)
+                                                                  : std::nullopt};
+    }
+    // A best from before the course's file changed is another layout's: no pace to follow (as the ghost, ghost_path()).
+    buffer[count] = {.best = layout_changed_ ? std::nullopt : best.best_seconds,
+                     .run = std::nullopt};
+    return buffer.first(count + 1);
+}
+
 void TawGame::show_view(const View& view)
 {
     // Like respawn(), at the view's spot: the marble at rest, every camera and the probe cut there, not swept.
@@ -1899,7 +1916,6 @@ void TawGame::show_view(const View& view)
     // (--view) or after others. A held marble never crosses a checkpoint line, so every flag stays red.
     run_.restart();
     checkpoints_taken_ = 0;
-    split_.reset();
     last_marble_centre_.reset();
     update_lines(0.0); // now, not on the next tick: a frame rendered before it must not show the old flags
     flag_seconds_ = 0.0; // the flags sway from the same start in every view, like the movers

@@ -1,0 +1,31 @@
+#pragma once
+
+// The game's UI with sample data, for looking at it (PLAN 11.1): `--screenshot --ui
+// hud|finish|finish-creator|finish-slow|menu` draws one piece over the view, the same every time and without playing a
+// course to get there. View runs only (a benchmark measures its cost).
+
+#include "medals.hpp"
+#include "menu.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+
+namespace kiln {
+class Ui;
+}
+
+namespace taw {
+
+enum class UiPreview : std::uint8_t { Hud, Finish, FinishCreator, FinishSlow, Menu };
+
+// "hud", "finish" (a record and a medal), "finish-creator" (the hidden medal), "finish-slow" (behind the best, no medal) or
+// "menu"; none for anything else.
+[[nodiscard]] std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept;
+
+// Draws `preview` in `ui` (after its begin_frame()). `courses` are the menu's.
+void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_name,
+                     std::span<const MenuCourse> courses);
+
+} // namespace taw

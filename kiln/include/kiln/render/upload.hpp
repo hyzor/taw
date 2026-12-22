@@ -85,6 +85,12 @@ public:
     void add_image(const Image& dst, std::span<const std::byte> data,
                    VkImageLayout final_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
+    // Like add_image(), but fills every mip level and array layer of `dst`: `data` holds level 0 of every layer, then
+    // level 1 of every layer, and so on, tightly packed (each level's sides are half the previous one's, rounded down, at
+    // least 1).
+    void add_image_levels(const Image& dst, std::span<const std::byte> data,
+                          VkImageLayout final_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+
     [[nodiscard]] bool empty() const noexcept { return buffers_.empty() && images_.empty(); }
 
     // Uploads everything queued, waits for the GPU and clears the batch (also on failure). An empty batch is a no-op.
@@ -104,10 +110,14 @@ private:
         VkImage dst = VK_NULL_HANDLE;
         VkExtent2D extent{};
         std::uint32_t mip_levels = 1;
+        std::uint32_t array_layers = 1;
+        std::uint32_t copied_levels = 1; // the levels the staged data holds, from level 0
+        std::uint32_t texel_size = 0;
         VkImageLayout final_layout = VK_IMAGE_LAYOUT_UNDEFINED;
         VkDeviceSize src_offset = 0;
     };
 
+    void queue_image(const Image& dst, std::span<const std::byte> data, std::uint32_t levels, VkImageLayout final_layout);
     [[nodiscard]] VkDeviceSize stage(std::span<const std::byte> data);
     [[nodiscard]] std::expected<UploadStats, std::string> record_and_submit();
     void clear() noexcept;

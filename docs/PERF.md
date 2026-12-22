@@ -57,6 +57,18 @@ empty no-overlay path, measured 0.000 ms closed).
 
 Note (2026-12-19): the 10.3b row was measured in PR #102, the 10.3c row in PR #103.
 
+## Game UI overlay (PLAN 11.1)
+
+Radeon 780M (RADV, Mesa 26.3), **Release**, 1920×1080, `--benchmark --view halfpipe --level game/levels/level5.toml
+--ui <piece>`, clocks not pinned. The `overlay` pass; 0.000 ms with no UI drawn. The old UI (main 0bcc4dd) was drawn with
+the same sample data by a temporary patch.
+
+| Date | Step | Config | hud (ms) | finish (ms) | menu (ms) | Notes |
+|---|---|---|---|---|---|---|
+| 2026-12-22 | before 11.1 (0bcc4dd) | flat panels | 0.002 | 0.011 | 0.007 | |
+| 2026-12-22 | 11.1, first | slate and wood in the shader | 0.039 | 0.240 | 0.414 | materials worked out for the whole quad; not shipped |
+| 2026-12-22 | 11.1 | the same, only where they show | 0.023 | 0.109 | 0.248 | shipped; the menu also dims the whole screen |
+
 ## Benchmark runs
 
 `taw --benchmark` (PLAN 10.2i): `levels/benchmark.toml`'s views, each averaged over 3 s after a 1 s settle. All rows:

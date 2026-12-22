@@ -1,5 +1,7 @@
 #include "hud.hpp"
 
+#include "icons.hpp"
+
 #include <kiln/core/utf8.hpp>
 #include <kiln/ui/ui.hpp>
 
@@ -22,24 +24,32 @@ using Align = kiln::Ui::Align;
 
 // Layout in Kiln UI units (1 unit = 1/1080 of the window height, so the same proportions at every resolution).
 constexpr float kMargin = 24.0f;
-constexpr float kPadX = 18.0f;
-constexpr float kPadY = 12.0f;
+constexpr float kPadX = 20.0f;
+constexpr float kPadY = 14.0f;
 constexpr float kLineGap = 2.0f;
-// The finish card: roomier, its rows further apart, the previous best a gap right of the time.
-constexpr float kCardPadX = 56.0f;
+constexpr float kSplitGap = 24.0f;       // between a split's name and its time
+constexpr std::size_t kMaxSplitRows = 6; // the panel stays small on a course with many checkpoints
+// The finish card: roomier, the medal earned left of its lines.
+constexpr float kCardPadX = 48.0f;
 constexpr float kCardPadY = 32.0f;
-constexpr float kCardRowGap = 10.0f;
-constexpr float kCardHintGap = 22.0f;
-constexpr float kBestGap = 16.0f;
+constexpr float kCardRowGap = 8.0f;
+constexpr float kCardHintGap = 26.0f;
+constexpr float kCardHeaderGap = 14.0f;
 constexpr float kHintGap = 28.0f;
+constexpr float kMedalSize = 144.0f; // 288 px at 4K: about the icon's own 256
+constexpr float kMedalGap = 24.0f;
+constexpr float kDiscGap = 8.0f; // between the next medal's disc and its time
 
 // The clock's unit sits closer to its number than a space would put it.
 constexpr std::string_view kSecondsUnit = "s";
 constexpr float kUnitGap = 4.0f;
+constexpr float kTimerGap = 10.0f;    // between the stopwatch and the running clock
+constexpr float kTimerShare = 0.8f;   // the stopwatch's height in the clock's line: near the flags' below it
 
-// Linear colours on the sRGB swapchain: a quiet dark slate panel, warm off-white text and a clear green record.
-constexpr glm::vec4 kPanelColor{0.008f, 0.010f, 0.014f, 0.78f};
-constexpr glm::vec4 kCardColor{0.008f, 0.010f, 0.014f, 0.72f};
+// Slate plates in a thin wood frame (PLAN 11.1); linear colours on the sRGB swapchain: warm off-white text
+// and a clear green record.
+constexpr kiln::UiPlateStyle kPanelStyle{.radius = 9.0f, .frame = 4.5f, .shadow = 12.0f}; // small and quiet
+constexpr kiln::UiPlateStyle kCardStyle{.radius = 18.0f, .frame = 9.0f, .shadow = 34.0f};
 constexpr glm::vec4 kTitleColor{0.86f, 0.84f, 0.78f, 1.0f};
 constexpr glm::vec4 kStatusColor{0.68f, 0.67f, 0.63f, 1.0f};
 constexpr glm::vec4 kRecordColor{0.22f, 0.78f, 0.28f, 1.0f};
@@ -67,114 +77,146 @@ void draw_clock(kiln::Ui& ui, float x, float y, std::string_view number, const g
     ui.text(x + ui.text_width(number, size) + kUnitGap, y, kSecondsUnit, color, Align::Left, size);
 }
 
-void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run, bool counts_falls,
-                  std::optional<std::int64_t> split)
+// The split table's rows, a red flag for each checkpoint and a checkered one for the finish, last: "8.42 s" (the time
+// to beat, quiet), then "-0.42 s" once crossed.
+struct SplitRow {
+    std::array<char, 32> value_buffer{};
+    std::uint32_t icon = kCheckpointFlagIcon;
+    std::string_view value;
+    glm::vec4 color{0.0f};
+};
+
+// Fills `row` for split `index` of `count`; false when there is nothing to show for it.
+bool fill_split_row(SplitRow& row, const HudSplit& split, std::size_t index, std::size_t count)
+{
+    const auto time = [&](double seconds) {
+        return written(row.value_buffer, std::format_to_n(row.value_buffer.data(),
+                                                          static_cast<std::ptrdiff_t>(row.value_buffer.size()),
+                                                          "{:.2f} s", seconds));
+    };
+    if (split.run && split.best) {
+        const std::optional<std::int64_t> difference = split_hundredths(*split.run, *split.best);
+        if (!difference) {
+            return false;
+        }
+        row.value = format_split(row.value_buffer, *difference);
+        row.color = split_color(*difference);
+    } else if (split.run) {
+        row.value = time(*split.run);
+        row.color = kTitleColor;
+    } else if (split.best) {
+        row.value = time(*split.best);
+        row.color = kStatusColor;
+    } else {
+        return false;
+    }
+    row.icon = index + 1 == count ? kFinishFlagIcon : kCheckpointFlagIcon;
+    return true;
+}
+
+void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run,
+                  std::span<const HudSplit> splits)
 {
     std::array<char, 32> time_buffer{};
     const std::string_view time = format_hud_time(time_buffer, run);
-    std::array<char, 32> split_buffer{};
-    const std::string_view split_text = split.has_value() ? format_split(split_buffer, *split) : std::string_view{};
-    std::array<char, 32> falls_buffer{};
-    const std::string_view falls =
-        counts_falls && run.falls() > 0 ? format_hud_falls(falls_buffer, run.falls()) : std::string_view{};
+
+    // On a course with more lines than rows, the window follows the run: the last lines crossed and the next ones.
+    std::array<SplitRow, kMaxSplitRows> rows{};
+    std::size_t row_count = 0;
+    std::size_t crossed = 0;
+    for (std::size_t i = 0; i < splits.size(); ++i) {
+        crossed = splits[i].run ? i + 1 : crossed;
+    }
+    const std::size_t last_start = splits.size() > rows.size() ? splits.size() - rows.size() : 0;
+    const std::size_t start = std::min(crossed > rows.size() / 2 ? crossed - (rows.size() / 2) : 0, last_start);
+    float value_width = 0.0f;
+    for (std::size_t i = start; i < splits.size() && row_count < rows.size(); ++i) {
+        SplitRow& row = rows[row_count];
+        if (fill_split_row(row, splits[i], i, splits.size())) {
+            value_width = std::max(value_width, ui.text_width(row.value));
+            ++row_count;
+        }
+    }
 
     const float line = ui.line_height();
     const float time_line = ui.line_height(TextSize::Medium);
-    const float width = std::max({ui.text_width(course_name), clock_width(ui, time, TextSize::Medium),
-                                  ui.text_width(split_text), ui.text_width(falls)});
-    const float height = line + kLineGap + time_line + (split_text.empty() ? 0.0f : kLineGap + line) +
-                         (falls.empty() ? 0.0f : kLineGap + line) + (2.0f * kPadY);
-    ui.panel(kMargin, kMargin, width + (2.0f * kPadX), height, kPanelColor);
+    const float timer = time_line * kTimerShare; // the stopwatch's size, and the width of the icons' column
+    const float splits_width = row_count > 0 ? timer + kSplitGap + value_width : 0.0f;
+    const float clock_x = timer + kTimerGap;
+    const float width =
+        std::max({ui.text_width(course_name), clock_x + clock_width(ui, time, TextSize::Medium), splits_width});
+    const float height = line + kLineGap + time_line + (static_cast<float>(row_count) * (kLineGap + line)) +
+                         (2.0f * kPadY);
+    ui.plate(kMargin, kMargin, width + (2.0f * kPadX), height, kPanelStyle);
+    const float left = kMargin + kPadX;
     float y = kMargin + kPadY;
-    ui.text(kMargin + kPadX, y, course_name, kStatusColor);
+    ui.text(left, y, course_name, kStatusColor);
     y += line + kLineGap;
-    draw_clock(ui, kMargin + kPadX, y, time, kTitleColor, TextSize::Medium);
+    ui.icon(left, y + ((time_line - timer) * 0.5f), timer, kTimerIcon);
+    draw_clock(ui, left + clock_x, y, time, kTitleColor, TextSize::Medium);
     y += time_line + kLineGap;
-    if (split.has_value()) {
-        ui.text(kMargin + kPadX, y, split_text, split_color(*split));
+    for (const SplitRow& row : std::span{rows}.first(row_count)) {
+        ui.icon(left + ((timer - line) * 0.5f), y, line, row.icon); // centred below the stopwatch
+        ui.text(left + width, y, row.value, row.color, Align::Right);
         y += line + kLineGap;
-    }
-    if (!falls.empty()) {
-        ui.text(kMargin + kPadX, y, falls, kStatusColor);
     }
 }
 
 } // namespace
 
-std::string_view format_record_gain(std::span<char> buffer, double seconds, std::uint32_t falls,
-                                    std::optional<double> previous_seconds, std::uint32_t previous_falls)
+std::string_view format_record_gain(std::span<char> buffer, double seconds,
+                                    std::optional<double> previous_seconds)
 {
-    if (!previous_seconds.has_value()) {
-        return written(buffer, std::format_to_n(buffer.data(), static_cast<std::ptrdiff_t>(buffer.size()),
-                                                "New record!"));
-    }
-    if (seconds < *previous_seconds) {
+    if (previous_seconds.has_value() && seconds < *previous_seconds) {
         return written(buffer, std::format_to_n(buffer.data(), static_cast<std::ptrdiff_t>(buffer.size()),
                                                 "New record! -{:.3f} s", *previous_seconds - seconds));
     }
-    const std::uint32_t saved = previous_falls > falls ? previous_falls - falls : 0;
-    return written(buffer, std::format_to_n(buffer.data(), static_cast<std::ptrdiff_t>(buffer.size()),
-                                            "New record! {} {} fewer", saved, saved == 1 ? "fall" : "falls"));
+    return written(buffer,
+                   std::format_to_n(buffer.data(), static_cast<std::ptrdiff_t>(buffer.size()), "New record!"));
 }
 
 namespace {
 
-void draw_finish(kiln::Ui& ui, const Run& run, bool counts_falls, const HudFinish& finish)
+// The finish card: the medal earned, and right of it the time, what it did to the best, and what is left to beat.
+// Little text on purpose: icons and colours say which medal and whether the time was ahead or behind.
+void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
 {
-    constexpr std::string_view kTitle = "Finish!";
-    constexpr std::string_view kTuned = "Tuned run: not saved";
-    // One line under the title: a tuned run's notice, else a new record's, with what it gained.
-    std::array<char, 48> record_buffer{};
-    const std::string_view record =
-        finish.new_best ? format_record_gain(record_buffer, run.seconds(), run.falls(), finish.previous_best,
-                                             finish.previous_falls)
-                        : std::string_view{};
-    const std::string_view banner = finish.tuned ? kTuned : record;
-    const glm::vec4 banner_color = finish.tuned ? kStatusColor : kRecordColor;
+    constexpr std::string_view kHeader = "Course complete!";
+    const Medal medal = finish.medals.has_value() ? medal_for(run.seconds(), *finish.medals) : Medal::None;
+    const std::optional<std::uint32_t> icon = medal_icon(medal);
     std::array<char, 32> time_buffer{};
     const std::string_view time = format_hud_time(time_buffer, run);
-    // The best as it was before this finish, beside the time: the record beaten ("Previous best"), or the one still
-    // to beat ("Best").
-    std::array<char, 40> best_buffer{};
-    const std::string_view best =
-        finish.previous_best.has_value()
-            ? written(best_buffer, std::format_to_n(best_buffer.data(), static_cast<std::ptrdiff_t>(best_buffer.size()),
-                                                    "({} {:.2f} s)", finish.new_best ? "Previous best" : "Best",
-                                                    *finish.previous_best))
-            : std::string_view{};
-    // The split against that best, between the time and the best (PLAN 10.8b). Not on a record: its line above
-    // already says what it gained, to the millisecond.
-    const std::optional<std::int64_t> split =
-        finish.previous_best.has_value() && !finish.new_best
-            ? split_hundredths(run.seconds(), *finish.previous_best)
-            : std::nullopt;
-    std::array<char, 32> split_buffer{};
-    const std::string_view split_text = split.has_value() ? format_split(split_buffer, *split) : std::string_view{};
-    std::array<char, 32> falls_buffer{};
-    const std::string_view falls = counts_falls ? format_hud_falls(falls_buffer, run.falls()) : std::string_view{};
-    // The medal earned, and under it the time the next one needs (PLAN 10.5). The creator's medal isn't announced.
-    const Medal medal = finish.medals.has_value() ? medal_for(run.seconds(), *finish.medals) : Medal::None;
-    std::array<char, 32> medal_buffer{};
-    const std::string_view medal_text =
-        medal == Medal::None ? std::string_view{}
-        : medal == Medal::Creator
-            ? std::string_view{"Creator's time beaten!"}
-            : written(medal_buffer,
-                      std::format_to_n(medal_buffer.data(), static_cast<std::ptrdiff_t>(medal_buffer.size()),
-                                       "{} medal", medal_name(medal)));
+
+    // One line under the time: a tuned run's notice, a record with what it gained, or the split against the best.
+    std::array<char, 48> result_buffer{};
+    std::string_view result;
+    glm::vec4 result_color = kStatusColor;
+    if (finish.tuned) {
+        result = "Tuned run: not saved";
+    } else if (finish.new_best) {
+        result = format_record_gain(result_buffer, run.seconds(), finish.previous_best);
+        result_color = kRecordColor;
+    } else if (finish.previous_best.has_value()) {
+        if (const auto split = split_hundredths(run.seconds(), *finish.previous_best)) {
+            result = format_split(result_buffer, *split);
+            result_color = split_color(*split);
+        }
+    }
+    // The creator's medal isn't announced before it is earned, so earning it says what it is for.
+    const std::string_view creator =
+        medal == Medal::Creator ? std::string_view{"Creator's time beaten!"} : std::string_view{};
+
+    // The last line: the next medal's disc with the time it needs.
     const std::optional<MedalGoal> goal = finish.medals.has_value() ? next_medal(medal, *finish.medals) : std::nullopt;
-    std::array<char, 48> goal_buffer{};
+    const std::optional<std::uint32_t> goal_icon = goal ? medal_disc_icon(goal->medal) : std::nullopt;
+    std::array<char, 32> goal_buffer{};
     const std::string_view goal_text =
-        goal.has_value()
-            ? written(goal_buffer,
-                      std::format_to_n(goal_buffer.data(), static_cast<std::ptrdiff_t>(goal_buffer.size()),
-                                       "{} medal: {:.2f} s", medal_name(goal->medal), goal->seconds))
-            : std::string_view{};
-    const float medal_rows = (medal_text.empty() ? 0.0f : ui.line_height(TextSize::Medium) + kCardRowGap) +
-                             (goal_text.empty() ? 0.0f : ui.line_height() + kCardRowGap);
-    const float falls_rows = falls.empty() ? 0.0f : ui.line_height() + kCardRowGap;
-    // "R to restart", a gap, "Enter for next course", the keys in their own colour. After the last course there is no
-    // next one: the menu (Esc) is where to pick another.
+        goal_icon ? written(goal_buffer,
+                            std::format_to_n(goal_buffer.data(), static_cast<std::ptrdiff_t>(goal_buffer.size()),
+                                             "{:.2f} s", goal->seconds))
+                  : std::string_view{};
+
+    // The keys in their own colour. After the last course there is no next one: the menu (Esc) is where to pick another.
     struct Piece {
         std::string_view text;
         glm::vec4 color;
@@ -182,73 +224,68 @@ void draw_finish(kiln::Ui& ui, const Run& run, bool counts_falls, const HudFinis
     };
     const std::array<Piece, 4> hints{{
         {.text = "R", .color = kKeyColor},
-        {.text = " to restart", .color = kStatusColor, .gap_after = kHintGap},
+        {.text = " restart", .color = kStatusColor, .gap_after = kHintGap},
         {.text = finish.enter_next ? "Enter" : "Esc", .color = kKeyColor},
-        {.text = finish.enter_next ? " for next course" : " for the menu", .color = kStatusColor},
+        {.text = finish.enter_next ? " next" : " menu", .color = kStatusColor},
     }};
 
-    const float title_line = ui.line_height(TextSize::Large);
+    const float large_line = ui.line_height(TextSize::Large);
     const float medium_line = ui.line_height(TextSize::Medium);
     const float line = ui.line_height();
-    const float time_width = clock_width(ui, time, TextSize::Medium);
-    const float split_width = split_text.empty() ? 0.0f : kBestGap + ui.text_width(split_text);
-    const float best_width = split_width + (best.empty() ? 0.0f : kBestGap + ui.text_width(best));
+    const float goal_width = goal_icon ? line + kDiscGap + ui.text_width(goal_text) : 0.0f;
+    const float column_width = std::max({clock_width(ui, time, TextSize::Large), ui.text_width(result, TextSize::Medium),
+                                         ui.text_width(creator, TextSize::Medium), goal_width});
+    const float column_height = large_line + (result.empty() ? 0.0f : medium_line) +
+                                (creator.empty() ? 0.0f : medium_line) +
+                                (goal_icon ? kCardRowGap + line : 0.0f);
+    const float icon_width = icon ? (kMedalSize * kMedalIconAspect) + kMedalGap : 0.0f;
+    const float body_width = icon_width + column_width;
+    const float body_height = icon ? std::max(kMedalSize, column_height) : column_height;
     float hints_width = 0.0f;
     for (const Piece& piece : hints) {
         hints_width += ui.text_width(piece.text) + piece.gap_after;
     }
-    const float record_width = banner.empty() ? 0.0f : ui.text_width(banner, TextSize::Medium);
-    const float content_width = std::max({ui.text_width(kTitle, TextSize::Large), record_width, time_width + best_width,
-                                          ui.text_width(falls), ui.text_width(medal_text, TextSize::Medium),
-                                          ui.text_width(goal_text), hints_width});
-    const float width = content_width + (2.0f * kCardPadX);
-    const float record_rows = banner.empty() ? 0.0f : medium_line + kCardRowGap;
-    const float height = title_line + kCardRowGap + record_rows + medium_line + falls_rows + medal_rows + kCardHintGap +
-                         line + (2.0f * kCardPadY);
+    const float header_width = ui.text_width(kHeader, TextSize::Medium);
+    const float width = std::max({header_width, body_width, hints_width}) + (2.0f * kCardPadX);
+    const float height = medium_line + kCardHeaderGap + body_height + kCardHintGap + line + (2.0f * kCardPadY);
     const float centre = ui.width_units() * 0.5f;
-    const float x = centre - (width * 0.5f);
-    float y = (kiln::Ui::kHeightUnits - height) * 0.5f;
+    const float top = (kiln::Ui::kHeightUnits - height) * 0.5f;
+    ui.plate(centre - (width * 0.5f), top, width, height, kCardStyle);
 
-    ui.panel(x, y, width, height, kCardColor);
-    y += kCardPadY;
-    ui.text(centre, y, kTitle, kTitleColor, Align::Center, TextSize::Large);
-    y += title_line + kCardRowGap;
-    if (!banner.empty()) {
-        ui.text(centre, y, banner, banner_color, Align::Center, TextSize::Medium);
-        y += medium_line + kCardRowGap;
+    const float left = centre - (body_width * 0.5f);
+    ui.text(centre, top + kCardPadY, kHeader, kKeyColor, Align::Center, TextSize::Medium);
+    const float body_y = top + kCardPadY + medium_line + kCardHeaderGap;
+    if (icon) {
+        const float margin = kMedalSize * (1.0f - kMedalIconAspect) * 0.5f; // the icon's square is wider than the medal
+        ui.icon(left - margin, body_y + ((body_height - kMedalSize) * 0.5f), kMedalSize, *icon);
     }
-    // The time, its split and the previous best are centred as one group, the smaller texts on the time's baseline.
-    const float time_x = centre - ((time_width + best_width) * 0.5f);
-    draw_clock(ui, time_x, y, time, kTitleColor, TextSize::Medium);
-    const float small_y = y + ui.ascent(TextSize::Medium) - ui.ascent();
-    float beside_x = time_x + time_width + kBestGap;
-    if (split.has_value()) {
-        ui.text(beside_x, small_y, split_text, split_color(*split));
-        beside_x += ui.text_width(split_text) + kBestGap;
-    }
-    if (!best.empty()) {
-        ui.text(beside_x, small_y, best, kStatusColor);
-    }
-    y += medium_line;
-    if (!falls.empty()) {
-        y += kCardRowGap;
-        ui.text(centre, y, falls, kStatusColor, Align::Center);
-        y += line;
-    }
-    if (!medal_text.empty()) {
-        y += kCardRowGap;
-        ui.text(centre, y, medal_text, medal_color(medal), Align::Center, TextSize::Medium);
+    // Lines start at the medal's side; without a medal they are centred.
+    const auto line_x = [&](float line_width) {
+        return icon ? left + icon_width : centre - (line_width * 0.5f);
+    };
+    float y = body_y + ((body_height - column_height) * 0.5f);
+    draw_clock(ui, line_x(clock_width(ui, time, TextSize::Large)), y, time, kTitleColor, TextSize::Large);
+    y += large_line;
+    if (!result.empty()) {
+        ui.text(line_x(ui.text_width(result, TextSize::Medium)), y, result, result_color, Align::Left, TextSize::Medium);
         y += medium_line;
     }
-    if (!goal_text.empty()) {
-        y += kCardRowGap;
-        ui.text(centre, y, goal_text, kStatusColor, Align::Center);
-        y += line;
+    if (!creator.empty()) {
+        ui.text(line_x(ui.text_width(creator, TextSize::Medium)), y, creator, medal_color(medal), Align::Left,
+                TextSize::Medium);
+        y += medium_line;
     }
-    y += kCardHintGap;
+    if (goal_icon) {
+        y += kCardRowGap;
+        const float x = line_x(goal_width);
+        ui.icon(x, y, line, *goal_icon);
+        ui.text(x + line + kDiscGap, y, goal_text, kStatusColor);
+    }
+
     float hint_x = centre - (hints_width * 0.5f);
+    const float hint_y = top + height - kCardPadY - line;
     for (const Piece& piece : hints) {
-        ui.text(hint_x, y, piece.text, piece.color);
+        ui.text(hint_x, hint_y, piece.text, piece.color);
         hint_x += ui.text_width(piece.text) + piece.gap_after;
     }
 }
@@ -268,18 +305,6 @@ std::string_view format_hud_time(std::span<char> buffer, const Run& run)
     return written(buffer, std::format_to_n(buffer.data(), size, "{:.1f}", std::floor(run.seconds() * 10.0) / 10.0));
 }
 
-std::string_view format_hud_falls(std::span<char> buffer, std::uint32_t falls)
-{
-    if (buffer.empty()) {
-        return {};
-    }
-    const auto size = static_cast<std::ptrdiff_t>(buffer.size());
-    if (falls == 0) {
-        return written(buffer, std::format_to_n(buffer.data(), size, "No falls"));
-    }
-    return written(buffer, std::format_to_n(buffer.data(), size, "{} {}", falls, falls == 1 ? "fall" : "falls"));
-}
-
 glm::vec4 medal_color(Medal medal) noexcept
 {
     switch (medal) {
@@ -292,7 +317,7 @@ glm::vec4 medal_color(Medal medal) noexcept
     case Medal::Gold:
         return {1.0f, 0.62f, 0.08f, 1.0f};
     case Medal::Creator:
-        return {0.20f, 0.80f, 0.75f, 1.0f};
+        return {0.16f, 0.62f, 0.38f, 1.0f}; // its emerald
     }
     return kStatusColor;
 }
@@ -350,7 +375,7 @@ std::string_view format_split(std::span<char> buffer, std::int64_t hundredths)
     }
     const auto size = static_cast<std::ptrdiff_t>(buffer.size());
     if (hundredths == 0) {
-        return written(buffer, std::format_to_n(buffer.data(), size, "±0.00 s"));
+        return written(buffer, std::format_to_n(buffer.data(), size, "0.00 s"));
     }
     // Unsigned magnitude: no overflow even for the most negative value.
     const std::uint64_t magnitude =
@@ -359,13 +384,13 @@ std::string_view format_split(std::span<char> buffer, std::int64_t hundredths)
                                             magnitude / 100U, magnitude % 100U));
 }
 
-void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, bool counts_falls, const HudFinish& finish,
-              std::optional<std::int64_t> split)
+void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, const HudFinish& finish,
+              std::span<const HudSplit> splits)
 {
     if (run.state() == RunState::Finished) {
-        draw_finish(ui, run, counts_falls, finish);
+        draw_finish(ui, run, finish);
     } else {
-        draw_running(ui, course_name, run, counts_falls, split);
+        draw_running(ui, course_name, run, splits);
     }
 }
 

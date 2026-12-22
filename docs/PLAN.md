@@ -168,9 +168,27 @@ is tuned by playtest before new code depends on it.
 second capture on their own (the same view with them off), and 10.2k's TAA cost with the marble rolling in play. Deferred from 10.3: the UI's final look
 (Step 11), a settings menu, gamepad navigation, checkpoints in levels 1–2, saving the marble seed or settings.
 
-### Step 11: Look pass · ⏳ planned (not yet specified)
-Styling deferred here by earlier steps: the game UI's wood-and-slate look and the finish moment (GAME_DESIGN §8),
-mouse navigation in the menus, and a restyle of the checkpoint flags. Planned with the user before it starts.
+### Step 11: Look pass · 🚧 in progress (plan approved 2026-12-21)
+Goal: the game UI looks as crafted as the courses (GAME_DESIGN §8, the logo): **slate panels in a thin wood frame**
+(user's choice over full wooden boards: text reads better on slate), brass for selection and key hints. Panels are
+drawn procedurally by Kiln's UI shader, icons come from small PNGs: no new library, still one draw call. One PR per sub-step, each
+look approved by the user in the game.
+
+- 11.1 materials, HUD, medals and menu look (✅ 2026-12-22; A-103; [archived](plan-history.md#step-11-look-pass-completed-sub-steps)):
+  slate plates in walnut frames, Fira Sans SemiBold headings, medal icons, a short finish card ("Course complete!"), the
+  menu under a carved "taw", and splits listed for the whole run. Falls are shown nowhere in the UI. Open: its Windows
+  real-GPU run.
+- **11.2 Finish moment** · ⏳ planned. (The creator's medal, a green marble under a crown from the user's own image, came
+  with 11.1.) The card rises in after the line is crossed and
+  the medal drops into place, under a second in all; `R` and `Enter` work immediately.
+- **11.3 Menu mouse** · ⏳ planned. Mouse hover and click. The menu's look came with 11.1 (user, 2026-12-22): "taw" in
+  carved wood, the game dimmed behind, difficulty as dots, best time and medal in columns, no falls.
+- **11.4 Checkpoint flags** · ⏳ planned (direction needed from the user first). Restyled flags and rods; the
+  red-to-green change when taken stays.
+
+Not in this step: a settings menu, gamepad navigation.
+**Done when:** the user approved each look in the game; screenshots at 720p, 1080p and 4K hold up; the UI's GPU cost is
+measured before and after; `tools/verify.sh` and CI are green.
 
 ### Track A: Audio · 🚧 in progress
 

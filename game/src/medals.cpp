@@ -38,21 +38,4 @@ std::optional<MedalGoal> next_medal(Medal medal, const MedalTimes& times) noexce
     return std::nullopt;
 }
 
-std::string_view medal_name(Medal medal) noexcept
-{
-    switch (medal) {
-    case Medal::None:
-        break;
-    case Medal::Bronze:
-        return "Bronze";
-    case Medal::Silver:
-        return "Silver";
-    case Medal::Gold:
-        return "Gold";
-    case Medal::Creator:
-        return "Creator";
-    }
-    return {};
-}
-
 } // namespace taw
