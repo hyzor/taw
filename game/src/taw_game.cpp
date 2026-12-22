@@ -69,7 +69,7 @@ constexpr glm::vec3 kCameraBackOffset{0.0f, 1.1f, 9.1f};    // camera space: 1.9
 constexpr float kCameraBackStiffness = 2.0f;                // 1/s
 // Fixed in the world: high, behind the camera and to its right, so the faces turning towards the camera are lit.
 // Color = irradiance on a surface facing the sun.
-constexpr kiln::SunLight kSun{.direction = {0.5f, 0.6f, 0.6f}, .color = glm::vec3{1.0f, 0.9f, 0.75f} * 3.0f};
+constexpr kiln::SunLight kSun{.direction = {0.5f, 0.6f, 0.6f}, .color = glm::vec3{1.0f, 0.9f, 0.75f} * 3.75f};
 // The glass marble (HANDBOOK G-007): a unit icosphere scaled to the radius; glass.frag intersects the exact sphere, so
 // the mesh only needs to cover it (inscribed, 20480 triangles keep the facets inside the silhouette's pixel).
 constexpr std::uint32_t kMarbleSubdivisions = 5;
