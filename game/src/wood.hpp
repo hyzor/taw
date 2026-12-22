@@ -30,11 +30,11 @@ enum class GrainAxis : std::uint8_t { X = 0, Y = 1, Z = 2 };
 {
     switch (species) {
     case WoodSpecies::Maple:
-        return {0.62f, 0.40f, 0.20f}; // sRGB ~(0.81, 0.67, 0.49)
+        return {0.52f, 0.26f, 0.09f}; // sRGB ~(0.75, 0.55, 0.33)
     case WoodSpecies::Walnut:
-        return {0.17f, 0.085f, 0.04f}; // sRGB ~(0.45, 0.32, 0.22)
+        return {0.15f, 0.066f, 0.027f}; // sRGB ~(0.42, 0.29, 0.18)
     case WoodSpecies::Cherry:
-        return {0.28f, 0.065f, 0.028f}; // sRGB ~(0.57, 0.28, 0.18): darker than maple, redder than walnut
+        return {0.27f, 0.050f, 0.020f}; // sRGB ~(0.56, 0.25, 0.15): darker than maple, redder than walnut
     }
     return glm::vec3{0.5f};
 }
@@ -63,10 +63,11 @@ inline void paint_wood(kiln::MeshData& mesh, WoodSpecies species, GrainAxis axis
     }
 }
 
-// Varnish: a clear coat (lighting.glsl). Strength 0..1 and perceptual roughness.
+// Varnish: a clear coat (lighting.glsl). Strength 0..1 and perceptual roughness. Satin: a gloss finish mirrored the sun
+// and the sky so strongly that the grain vanished under it. wood.frag varies both with the grain.
 struct WoodFinish {
-    float varnish = 1.0f;
-    float varnish_roughness = 0.08f;
+    float varnish = 0.75f;
+    float varnish_roughness = 0.28f;
 };
 
 // MeshDraw::params / MeshRenderer::params for a wood draw: `draw_seed` (< 2^24, exact as a float) makes draws that

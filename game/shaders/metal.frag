@@ -37,7 +37,7 @@ layout(location = 0) out vec4 out_color;
 
 // The floor the fallback sees below a piece: maple (taw::species_albedo) at wood.frag's average over its
 // rings, 0.9 of the early wood.
-const vec3 kFloorAlbedo = vec3(0.62, 0.40, 0.20) * 0.9;
+const vec3 kFloorAlbedo = vec3(0.52, 0.26, 0.09) * 0.9;
 
 const int kMetalKinds = 2;
 const vec3 kMetalF0[kMetalKinds] = vec3[](vec3(0.5312, 0.5124, 0.4958),  // steel

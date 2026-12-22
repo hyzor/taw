@@ -15,7 +15,7 @@
 // noise), with a gradual early-wood to late-wood darkening and a sharp return; fine fibres along the grain and a few
 // pores. Ring and fibre contrast fade out where they get finer than a few pixels, measured along the footprint's
 // major axis from the pattern Jacobian (Step 10.2j), so distant and grazing planks don't shimmer.
-// Lit by shade_surface() (Kiln's lighting.glsl) under a clear coat: the varnish.
+// Lit like shade_surface() (Kiln's lighting.glsl) under a clear coat, the varnish, plus a highlight from the fibres.
 
 #include "lighting.glsl"
 #include "noise.glsl"
@@ -35,6 +35,17 @@ const float kRingsPerMetre = 40.0;
 // Fibres: frequency across and along the grain (per metre).
 const float kFibreAcross = 140.0;
 const float kFibreAlong = 3.0;
+// Growth bands: frequency per ring, and along the grain (per metre).
+const float kBandsPerRing = 0.16;
+const float kBandsAlong = 0.35;
+
+// Sunlight reflected by the wood fibres themselves, under the varnish (after Marschner et al. 2005, "Measuring and
+// Modeling the Appearance of Finished Wood"): a highlight coloured by the wood, narrow along the fibres and wide across
+// them. The fibres' tilt out of the surface varies over a board, so the light picks the figure out rather than hiding it.
+const float kFibreShare = 0.3;        // of the wood's reflectance; the rest is diffuse
+const float kFibreAlphaAlong = 0.2;   // GGX alphas
+const float kFibreAlphaAcross = 0.65;
+const float kFibreTilt = 0.16;        // largest slope of the fibres out of the surface
 
 float fbm2(vec3 p)
 {
@@ -106,6 +117,13 @@ void main()
     const vec3 late_color = species * vec3(0.58, 0.5, 0.45);
     vec3 albedo = mix(early_color, late_color, late);
 
+    // Growth bands: runs of good and bad years, tinting groups of rings. They follow the rings but are several times
+    // wider, so the figure of the board still reads where single rings have averaged out.
+    const float band_along = kBandsAlong * max(abs(dp_dx[axis]), abs(dp_dy[axis]));
+    const float band_contrast = pattern_contrast(max(ring_extent * kBandsPerRing, band_along));
+    const float band = value_noise(vec3(rings * kBandsPerRing, along * kBandsAlong, hash01(seed, 9u) * 100.0)) * band_contrast;
+    albedo *= 1.0 + band * vec3(0.20, 0.27, 0.33);
+
     // Fibres along the grain, and pores (small dark streaks), both faded out when finer than a few pixels.
     const vec3 fibre_point = vec3(along * kFibreAlong, across * kFibreAcross);
     // Rate from the full pattern-point Jacobian: at grazing angles the footprint stretches along the grain, and
@@ -127,8 +145,50 @@ void main()
     const float warmth = (hash01(seed, 8u) - 0.5) * 0.1;
     albedo *= brightness * vec3(1.0 + warmth, 1.0, 1.0 - warmth);
 
-    // Late wood is denser, so it takes a slightly smoother finish under the varnish.
+    // Late wood is denser, so it takes a slightly smoother finish under the varnish. The varnish follows the grain too:
+    // it stands on the dense late wood and sinks into the open early wood and the pores, which reflect less and more
+    // broadly. So the grain shows in the reflections as well, where the sun or a grazing sky outshines the wood's colour.
+    const float open_grain = clamp((1.0 - late) * 0.6 + 0.4 * pore * pore_contrast - 0.35 * band, 0.0, 1.0);
     const Material material = Material(albedo, mix(0.62, 0.5, late), 0.0);
-    const ClearCoat varnish = ClearCoat(clamp(pc.params.y, 0.0, 1.0), pc.params.z);
-    out_color = vec4(shade_surface(material, varnish, in_world_position, normalize(in_world_normal)), 1.0);
+    const ClearCoat varnish = ClearCoat(clamp(pc.params.y, 0.0, 1.0) * mix(1.0, 0.35, open_grain),
+                                        clamp(pc.params.z + 0.16 * open_grain, 0.0, 1.0));
+
+    // shade_surface(), with the fibres' share of the sunlight moved from the diffuse lobe to theirs.
+    const vec3 n = normalize(in_world_normal);
+    const vec3 v = normalize(pc.frame.camera_position.xyz - in_world_position);
+    const vec3 l = pc.frame.sun_direction.xyz;
+    vec3 grain_object = vec3(0.0);
+    grain_object[axis] = 1.0;
+    // Plank space to object space: the inverse of the turn above.
+    grain_object = vec3((yaw.x * grain_object.x) + (yaw.y * grain_object.z), grain_object.y,
+                        (yaw.x * grain_object.z) - (yaw.y * grain_object.x));
+    const vec3 grain = normalize(mat3(pc.model) * grain_object);
+    // End grain shows cut fibres, with no direction along the surface: the lobe fades out there.
+    const vec3 in_surface = grain - dot(grain, n) * n;
+    const float side_grain = smoothstep(0.3, 0.8, length(in_surface));
+    const float fibre_share = kFibreShare * side_grain;
+    const vec3 diffuse_albedo = albedo * (1.0 - fibre_share);
+    vec3 brdf = brdf_directional_coated(Material(diffuse_albedo, material.roughness, 0.0), varnish, n, v, l,
+                                        kSunSinRadius);
+    if (fibre_share > 0.0 && dot(n, l) > 0.0) {
+        const vec3 t = normalize(in_surface);
+        const float tilt_noise = value_noise(vec3(along * 1.3, across * 9.0) + hash01(seed, 10u) * 100.0) *
+                                 pattern_contrast(footprint_major3(vec3(dp_dx[axis] * 1.3, across_dx * 9.0),
+                                                                   vec3(dp_dy[axis] * 1.3, across_dy * 9.0)));
+        const vec3 fibre_n = normalize(n + kFibreTilt * (tilt_noise + 0.5 * band) * t);
+        const vec3 fibre_t = normalize(t - dot(t, fibre_n) * fibre_n);
+        const vec3 h = normalize(l + v);
+        const vec3 b = cross(fibre_n, fibre_t);
+        const vec3 tbn_v = vec3(dot(fibre_t, v), dot(b, v), max(dot(fibre_n, v), 1e-4));
+        const vec3 tbn_l = vec3(dot(fibre_t, l), dot(b, l), max(dot(fibre_n, l), 1e-4));
+        const float d = d_ggx_anisotropic(max(dot(fibre_n, h), 0.0), dot(fibre_t, h), dot(b, h), kFibreAlphaAlong,
+                                          kFibreAlphaAcross);
+        const float visibility =
+            v_smith_ggx_correlated_anisotropic(tbn_v, tbn_l, kFibreAlphaAlong, kFibreAlphaAcross);
+        // Light crosses the varnish on the way in and out.
+        const float through = 1.0 - varnish.strength * f_schlick(vec3(kDielectricF0), max(dot(v, h), 0.0)).x;
+        brdf += fibre_share * albedo * d * visibility * dot(n, l) * through;
+    }
+    const vec3 direct = brdf * sun_light(in_world_position, n, l);
+    out_color = vec4(direct + image_based_light(material, varnish, n, v), 1.0);
 }
