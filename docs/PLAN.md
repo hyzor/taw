@@ -210,9 +210,34 @@ change.
 - 12.2 screen-space ambient occlusion (✅ 2026-12-22; A-107;
   [archived](plan-history.md#step-12-depth-completed-sub-steps)): soft shade where blocks, pegs, ramps and spinners meet
   the floor. Open: its Windows real-GPU run.
-- 12.3 grain relief · ⏳ planned: a normal map's job done from the procedural grain: rings and pores tilt the normal
+- 12.3 grain relief · ⏳ planned, after 12.4: a normal map's job done from the procedural grain: rings and pores tilt the normal
   slightly, faded out by the pixel's footprint so distant planks don't shimmer.
-- 12.4 sharper sun shadows near the marble · ⏳ only if still wanted after 12.1-12.3: a second, close shadow map.
+- 12.4 sharper sun shadows near the marble · ⏳ next, before 12.3 (plan written 2026-12-22, waiting for the user's review):
+  the shadows of blocks, pegs and spinners start at their feet, equally sharp on every course.
+  **Why:** one 2048² map covers the whole course (A-040), so its texels grow with the course: about 2.5 cm on course 1,
+  3.5 cm on course 3, 6.5 cm on course 5 (estimated from the level files). Edges blur over 5 texels (13-33 cm), and the
+  normal offset that prevents acne (up to 1.5 texels) moves shadows off their casters by up to 4-10 cm: they look afloat.
+  1. **A second, near view** of the sun: 10 m radius around the marble, 2048², so a texel is 1 cm on every course: edges
+     blur over 5 cm, the offset is at most 1.5 cm. Its depth range is the course's, so a caster outside the 10 m still
+     shades what is inside. The whole-course map stays for everything further away.
+  2. **No shimmer:** the near view follows the marble in whole texels, so the edges of still pieces don't crawl as it rolls.
+  3. **One image, two layers:** the shadow map becomes a two-layer array, both layers drawn in one pass with multiview
+     (required by Vulkan 1.1), so there are no extra draw calls or bindings. `FrameData` gains the near matrix and radius.
+  4. **Use:** `sun_visibility()` reads the near layer inside its radius and blends to the far one over the last metre;
+     outside that band a pixel still takes 16 taps. The probe capture and the glass go through the same function.
+  5. **The marble's coloured shadow** is drawn from the sun transmittance map, over the whole course at half resolution
+     (5-13 cm a texel). Moving it to the near view sharpens the ribbons' colours, which changes an approved look:
+     a separate commit, shown on its own.
+  **Rejected:** one 4096² map (four times the memory and fill, still 3.3 cm on course 5); cascades that follow the camera
+  (they crawl as it turns, and the action is always around the marble); screen-space contact shadows (noisy, and blind to
+  casters off screen).
+  **Files:** `shadow.hpp/.cpp`, `camera.hpp/.cpp`, `mesh_draw.cpp`, `shadow.vert`, `sun_mesh.vert`, `frame_data.glsl`,
+  `lighting.glsl`, `taw_game.cpp` (gives the near centre), both self tests.
+  **Tests:** a block's shadow starts within 2 cm of its foot; the near and far layers agree across the blend; a caster
+  outside the near radius still shades inside it; moving the near centre by less than a texel changes nothing; without a
+  near radius the far layer alone is read. **Checks:** flicker while the marble rolls (`--samples 1`), no acne on banked
+  planks and ramps, courses 1, 3 and 5 side by side. **Cost target:** at most 0.3 ms at 1280×720 (the shadow pass takes
+  0.1 ms today), plus 16 MiB of GPU memory.
 
 **Done when:** the user approved each look in the game; GPU cost is measured before and after each sub-step (PERF.md);
 nothing shimmers in motion; `tools/verify.sh` and CI are green.
