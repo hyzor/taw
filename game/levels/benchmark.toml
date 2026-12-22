@@ -16,6 +16,8 @@
 # their bottom face. Sizes are full extents [x, y, z].
 
 name = "Benchmark"
+# Raised when the layout changes how it plays (PLAN 10.9). 2: the shuttle stops short of the goal pad.
+revision = 2
 camera_yaw = 0.0
 
 [start]
@@ -104,10 +106,10 @@ dwell = 1.5
 position = [-13.0, 2.0, 2.0]
 size = [3.0, 0.3, 3.0]
 
-[[mover]]                      # the shuttle, z -10.75..-8.25 at the start, 4 m back
+[[mover]]                      # the shuttle, z -10.75..-8.25 at the start, 3.5 m back: a 0.25 m gap to the floor and to the goal pad
 position = [0.0, 0.0, -9.5]
 size = [2.5, 0.3, 2.5]
-travel = [0.0, 0.0, -4.0]
+travel = [0.0, 0.0, -3.5]
 period = 6.0
 dwell = 1.0
 
