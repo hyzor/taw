@@ -230,9 +230,9 @@ struct SpinnerGeometry {
 };
 
 // A peg's render geometry in its own space (the origin is the centre of its bottom face, Peg::position; the axis along
-// +Y, as metal.frag turns it) and its collision cylinder in level space.
+// +Y, as brushed_steel.frag turns it) and its collision cylinder in level space.
 struct PegGeometry {
-    kiln::MeshData mesh;  // white: metal.frag gives the steel its color
+    kiln::MeshData mesh;  // white: the draw gives the steel its color
     CollisionShape shape; // a cylinder
 };
 
@@ -331,7 +331,7 @@ inline constexpr float kFlagSwayMax = 0.4f; // ≈ 23°: the two components' amp
 
 // Varnished wood (the marble's glass gives the bounce; Jolt combines restitutions by their maximum).
 inline constexpr kiln::physics::BodyMaterial kWoodMaterial{.friction = 0.5f, .restitution = 0.3f};
-// Polished steel (HANDBOOK G-029): hard against hard, so glass knocks off it far livelier than off wood (a real glass
+// Steel (HANDBOOK G-029): hard against hard, so glass knocks off it far livelier than off wood (a real glass
 // marble on steel keeps most of its speed; 0.7 is a first guess for the playtest, livelier than the glass's 0.3), and
 // smoother (Jolt's combined friction: sqrt(0.5 × 0.3) ≈ 0.39 against wood's 0.5), so a glancing marble slides round
 // the peg more than it grips.

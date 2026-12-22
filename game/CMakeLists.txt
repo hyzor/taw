@@ -36,9 +36,10 @@ if(kiln_frontend_is_msvc AND kiln_compiler_is_clang AND KILN_SANITIZE AND CMAKE_
         COMMENT "Copying the ASan runtime DLL next to taw")
 endif()
 
-# metal.frag's optimized SPIR-V hangs the GPU on NVIDIA's Linux driver once the marble rolls near steel pegs
-# (Xid 109; HANDBOOK F-057).
+# metal.frag's optimized SPIR-V hangs the GPU on NVIDIA's Linux driver once the marble rolls near what it
+# draws (Xid 109; HANDBOOK F-057). Only the self tests use it now (G-111).
 kiln_add_shaders(taw SOURCES
+    shaders/brushed_steel.frag
     shaders/glass.frag
     shaders/glass_backdrop_test.frag
     shaders/glass_shadow.frag

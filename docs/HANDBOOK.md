@@ -235,6 +235,15 @@ reads as dents.
 marble. It fades out 3.5–8 m from its anchor to a reflection that doesn't depend on the marble. That fallback needs the
 floor's sky sheen (Fresnel); plain albedo turned the pegs orange, as in G-034.
 
+### G-111 · 2026-12-22 · Pegs are dark brushed steel that doesn't mirror the scene
+Supersedes G-034's polished steel and the look (not the bounce) in G-029.
+**Decision (user):** polished pegs took on the colours of the planks and the sky and were hard to see on the courses.
+`brushed_steel.frag` gives them a dark grey of their own, brush marks, the sun's stretched highlight, and the
+environment as a sheen with most of its colour removed. **Tried:** a rougher conductor still showed the sky (bare metal
+has no colour but its reflection); matte iron on the default material looked flat; brighter steel was lost against the
+clouds. No screen-space march or probe: the game no longer draws with `metal.frag`, the shader behind the GPU hang
+(F-057).
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform
