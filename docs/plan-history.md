@@ -2520,6 +2520,28 @@ from the same playtest: the benchmark's shuttle overlapped the goal pad and z-fo
 `movers` rows don't compare exactly with older ones), and the finish line blinked at a low angle (the lines are filtered
 in `line.frag`, F-054). Cost: 1.2-1.8 ms of GPU time a frame at 1280×720 on the Radeon 780M (PERF, benchmark runs).
 
+#### 11.6 Marble, glass and steel · ✅ done (2026-12-22; approved by the user in the game on Linux the same day)
+
+**Direction (user, 2026-12-22):** sharper, more interesting and complex ribbons; more glass-like glass; a slightly
+stronger sun; steel that looks like steel without overdoing it, cheap enough for many pegs and later metal parts.
+
+**Built (G-055, F-055):**
+- **Ribbons:** the interior is thin sheets whose crossings with the ray are solved for, not a marched density. 3–6
+  folded ribbons of their own widths, two-tone, pinstriped or filigree, round a net, striped or rod core, under up to
+  four outer strands. The CPU mirror (`marble_look.hpp`) and the self tests follow; every seed looks different now.
+- **Glass:** the far side's inner reflection with the sun's second glint, dispersion (Abbe 60), sunlight focused by
+  the ball onto the ribbons, and no sunlit ribbons in shade.
+- **Sun:** 3.0 to 3.75.
+- **Steel:** a light turned finish (roughness 0.11, anisotropy 0.5, groove flanks in the normal); a 24-step reflection
+  march with a clip-space ray, skipped for steep upward rays.
+- **Playtest fix:** distant pegs mirrored a huge marble that swept over them as it rolled. The probe now fades to a
+  steady sky-and-floor reflection 3.5–8 m from its anchor, and shows the marble only where the ray meets it.
+
+**Measured** (`--benchmark`, Release, 1280×720; PERF.md): faster in all six views, GPU time 7.80 to 5.74 ms in
+`marble-pegs` and 7.29 to 4.48 ms in `horizon`.
+
+**Open:** its run on the Windows machine's real GPU.
+
 ### Track C.7: Faster Windows CI · ✅ done (2026-12-18, PR #99; user decision the same day)
 The three Windows jobs were each round's slowest (PR #98: release build 7.6 min, runtime 5.6, debug build 4.9;
 Linux jobs 1–2.6 min).

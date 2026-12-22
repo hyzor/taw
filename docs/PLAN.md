@@ -43,10 +43,10 @@ A glass marble is mostly reflection and refraction, so lighting is a core engine
 ### Glass marble
 - Sphere mesh; the fragment shader treats the marble as an **analytic sphere**. It refracts the view ray in,
   traces through the interior, and refracts it out. That makes the refraction exact and cheap for one object.
-- **Interior swirl** (classic cat's-eye / swirl ribbons): a few curved ribbon surfaces defined in the marble's
-  object space and intersected or ray-marched along the internal ray, with a short fixed step count.
+- **Interior swirl** (classic cat's-eye / swirl ribbons): folded ribbons, a core and fine outer threads, defined in the
+  marble's object space as thin sheets whose crossings with the internal ray are solved for (G-055), so they stay sharp.
   Defined in object space, so the swirl rotates with the ball and makes rolling visible.
-  A seed picks ribbon colors, count and twist.
+  A seed picks ribbon colors, count, pattern, core and twist.
 - **Fresnel** (Schlick) blends reflection and refraction; slight tint and absorption through the glass (Beer–Lambert).
 - What the glass shows:
   - **Reflection:** prefiltered environment cubemap (see below).
@@ -189,6 +189,10 @@ look approved by the user in the game.
 - 11.5 vibrant sky and wood (✅ 2026-12-22; A-105, F-054; [archived](plan-history.md#step-11-look-pass-completed-sub-steps)):
   a deeper blue sky, clouds with volume, richer wood whose grain shows under direct sun, a mild contrast and saturation
   look, and finish and checkpoint lines that don't blink at a low angle. Open: its Windows real-GPU run.
+- 11.6 marble, glass and steel (✅ 2026-12-22; G-055, F-055; [archived](plan-history.md#step-11-look-pass-completed-sub-steps)):
+  sharp, folded ribbons with stripes, filigree, cores and outer threads; an inner reflection, dispersion and focused
+  sunlight in the glass; a 25% stronger sun; turned steel pegs that don't mirror a distant marble. Open: its Windows
+  real-GPU run.
 
 Not in this step: a settings menu, gamepad navigation.
 **Done when:** the user approved each look in the game; screenshots at 720p, 1080p and 4K hold up; the UI's GPU cost is

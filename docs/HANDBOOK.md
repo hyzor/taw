@@ -224,6 +224,17 @@ still be lost, as for any record; BUGS.md, "Course switching and runs"). Builds
 from before this change (main before PR #115, older branches) still drop them and save over the file on course
 entry: open the profile with one of those only after backing up `progress.toml` and `ghosts/`.
 
+### G-055 · 2026-12-22 · Marble interior as thin sheets; turned steel; the probe only near its anchor
+**Decision (user, approved in the game):** the marble's ribbons, core and threads are thin sheets whose crossings with
+the ray are solved for (supersedes G-007's 48-step march): sharp at any distance, no jitter, room for stripes. The glass
+adds the far side's inner reflection, dispersion and focused sunlight, all from its index and Abbe number, not tuned.
+**Steel (supersedes G-034's mirror finish, roughness 0.06):** a light turned finish; a near-perfect mirror of wood read
+as copper. Keep the anisotropy and roughness even over a piece: they bend the reflection, so a slow pattern in them
+reads as dents.
+**Probe (amends A-065):** one image taken beside the marble is wrong far from it: distant pegs mirrored a huge, moving
+marble. It fades out 3.5–8 m from its anchor to a reflection that doesn't depend on the marble. That fallback needs the
+floor's sky sheen (Fresnel); plain albedo turned the pegs orange, as in G-034.
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform
@@ -807,3 +818,9 @@ nothing. Measured: the Windows release build 7.6 → 3.5 min (PLAN Track C.7).
 The finish line blinked at a low angle: 0.3 m deep is about 0.4 pixels tall from 23 m, so pixels hit or miss it, and TAA
 rejects the history each time. `line.frag` draws a mesh wider than the paint and blends paint and floor by the paint's
 share of the pixel's footprint; checks average out analytically. Use the same for other thin markings.
+
+### F-055 · 2026-12-22 · Indexing a constant array in a shader can copy the whole table to scratch, per use
+The first sheet-based marble cost 12.9 ms instead of 2.9: about ten inlined lookups in a `const vec3[]` palette with a
+dynamic index gave the shader 270 KB of scratch per wave (RADV). Halving the march's steps changed nothing. Looking the
+colours up once when the look is decoded: no scratch, 1.2 ms. When a shader's cost doesn't follow its work, check
+`Scratch size` with `RADV_DEBUG=shaderstats,nocache`.

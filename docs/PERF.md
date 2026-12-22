@@ -176,6 +176,12 @@ marble seed 1, unless noted. Rows are comparable only while the benchmark level 
 | 2026-12-22 | 11.5 vibrant sky and wood | 1280×720, Release, clocks not pinned | movers | 172.1 | 5.81 | 5.633 | 0.175 | 0.662 | 2.641 | 1.846 | 0.309 |
 | 2026-12-22 | 11.5 vibrant sky and wood | 1280×720, Release, clocks not pinned | spinner-ramp | 142.1 | 7.04 | 6.834 | 0.163 | 0.594 | 3.732 | 2.029 | 0.315 |
 | 2026-12-22 | 11.5 vibrant sky and wood | 1280×720, Release, clocks not pinned | horizon | 133.2 | 7.51 | 7.293 | 0.185 | 0.650 | 2.907 | 3.221 | 0.331 |
+| 2026-12-22 | 11.6 marble, glass and steel | 1280×720, Release, clocks not pinned | overview | 232.4 | 4.30 | 4.192 | 0.093 | 0.436 | 2.854 | 0.521 | 0.289 |
+| 2026-12-22 | 11.6 marble, glass and steel | 1280×720, Release, clocks not pinned | pegs-low | 226.1 | 4.42 | 4.300 | 0.092 | 0.467 | 2.703 | 0.723 | 0.316 |
+| 2026-12-22 | 11.6 marble, glass and steel | 1280×720, Release, clocks not pinned | marble-pegs | 169.3 | 5.91 | 5.737 | 0.093 | 0.473 | 3.720 | 1.103 | 0.349 |
+| 2026-12-22 | 11.6 marble, glass and steel | 1280×720, Release, clocks not pinned | movers | 235.5 | 4.25 | 4.137 | 0.095 | 0.473 | 2.630 | 0.634 | 0.305 |
+| 2026-12-22 | 11.6 marble, glass and steel | 1280×720, Release, clocks not pinned | spinner-ramp | 189.6 | 5.27 | 5.126 | 0.091 | 0.400 | 3.706 | 0.621 | 0.307 |
+| 2026-12-22 | 11.6 marble, glass and steel | 1280×720, Release, clocks not pinned | horizon | 217.5 | 4.60 | 4.475 | 0.093 | 0.450 | 2.857 | 0.754 | 0.322 |
 
 ## Frame loop input gap
 

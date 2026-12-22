@@ -41,8 +41,8 @@ first push) and the falls show in the title bar. Rendering: physically based (GG
 (shadow map with PCF), image-based lighting from a procedural environment generated on the GPU at startup (HDR, AgX
 tonemapping), procedural wood, turned steel (anisotropic GGX with F82-tint Fresnel from measured optical
 constants) reflecting the scene around it (screen-space reflections over a dynamic cubemap probe captured
-near the marble every frame, so pegs mirror the planks, blocks, other pegs and the marble itself), and a glass marble that refracts the scene
-behind it and casts a focused glass shadow.
+near the marble, so pegs mirror the planks, blocks, other pegs and, close to it, the marble itself), and a glass marble
+with striped, folded ribbons inside that refracts the scene behind it and casts a focused glass shadow.
 `--test-scene` shows the lighting test scene. See [docs/PLAN.md](docs/PLAN.md) for the roadmap.
 
 **Docs:** [docs/PLAN.md](docs/PLAN.md) (live roadmap; completed steps in
