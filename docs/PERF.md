@@ -206,6 +206,18 @@ first commit (a9cb5ed), before two small shader fixes:
 | 2026-12-22 | 12.2 with --no-occlusion | 1280×720, Release, clocks not pinned | movers | 210.6 | 4.75 | 4.606 | 0.098 | 0.558 | 0.000 | 3.004 | 0.638 | 0.307 |
 | 2026-12-22 | 12.2 with --no-occlusion | 1280×720, Release, clocks not pinned | spinner-ramp | 157.6 | 6.34 | 6.158 | 0.096 | 0.458 | 0.000 | 4.648 | 0.640 | 0.316 |
 | 2026-12-22 | 12.2 with --no-occlusion | 1280×720, Release, clocks not pinned | horizon | 185.7 | 5.38 | 5.221 | 0.098 | 0.531 | 0.000 | 3.481 | 0.780 | 0.330 |
+| 2026-12-22 | 12.4 before (main plus the plan) | 1280×720, Release, clocks not pinned | overview | 187.8 | 5.33 | 5.102 | 0.101 | 0.495 | 0.254 | 3.379 | 0.558 | 0.314 |
+| 2026-12-22 | 12.4 before (main plus the plan) | 1280×720, Release, clocks not pinned | pegs-low | 103.9 | 9.62 | 9.107 | 0.160 | 1.002 | 0.511 | 6.127 | 0.903 | 0.403 |
+| 2026-12-22 | 12.4 before (main plus the plan) | 1280×720, Release, clocks not pinned | marble-pegs | 109.2 | 9.16 | 8.732 | 0.120 | 0.719 | 0.478 | 5.802 | 1.240 | 0.373 |
+| 2026-12-22 | 12.4 before (main plus the plan) | 1280×720, Release, clocks not pinned | movers | 179.0 | 5.59 | 5.353 | 0.110 | 0.624 | 0.237 | 3.394 | 0.670 | 0.318 |
+| 2026-12-22 | 12.4 before (main plus the plan) | 1280×720, Release, clocks not pinned | spinner-ramp | 141.6 | 7.06 | 6.756 | 0.102 | 0.477 | 0.310 | 4.878 | 0.664 | 0.325 |
+| 2026-12-22 | 12.4 before (main plus the plan) | 1280×720, Release, clocks not pinned | horizon | 177.6 | 5.63 | 5.405 | 0.099 | 0.520 | 0.279 | 3.387 | 0.786 | 0.334 |
+| 2026-12-22 | 12.4 near shadow layer | 1280×720, Release, clocks not pinned | overview | 166.4 | 6.01 | 5.720 | 0.314 | 0.539 | 0.269 | 3.731 | 0.555 | 0.312 |
+| 2026-12-22 | 12.4 near shadow layer | 1280×720, Release, clocks not pinned | pegs-low | 172.1 | 5.81 | 5.497 | 0.329 | 0.561 | 0.316 | 3.223 | 0.741 | 0.327 |
+| 2026-12-22 | 12.4 near shadow layer | 1280×720, Release, clocks not pinned | marble-pegs | 135.1 | 7.40 | 6.993 | 0.325 | 0.547 | 0.386 | 4.237 | 1.142 | 0.355 |
+| 2026-12-22 | 12.4 near shadow layer | 1280×720, Release, clocks not pinned | movers | 196.6 | 5.09 | 4.798 | 0.298 | 0.527 | 0.210 | 2.812 | 0.645 | 0.307 |
+| 2026-12-22 | 12.4 near shadow layer | 1280×720, Release, clocks not pinned | spinner-ramp | 149.9 | 6.67 | 6.323 | 0.298 | 0.435 | 0.283 | 4.343 | 0.646 | 0.317 |
+| 2026-12-22 | 12.4 near shadow layer | 1280×720, Release, clocks not pinned | horizon | 179.1 | 5.58 | 5.339 | 0.293 | 0.492 | 0.265 | 3.191 | 0.772 | 0.327 |
 
 ## Frame loop input gap
 

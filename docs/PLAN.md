@@ -212,7 +212,8 @@ change.
   the floor. Open: its Windows real-GPU run.
 - 12.3 grain relief · ⏳ planned, after 12.4: a normal map's job done from the procedural grain: rings and pores tilt the normal
   slightly, faded out by the pixel's footprint so distant planks don't shimmer.
-- 12.4 sharper sun shadows near the marble · ⏳ next, before 12.3 (plan written 2026-12-22, waiting for the user's review):
+- 12.4 sharper sun shadows near the marble · 🚧 in progress, before 12.3 (plan approved 2026-12-22; built and measured,
+  waiting for the user's verdict on the look):
   the shadows of blocks, pegs and spinners start at their feet, equally sharp on every course.
   **Why:** one 2048² map covers the whole course (A-040), so its texels grow with the course: about 2.5 cm on course 1,
   3.5 cm on course 3, 6.5 cm on course 5 (estimated from the level files). Edges blur over 5 texels (13-33 cm), and the
@@ -238,6 +239,7 @@ change.
   near radius the far layer alone is read. **Checks:** flicker while the marble rolls (`--samples 1`), no acne on banked
   planks and ramps, courses 1, 3 and 5 side by side. **Cost target:** at most 0.3 ms at 1280×720 (the shadow pass takes
   0.1 ms today), plus 16 MiB of GPU memory.
+  **Measured:** the shadow pass takes 0.3 ms instead of 0.1; the scene pass doesn't change measurably (PERF.md).
 
 **Done when:** the user approved each look in the game; GPU cost is measured before and after each sub-step (PERF.md);
 nothing shimmers in motion; `tools/verify.sh` and CI are green.
