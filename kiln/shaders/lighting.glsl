@@ -407,7 +407,8 @@ vec3 image_based_light(Material m, ClearCoat coat, vec3 n, vec3 v, AmbientVisibi
     const float mips = float(textureQueryLevels(specular_cube));
     // Diffuse: light bouncing between the surfaces brings some back in their colour (Jimenez et al. 2016). Specular: the
     // part of the lobe left open, from the visibility, the angle and the roughness (Lagarde and de Rousiers 2014).
-    const float open = screen_ambient();
+    // At least the image's smallest step: at 0 a pure white surface would divide 0 by 0.
+    const float open = max(screen_ambient(), 1.0 / 255.0);
     const vec3 bounced = open / (1.0 - m.albedo * (1.0 - open));
     const float coat_roughness = clamp(coat.roughness, kMinRoughness, 1.0);
     const vec2 mirrored = visibility.specular *

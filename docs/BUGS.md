@@ -122,3 +122,6 @@ listed here; their reasoning lives in the review thread.
   set ([PR #103](https://github.com/hyzor/taw/pull/103)).
 - [ ] The switching self test calls `game.physics()` even when both the switch and the restore failed
   ([PR #104](https://github.com/hyzor/taw/pull/104#discussion_r4985201688)).
+- [ ] `groove.glsl`: at a plank corner where one joint is too fine to resolve and the other isn't, the bent ambient
+  direction depends on which joint `add_seam()` handles first (corner pixels at middle distance; not visible so far)
+  ([PR #133](https://github.com/hyzor/taw/pull/133#discussion_r5019883201)).
