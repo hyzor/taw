@@ -73,7 +73,7 @@ constexpr kiln::SunLight kSun{.direction = {0.5f, 0.6f, 0.6f}, .color = glm::vec
 // the mesh only needs to cover it (inscribed, 20480 triangles keep the facets inside the silhouette's pixel).
 constexpr std::uint32_t kMarbleSubdivisions = 5;
 // The marble's shadow (SunOccluder): extra softness of its edges, as a fraction of the radius: none, so its outline is
-// as sharp as the shadow map's shadows (the sun disc's blur, ~2.6 cm against PCF's ~2.2).
+// as sharp as the shadow map's shadows near it (the sun disc's blur, ~2.6 cm against PCF's ~2.4).
 constexpr float kMarbleShadowSoftness = 0.0f;
 
 // The lighting test scene (--test-scene; tests and debugging), one 24 x 26 m floor to roll around on. From the marble's
@@ -137,6 +137,9 @@ constexpr glm::vec3 kPegAlbedo{0.05f, 0.05f, 0.052f};
 constexpr float kPegRoughness = 0.27f;
 // The shadow map also covers this much around the level's bounds, so a marble on an edge still casts its shadow.
 constexpr float kShadowMargin = 1.0f;
+// Around the marble the shadows come from a view of their own (kiln::NearShadow), 1 cm a texel on every course; the
+// whole course's map has texels of 2.5 to 6.5 cm.
+constexpr float kNearShadowRadius = 10.0f;
 // The sun's shadow map covers the test floor and everything on it: the floor's half diagonal is 17.7 m.
 constexpr kiln::ShadowBounds kTestShadowBounds{.centre = {kFloorCentre.x, kFloorTop, kFloorCentre.z}, .radius = 18.0f};
 // The test scene's reflection-probe parallax box (PLAN 10.2g), like its shadow bounds a constant: the floor
@@ -1742,7 +1745,10 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
     const bool capture_probe =
         probe_capture_due(frames_since_probe_capture_, probe.capture_interval_frames(), probe_force_capture_);
     kiln::FrameData frame_data =
-        kiln::make_frame_data(camera, aspect, kSun, static_cast<float>(time_), shadow_bounds_, occluders);
+        kiln::make_frame_data(camera, aspect, kSun, static_cast<float>(time_), shadow_bounds_, occluders,
+                              {.centre = marble,
+                               .radius = kNearShadowRadius,
+                               .map_size = renderer_.shadow_map_size()});
     // Temporal anti-aliasing (PLAN 10.2k): once per rendered frame (not per set_frame_data(), which the probe
     // failure path below repeats), jitter the projection and reproject from the last frame's unjittered matrix.
     if (std::exchange(taa_reset_, false)) {

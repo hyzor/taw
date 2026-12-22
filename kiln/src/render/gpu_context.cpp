@@ -119,6 +119,9 @@ std::expected<std::unique_ptr<GpuContext>, std::string> GpuContext::create(const
     features13.shaderDemoteToHelperInvocation = VK_TRUE;
     VkPhysicalDeviceVulkan12Features features12{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     features12.bufferDeviceAddress = VK_TRUE;
+    // The sun's shadow map draws both of its layers in one pass (shadow.hpp); required by 1.1, so always there.
+    VkPhysicalDeviceVulkan11Features features11{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
+    features11.multiview = VK_TRUE;
     // Anisotropic filtering for the reflection probe's footprint sampling (G-047): a peg's side minifies the
     // probe image around its circumference while magnifying it along its height, and isotropic mip selection
     // streaks that. Universally supported on desktop parts and lavapipe.
@@ -131,6 +134,7 @@ std::expected<std::unique_ptr<GpuContext>, std::string> GpuContext::create(const
                         .set_required_features(features)
                         .set_required_features_13(features13)
                         .set_required_features_12(features12)
+                        .set_required_features_11(features11)
                         // Textures are bound per pass with push descriptors: no descriptor pools (core in 1.4).
                         .add_required_extension(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME)
                         .prefer_gpu_device_type(vkb::PreferredDeviceType::discrete)

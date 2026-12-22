@@ -154,6 +154,7 @@ struct GraphicsPipelineDesc {
     float depth_bias_slope = 0.0f;
     std::span<const VkFormat> color_formats;
     BlendMode blend = BlendMode::None; // on every color attachment
+    std::uint32_t view_mask = 0; // multiview: the layers drawn, a bit each (VkRenderingInfo::viewMask); 0: off
     std::uint32_t push_constant_size = 0; // bytes, one range visible to the vertex and fragment stages
     std::span<const VkDescriptorSetLayout> set_layouts; // set 0, 1, ...; must outlive only the create() call
     std::string_view debug_name;

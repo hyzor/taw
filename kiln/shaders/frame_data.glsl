@@ -16,6 +16,8 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Fr
     vec4 time;            // x: seconds since start; y, z: the ripple clock now and in the previous frame (radians)
     mat4 sun_view_projection; // world → sun shadow map clip space (reverse-Z, uv = xy * 0.5 + 0.5)
     vec4 shadow;          // x: shadow bounds radius, 0 = no sun shadows; y: sun occluder count; z: 1 when screen_occlusion is bound
+    mat4 sun_near_view_projection; // the shadow map's near layer; without one, sun_view_projection
+    vec4 shadow_near;     // x: the near layer's radius, 0 = none
     vec4 occluder_spheres[kMaxSunOccluders]; // xyz: centre, w: radius
     vec4 occluder_glass[kMaxSunOccluders];   // rgb: light left after one diameter, a: index of refraction
     vec4 occluder_lens[kMaxSunOccluders];    // x: softness, yzw: contents colour (SunOccluder)
