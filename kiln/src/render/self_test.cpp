@@ -379,6 +379,11 @@ glm::vec3 agx_reference(glm::vec3 color)
     const glm::vec3 x4 = x2 * x2;
     color = 15.5f * x4 * x2 - 40.14f * x4 * color + 31.96f * x4 - 6.868f * x2 * color + 0.4298f * x2 +
             0.1191f * color - 0.00232f;
+    constexpr float kLookPower = 1.15f;
+    constexpr float kLookSaturation = 1.3f;
+    color = glm::pow(glm::max(color, glm::vec3{0.0f}), glm::vec3{kLookPower});
+    const float luma = glm::dot(color, glm::vec3{0.2126f, 0.7152f, 0.0722f});
+    color = luma + (kLookSaturation * (color - luma));
     color = outset * color;
     return glm::pow(glm::max(color, glm::vec3{0.0f}), glm::vec3{2.2f}); // linear, for the sRGB attachment
 }
