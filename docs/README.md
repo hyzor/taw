@@ -12,5 +12,6 @@ where GitHub and agent tooling look for them.
 | [HANDBOOK.md](HANDBOOK.md) | Decisions and findings that matter later (`G-`/`A-`/`F-` entries). **Selective, append-only.** |
 | [USAGE.md](USAGE.md) | Command-line options, debug keys, benchmark, screenshots, levels, saved files. |
 | [PERF.md](PERF.md) | Raw performance numbers over time, tabulated. **Append-only.** |
+| [nvidia-gpu-hang.md](nvidia-gpu-hang.md) | Bug report for NVIDIA: the GPU hang of F-057, with the shaders in `nvidia-gpu-hang-shaders.tar.gz`. |
 
 `taw-logo.jpg` is the README's logo image, kept here with the documents it sits among.
