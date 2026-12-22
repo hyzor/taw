@@ -24,7 +24,7 @@ layout(set = 0, binding = 1) uniform samplerCube specular_cube;   // mip m: roug
 layout(set = 0, binding = 2) uniform sampler2D brdf_lut;          // (A, B) per (n·v, roughness)
 layout(set = 0, binding = 3) uniform sampler2DArrayShadow shadow_map; // reverse-Z sun depth; compare ref >= texel: lit.
                                                                       // Layer 0: the shadow bounds; 1: the near view
-// The shadow map's view of the sun occluders' contents (white: clear).
+// The sun occluders' contents in the shadow map's near view (white: clear).
 layout(set = 0, binding = 4) uniform sampler2D sun_transmittance;
 // The dynamic reflection probe (PLAN 10.2g): the scene captured into a cube near the action, mip m the
 // box-averaged reflection at roughness m / (mips - 1). Bound to the environment specular cube when the probe is
@@ -210,10 +210,10 @@ const int kLensSamples = 48;
 const float kTraceExtent = 3.0; // receivers traced out to this many radii off the axis,
 const float kTraceFade = 2.5;   // the occluder's effect fading out from here
 
-// Sun transmittance map at the world point `p` (the shadow map's view).
+// Sun transmittance map at the world point `p` (the shadow map's near view, or the bounds' without one).
 vec3 sun_transmittance_at(vec3 p)
 {
-    const vec2 uv = (pc.frame.sun_view_projection * vec4(p, 1.0)).xy * 0.5 + 0.5;
+    const vec2 uv = (pc.frame.sun_near_view_projection * vec4(p, 1.0)).xy * 0.5 + 0.5;
     return textureLod(sun_transmittance, uv, 0.0).rgb;
 }
 

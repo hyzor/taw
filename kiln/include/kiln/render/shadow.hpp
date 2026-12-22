@@ -3,7 +3,7 @@
 // The sun's shadow map (HANDBOOK A-040): two layers, an orthographic view of the shadow bounds (camera.hpp:
 // ShadowBounds, sun_shadow_matrix()) and a sharper one near the action (NearShadow), D32 with reverse-Z, drawn
 // together (multiview) each frame from the scene's draw list with a depth-only pipeline
-// (mesh_draw.hpp) and read by lit.frag through a comparison sampler with PCF. With it, over the shadow bounds, the sun
+// (mesh_draw.hpp) and read by lit.frag through a comparison sampler with PCF. With it, over the near view, the sun
 // transmittance map (HANDBOOK A-044): RGBA8, white where nothing is drawn, multiplied by the sun transmittance shaders
 // of transparent occluders' materials; lighting.glsl reads it for the light passing through sun occluders. Shared by the renderer and the self
 // tests, so tests exercise the production recording path.
