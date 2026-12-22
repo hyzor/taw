@@ -136,6 +136,9 @@ void draw_debug_panel(const DebugReadout& readout, const DebugTunables& tunables
     if (tunables.camera != nullptr && ImGui::CollapsingHeader("Camera")) {
         camera_tuning(*tunables.camera, tunables.camera_defaults);
     }
+    if (tunables.ambient_occlusion != nullptr) {
+        ImGui::Checkbox("ambient occlusion", tunables.ambient_occlusion);
+    }
     if (tunables.sound != nullptr && ImGui::CollapsingHeader("Sound")) {
         sound_tuning(*tunables.sound);
     }

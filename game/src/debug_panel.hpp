@@ -40,6 +40,7 @@ struct DebugTunables {
     SoundTuning* sound = nullptr;
     kiln::FollowSettings* camera = nullptr;
     kiln::FollowSettings camera_defaults;
+    bool* ambient_occlusion = nullptr;
 };
 
 // Builds the panel's window: call between kiln::DebugUi::begin_frame() and end_frame().

@@ -7,6 +7,7 @@
 //       renderer.set_frame_data(*frame, make_frame_data(camera, aspect, sun, time, shadow_bounds));
 //       renderer.draw_shadows(*frame, draws);          // sun shadow map (when the frame data has shadow bounds)
 //       renderer.capture_reflection_probe(*frame, draws, anchor); // optional: reflection cubemap (10.2g)
+//       renderer.draw_ambient_occlusion(*frame, draws); // optional: screen-space ambient occlusion (12.2)
 //       renderer.begin_scene(*frame, hdr_clear_color); // renders into the HDR color + depth targets
 //       renderer.draw_sky(*frame);                     // optional skybox: gradient, sun disk, clouds
 //       renderer.draw_meshes(*frame, draws);           // opaque lit pool meshes (depth-tested, back faces culled)
@@ -36,6 +37,7 @@
 // history).
 
 #include "kiln/platform/window.hpp"
+#include "kiln/render/ambient_occlusion.hpp"
 #include "kiln/render/camera.hpp"
 #include "kiln/render/environment.hpp"
 #include "kiln/render/gpu_memory.hpp"
@@ -92,7 +94,7 @@ struct Frame {
 // GPU time of one frame, in seconds: the whole frame and each pass (named by Renderer::kGpuPassNames).
 struct GpuFrameTimes {
     double total = 0.0;
-    std::array<double, 6> passes{};
+    std::array<double, 7> passes{};
     // The tag the measured frame was begun with (begin_frame()): the times arrive frames later, so a caller that
     // needs to know which of its frames they describe tags them.
     std::uint64_t tag = 0;
@@ -124,7 +126,7 @@ public:
     static constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
     // "transparent" is the captures plus the reflective and transparent draws (0 without a capture); "overlay" is
     // end_frame()'s overlays (0 without one).
-    static constexpr std::array<std::string_view, 6> kGpuPassNames{"shadow", "probe", "scene", "transparent",
+    static constexpr std::array<std::string_view, 7> kGpuPassNames{"shadow", "probe", "occlusion", "scene", "transparent",
                                                                    "tonemap", "overlay"};
 
     [[nodiscard]] static std::expected<std::unique_ptr<Renderer>, std::string> create(GpuContext& gpu, Window& window,
@@ -155,6 +157,11 @@ public:
     // capture is timed as the "probe" GPU pass. Returns false when nothing was recorded (the face
     // frame-data upload failed): the caller keeps the capture due and retries next frame.
     bool capture_reflection_probe(const Frame& frame, std::span<const MeshDraw> draws, glm::vec3 position) noexcept;
+    // Ambient occlusion (PLAN 12.2, ambient_occlusion.hpp) of the opaque and reflective draws of `draws`, for this
+    // frame's draw_meshes(): materials lit through image_based_light() dim their ambient light by it. Call after
+    // set_frame_data() (and capture_reflection_probe(), which it doesn't affect) and before begin_scene(), at most once
+    // per frame; a frame without it is lit unoccluded. Timed as the "occlusion" GPU pass.
+    void draw_ambient_occlusion(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
     // Draws the skybox (sky.frag: gradient, sun disk and drifting clouds) over the whole target; call right after
     // begin_scene().
     void draw_sky(const Frame& frame) noexcept;
@@ -306,6 +313,7 @@ private:
     Environment environment_;
     ShadowMap shadow_map_;
     ReflectionProbe reflection_probe_;
+    AmbientOcclusion occlusion_;
     FrameData frame_data_{}; // this frame's data as set_frame_data() received it (the probe capture's base)
     VkFormat tonemap_format_ = VK_FORMAT_UNDEFINED;
     // One of each for all frames in flight: frames are serialized on the queue by the barriers in begin_frame().
@@ -313,6 +321,7 @@ private:
     Image depth_;
     Image scene_color_; // copy of hdr_ for reflective and transparent materials (capture_scene_color())
     Image scene_depth_; // copy of depth_, likewise (reflective draws write depth_ while sampling this)
+    AmbientOcclusionImages occlusion_images_;
     SceneSamplers scene_samplers_;
     // Temporal anti-aliasing history (taa_samples_ > 1): end_frame() resolves into history_[history_write_],
     // reading the other one when history_valid_, then flips.
@@ -335,6 +344,7 @@ private:
     bool scene_recorded_ = false;
     bool shadows_recorded_ = false;
     bool probe_recorded_ = false;
+    bool occlusion_recorded_ = false;
     bool frame_data_written_ = false;
     std::array<FrameSlot, kFramesInFlight> slots_{};
     // One per swapchain image: presentation may still be reading a semaphore after its frame slot is reused.

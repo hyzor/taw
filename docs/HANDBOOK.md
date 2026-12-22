@@ -707,6 +707,15 @@ bevels also need a stain.
 the plank's face, not on the bevel hit: a bevel facing the camera has a smaller footprint, and the line broke into dashes.
 **Planks overlap by 0.2 mm:** bevels that only touch leave hairline cracks the sky sparkles through.
 
+### A-107 · 2026-12-22 · Ambient occlusion: GTAO at half resolution, from a depth pass of its own
+**Decision (user, approved from the game's own on/off comparison):** GTAO (Jimenez et al. 2016), written in Kiln: about 250
+lines, no library. It dims ambient light only, never the sun, and isn't exaggerated: what still looks like floating is
+the sun shadow's softness at the contact (PLAN 12.4).
+**Its own depth pass**, cleared again by the scene: the depth copy that screen-space reflections march through must not
+hold the reflective pieces, so the scene can't start from this depth.
+**No history of its own:** the pattern is averaged over 4×4 tiles and by TAA, so no shade trails a spinner.
+**Radius 1 m:** 0.5 m barely showed, 2 m dulled the open floor. **Cost:** 0.2-0.4 ms at 1280×720 (PERF.md).
+
 ---
 
 ## Findings

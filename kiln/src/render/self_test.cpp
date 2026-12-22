@@ -9,6 +9,7 @@
 #include "kiln/procgen/icosphere.hpp"
 #include "kiln/procgen/mesh_merge.hpp"
 #include "kiln/procgen/rounded_prism.hpp"
+#include "kiln/render/ambient_occlusion.hpp"
 #include "kiln/render/camera.hpp"
 #include "kiln/platform/image.hpp"
 #include "kiln/render/environment.hpp"
@@ -3517,6 +3518,101 @@ void test_lit_meshes(const GpuContext& gpu, Checker& c)
     }
 }
 
+// Screen-space ambient occlusion (ambient_occlusion.hpp) on a 1 m block standing on a wide floor, seen from above: the
+// floor against the block's foot darkens, the open floor stays as it was, and what the sun adds is the same either way.
+// Without FrameData::shadow.z the bound image must not be read at all.
+void test_ambient_occlusion(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: screen-space ambient occlusion");
+    constexpr VkExtent2D kExtent{.width = 257, .height = 257};
+    constexpr std::size_t kPixels = std::size_t{kExtent.width} * kExtent.height;
+    auto resources = create_lit_test_resources(gpu, c, kExtent);
+    if (!resources) {
+        return;
+    }
+    LitTestResources& r = *resources;
+    // Its own depth: the offscreen helper takes r.depth over without waiting for earlier uses.
+    auto depth = Image::create(gpu, {.format = VK_FORMAT_D32_SFLOAT,
+                                     .extent = kExtent,
+                                     .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | kAmbientOcclusionDepthUsage,
+                                     .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
+                                     .debug_name = "self-test ambient occlusion depth"});
+    auto images = AmbientOcclusionImages::create(gpu, kExtent);
+    auto pass = AmbientOcclusion::create(gpu, r.cache, VK_FORMAT_D32_SFLOAT);
+    if (!c.expect(depth, "ambient occlusion depth created") || !c.expect(images, "ambient occlusion images created") ||
+        !c.expect(pass, "ambient occlusion pipelines created")) {
+        return;
+    }
+    const Camera camera{.position = {0.0f, 4.0f, 5.0f}, .orientation = yaw_pitch_orientation(0.0f, -0.7f)};
+    const std::array draws{
+        MeshDraw{.model = glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, -0.5f, 0.0f}),
+                                     glm::vec3{8.0f, 0.5f, 8.0f}),
+                 .mesh = r.box,
+                 .color = glm::vec4{0.5f, 0.5f, 0.5f, 1.0f},
+                 .roughness = 1.0f},
+        MeshDraw{.model = glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.5f, 0.0f}), glm::vec3{0.5f}),
+                 .mesh = r.box,
+                 .color = glm::vec4{0.5f, 0.5f, 0.5f, 1.0f},
+                 .roughness = 1.0f},
+    };
+    const AmbientOcclusionInput input{.visibility = images->visibility.view(), .sampler = pass->samplers.depth.handle()};
+    glm::mat4 view_projection{1.0f};
+    const auto render = [&](float sun_strength, bool enabled) {
+        FrameData data = make_frame_data(
+            camera, 1.0f, SunLight{.direction = {0.3f, 1.0f, 0.6f}, .color = glm::vec3{sun_strength}}, 0.0f);
+        data.shadow.z = enabled ? 1.0f : 0.0f;
+        view_projection = data.projection * data.view;
+        std::vector<glm::vec4> pixels;
+        if (r.frame_data.write(std::as_bytes(std::span{&data, 1})) != VK_SUCCESS) {
+            c.check(false, "frame data written");
+            return pixels;
+        }
+        const std::vector<std::byte> bytes =
+            read_back(gpu, c, kPixels * sizeof(glm::vec4), [&](VkCommandBuffer cmd, VkBuffer dst) {
+                testing::test_barrier(
+                    cmd, depth->handle(), VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                    VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+                    VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+                record_ambient_occlusion(cmd, *pass, *images, *depth, r.pipelines, r.pool,
+                                         r.frame_data.device_address(), draws);
+                record_offscreen_test(cmd, dst, r.output, &r.depth, [&](VkCommandBuffer scene) {
+                    record_mesh_draws(scene, r.pipelines, r.pool, r.environment, r.shadow_map,
+                                      r.frame_data.device_address(), draws, MaterialPass::Opaque, {}, false, {}, input);
+                });
+            });
+        if (bytes.size() == kPixels * sizeof(glm::vec4)) {
+            pixels.resize(kPixels);
+            std::memcpy(pixels.data(), bytes.data(), bytes.size());
+        }
+        return pixels;
+    };
+    const std::vector<glm::vec4> plain = render(0.0f, false);
+    const std::vector<glm::vec4> occluded = render(0.0f, true);
+    const std::vector<glm::vec4> sunny = render(3.0f, false);
+    const std::vector<glm::vec4> sunny_occluded = render(3.0f, true);
+    if (plain.empty() || occluded.empty() || sunny.empty() || sunny_occluded.empty()) {
+        return;
+    }
+    const auto pixel = [&](glm::vec3 world) {
+        const glm::vec4 clip = view_projection * glm::vec4{world, 1.0f};
+        const glm::vec2 at = (glm::vec2{clip} / clip.w * 0.5f + 0.5f) * glm::vec2{kExtent.width, kExtent.height};
+        return (static_cast<std::size_t>(at.y) * kExtent.width) + static_cast<std::size_t>(at.x);
+    };
+    const std::size_t foot = pixel({0.0f, 0.0f, 0.56f}); // the floor 6 cm in front of the block
+    const std::size_t near = pixel({0.0f, 0.0f, 0.9f});
+    const std::size_t open = pixel({0.0f, 0.0f, 2.2f}); // past the radius from the block
+    const auto kept = [&](std::size_t i) { return occluded[i].g / plain[i].g; };
+    log::info("         ambient light kept: at the foot {:.3f}, 40 cm out {:.3f}, open floor {:.3f}", kept(foot),
+              kept(near), kept(open));
+    c.check(kept(foot) > 0.4f && kept(foot) < 0.8f, "the floor at a block's foot loses ambient light");
+    c.check(kept(near) > kept(foot) + 0.05f && kept(near) < 0.99f, "the shade fades away from the block");
+    c.check(std::abs(kept(open) - 1.0f) < 0.02f, "the open floor keeps its ambient light");
+    const float sun = sunny[foot].g - plain[foot].g;
+    const float sun_occluded = sunny_occluded[foot].g - occluded[foot].g;
+    c.check(sun > 0.1f && std::abs(sun - sun_occluded) < 1e-3f * sun, "ambient occlusion leaves sunlight alone");
+}
+
 // Ray against the box of procgen::box(1) (half extents 1) under `model`: the entry distance along `direction` (world
 // units of `direction`'s length) and the entered face (axis 0-2, and whether it is the + side), or none (a miss, or
 // the origin inside).
@@ -6224,6 +6320,7 @@ bool run_render_self_test(const GpuContext& gpu)
     test_mesh_merge(checker);
     test_mesh_pool(gpu, checker);
     test_lit_meshes(gpu, checker);
+    test_ambient_occlusion(gpu, checker);
     test_motion_vectors(gpu, checker);
     test_brdf(gpu, checker);
     test_clear_coat(gpu, checker);

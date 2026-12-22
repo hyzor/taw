@@ -25,7 +25,7 @@ namespace {
 using testing::Checker;
 using Clock = std::chrono::steady_clock;
 
-// The smallest complete frame: frame data, an empty scene pass, tonemap and present. `begin_took` gets
+// The smallest complete frame: frame data, empty ambient occlusion and scene passes, tonemap and present. `begin_took` gets
 // begin_frame()'s duration: after frame_ready() said yes it must not block either.
 bool draw_empty_frame(Renderer& renderer, Clock::duration& begin_took)
 {
@@ -36,6 +36,7 @@ bool draw_empty_frame(Renderer& renderer, Clock::duration& begin_took)
         return false;
     }
     renderer.set_frame_data(*frame, FrameData{});
+    renderer.draw_ambient_occlusion(*frame, {}); // its images must follow a swapchain rebuild too
     renderer.begin_scene(*frame, glm::vec4{0.1f, 0.2f, 0.3f, 1.0f});
     renderer.end_scene(*frame);
     renderer.end_frame(*frame);

@@ -38,6 +38,14 @@ Groove open_groove(vec3 n)
     return Groove(1.0, n, 1.0, 1.0, 0.0, 0.0, n);
 }
 
+// The unit vector v with `share` of its part along u taken out; v itself where nothing would be left.
+vec3 flatten_along(vec3 v, vec3 u, float share)
+{
+    const vec3 rest = v - share * dot(v, u) * u;
+    const float size = length(rest);
+    return size > 1e-3 ? rest / size : v;
+}
+
 // Adds the neighbour across the seam facing the unit vector `u`: n the unit normal, l towards the sun, r the reflection
 // direction, `lobe` the reflection lobe's half width in radians, `at` the point's place.
 void add_seam(inout Groove g, vec3 u, vec3 n, vec3 l, vec3 r, float lobe, SeamDistance at)
@@ -67,8 +75,9 @@ void add_seam(inout Groove g, vec3 u, vec3 n, vec3 l, vec3 r, float lobe, SeamDi
     // Open from there to the point's own horizon, at 180 degrees - t.
     g.visible *= mix(0.5 * (1.0 + cos(horizon + t)), 1.0, flattened);
     const float middle = 0.5 * (horizon + 3.14159265 - t);
-    g.bent = normalize(g.bent + mix(cos(middle) * u + sin(middle) * f, f, flattened) - n);
-    g.normal = normalize(g.normal - flattened * sin_t * u);
+    // From what an earlier seam left, so a plank's corner, flattened both ways, ends up on the face.
+    g.bent = normalize(mix(g.bent + cos(middle) * u + sin(middle) * f - n, flatten_along(g.bent, u, 1.0), flattened));
+    g.normal = flatten_along(g.normal, u, flattened);
     g.sun *= mix(smoothstep(-kGrooveSunBlur, kGrooveSunBlur, atan(dot(l, f), dot(l, u)) - horizon), 1.0, flattened);
     g.lean = max(g.lean, sin_t * (1.0 - flattened));
     g.mirror *= mix(smoothstep(-lobe, lobe, atan(dot(r, f), dot(r, u)) - horizon), 1.0, flattened);
