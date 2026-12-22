@@ -6,7 +6,6 @@
 #include "level.hpp"
 #include "marble.hpp"
 #include "marble_look.hpp"
-#include "metal.hpp"
 #include "shots.hpp"
 #include "sounds.hpp"
 #include "wood.hpp"
@@ -77,59 +76,71 @@ constexpr std::uint32_t kMarbleSubdivisions = 5;
 // as sharp as the shadow map's shadows (the sun disc's blur, ~2.6 cm against PCF's ~2.2).
 constexpr float kMarbleShadowSoftness = 0.0f;
 
-// The lighting test scene (--test-scene; tests and debugging): a floor and two rows of spheres, dielectric in front
-// and metal behind, roughness rising from 0 (left) to 1 (right).
+// The lighting test scene (--test-scene; tests and debugging), one 24 x 26 m floor to roll around on. From the marble's
+// start away from the camera: brushed steel pegs from thin to thick, a staggered peg field between three blocks (left,
+// one per wood) and a ramp (right), then two rows of spheres, dielectric in front and metal behind, roughness rising
+// from 0 (left) to 1 (right).
 constexpr std::uint32_t kSphereSubdivisions = 4; // 5120 triangles: smooth silhouettes at this distance
-constexpr int kSpheresPerRow = 6;
+constexpr int kSpheresPerRow = 8;
 constexpr float kSphereRadius = 0.6f;
-constexpr float kSphereSpacing = 1.5f; // between centres in a row
+constexpr float kSphereSpacing = 2.4f; // between centres in a row: the marble fits through
 constexpr float kFloorTop = -0.9f;
-constexpr glm::vec3 kFloorHalfExtents{6.0f, 0.1f, 6.5f}; // z from -9 to 4: past the view's bottom edge
-constexpr glm::vec3 kFloorCentre{0.0f, kFloorTop - kFloorHalfExtents.y, -2.5f};
+constexpr glm::vec3 kFloorHalfExtents{12.0f, 0.1f, 13.0f}; // z from -21 to 5
+constexpr glm::vec3 kFloorCentre{0.0f, kFloorTop - kFloorHalfExtents.y, -8.0f};
 // The floor is laid from varnished maple planks running along Z, in rows of kPlanksPerRow planks end to end; their
 // bevels meet in shallow grooves that catch the light. Like real flooring, the end joints are staggered: each row is
 // shifted by a multiple of a third of a plank, so its first and last planks are cut to one or two thirds. Three
 // meshes (one, two and three thirds long) cover every piece; each draw gets its own wood seed.
-constexpr int kPlankRows = 20;
-constexpr int kPlanksPerRow = 4;
+constexpr int kPlankRows = 40;
+constexpr int kPlanksPerRow = 8;
 constexpr float kPlankHalfWidth = kFloorHalfExtents.x / kPlankRows;      // 0.6 m wide
 constexpr float kPlankLength = 2.0f * kFloorHalfExtents.z / kPlanksPerRow; // 3.25 m long
 constexpr std::array<int, 3> kRowShiftThirds{0, 2, 1}; // repeating, so neighbouring rows never share a joint
 constexpr float kBevelRadius = 0.015f;
-// A walnut block (left; grain along X, so its side facing the marble shows end grain) and a maple ramp rising away
-// from the camera (right), between the marble and the spheres.
-constexpr glm::vec3 kBlockHalfExtents{0.6f, 0.4f, 0.6f};
-constexpr glm::vec3 kBlockCentre{-2.8f, kFloorTop + kBlockHalfExtents.y, -1.8f};
-constexpr kiln::procgen::RampDesc kRamp{.width = 1.2f, .length = 2.4f, .rise = 0.6f, .low_height = 0.1f,
+// The blocks: grain along X, so their sides facing the marble's start show end grain.
+constexpr glm::vec3 kBlockHalfExtents{0.8f, 0.5f, 0.8f};
+struct TestBlock {
+    WoodSpecies species = WoodSpecies::Walnut;
+    glm::vec3 centre{0.0f};
+};
+constexpr std::array kTestBlocks{
+    TestBlock{.species = WoodSpecies::Walnut, .centre = {-8.0f, kFloorTop + kBlockHalfExtents.y, -4.0f}},
+    TestBlock{.species = WoodSpecies::Cherry, .centre = {-8.0f, kFloorTop + kBlockHalfExtents.y, -7.5f}},
+    TestBlock{.species = WoodSpecies::Maple, .centre = {-8.0f, kFloorTop + kBlockHalfExtents.y, -11.0f}},
+};
+// The maple ramp, rising away from the camera.
+constexpr kiln::procgen::RampDesc kRamp{.width = 2.0f, .length = 4.0f, .rise = 1.0f, .low_height = 0.1f,
                                         .radius = kBevelRadius};
-constexpr glm::vec3 kRampCentre{2.8f, kFloorTop + ((kRamp.low_height + kRamp.rise) * 0.5f), -1.8f};
-// The test scene's metal pegs (bottom centres, on the planks), so the reflection probe and the pegs' own shading can be
-// looked at and measured (PLAN 10.2g) without rolling the marble to a level's peg field: a steel and a brass peg
-// beside the marble's start, a staggered field of thin steel pegs between the block/ramp and the spheres (pegs in
-// each other's reflections), and a big steel and brass peg at the floor's sides. The big ones' tops (0.3) meet the
-// probe box's top.
-struct TestPeg {
-    Peg peg;
-    MetalKind kind = MetalKind::Steel;
-};
+constexpr glm::vec3 kRampCentre{8.0f, kFloorTop + ((kRamp.low_height + kRamp.rise) * 0.5f), -7.5f};
+// The pegs (bottom centres, on the planks): every size in a row, then the field, spaced for the marble to roll through.
 constexpr std::array kTestPegs{
-    TestPeg{.peg = {.position = {-1.2f, kFloorTop, -0.6f}, .radius = 0.2f, .height = 0.9f}, .kind = MetalKind::Steel},
-    TestPeg{.peg = {.position = {1.2f, kFloorTop, -0.6f}, .radius = 0.2f, .height = 0.9f}, .kind = MetalKind::Brass},
-    TestPeg{.peg = {.position = {-1.8f, kFloorTop, -3.0f}, .radius = 0.15f, .height = 0.7f}, .kind = MetalKind::Steel},
-    TestPeg{.peg = {.position = {-0.6f, kFloorTop, -3.5f}, .radius = 0.15f, .height = 0.7f}, .kind = MetalKind::Steel},
-    TestPeg{.peg = {.position = {0.6f, kFloorTop, -3.0f}, .radius = 0.15f, .height = 0.7f}, .kind = MetalKind::Steel},
-    TestPeg{.peg = {.position = {1.8f, kFloorTop, -3.5f}, .radius = 0.15f, .height = 0.7f}, .kind = MetalKind::Steel},
-    TestPeg{.peg = {.position = {-4.6f, kFloorTop, -1.2f}, .radius = 0.45f, .height = 1.2f}, .kind = MetalKind::Steel},
-    TestPeg{.peg = {.position = {4.6f, kFloorTop, -1.2f}, .radius = 0.45f, .height = 1.2f}, .kind = MetalKind::Brass},
+    Peg{.position = {-5.0f, kFloorTop, -3.5f}, .radius = 0.1f, .height = 0.6f},
+    Peg{.position = {-3.0f, kFloorTop, -3.5f}, .radius = 0.15f, .height = 0.6f},
+    Peg{.position = {-1.0f, kFloorTop, -3.5f}, .radius = 0.2f, .height = 0.7f},
+    Peg{.position = {1.0f, kFloorTop, -3.5f}, .radius = 0.3f, .height = 0.8f},
+    Peg{.position = {3.0f, kFloorTop, -3.5f}, .radius = 0.45f, .height = 1.0f},
+    Peg{.position = {5.4f, kFloorTop, -3.5f}, .radius = 0.6f, .height = 1.2f},
+    Peg{.position = {-3.0f, kFloorTop, -7.0f}, .radius = 0.2f, .height = 0.7f},
+    Peg{.position = {-1.0f, kFloorTop, -7.0f}, .radius = 0.2f, .height = 0.7f},
+    Peg{.position = {1.0f, kFloorTop, -7.0f}, .radius = 0.2f, .height = 0.7f},
+    Peg{.position = {3.0f, kFloorTop, -7.0f}, .radius = 0.2f, .height = 0.7f},
+    Peg{.position = {-2.0f, kFloorTop, -9.0f}, .radius = 0.2f, .height = 0.7f},
+    Peg{.position = {0.0f, kFloorTop, -9.0f}, .radius = 0.2f, .height = 0.7f},
+    Peg{.position = {2.0f, kFloorTop, -9.0f}, .radius = 0.2f, .height = 0.7f},
+    Peg{.position = {-3.0f, kFloorTop, -11.0f}, .radius = 0.2f, .height = 0.7f},
+    Peg{.position = {-1.0f, kFloorTop, -11.0f}, .radius = 0.2f, .height = 0.7f},
+    Peg{.position = {1.0f, kFloorTop, -11.0f}, .radius = 0.2f, .height = 0.7f},
+    Peg{.position = {3.0f, kFloorTop, -11.0f}, .radius = 0.2f, .height = 0.7f},
 };
-// Turned steel pegs: a fine lathe finish, the marks stretching the highlight up and down the side.
-constexpr MetalFinish kPegFinish{.roughness = 0.11f, .anisotropy = 0.5f, .tone = 1.0f};
+// Pegs: dark brushed steel (brushed_steel.frag), which stands out against the planks and the sky.
+constexpr glm::vec3 kPegAlbedo{0.05f, 0.05f, 0.052f};
+constexpr float kPegRoughness = 0.27f;
 // The shadow map also covers this much around the level's bounds, so a marble on an edge still casts its shadow.
 constexpr float kShadowMargin = 1.0f;
-// The sun's shadow map covers the test floor and everything on it: the floor's half diagonal is 8.85 m.
-constexpr kiln::ShadowBounds kTestShadowBounds{.centre = {kFloorCentre.x, kFloorTop, kFloorCentre.z}, .radius = 9.0f};
+// The sun's shadow map covers the test floor and everything on it: the floor's half diagonal is 17.7 m.
+constexpr kiln::ShadowBounds kTestShadowBounds{.centre = {kFloorCentre.x, kFloorTop, kFloorCentre.z}, .radius = 18.0f};
 // The test scene's reflection-probe parallax box (PLAN 10.2g), like its shadow bounds a constant: the floor
-// (x ±6, z -9 to 4, top -0.9, bottom -1.1) and the sphere rows on it (tops at 0.3) inside it.
+// (x ±12, z -21 to 5, top -0.9, bottom -1.1) and everything on it (tops at 0.3 at most) inside it.
 constexpr glm::vec3 kTestProbeBoxCentre{0.0f, -0.4f, kFloorCentre.z};
 constexpr glm::vec3 kTestProbeBoxHalfExtents{kFloorHalfExtents.x, 0.7f, kFloorHalfExtents.z};
 // The physics step time is logged this often (5 s at 240 Hz).
@@ -140,8 +151,8 @@ struct SphereRow {
     float metallic;
 };
 constexpr std::array kSphereRows{
-    SphereRow{.z = -5.0f, .albedo = {0.02f, 0.10f, 0.50f}, .metallic = 0.0f}, // blue plastic (sRGB ~0.15, 0.35, 0.75)
-    SphereRow{.z = -7.4f, .albedo = {1.00f, 0.71f, 0.29f}, .metallic = 1.0f}, // gold (linear F0)
+    SphereRow{.z = -15.0f, .albedo = {0.02f, 0.10f, 0.50f}, .metallic = 0.0f}, // blue plastic (sRGB ~0.15, 0.35, 0.75)
+    SphereRow{.z = -18.5f, .albedo = {1.00f, 0.71f, 0.29f}, .metallic = 1.0f}, // gold (linear F0)
 };
 
 // The follow camera for a level with heading `yaw`: the focus stays above `floor`, so a fall is watched from above.
@@ -218,16 +229,15 @@ std::expected<void, std::string> TawGame::load()
     if (!wood) {
         return std::unexpected("wood material: " + wood.error());
     }
-    auto metal = renderer_.add_material(
-        {.fragment_shader = "metal.frag", .debug_name = "metal", .pass = kiln::MaterialPass::Reflective});
-    if (!metal) {
-        return std::unexpected("metal material: " + metal.error());
+    auto brushed_steel = renderer_.add_material({.fragment_shader = "brushed_steel.frag", .debug_name = "brushed steel"});
+    if (!brushed_steel) {
+        return std::unexpected("brushed steel material: " + brushed_steel.error());
     }
     auto line = renderer_.add_material({.fragment_shader = "line.frag", .debug_name = "line"});
     if (!line) {
         return std::unexpected("line material: " + line.error());
     }
-    const Materials materials{.wood = *wood, .metal = *metal, .line = *line};
+    const Materials materials{.wood = *wood, .brushed_steel = *brushed_steel, .line = *line};
     materials_ = materials; // course switching rebuilds scenes with these (PLAN 10.3d)
     // Glass casts no shadow map shadow: it shades the sun as a SunOccluder (render()).
     // Dynamic: it moves, so TAA reprojects it by its own motion (PLAN 10.2k slice 3).
@@ -602,7 +612,7 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
         kiln::log::info("  spinner {}: {} arm(s) of {:.1f} m at {:.0f} deg/s: tip {:.2f} m/s, a pass every {:.2f} s", i,
                         spinner.arms, spinner.length, spinner.speed, peaks.tip_speed, peaks.pass_interval);
     }
-    if (auto pegs = load_pegs(upload, *level, geometry, materials_.metal); !pegs) {
+    if (auto pegs = load_pegs(upload, *level, geometry, materials_.brushed_steel); !pegs) {
         return pegs;
     }
     spawn_position_ = level->start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
@@ -1137,7 +1147,7 @@ std::expected<void, std::string> TawGame::load_lines(kiln::UploadBatch& upload, 
 }
 
 std::expected<void, std::string> TawGame::load_pegs(kiln::UploadBatch& upload, const Level& level,
-                                                    const LevelGeometry& geometry, std::uint32_t metal)
+                                                    const LevelGeometry& geometry, std::uint32_t steel)
 {
     auto body = add_peg_body(physics(), geometry);
     if (!body) {
@@ -1164,12 +1174,10 @@ std::expected<void, std::string> TawGame::load_pegs(kiln::UploadBatch& upload, c
         }
         const kiln::Entity entity = scene_.create(kiln::Transform{.position = level.pegs[i].position});
         scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = *mesh,
-                                                            .color = glm::vec4{glm::vec3{kPegFinish.tone}, 1.0f},
-                                                            .roughness = kPegFinish.roughness,
-                                                            .material = metal,
-                                                            .params = metal_params(MetalKind::Steel,
-                                                                                   static_cast<std::uint32_t>(i),
-                                                                                   kPegFinish)});
+                                                            .color = glm::vec4{kPegAlbedo, 1.0f},
+                                                            .roughness = kPegRoughness,
+                                                            .material = steel,
+                                                            .params = {static_cast<float>(i), 0.0f, 0.0f, 0.0f}});
     }
     return {};
 }
@@ -1193,11 +1201,15 @@ std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upl
         }
         planks[i] = *plank;
     }
-    kiln::MeshData block_data = kiln::procgen::bevelled_box(kBlockHalfExtents, 2.0f * kBevelRadius);
-    paint_wood(block_data, WoodSpecies::Walnut, GrainAxis::X, 1);
-    auto block = renderer_.meshes().add(upload, block_data);
-    if (!block) {
-        return std::unexpected("block mesh: " + block.error());
+    std::array<kiln::MeshRange, kTestBlocks.size()> blocks{};
+    for (std::size_t i = 0; i < blocks.size(); ++i) {
+        kiln::MeshData block_data = kiln::procgen::bevelled_box(kBlockHalfExtents, 2.0f * kBevelRadius);
+        paint_wood(block_data, kTestBlocks[i].species, GrainAxis::X, static_cast<std::uint32_t>(i) + 1);
+        auto block = renderer_.meshes().add(upload, block_data);
+        if (!block) {
+            return std::unexpected("block mesh: " + block.error());
+        }
+        blocks[i] = *block;
     }
     kiln::MeshData ramp_data = kiln::procgen::ramp(kRamp);
     paint_wood(ramp_data, WoodSpecies::Maple, GrainAxis::Z, 2);
@@ -1205,40 +1217,21 @@ std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upl
     if (!ramp) {
         return std::unexpected("ramp mesh: " + ramp.error());
     }
-    kiln::log::info("Test scene: sphere ({} vertices, {} triangles), full plank ({} vertices, {} triangles), block, "
+    kiln::log::info("Test scene: sphere ({} vertices, {} triangles), full plank ({} vertices, {} triangles), blocks, "
                     "ramp", sphere->vertex_count, sphere->index_count / 3, planks[2].vertex_count,
                     planks[2].index_count / 3);
     if (auto body = add_test_scene_body(); !body) {
         return body;
     }
-    // Metal: the kTestPegs, turned as in the levels, on the planks.
-    Level metals;
-    for (const TestPeg& test_peg : kTestPegs) {
-        metals.pegs.push_back(test_peg.peg);
+    // The pegs, as a level's.
+    Level pegs;
+    LevelGeometry peg_geometry;
+    for (const Peg& peg : kTestPegs) {
+        pegs.pegs.push_back(peg);
+        peg_geometry.pegs.push_back(build_peg(peg));
     }
-    LevelGeometry metal_geometry;
-    for (const Peg& peg : metals.pegs) {
-        metal_geometry.pegs.push_back(build_peg(peg));
-    }
-    if (auto body = add_peg_body(physics(), metal_geometry); !body) {
-        return std::unexpected("test scene pegs: " + body.error());
-    }
-    pegs_ = metals.pegs;
-    walnut_.clear(); // the test scene's block isn't a level block: its knocks are floor knocks
-    walnut_blocks_ = 0;
-    for (std::size_t i = 0; i < metals.pegs.size(); ++i) {
-        auto mesh = renderer_.meshes().add(upload, metal_geometry.pegs[i].mesh);
-        if (!mesh) {
-            return std::unexpected("test scene peg mesh: " + mesh.error());
-        }
-        const MetalKind kind = kTestPegs[i].kind;
-        const kiln::Entity entity = scene_.create(kiln::Transform{.position = metals.pegs[i].position});
-        scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = *mesh,
-                                                            .color = glm::vec4{glm::vec3{kind == MetalKind::Steel ? kPegFinish.tone : 1.0f}, 1.0f},
-                                                            .roughness = kPegFinish.roughness,
-                                                            .material = materials.metal,
-                                                            .params = metal_params(kind, 300 + static_cast<std::uint32_t>(i),
-                                                                                   kPegFinish)});
+    if (auto loaded = load_pegs(upload, pegs, peg_geometry, materials.brushed_steel); !loaded) {
+        return std::unexpected("test scene pegs: " + loaded.error());
     }
     spawn_position_ = {0.0f, kFloorTop + kMarbleRadius, 0.0f};
     level_name_ = "lighting test scene"; // no goal: a run never finishes
@@ -1266,9 +1259,12 @@ std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upl
             start += thirds;
         }
     }
-    const kiln::Entity block_entity = scene_.create(kiln::Transform{.position = kBlockCentre});
-    scene_.set_mesh_renderer(block_entity, kiln::MeshRenderer{.mesh = *block, .material = wood_material,
-                                                              .params = wood_params(100)});
+    for (std::size_t i = 0; i < blocks.size(); ++i) {
+        const kiln::Entity block_entity = scene_.create(kiln::Transform{.position = kTestBlocks[i].centre});
+        scene_.set_mesh_renderer(block_entity,
+                                 kiln::MeshRenderer{.mesh = blocks[i], .material = wood_material,
+                                                    .params = wood_params(100 + static_cast<std::uint32_t>(i))});
+    }
     const kiln::Entity ramp_entity = scene_.create(kiln::Transform{.position = kRampCentre});
     scene_.set_mesh_renderer(ramp_entity, kiln::MeshRenderer{.mesh = *ramp, .material = wood_material,
                                                              .params = wood_params(200)});
@@ -1298,11 +1294,13 @@ std::expected<void, std::string> TawGame::add_test_scene_body()
         // The planks are one collision box: their grooves are far narrower than the marble.
         {.kind = StaticShape::Kind::Box, .position = kFloorCentre, .half_extents = kFloorHalfExtents,
          .convex_radius = kBevelRadius},
-        {.kind = StaticShape::Kind::Box, .position = kBlockCentre, .half_extents = kBlockHalfExtents,
-         .convex_radius = 2.0f * kBevelRadius},
         {.kind = StaticShape::Kind::ConvexHull, .position = kRampCentre, .points = ramp_corners,
          .convex_radius = kRamp.radius},
     };
+    for (const TestBlock& block : kTestBlocks) {
+        shapes.push_back({.kind = StaticShape::Kind::Box, .position = block.centre, .half_extents = kBlockHalfExtents,
+                          .convex_radius = 2.0f * kBevelRadius});
+    }
     for (const SphereRow& row : kSphereRows) {
         for (int i = 0; i < kSpheresPerRow; ++i) {
             const float x = (static_cast<float>(i) - (static_cast<float>(kSpheresPerRow - 1) * 0.5f)) * kSphereSpacing;
@@ -1820,10 +1818,10 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
     }
     renderer_.begin_scene(*frame, glm::vec4{0.0f, 0.0f, 0.0f, 1.0f}); // fully covered by the sky
     renderer_.draw_sky(*frame);
-    renderer_.draw_meshes(*frame, draws); // opaque: wood, spheres
+    renderer_.draw_meshes(*frame, draws); // opaque: wood, steel pegs, spheres
     renderer_.capture_scene_color(*frame);
-    renderer_.draw_meshes(*frame, draws); // reflective: steel pegs, mirroring the copy
-    renderer_.capture_scene_color(*frame); // again, so the marble refracts the pegs too (skipped without them)
+    renderer_.draw_meshes(*frame, draws); // reflective: none in the game since G-111
+    renderer_.capture_scene_color(*frame); // again, so the marble refracts reflective draws too (skipped without them)
     renderer_.draw_meshes(*frame, draws); // transparent: the glass marble, refracting the copy
     renderer_.end_scene(*frame);
     renderer_.draw_motion_vectors(*frame, draws); // the marble, movers and spinners: TAA by their own motion

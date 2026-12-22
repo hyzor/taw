@@ -295,6 +295,9 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   and the game's impact detection on synthetic velocities (rolling, flying, a bump, a landing, a double step).
 
 ### Later (not in the first pass)
+- **Remove the old metal shader:** since the pegs became brushed steel (G-111) only the self tests use `metal.frag` (whose
+  optimized build hangs NVIDIA's Linux driver, F-057). Decide what goes with it: `metal.hpp`, screen-space reflections, the
+  reflection probe and its options, and their tests and frame cost. Needs its own plan.
 - Brushed brass edge strip on the movers (split from 10.2e, user decision 2026-12-18): the metal material with a
   brushed mode along an object axis, so moving pieces read as fitted.
 - Bloom, fake caustics under the marble. (MSAA is the fallback if TAA ever loses a
