@@ -60,5 +60,8 @@ void main()
             }
         }
     }
-    out_visibility = weights > 0.01 ? sum / weights : nearest;
+    // At an edge the plane can be off: the closest texel then, unless that is another surface (a strip so thin that the
+    // half-resolution pass missed it).
+    const float fallback = nearest_error < 0.1 * distance ? nearest : 1.0;
+    out_visibility = weights > 0.01 ? sum / weights : fallback;
 }

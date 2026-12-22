@@ -25,9 +25,13 @@ const int kSteps = 6;           // per side of a slice
 const float kMaxPixels = 160.0; // full-resolution pixels a radius may span: bounds the cost of a close-up
 const float kFalloffStart = 0.4; // of the radius: an occluder's effect fades from here to the radius
 
+// Distance along the view axis; 0 for the sky and outside the view, where nothing is known.
 float view_distance(ivec2 texel)
 {
-    const float depth = texelFetch(scene_depth, clamp(texel, ivec2(0), textureSize(scene_depth, 0) - 1), 0).r;
+    if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, textureSize(scene_depth, 0)))) {
+        return 0.0;
+    }
+    const float depth = texelFetch(scene_depth, texel, 0).r;
     return depth > 0.0 ? pc.frame.projection[3][2] / depth : 0.0;
 }
 
@@ -40,11 +44,15 @@ vec3 view_position(ivec2 texel, float distance)
            distance;
 }
 
-// The surface's tangent along `step`, from the neighbour whose depth differs least, so edges don't bend the normal.
+// The surface's tangent along `step`, from the neighbour whose depth differs least, so edges don't bend the normal;
+// 0 without a neighbour.
 vec3 tangent(ivec2 texel, vec3 centre, ivec2 offset)
 {
     const float before = view_distance(texel - offset);
     const float after = view_distance(texel + offset);
+    if (before <= 0.0 && after <= 0.0) {
+        return vec3(0.0);
+    }
     const bool use_after = after > 0.0 && (before <= 0.0 || abs(after + centre.z) < abs(before + centre.z));
     return use_after ? view_position(texel + offset, after) - centre
                      : centre - view_position(texel - offset, before);
@@ -60,8 +68,13 @@ void main()
     }
     const vec3 position = view_position(texel, distance);
     const vec3 v = normalize(-position);
-    vec3 n = normalize(cross(tangent(texel, position, ivec2(1, 0)), tangent(texel, position, ivec2(0, 1))));
-    n = dot(n, v) < 0.0 ? -n : n;
+    const vec3 across = cross(tangent(texel, position, ivec2(1, 0)), tangent(texel, position, ivec2(0, 1)));
+    const float across_length = length(across);
+    if (across_length <= 0.0) {
+        out_visibility = vec2(1.0, distance); // a lone pixel or line: no surface to take a normal from
+        return;
+    }
+    const vec3 n = across * (dot(across, v) < 0.0 ? -1.0 : 1.0) / across_length;
 
     const vec2 pixels_per_metre =
         0.5 * vec2(textureSize(scene_depth, 0)) * vec2(pc.frame.projection[0][0], pc.frame.projection[1][1]) / distance;
