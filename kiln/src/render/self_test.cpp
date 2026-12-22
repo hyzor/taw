@@ -1888,7 +1888,7 @@ glm::vec3 view_direction_reference(const FrameData& frame, glm::vec2 ndc)
     return glm::normalize(glm::vec3{near_point} / near_point.w - glm::vec3{frame.camera_position});
 }
 
-// CPU copy of lattice_noise.glsl: PCG3D lattice hash, value noise and fbm.
+// CPU copy of lattice_noise.glsl: PCG3D lattice hash and value noise.
 glm::uvec3 lattice_hash_reference(glm::uvec3 v)
 {
     v = v * 1664525u + 1013904223u;
@@ -1907,98 +1907,172 @@ float lattice_value_reference(glm::ivec3 cell)
     return static_cast<float>(lattice_hash_reference(glm::uvec3{cell}).x >> 8u) * (1.0f / 16777216.0f);
 }
 
-float lattice_noise_reference(glm::vec3 p)
+float lattice_noise2_reference(glm::vec2 p)
 {
-    const glm::vec3 cell = glm::floor(p);
-    const glm::ivec3 i{cell};
-    const glm::vec3 f = p - cell;
-    const glm::vec3 u = f * f * (3.0f - 2.0f * f);
-    const auto at = [&](int x, int y, int z) { return lattice_value_reference(i + glm::ivec3{x, y, z}); };
-    const float x00 = glm::mix(at(0, 0, 0), at(1, 0, 0), u.x);
-    const float x10 = glm::mix(at(0, 1, 0), at(1, 1, 0), u.x);
-    const float x01 = glm::mix(at(0, 0, 1), at(1, 0, 1), u.x);
-    const float x11 = glm::mix(at(0, 1, 1), at(1, 1, 1), u.x);
-    return glm::mix(glm::mix(x00, x10, u.y), glm::mix(x01, x11, u.y), u.z);
-}
-
-float lattice_fbm_reference(glm::vec3 p, int octaves)
-{
-    float sum = 0.0f;
-    float weight = 0.5f;
-    float total = 0.0f;
-    for (int o = 0; o < octaves; ++o) {
-        sum += weight * lattice_noise_reference(p);
-        total += weight;
-        p = (p * 2.0f) + glm::vec3{17.3f, 31.7f, 11.1f};
-        weight *= 0.5f;
-    }
-    return sum / total;
+    const glm::vec2 cell = glm::floor(p);
+    const glm::ivec2 i{cell};
+    const glm::vec2 f = p - cell;
+    const glm::vec2 u = f * f * (3.0f - 2.0f * f);
+    const auto at = [&](int x, int y) { return lattice_value_reference(glm::ivec3{i + glm::ivec2{x, y}, 0}); };
+    return glm::mix(glm::mix(at(0, 0), at(1, 0), u.x), glm::mix(at(0, 1), at(1, 1), u.x), u.y);
 }
 
 // CPU copy of sky_background_radiance() in sky.glsl: the visible gradient, horizon colour below the horizon.
 glm::vec3 sky_background_reference(glm::vec3 dir)
 {
-    constexpr glm::vec3 kZenith{0.10f, 0.25f, 0.80f};
-    constexpr glm::vec3 kHorizon{0.70f, 0.80f, 1.00f};
-    return glm::mix(kHorizon, kZenith, std::sqrt(std::max(dir.y, 0.0f)));
+    constexpr glm::vec3 kVisibleZenith{0.015f, 0.10f, 0.62f};
+    constexpr glm::vec3 kVisibleHorizon{0.30f, 0.62f, 1.30f};
+    return glm::mix(kVisibleHorizon, kVisibleZenith, std::sqrt(std::max(dir.y, 0.0f)));
 }
 
-// CPU copy of sky_clouds.glsl's constants and visible_sky(): the cloud deck below, high clouds above, horizon haze.
-constexpr glm::vec3 kCloudHazeReference{0.78f, 0.92f, 1.25f};
+// CPU copy of sky_clouds.glsl: its constants under the same names, the cloud deck below, high clouds above, horizon haze.
+namespace clouds {
+constexpr glm::vec2 kCloudWind{0.012f, 0.005f};
+constexpr glm::vec2 kCloudEvolve{-0.012f, 0.02f};
+constexpr glm::mat2 kCloudOctave{1.6f, 1.2f, -1.2f, 1.6f};
+constexpr float kDeckWarp = 0.9f;
+constexpr float kDeckWarpScale = 0.55f;
+constexpr float kCloudMinDetail = 0.004f;
+constexpr glm::vec3 kCloudHaze{0.62f, 0.90f, 1.40f};
+constexpr int kCloudPuffOctaves = 3;
+constexpr float kCloudPuffScale = 3.1f;
+constexpr float kCloudPuffMean = 0.3f;
+constexpr float kCloudPuffStrength = 0.40f;
+constexpr float kCloudPuffMax = 0.7f;
+constexpr float kCloudPuffFade = 3.0f;
+constexpr float kCloudPuffMinimum = 0.01f;
+constexpr float kCloudSunStep = 0.13f;
+constexpr float kCloudRelief = 2.2f;
+constexpr float kCloudLight = 0.56f;
+constexpr float kDeckScale = 1.7f;
+constexpr float kDeckFade = 6.0f;
+constexpr float kDeckLevel = 0.60f;
+constexpr float kDeckDepth = 0.36f;
+constexpr float kDeckHeight = 0.14f;
+constexpr int kDeckSteps = 8;
+constexpr int kDeckMarchOctaves = 2;
+constexpr float kDeckSoftness = 0.34f;
+constexpr glm::vec3 kDeckGap{0.025f, 0.14f, 0.62f};
+constexpr glm::vec3 kDeckShadow{0.46f, 0.66f, 1.12f};
+constexpr glm::vec3 kDeckLit{2.30f, 2.32f, 2.40f};
+constexpr float kHighScale = 1.0f;
+constexpr float kHighFade = 4.0f;
+constexpr float kHighCoverageLow = 0.55f;
+constexpr float kHighCoverageHigh = 0.66f;
+constexpr float kHighCoreWidth = 0.3f;
+constexpr glm::vec3 kHighShadow{0.48f, 0.66f, 1.10f};
+constexpr glm::vec3 kHighLit{3.00f, 2.95f, 2.90f};
+constexpr float kHazeHeight = 0.03f;
 
-float cloud_layer_noise_reference(glm::vec2 xz, float scale, float time)
+float base(glm::vec2 p)
 {
-    constexpr glm::vec2 kCloudWind{0.012f, 0.005f};
-    constexpr float kCloudEvolve = 0.01f;
-    constexpr int kCloudOctaves = 3;
-    const glm::vec2 drifted = (xz + (kCloudWind * time)) * scale;
-    return lattice_fbm_reference(glm::vec3{drifted.x, kCloudEvolve * time, drifted.y}, kCloudOctaves);
+    return ((2.0f * lattice_noise2_reference(p)) +
+            lattice_noise2_reference((kCloudOctave * p) + glm::vec2{17.3f, 11.1f})) /
+           3.0f;
 }
 
-glm::vec3 visible_sky_reference(glm::vec3 dir, glm::vec3 open_sky, float time)
+float puff_density(glm::vec2 p, float puff_strength, int octaves, float time)
 {
-    constexpr float kCloudMinDetail = 0.004f;
-    constexpr float kDeckScale = 2.5f;
-    constexpr float kDeckFade = 6.0f;
-    constexpr float kDeckCoverageLow = 0.42f;
-    constexpr float kDeckCoverageHigh = 0.58f;
-    constexpr float kDeckTopWidth = 0.15f;
-    constexpr glm::vec3 kDeckGap{0.18f, 0.32f, 0.72f};
-    constexpr glm::vec3 kDeckShadow{0.45f, 0.58f, 0.95f};
-    constexpr glm::vec3 kDeckLit{1.25f, 1.32f, 1.50f};
-    constexpr float kHighScale = 1.2f;
-    constexpr float kHighFade = 4.0f;
-    constexpr float kHighCoverageLow = 0.55f;
-    constexpr float kHighCoverageHigh = 0.68f;
-    constexpr float kHighCoreWidth = 0.12f;
-    constexpr glm::vec3 kHighShadow{0.45f, 0.56f, 0.92f};
-    constexpr glm::vec3 kHighLit{1.12f, 1.18f, 1.35f};
-    constexpr float kHazeHeight = 0.03f;
+    float puffs = 0.0f;
+    if (puff_strength > kCloudPuffMinimum) {
+        float weight = 0.55f;
+        glm::vec2 q =
+            (kCloudOctave * p * (0.5f * kCloudPuffScale)) + glm::vec2{5.2f, 8.7f} + (kCloudEvolve * time);
+        for (int o = 0; o < octaves; ++o) {
+            puffs += weight * (std::abs((2.0f * lattice_noise2_reference(q)) - 1.0f) - kCloudPuffMean);
+            q = (kCloudOctave * q) + glm::vec2{17.3f, 11.1f};
+            weight *= 0.5f;
+        }
+    }
+    return puff_strength * puffs;
+}
+
+float density(glm::vec2 p, float puff_strength, int octaves, float time)
+{
+    return base(p) + puff_density(p, puff_strength, octaves, time);
+}
+
+float puff_strength(float distance)
+{
+    const float fade = distance / kCloudPuffFade;
+    return kCloudPuffStrength * std::exp(-fade * fade);
+}
+
+float light(glm::vec2 p, float density_here, float puffs, glm::vec2 sun_xz, float time)
+{
+    const float toward_sun = density(p + (kCloudSunStep * sun_xz), puffs, kCloudPuffOctaves, time);
+    return std::clamp(kCloudLight + (kCloudRelief * (density_here - toward_sun)), 0.0f, 1.0f);
+}
+
+glm::vec3 deck(glm::vec2 plane, float distance, glm::vec2 sun_xz, float time)
+{
+    const float puffs = puff_strength(distance);
+    const glm::vec2 bend_point = (plane + (kCloudWind * time)) * kDeckScale * kDeckWarpScale;
+    const glm::vec2 bend{lattice_noise2_reference(bend_point + glm::vec2{3.7f, 41.9f}),
+                         lattice_noise2_reference(bend_point + glm::vec2{29.3f, 7.1f})};
+    const glm::vec2 drift = (kCloudWind * time) + ((bend - 0.5f) * (kDeckWarp / kDeckScale));
+    float height = 1.0f;
+    float previous = -1.0f;
+    float nearest = -1.0f;
+    for (int i = 0; i <= kDeckSteps; ++i) {
+        const float ray = 1.0f - (static_cast<float>(i) / static_cast<float>(kDeckSteps));
+        const glm::vec2 p = ((plane * (1.0f - (kDeckHeight * ray))) + drift) * kDeckScale;
+        float marched = base(p) + (kCloudPuffMax * puffs);
+        if (((marched - kDeckLevel) / kDeckDepth) - ray > -kDeckSoftness) {
+            marched += puff_density(p, puffs, kDeckMarchOctaves, time) - (kCloudPuffMax * puffs);
+        }
+        const float over = ((marched - kDeckLevel) / kDeckDepth) - ray;
+        if (over > nearest) {
+            nearest = over;
+            height = ray;
+        }
+        if (over >= 0.0f) {
+            if (i > 0) {
+                height = ray + (over / (over - previous) / static_cast<float>(kDeckSteps));
+            }
+            break;
+        }
+        previous = over;
+    }
+    const float coverage = glm::smoothstep(-kDeckSoftness, 0.0f, nearest);
+    if (coverage <= 0.0f) {
+        return kDeckGap;
+    }
+    const glm::vec2 p = ((plane * (1.0f - (kDeckHeight * height))) + drift) * kDeckScale;
+    const float lit = light(p, density(p, puffs, kCloudPuffOctaves, time), puffs, sun_xz, time) *
+                      (0.6f + (0.4f * height));
+    return glm::mix(kDeckGap, glm::mix(kDeckShadow, kDeckLit, lit), coverage);
+}
+} // namespace clouds
+
+glm::vec3 visible_sky_reference(glm::vec3 dir, glm::vec3 open_sky, glm::vec3 sun_dir, float time)
+{
+    using namespace clouds;
     const glm::vec2 xz{dir.x, dir.z};
-    glm::vec3 radiance{};
+    const glm::vec2 sun_xz{sun_dir.x, sun_dir.z};
+    glm::vec3 radiance;
     if (dir.y > 0.0f) {
         const float distance = 1.0f / dir.y;
         const float detail = std::exp(-distance / kHighFade);
         radiance = open_sky;
         if (detail > kCloudMinDetail) {
-            const float n = cloud_layer_noise_reference(xz * distance, kHighScale, time);
-            const float coverage = glm::smoothstep(kHighCoverageLow, kHighCoverageHigh, n) * detail;
-            const float core = glm::smoothstep(kHighCoverageHigh, kHighCoverageHigh + kHighCoreWidth, n);
-            radiance = glm::mix(open_sky, glm::mix(kHighLit, kHighShadow, core), coverage);
+            const glm::vec2 p = ((xz * distance) + (kCloudWind * time)) * kHighScale;
+            const float puffs = puff_strength(distance);
+            const float here = density(p, puffs, kCloudPuffOctaves, time);
+            const float coverage = glm::smoothstep(kHighCoverageLow, kHighCoverageHigh, here) * detail;
+            const float core = glm::smoothstep(kHighCoverageHigh, kHighCoverageHigh + kHighCoreWidth, here);
+            const float lit = light(p, here, puffs, sun_xz, time) * (1.0f - (0.6f * core));
+            radiance = glm::mix(open_sky, glm::mix(kHighShadow, kHighLit, lit), coverage);
         }
     } else {
         const float distance = 1.0f / std::max(-dir.y, 1e-6f);
         const float detail = std::exp(-distance / kDeckFade);
-        radiance = kCloudHazeReference;
+        radiance = kCloudHaze;
         if (detail > kCloudMinDetail) {
-            const float n = cloud_layer_noise_reference(xz * distance, kDeckScale, time);
-            const float coverage = glm::smoothstep(kDeckCoverageLow, kDeckCoverageHigh, n);
-            const float top = glm::smoothstep(kDeckCoverageLow, kDeckCoverageHigh + kDeckTopWidth, n);
-            const glm::vec3 deck = glm::mix(kDeckGap, glm::mix(kDeckShadow, kDeckLit, top), coverage);
-            radiance = glm::mix(kCloudHazeReference, deck, detail);
+            radiance = glm::mix(kCloudHaze, deck(xz * distance, distance, sun_xz, time), detail);
         }
     }
-    return glm::mix(radiance, kCloudHazeReference, std::exp(-std::abs(dir.y) / kHazeHeight));
+    return glm::mix(radiance, kCloudHaze, std::exp(-std::abs(dir.y) / kHazeHeight));
 }
 
 // CPU copy of sky.frag for one pixel: gradient plus sun disk as the open sky, under the clouds at the frame's time.
@@ -2010,7 +2084,7 @@ glm::vec3 sky_reference(const FrameData& frame, glm::vec2 ndc)
     const float sun =
         glm::smoothstep(kSunCosRadius - 0.0002f, kSunCosRadius, glm::dot(dir, glm::vec3{frame.sun_direction}));
     const glm::vec3 open_sky = sky_background_reference(dir) + (sun * kSunDiskScale * glm::vec3{frame.sun_color});
-    return visible_sky_reference(dir, open_sky, frame.time.x);
+    return visible_sky_reference(dir, open_sky, glm::vec3{frame.sun_direction}, frame.time.x);
 }
 
 // Per-pixel relative error of a fullscreen test render against `reference(ndc)`, split into pixels near the horizon
@@ -2081,14 +2155,18 @@ void test_sky(const GpuContext& gpu, Checker& c)
         float time;
     };
     // The sun sits 20° up along +X (yaw -90°): only the "sun" views look straight at it. "looking up" and "looking
-    // down" are drawn again 60 s later for the drift checks; the sun again at 120 s, when a cloud covers part of it
-    // (at 0 s its ray is clear: the control).
+    // down" are drawn again 60 s later for the drift checks; the sun at 55 s, when its
+    // ray is clear (the control), and again at 230 s, when a cloud covers part of it.
     constexpr float kDriftSeconds = 60.0f;
-    constexpr float kSunCoveredSeconds = 120.0f;
+    constexpr float kSunClearSeconds = 55.0f;
+    constexpr float kSunCoveredSeconds = 230.0f;
     const SunLight sun{.direction = {std::cos(0.349f), std::sin(0.349f), 0.0f}, .color = glm::vec3{50.0f}};
     constexpr std::array kViews{View{.name = "level", .yaw = 0.0f, .pitch = 0.0f, .time = 0.0f},
                                 View{.name = "looking up", .yaw = 0.0f, .pitch = 1.0f, .time = 0.0f},
-                                View{.name = "at the sun", .yaw = -1.5707964f, .pitch = 0.349f, .time = 0.0f},
+                                View{.name = "at the sun",
+                                     .yaw = -1.5707964f,
+                                     .pitch = 0.349f,
+                                     .time = kSunClearSeconds},
                                 View{.name = "behind", .yaw = std::numbers::pi_v<float>, .pitch = 0.3f, .time = 0.0f},
                                 View{.name = "looking down", .yaw = 0.0f, .pitch = -1.45f, .time = 0.0f},
                                 View{.name = "up, later", .yaw = 0.0f, .pitch = 1.0f, .time = kDriftSeconds},
@@ -2134,7 +2212,7 @@ void test_sky(const GpuContext& gpu, Checker& c)
 
     // Level: the centre looks exactly along the horizon, which is the haze band from both sides.
     const glm::vec3 level_centre{images[0][kPixels / 2]};
-    c.check(glm::all(glm::lessThan(glm::abs(level_centre - kCloudHazeReference), glm::vec3{1e-3f})),
+    c.check(glm::all(glm::lessThan(glm::abs(level_centre - clouds::kCloudHaze), glm::vec3{1e-3f})),
             "looking level shows the horizon haze band at the centre");
 
     // Looking down, an independent (GPU-side) count: sunlit deck tops (brighter than any open sky) and gaps (darker
@@ -2193,21 +2271,21 @@ void test_sky(const GpuContext& gpu, Checker& c)
     c.check(drift > 0.1f, std::format("clouds drift over {:.0f} s (largest change {:.3f})", kDriftSeconds, drift));
 
     // The sun disk shows through whatever cloud covers it. visible_sky() is affine in the open sky, so the share of
-    // the open sky (and the sun disk) left at a direction is the difference of two evaluations. At 0 s the sun's ray
-    // is clear (the control); at kSunCoveredSeconds a cloud covers part of it, and the centre must match the
+    // the open sky (and the sun disk) left at a direction is the difference of two evaluations. At kSunClearSeconds the sun's
+    // ray is clear (the control); at kSunCoveredSeconds a cloud covers part of it, and the centre must match the
     // attenuated disk, so a shader that drew the disk over the clouds fails.
     const glm::vec3 sun_dir = glm::normalize(sun.direction);
     const auto open_sky_left = [&](float time) {
-        return visible_sky_reference(sun_dir, glm::vec3{1.0f}, time).r -
-               visible_sky_reference(sun_dir, glm::vec3{0.0f}, time).r;
+        return visible_sky_reference(sun_dir, glm::vec3{1.0f}, sun_dir, time).r -
+               visible_sky_reference(sun_dir, glm::vec3{0.0f}, sun_dir, time).r;
     };
-    const float clear_left = open_sky_left(0.0f);
+    const float clear_left = open_sky_left(kSunClearSeconds);
     const float covered_left = open_sky_left(kSunCoveredSeconds);
     const float clear_centre = images[kSun][kPixels / 2].r;
     const float covered_centre = images[kSunCovered][kPixels / 2].r;
     const float covered_expected = sky_reference(frames[kSunCovered], glm::vec2{0.0f}).r;
-    log::info("         open sky left toward the sun: {:.3f} at 0 s, {:.3f} at {:.0f} s (centre {:.1f}, expected {:.1f})",
-              clear_left, covered_left, kSunCoveredSeconds, covered_centre, covered_expected);
+    log::info("         open sky left toward the sun: {:.3f} at {:.0f} s, {:.3f} at {:.0f} s (centre {:.1f}, expected {:.1f})",
+              clear_left, kSunClearSeconds, covered_left, kSunCoveredSeconds, covered_centre, covered_expected);
     c.check(clear_left > 0.99f && clear_centre > 50.0f * 15.0f * 0.99f,
             "looking at the sun shows the full sun disk at the centre when no cloud covers it");
     c.check(covered_left > 0.1f && covered_left < 0.9f &&
