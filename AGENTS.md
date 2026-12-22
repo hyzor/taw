@@ -56,8 +56,18 @@ piece catalogue, open questions) before proposing or tuning anything.
    - Push the branch and open a PR to `main` with `gh pr create`: summarize what changed, how it was verified,
      and any PLAN/HANDBOOK updates. The user reviews and merges; agents don't merge their own PRs.
    - After the merge, switch back to `main` and pull before starting the next branch.
-   - **CodeRabbit** reviews every PR to `main` except level-only ones (`.coderabbit.yaml`, chill profile since
-     2026-12-13 by user decision, to cut nitpick rounds; `path_filters` exclude `game/levels/**` since 2026-12-21).
+   - **CodeRabbit reviews are scarce: spend them where a bug could hide** (user decision 2026-12-22). The paid trial has
+     expired, and the free plan reviews this repository only on request, 3 times per rolling hour. Per PR:
+     - **None** for docs, course layouts, assets, tuning values and tool configuration.
+     - **One local review** (`coderabbit review`, below) for small code changes.
+     - **One local review and one on GitHub** (`@coderabbitai review`, see "Requesting a review" below) for big or risky
+       code changes: a new subsystem or dependency, many files, Vulkan synchronization, resource lifetimes, threading,
+       save files, CI logic. Request it once the branch is complete.
+     - Another round only when fixing a Critical or Major finding changed a lot of code. Otherwise review the fix yourself.
+     - Say in the PR which reviews ran.
+
+     Settings are in `.coderabbit.yaml` (chill profile since 2026-12-13 by user decision, to cut nitpick rounds;
+     `path_filters` exclude `game/levels/**` since 2026-12-21).
      Answer each comment with a fix or a reply saying why not. Edit `.coderabbit.yaml` directly (any key of the
      schema it names) and validate it before committing: `coderabbit config validate --agent`. The
      generic `**` path instructions inside it are rendered from DevNotes between `SHARED` markers — edit the
@@ -70,9 +80,10 @@ piece catalogue, open questions) before proposing or tuning anything.
         `-Wsign-conversion` flags code clang accepts): `cmake --preset release -B build/gcc-release
         -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++`, then `cmake --build build/gcc-release`.
         Skip this step for docs-only changes (only `*.md`/`docs/`; CI skips its build jobs for them, A-060).
-     3. **Before the first push only:** `coderabbit review --base main --deep --agent -c AGENTS.md` (whole branch,
-        committed and uncommitted; a few minutes, run it in the background; `git add` new files first, it skips
-        untracked ones), and fix or answer its findings. Without the CLI (e.g. on Windows), say so in the PR.
+     3. **Before the first push only, for code changes:** `coderabbit review --base main --deep --agent -c AGENTS.md`
+        (whole branch, committed and uncommitted; a few minutes, run it in the background; `git add` new files first, it skips
+        untracked ones), and fix or answer its findings. Without the CLI (e.g. on Windows) or
+        an allowance for it, say so in the PR.
         Fix pushes skip it (user decision 2026-12-19). `coderabbit usage` shows the allowance.
      4. If fixing findings changed code, run step 2 again. Then push one commit for the round.
    <!-- BEGIN SHARED: review-policy source=DevNotes/_shared/agent-workflow/review-policy.md -->
@@ -91,9 +102,8 @@ piece catalogue, open questions) before proposing or tuning anything.
      drop a finding.
    - **Course redesign pushes skip the CodeRabbit round and the verify wrapper** (user decisions 2026-12-19,
      2026-12-21, A-101): a push that only changes `game/levels/*.toml` and its docs (PLAN, GAME_DESIGN, README,
-     HANDBOOK) needs no local `coderabbit review`. GitHub's
-     doesn't run when only level files changed (its check may pass or stay absent): don't wait for one, the
-     round is done once CI is green. Instead of the verify wrapper, on the OS used:
+     HANDBOOK) needs no local `coderabbit review`, and none is requested on GitHub (its check shows as skipped):
+     the round is done once CI is green. Instead of the verify wrapper, on the OS used:
      - configure and build Debug: `cmake --preset debug`, `cmake --build --preset debug` (Windows:
        `windows-debug`);
      - run the self test, which loads every level: `./build/debug/taw --self-test`
@@ -128,7 +138,8 @@ piece catalogue, open questions) before proposing or tuning anything.
      wait for its "Listening for events." line (printed again after each reconnect), and only then read
      `gh pr checks <n>` and the reviews. Repeat until every check other than a superseded stuck
      `CodeRabbit` run (below) has finished and the round is handled —
-     the latest review on the current head read, or a completed clean pass (defined under Reading reviews).
+     the latest review on the current head read, or a completed clean pass (defined under Reading reviews);
+     a skipped `CodeRabbit` check is neither, and nothing to wait for (see Requesting a review).
      Needs a `gh` with `event listen` (2.106+; if it
      reports `unknown command "event"`, upgrade). Without it, poll `gh pr view <n> --json reviews,state`,
      `gh pr checks <n>`, and issue comments (`gh api --paginate repos/<owner>/<repo>/issues/<n>/comments`)
@@ -153,7 +164,17 @@ piece catalogue, open questions) before proposing or tuning anything.
      review body. If another event arrived before you finished, re-run the listener: stop only when the
      latest review on the current head has been read and the round handled, or the clean-pass condition
      above is met (or the PR is merged/closed).
-   - **Paused reviews:** after enough reviewed commits CodeRabbit pauses automatic reviews, saying "Reviews
+   - **Requesting a review:** CodeRabbit's free plan doesn't review small public repositories automatically (fewer
+     than 10 stars): its check concludes `SKIPPED` ("manual review required"), and its PR comment says the
+     repository "does not receive automatic reviews". Included reviews are few (3 per rolling hour), so request
+     one only where the repository's own rules call for it; without a request, the round is done once CI is green.
+     To request one, batch everything first, then, with the listener running, comment `@coderabbitai review` on
+     the PR: the check goes to "in progress" and the round continues as usual. Re-arm the listener with
+     `--timeout 15m`, since it doesn't fire on comments: if neither a review nor a completed check has arrived by
+     then, read CodeRabbit's reply on the PR. If it is out of reviews, wait for the window rather than asking
+     again, and tell the user. PR reviews and the CLI have separate allowances: `@coderabbitai reviews remaining?`
+     on the PR asks for the first, `coderabbit usage` shows the second.
+   - **Paused reviews** (where reviews are automatic): after enough reviewed commits CodeRabbit pauses automatic reviews, saying "Reviews
      paused" in a PR comment (not a usage limit). The listener doesn't fire on comments, so after every push
      and every listener timeout check with
      `gh api --paginate repos/<owner>/<repo>/issues/<n>/comments --jq '.[].body' | grep -q "Reviews paused"`
