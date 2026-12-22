@@ -61,7 +61,7 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
         (1.0 - smoothstep(0.15, 0.35, roughness)) * (1.0 - smoothstep(0.35, 0.6, direction.y));
     const vec3 to_camera = normalize(pc.frame.camera_position.xyz - origin);
     const float towards_camera = max(1.0 - smoothstep(-0.2, 0.35, dot(direction, to_camera)),
-                                     1.0 - smoothstep(-0.35, -0.05, direction.y));
+                                     1.0 - smoothstep(-0.12, -0.02, direction.y));
     if (rough_fade <= 0.0 || towards_camera <= 0.0) {
         return ScreenReflection(vec3(0.0), 0.0, 1e30, false, false);
     }

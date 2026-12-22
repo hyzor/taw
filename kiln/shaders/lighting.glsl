@@ -48,6 +48,26 @@ bool probe_stale()
     return (uint(pc.frame.probe_position.w) & 4u) != 0u;
 }
 
+// The unit direction from the capture anchor to what the ray `r` from `position` meets on the parallax box; `r` itself
+// without a box.
+vec3 probe_direction(vec3 position, vec3 r)
+{
+    vec3 direction = r;
+    const vec3 half_extents = pc.frame.probe_box_half_extents.xyz;
+    if (all(greaterThan(half_extents, vec3(0.0)))) {
+        const vec3 box_min = pc.frame.probe_box_centre.xyz - half_extents;
+        const vec3 box_max = pc.frame.probe_box_centre.xyz + half_extents;
+        const vec3 planes = mix(box_max, box_min, lessThan(r, vec3(0.0)));
+        // Per axis, the distance to the box face the ray heads for; axes it runs parallel to never bind.
+        const vec3 distances = mix(vec3(1e30), (planes - position) / r, greaterThan(abs(r), vec3(1e-6)));
+        const float distance = min(distances.x, min(distances.y, distances.z));
+        if (distance > 0.0 && distance < 1e29) {
+            direction = (position + r * distance) - pc.frame.probe_position.xyz;
+        }
+    }
+    return normalize(direction);
+}
+
 // Radiance the reflection probe holds along the unit ray `r` from the surface point `position`, at perceptual
 // `roughness`: box-projected parallax correction against the frame's fixed probe box (centre + half extents;
 // the ray is intersected with the box and the sample direction taken from the capture anchor to that point, so
@@ -75,20 +95,7 @@ float probe_lod(float roughness)
 
 vec3 probe_reflection(vec3 position, vec3 r, float roughness)
 {
-    vec3 direction = r;
-    const vec3 half_extents = pc.frame.probe_box_half_extents.xyz;
-    if (all(greaterThan(half_extents, vec3(0.0)))) {
-        const vec3 box_min = pc.frame.probe_box_centre.xyz - half_extents;
-        const vec3 box_max = pc.frame.probe_box_centre.xyz + half_extents;
-        const vec3 planes = mix(box_max, box_min, lessThan(r, vec3(0.0)));
-        // Per axis, the distance to the box face the ray heads for; axes it runs parallel to never bind.
-        const vec3 distances = mix(vec3(1e30), (planes - position) / r, greaterThan(abs(r), vec3(1e-6)));
-        const float distance = min(distances.x, min(distances.y, distances.z));
-        if (distance > 0.0 && distance < 1e29) {
-            direction = (position + r * distance) - pc.frame.probe_position.xyz;
-        }
-    }
-    const vec3 dir = normalize(direction);
+    const vec3 dir = probe_direction(position, r);
     const float lod = probe_lod(roughness);
     if (roughness <= 0.0) {
         return textureLod(probe_cube, dir, lod).rgb; // glass: sharp, as before (its footprint is the swirl's)
@@ -514,8 +521,46 @@ struct LocalReflection {
     float sphere_distance;
 };
 
+// The probe is one image, captured beside the marble: it holds for surfaces near its anchor only. From far away the
+// parallax box points rays at the marble's surroundings, and at the marble itself, which is huge in the image: every
+// distant peg mirrored it and flickered as it rolled. Metres from the anchor over which a surface's
+// reflection goes from the probe to calm_reflection().
+const float kProbeNear = 3.5;
+const float kProbeFar = 8.0;
+
+// What a ray sees without the probe: the environment, and below the horizon the material's floor wherever it meets it.
+// Doesn't change as the marble moves.
+vec3 calm_reflection(GroundProxy g, vec3 r, vec3 environment)
+{
+    if (g.reach <= 0.0) {
+        return environment;
+    }
+    const vec3 floor_light = pc.frame.sun_color.rgb * max(pc.frame.sun_direction.y, 0.0) / kPi +
+                             textureLod(irradiance_cube, vec3(0.0, 1.0, 0.0), 0.0).rgb;
+    // The floor's own sheen: varnished, it mirrors the sky at the shallow angles a peg's side sees it at.
+    const float sheen = fresnel_dielectric(clamp(-r.y, 0.0, 1.0), 1.5);
+    const vec3 sky = textureLod(specular_cube, vec3(r.x, abs(r.y), r.z), 3.0).rgb;
+    return mix(mix(g.albedo * floor_light, sky, sheen), environment, smoothstep(-0.08, 0.04, r.y));
+}
+
+// How much of the probe's image in the unit direction `dir` from its anchor is the marble (1) or its surroundings (0),
+// with a soft rim about as wide as the image's blur.
+float probe_marble_cover(vec3 dir)
+{
+    const vec3 to_marble = pc.frame.probe_marble.xyz - pc.frame.probe_position.xyz;
+    const float distance = length(to_marble);
+    const float radius = pc.frame.probe_marble.w;
+    if (radius <= 0.0 || distance <= radius) {
+        return 0.0;
+    }
+    const float disc = asin(radius / distance);
+    const float angle = acos(clamp(dot(dir, to_marble / distance), -1.0, 1.0));
+    return 1.0 - smoothstep(disc, disc + 0.12, angle);
+}
+
 // Radiance reaching `origin` along the unit reflection ray r. Probe enabled: the probe image (probe_reflection()),
-// except where the ray meets a glass sphere nearer than the ground plane: that hit keeps the probe radiance
+// fading to calm_reflection() away from its anchor and where the image shows the marble but the ray misses it, except
+// where the ray meets a glass sphere nearer than the ground plane: that hit keeps the probe radiance
 // sampled from the capture anchor towards the hit point -- the direction the capture saw the marble along, with
 // its swirl -- while the capture is fresh, and the analytic contents proxy once it is stale (probe_stale()) or
 // the hit falls outside the recorded disc shrunk by the capture's travel (the rim guard: a moved marble's far
@@ -553,7 +598,12 @@ LocalReflection local_reflection_detail(vec3 origin, vec3 r, float roughness, Gr
     const float sharpness = 1.0 - smoothstep(0.25, 0.6, roughness);
     const bool sphere_hit = hit >= 0 && (ground < 0.0 || nearest < ground) && sharpness > 0.0;
     if (probe_enabled()) {
-        const vec3 base = probe_reflection(origin, r, roughness);
+        const float far = smoothstep(kProbeNear, kProbeFar, distance(origin, pc.frame.probe_position.xyz));
+        // The marble shows only where the ray really meets it (sphere_hit, below).
+        const float trust = (1.0 - far) * (1.0 - probe_marble_cover(probe_direction(origin, r)));
+        const vec3 calm = calm_reflection(g, r, environment);
+        // Sampled for every pixel: its derivatives must not depend on a branch.
+        const vec3 base = mix(calm, probe_reflection(origin, r, roughness), trust);
         if (!sphere_hit) {
             return LocalReflection(base, 1e30);
         }
