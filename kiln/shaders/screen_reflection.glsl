@@ -19,7 +19,7 @@
 // peg's centre -- from the anchor behind the peg that direction is occluded by the peg's own cap and side in
 // the capture, while the sides of the peg got validated floor hits (G-044).
 
-const int kScreenReflectionSteps = 32;
+const int kScreenReflectionSteps = 24;
 
 // Interleaved gradient noise (Jimenez 2014), as in glass.frag: a per-pixel offset of the march, so neighbouring
 // pixels sample at different distances and the hit/miss boundary dithers instead of staircasing in step-sized
@@ -56,7 +56,9 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
         // the previous probe capture on binding 7 (lighting.glsl), the environment before the first capture.
         return ScreenReflection(vec3(0.0), 0.0, 1e30, false, false);
     }
-    const float rough_fade = 1.0 - smoothstep(0.15, 0.35, roughness);
+    // Steep upward rays mostly see the sky, which the probe has: the march, most of a metal pixel's cost, is left out.
+    const float rough_fade =
+        (1.0 - smoothstep(0.15, 0.35, roughness)) * (1.0 - smoothstep(0.35, 0.6, direction.y));
     const vec3 to_camera = normalize(pc.frame.camera_position.xyz - origin);
     const float towards_camera = max(1.0 - smoothstep(-0.2, 0.35, dot(direction, to_camera)),
                                      1.0 - smoothstep(-0.35, -0.05, direction.y));
@@ -70,6 +72,10 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
     const vec3 view_origin = (pc.frame.view * vec4(start, 1.0)).xyz;
     const vec3 view_direction = mat3(pc.frame.view) * direction;
 
+    // The ray in clip space, so a step costs a multiply-add instead of a matrix product.
+    const vec4 clip_origin = pc.frame.projection * vec4(view_origin, 1.0);
+    const vec4 clip_direction = pc.frame.projection * vec4(view_direction, 0.0);
+
     const float jitter = screen_reflection_jitter();
     float travelled = 0.0;
     float previous = 0.0;
@@ -77,10 +83,10 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
     for (int i = 0; i < kScreenReflectionSteps; ++i) {
         // Growing steps: fine near the surface, coarse far away, scaled per pixel by the jitter (0.9..1.1) so
         // the sample distances decorrelate across pixels. The growth is sized so even the smallest scale reaches
-        // the distance fade's endpoint (32 steps of (0.025 + 0.17 * travelled) * 0.9 cover over 12 m), and the
+        // the distance fade's endpoint (24 steps of (0.025 + 0.25 * travelled) * 0.9 cover over 12 m), and the
         // clamp lands the last sample exactly at kScreenReflectionMaxDistance, where the fade is 0: a surface
         // just beyond the march then fades out instead of popping from a strong reflection to the fallback.
-        const float step = (0.025 + travelled * 0.17) * (0.9 + 0.2 * jitter);
+        const float step = (0.025 + travelled * 0.25) * (0.9 + 0.2 * jitter);
         previous = travelled;
         travelled = min(travelled + step, kScreenReflectionMaxDistance);
         const vec3 point = view_origin + view_direction * travelled;
@@ -96,8 +102,9 @@ ScreenReflection screen_reflection(vec3 origin, vec3 n, vec3 direction, float ro
             }
             break;
         }
-        const vec3 screen = screen_view_project(point);
-        if (any(lessThan(screen.xy, vec2(0.0))) || any(greaterThan(screen.xy, vec2(1.0)))) {
+        const vec4 clip = clip_origin + clip_direction * travelled;
+        const vec2 screen = clip.xy / clip.w * 0.5 + 0.5;
+        if (any(lessThan(screen, vec2(0.0))) || any(greaterThan(screen, vec2(1.0)))) {
             // Leaving through the bottom edge (uv.y > 1: uv's origin is top left) on a downward ray is the
             // near-peg case (G-037): the floor it mirrors is just below the frame, and the copy's bottom row is
             // that same floor near the camera. Sample it clamped, at slightly reduced confidence, so the peg

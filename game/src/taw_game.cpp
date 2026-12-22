@@ -123,7 +123,7 @@ constexpr std::array kTestPegs{
     TestPeg{.peg = {.position = {4.6f, kFloorTop, -1.2f}, .radius = 0.45f, .height = 1.2f}, .kind = MetalKind::Brass},
 };
 // Turned steel pegs: a fine lathe finish, the marks stretching the highlight up and down the side.
-constexpr MetalFinish kPegFinish{.roughness = 0.06f, .anisotropy = 0.0f, .tone = 1.0f};
+constexpr MetalFinish kPegFinish{.roughness = 0.11f, .anisotropy = 0.5f, .tone = 1.0f};
 // The shadow map also covers this much around the level's bounds, so a marble on an edge still casts its shadow.
 constexpr float kShadowMargin = 1.0f;
 // The sun's shadow map covers the test floor and everything on it: the floor's half diagonal is 8.85 m.
