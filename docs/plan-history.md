@@ -2508,6 +2508,18 @@ cream squares. The cloth ripples in the vertex shader (`MeshRenderer::ripple`, A
 is three rows of 10 cm squares and no longer glows; a checkpoint's is a plain 5 cm line, red, green with its flags once
 taken. The crossing test is unchanged, so records stay. No measurable GPU cost (PERF, benchmark runs).
 
+#### 11.5 Vibrant sky and wood · ✅ done (2026-12-22; approved by the user in the game on Linux the same day)
+
+**Direction (user, 2026-12-22):** a more vibrant game: a deeper blue sky, fluffier and deeper clouds, deeper wood whose
+grain doesn't vanish when the sun shines straight on it. After a first look: calmer, less regular clouds below.
+
+**Result (A-105):** a bluer visible sky (the lighting environment is unchanged); a cloud deck marched through a height
+field of billowed noise and lit from the sun; a mild contrast and saturation look after AgX; deeper wood colours, growth
+bands that still read at a distance, a satin varnish that follows the grain, and a highlight from the fibres. Two reports
+from the same playtest: the benchmark's shuttle overlapped the goal pad and z-fought (it now stops 25 cm short, so its
+`movers` rows don't compare exactly with older ones), and the finish line blinked at a low angle (the lines are filtered
+in `line.frag`, F-054). Cost: 1.2-1.8 ms of GPU time a frame at 1280×720 on the Radeon 780M (PERF, benchmark runs).
+
 ### Track C.7: Faster Windows CI · ✅ done (2026-12-18, PR #99; user decision the same day)
 The three Windows jobs were each round's slowest (PR #98: release build 7.6 min, runtime 5.6, debug build 4.9;
 Linux jobs 1–2.6 min).

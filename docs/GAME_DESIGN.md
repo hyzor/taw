@@ -311,17 +311,18 @@ with wood texture applied.
   structure; a distinct stained colour — cherry/red-brown is the working idea — for **moving** pieces,
   so motion is readable before it is observed; brass/metal fittings as accents on movers, checkpoints
   and the goal; slate/sky for background and UI. Colour means something, consistently.
-- **Wood:** procedural grain in object space, species by vertex colour, varnish clear coat (G-006).
+- **Wood:** procedural grain in object space, species by vertex colour, a satin varnish that follows the grain (G-006,
+  A-105): the grain must stay visible with the sun straight on it.
   Grain direction should follow the direction of travel on track pieces where that helps reading speed.
   Cheaper grain is a known cost (PLAN Later); aesthetics work must measure, not just add.
 - **Glass:** analytic sphere, refracted scene, seeded swirl vanes, tint (G-007). The marble is the
   hero object; lighting and background exist partly to make it read. Marble palettes are curated, not
   random RGB.
-- **Lighting:** HDR, AgX tonemapping, PBR sun + soft shadows, procedural IBL environment. Time of day
+- **Lighting:** HDR, AgX tonemapping with a mild contrast and saturation look (vibrant, not washed out; A-105), PBR sun + soft shadows, procedural IBL environment. Time of day
   is a level mood lever later (dawn, noon, dusk) only if readability survives it: shadows must still
   show height and landing spots, which is gameplay information.
-- **Environment:** courses float high in the sky, up among the clouds (PLAN 10.2h, G-042): a blue-tinted cloud
-  deck below, a bright haze band at the horizon, scattered clouds drifting overhead. The workshop panels and dark
+- **Environment:** courses float high in the sky, up among the clouds (PLAN 10.2h, 11.5, G-042): a deep blue sky, broken,
+  fluffy clouds with height below (calm: they must not compete with the course), a bright haze band at the horizon, scattered clouds drifting overhead. The workshop panels and dark
   ground exist only in the reflection/IBL environment, never as visible floating rectangles (open question: the
   dark ground in reflections against a white deck below, PLAN Look and lighting). Supports, struts or brackets under platforms
   (visual only, no collision) would sell the crafted-object look and give height cues; background
