@@ -859,3 +859,7 @@ validation is clean, so a miscompile (spirv-opt or driver) is likely but not pro
 through `kiln_add_shaders(... UNOPTIMIZED ...)`; try `-O` again after a driver or shaderc update, with work saved.
 The hung runs had exited with 0: the hang only showed in the wait at shutdown, so `main` now calls
 `Renderer::wait_idle()` before it reads `failed()`. A still marble doesn't trigger it, so the automated runs miss it.
+**Narrowed down:** applying `spirv-opt -O`'s 44 passes one by one, the shader is clean after pass 16 (`ssa-rewrite`,
+one run) and hangs after pass 19 (dead code removal, `ccp`, dead code removal). Both versions pass `spirv-val`. Not
+the cause: the returns inside `screen_reflection()`'s loop (rewritten to one exit, still hung), nor `sun_occlusion()`
+(without its early return, and left out of floor reflections: both still hung).
