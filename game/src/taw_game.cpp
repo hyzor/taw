@@ -2165,9 +2165,10 @@ void TawGame::apply_marble_seed()
     const MarbleLook look = marble_look(marble_seed_);
     marble_tint_ = kMarbleTints[look.tint].transmittance;
     marble_contents_ = marble_contents(look);
-    kiln::log::info("Marble seed {}: {} ribbons, {} palette, twist {:.2f}, thickness {:.3f}, {} glass, core {:.2f}",
+    kiln::log::info("Marble seed {}: {} ribbons, {} palette, twist {:.2f}, thickness {:.3f}, {} glass, {} core, "
+                    "{} outer strands",
                     marble_seed_, look.ribbons, kMarblePalettes[look.palette].name, look.twist, look.thickness,
-                    kMarbleTints[look.tint].name, look.core);
+                    kMarbleTints[look.tint].name, kMarbleCores[look.core], look.threads);
 }
 
 } // namespace taw

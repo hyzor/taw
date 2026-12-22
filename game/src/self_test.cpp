@@ -96,7 +96,9 @@ void test_marble_looks(Checker& c)
     kiln::log::info("Self test: marble looks from seeds (CPU)");
     bool in_range = true;
     bool deterministic = true;
-    std::array<int, 3> ribbon_counts{};
+    std::array<int, 4> ribbon_counts{};
+    std::array<int, kMarbleCores.size()> cores{};
+    std::array<int, 5> threads{};
     std::array<int, kMarblePalettes.size()> palettes{};
     std::array<int, kMarbleTints.size()> tints{};
     std::uint32_t differing_neighbours = 0;
@@ -106,14 +108,17 @@ void test_marble_looks(Checker& c)
         const MarbleLook again = marble_look(seed);
         deterministic = deterministic && look.ribbons == again.ribbons && look.palette == again.palette &&
                         look.twist == again.twist && look.thickness == again.thickness && look.tint == again.tint;
-        in_range = in_range && look.ribbons >= 2 && look.ribbons <= 4 && look.palette < kMarblePalettes.size() &&
-                   look.tint < kMarbleTints.size() && std::abs(look.twist) <= 3.0f && look.thickness >= 0.025f &&
-                   look.thickness <= 0.07f && look.core >= 0.0f && look.core <= 0.6f && look.reach >= 0.35f &&
-                   look.reach <= 0.65f;
+        in_range = in_range && look.ribbons >= 3 && look.ribbons <= 6 && look.palette < kMarblePalettes.size() &&
+                   look.tint < kMarbleTints.size() && std::abs(look.twist) >= 1.2f && std::abs(look.twist) <= 3.8f &&
+                   look.thickness >= 0.025f && look.thickness <= 0.07f && look.core < kMarbleCores.size() &&
+                   look.core_radius >= 0.07f && look.core_radius <= 0.26f && look.threads <= 4 &&
+                   look.reach >= 0.55f && look.reach <= 0.74f;
         if (!in_range) {
             break;
         }
-        ++ribbon_counts[look.ribbons - 2];
+        ++ribbon_counts[look.ribbons - 3];
+        ++cores[look.core];
+        ++threads[look.threads];
         ++palettes[look.palette];
         ++tints[look.tint];
         const MarbleLook next = marble_look(seed + 1);
@@ -122,7 +127,8 @@ void test_marble_looks(Checker& c)
         }
     }
     c.check(deterministic, "a seed always decodes to the same look");
-    c.check(in_range, "decoded looks stay in range (2-4 ribbons, palette, tint, twist, thickness, core, reach)");
+    c.check(in_range,
+            "decoded looks stay in range (3-6 ribbons, palette, tint, twist, thickness, core, threads, reach)");
     const auto all_used = [](std::span<const int> counts) {
         for (const int count : counts) {
             if (count == 0) {
@@ -131,8 +137,9 @@ void test_marble_looks(Checker& c)
         }
         return true;
     };
-    c.check(all_used(ribbon_counts) && all_used(palettes) && all_used(tints),
-            "every ribbon count, palette and tint occurs among the first 1000 seeds");
+    c.check(all_used(ribbon_counts) && all_used(palettes) && all_used(tints) && all_used(cores) &&
+                all_used(threads),
+            "every ribbon count, palette, tint, core and thread count occurs among the first 1000 seeds");
     c.check(differing_neighbours == kSeeds, "neighbouring seeds give different marbles");
 }
 

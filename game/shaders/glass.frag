@@ -5,9 +5,9 @@
 // the scene color copy. The view ray is intersected with the analytic sphere (centre and uniform scale from the model
 // matrix), so the silhouette and the refraction don't show the mesh's facets. At the hit point, Schlick Fresnel splits
 //   - reflection: the environment (mirror sharp) plus the sun's highlight (exact dielectric Fresnel), from
-//   - refraction: the ray bends in, crosses the interior in kSteps steps in object space (so the swirl rolls with the
-//     ball), gathering swirl ribbons, the milky core and Beer-Lambert absorption, bends out on the far side and fetches
-//     what lies behind from the scene color copy (or the environment where the copy can't show it).
+//   - refraction: the ray bends in, crosses the interior in object space (so the swirl rolls with the ball), gathering
+//     the ribbons, core and threads it meets (marble_look.glsl) and Beer-Lambert absorption, bends out on the far side
+//     and fetches what lies behind from the scene color copy (or the environment where the copy can't show it).
 // A sphere can't trap light by total internal reflection (the exit angle equals the refracted entry angle), so the
 // exit refraction always succeeds; rounding is caught by falling back to the environment.
 // pc.params: x = seed (taw::glass_params()), y = index of refraction, z = look strength (0: clear glass, no swirl or
@@ -22,10 +22,6 @@
 layout(location = 0) in vec3 in_world_position;
 
 layout(location = 0) out vec4 out_color;
-
-// Steps across the interior: the longest chord (2 units) is ~0.04 per step, close to a vane's thickness, so vanes
-// don't break up into the jitter's noise.
-const int kSteps = 48;
 
 vec3 environment(vec3 direction)
 {
@@ -111,10 +107,34 @@ vec3 trace_scene(vec3 origin, vec3 direction, float start)
     return mix(fallback(origin, direction), best_colour, best_weight);
 }
 
-// Interleaved gradient noise (Jimenez 2014): a per-pixel offset of the march, so the steps don't band.
-float step_jitter()
+// What marble_hit() needs of the ray inside the ball, and what it has gathered so far.
+struct Inside {
+    vec3 world_dir;
+    vec3 sun;
+    vec3 absorption; // per object unit
+    float strength;
+};
+Inside g_inside;
+vec3 g_transmittance;
+vec3 g_gathered;
+
+// Thin colored glass: lit on the side facing the viewer, and through it from the other.
+float marble_hit(float t, vec3 normal, vec3 color, float alpha)
 {
-    return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    if (alpha > 0.002) {
+        const vec3 l = pc.frame.sun_direction.xyz;
+        vec3 side = normalize(mat3(pc.model) * normal);
+        side = dot(side, g_inside.world_dir) > 0.0 ? -side : side;
+        const float facing = dot(side, l);
+        const vec3 light = 0.6 * textureLod(irradiance_cube, side, 0.0).rgb +
+                           0.4 * textureLod(irradiance_cube, -side, 0.0).rgb +
+                           g_inside.sun *
+                               ((0.15 + 0.75 * max(facing, 0.0) + 0.45 * max(-facing, 0.0)) / kPi);
+        const float covered = alpha * g_inside.strength;
+        g_gathered += g_transmittance * exp(-g_inside.absorption * t) * covered * color * light;
+        g_transmittance *= 1.0 - covered;
+    }
+    return g_transmittance.g; // the same in every channel until the glass's tint is applied
 }
 
 void main()
@@ -158,45 +178,39 @@ void main()
         reflected += specular * n_dot_l * pc.frame.sun_color.rgb * sun_visibility(hit, n, l);
     }
 
-    // Refraction in, then the march through the interior in object space (unit sphere).
+    // Refraction in, then what the ray crosses inside, in object space (unit sphere).
     const vec3 inside_dir = refract(view_dir, n, 1.0 / ior);
     const float chord = max(-2.0 * dot(hit - centre, inside_dir), 0.0); // world length to the far side
     const mat3 to_object = transpose(mat3(pc.model)) / (radius * radius); // inverse of rotation × uniform scale
     const vec3 start = to_object * (hit - centre);
-    const vec3 step_object = to_object * (inside_dir * (chord / float(kSteps)));
-    const float step_length = chord / (float(kSteps) * radius); // object units
-    const vec3 absorption = -log(look.tint) * 0.5 * strength;    // per object unit (tint is over a diameter of 2)
+    const vec3 dir_object = normalize(to_object * inside_dir);
+    const vec3 absorption = -log(look.tint) * 0.5 * strength; // per object unit (tint is over a diameter of 2)
     const vec3 sun = pc.frame.sun_color.rgb;
+    // A pixel's width at the marble, in object units (derivatives outside the branch below).
+    const float footprint = max(t_hit * max(length(dFdx(view_dir)), length(dFdy(view_dir))) / radius, 1e-4);
 
     vec3 transmittance = vec3(1.0);
     vec3 gathered = vec3(0.0);
     if (strength > 0.0) {
-        const float jitter = step_jitter();
-        for (int i = 0; i < kSteps; ++i) {
-            const vec3 q = start + step_object * (float(i) + jitter);
-            const MarbleInterior s = marble_interior(look, q);
-            // Ribbon light: the colored glass lit by the environment around it and by the sun (wrapped, through the
-            // ball), from the direction of this point.
-            const vec3 outward = normalize(mat3(pc.model) * q + 1e-6);
-            const vec3 light = textureLod(irradiance_cube, outward, 0.0).rgb +
-                               sun * ((0.5 + 0.5 * dot(outward, l)) / kPi);
-            for (uint ribbon = 0u; s.extent > 0.0 && ribbon < look.ribbons; ++ribbon) {
-                const float alpha = 1.0 - exp(-vane_density(look, s, q, ribbon) * step_length * strength);
-                gathered += transmittance * alpha * ribbon_color(look, ribbon) * light;
-                transmittance *= 1.0 - alpha;
-            }
-            const float core_alpha = 1.0 - exp(-core_density(look, s) * step_length * strength);
-            gathered += transmittance * core_alpha * vec3(0.9) * light;
-            transmittance *= (1.0 - core_alpha) * exp(-absorption * step_length);
-        }
+        g_inside = Inside(inside_dir, sun, absorption, strength);
+        g_transmittance = vec3(1.0);
+        g_gathered = vec3(0.0);
+        trace_marble(look, start, dir_object, footprint);
+        transmittance = g_transmittance;
+        gathered = g_gathered;
+        transmittance *= exp(-absorption * (chord / radius));
     }
 
     // Out through the far side: inward normal there, glass to air.
     const vec3 exit_point = hit + inside_dir * chord;
     const vec3 exit_normal = normalize(centre - exit_point);
     const vec3 out_dir = refract(inside_dir, exit_normal, ior);
-    const vec3 behind = dot(out_dir, out_dir) > 0.0 ? trace_scene(exit_point, out_dir, 0.0)
-                                                     : fallback(exit_point, reflect(inside_dir, exit_normal));
+    vec3 behind;
+    if (dot(out_dir, out_dir) > 0.0) {
+        behind = trace_scene(exit_point, out_dir, 0.0);
+    } else {
+        behind = fallback(exit_point, reflect(inside_dir, exit_normal));
+    }
     // The far side's Fresnel equals the near side's on a sphere, so the background is weighted by (1 - F)².
     const vec3 refracted = (1.0 - fresnel) * (gathered + transmittance * (1.0 - fresnel) * behind);
     vec3 color = (reflected + refracted) * pc.color.rgb;
