@@ -1823,6 +1823,7 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
                 .medals = course_index_ && *course_index_ < menu_courses_.size() && !run_tuned_ && !layout_changed_
                               ? menu_courses_[*course_index_].medals
                               : std::nullopt,
+                .seconds = finish_seconds_,
             };
             std::array<HudSplit, kGhostMaxCheckpoints + 1> splits{};
             draw_hud(*ui_, level_name_, run_, finish, hud_splits(splits));

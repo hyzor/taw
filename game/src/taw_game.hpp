@@ -287,7 +287,7 @@ private:
     std::optional<ChangingDraw> finish_band_;     // glows once the run is finished (goal_glow())
     std::vector<ChangingDraw> checkpoint_flags_; // red until taken, then green; two per checkpoint, in course order
     std::uint32_t checkpoints_taken_ = 0;         // bit i: checkpoint i taken this run (any order)
-    double finish_seconds_ = 0.0;                 // since the run finished (the goal's flash)
+    double finish_seconds_ = 0.0;                 // since the run finished (the goal's flash, the card's entrance)
     // Every flag, swaying in a slight wind (flag_sway()) about its pole from its rest facing.
     struct SwayingFlag {
         kiln::Entity entity;

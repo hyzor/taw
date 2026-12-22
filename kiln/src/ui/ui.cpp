@@ -331,6 +331,7 @@ struct Ui::Impl {
     std::array<stbtt_packedchar, kGlyphCount> glyphs{};
     std::array<SizeMetrics, kSizeCount> metrics{}; // pixels
 
+    float opacity = 1.0f; // set_opacity()
     float pixels_per_unit = 1.0f;
     float width_units = 0.0f;
     std::array<float, kSizeCount> ascent_units{};
@@ -458,7 +459,10 @@ struct Ui::Impl {
             return;
         }
         UiVertex* v = &vertices[vertex_count];
-        std::fill_n(v, kVerticesPerQuad, min);
+        UiVertex vertex = min;
+        vertex.color.a *= opacity;
+        vertex.frame_color.a *= opacity;
+        std::fill_n(v, kVerticesPerQuad, vertex);
         v[1].position.x = v[2].position.x = v[4].position.x = max.position.x;
         v[1].uv.x = v[2].uv.x = v[4].uv.x = max.uv.x;
         v[2].position.y = v[4].position.y = v[5].position.y = max.position.y;
@@ -552,6 +556,7 @@ bool Ui::begin_frame(VkExtent2D extent)
     u.vertex_count = 0;
     u.dropped = 0;
     u.overflowed = false;
+    u.opacity = 1.0f;
     if (extent.width == 0 || extent.height == 0) {
         u.width_units = 0.0f;
         return false;
@@ -641,6 +646,11 @@ float Ui::text_width(std::string_view text, TextSize size) const noexcept
 std::uint32_t Ui::dropped_quads() const noexcept
 {
     return impl_->dropped;
+}
+
+void Ui::set_opacity(float opacity) noexcept
+{
+    impl_->opacity = std::clamp(opacity, 0.0f, 1.0f);
 }
 
 void Ui::panel(float x, float y, float width, float height, const glm::vec4& color) noexcept

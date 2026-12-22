@@ -2619,6 +2619,21 @@ void test_hud_format(Checker& c)
                 std::abs(even.r - even.g) < 0.05f,
             "a split is green ahead, red behind and neutral grey even");
 
+    // The finish card's entrance (PLAN 11.2): nothing at first, the card in place before the medal lands, then still.
+    const FinishMotion start = finish_motion(0.0);
+    const FinishMotion landed = finish_motion(0.5);
+    const FinishMotion settled = finish_motion(kFinishMotionSeconds);
+    const FinishMotion later = finish_motion(60.0);
+    c.check(start.card_opacity == 0.0f && start.card_drop > 0.0f && start.medal_opacity == 0.0f &&
+                landed.card_opacity == 1.0f && landed.card_drop == 0.0f && landed.medal_opacity == 1.0f &&
+                landed.medal_lift == 0.0f && landed.medal_scale == 1.0f && finish_motion(0.6).medal_lift > 0.0f,
+            "the finish card rises in, then its medal lands and bounces once");
+    c.check(settled.card_opacity == 1.0f && settled.card_drop == 0.0f && settled.medal_opacity == 1.0f &&
+                settled.medal_lift == 0.0f && settled.medal_scale == 1.0f && later.card_opacity == 1.0f &&
+                later.card_drop == 0.0f && later.medal_lift == 0.0f && later.medal_scale == 1.0f &&
+                kFinishMotionSeconds < 1.0,
+            "the finish card has settled within a second");
+
     // Medals (PLAN 10.5): at or under a time as shown earns it; the creator's must be beaten, and isn't announced.
     const MedalTimes times{.gold = 9.0, .silver = 10.0, .bronze = 16.5, .creator = 8.458};
     c.check(medal_for(9.0, times) == Medal::Gold && medal_for(9.0 + kDt, times) == Medal::Gold &&

@@ -89,6 +89,9 @@ public:
     [[nodiscard]] float text_width(std::string_view text, TextSize size = TextSize::Normal) const noexcept; // units
     [[nodiscard]] std::uint32_t dropped_quads() const noexcept;    // quads dropped this frame after the batch filled
 
+    // Fades everything drawn from here on (0: invisible, 1: as given), until changed; begin_frame() sets it back to 1.
+    void set_opacity(float opacity) noexcept;
+
     // A solid rectangle in units, top-left origin.
     void panel(float x, float y, float width, float height, const glm::vec4& color) noexcept;
     // A slab of slate in a bevelled wood frame, with a soft shadow round it: the backing of the game's panels.

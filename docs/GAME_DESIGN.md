@@ -70,7 +70,8 @@ finish → time + falls → next course, or retry for a cleaner run
   (user, 2026-12-22): "Course complete!", the medal earned, the time large, under it the green "New
   record!" with what it gained (to the millisecond, since the card's hundredths can show two ticks apart as equal) or
   else the split against the best, the next medal's disc and time, and the keys: R restart, Enter next (PLAN 10.3f,
-  11.1). The marble no longer rolls on input and isn't respawned until the player picks one. A best
+  11.1). The card
+  rises in and the medal drops onto it, 0.75 s in all, while the keys already work (11.2). The marble no longer rolls on input and isn't respawned until the player picks one. A best
   (time, then falls) is recorded per course (PLAN 10.3e). Par times and medals come once
   courses are stable (see §9).
 - **Retry is free and instant.** Any design that makes retrying slow — long unskippable intros, slow

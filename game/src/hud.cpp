@@ -249,16 +249,14 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
     const float width = std::max({header_width, body_width, hints_width}) + (2.0f * kCardPadX);
     const float height = medium_line + kCardHeaderGap + body_height + kCardHintGap + line + (2.0f * kCardPadY);
     const float centre = ui.width_units() * 0.5f;
-    const float top = (kiln::Ui::kHeightUnits - height) * 0.5f;
+    const FinishMotion motion = finish_motion(finish.seconds);
+    const float top = ((kiln::Ui::kHeightUnits - height) * 0.5f) + motion.card_drop;
+    ui.set_opacity(motion.card_opacity);
     ui.plate(centre - (width * 0.5f), top, width, height, kCardStyle);
 
     const float left = centre - (body_width * 0.5f);
     ui.text(centre, top + kCardPadY, kHeader, kKeyColor, Align::Center, TextSize::Medium);
     const float body_y = top + kCardPadY + medium_line + kCardHeaderGap;
-    if (icon) {
-        const float margin = kMedalSize * (1.0f - kMedalIconAspect) * 0.5f; // the icon's square is wider than the medal
-        ui.icon(left - margin, body_y + ((body_height - kMedalSize) * 0.5f), kMedalSize, *icon);
-    }
     // Lines start at the medal's side; without a medal they are centred.
     const auto line_x = [&](float line_width) {
         return icon ? left + icon_width : centre - (line_width * 0.5f);
@@ -288,9 +286,42 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
         ui.text(hint_x, hint_y, piece.text, piece.color);
         hint_x += ui.text_width(piece.text) + piece.gap_after;
     }
+
+    // Last: the medal falls in front of the rest.
+    if (icon) {
+        const float size = kMedalSize * motion.medal_scale;
+        const float medal_x = left + (kMedalSize * kMedalIconAspect * 0.5f); // centres: the icon's square is wider
+        const float medal_y = body_y + (body_height * 0.5f) - motion.medal_lift;
+        ui.icon(medal_x - (size * 0.5f), medal_y - (size * 0.5f), size, *icon, motion.medal_opacity);
+    }
+    ui.set_opacity(1.0f);
 }
 
 } // namespace
+
+FinishMotion finish_motion(double seconds) noexcept
+{
+    constexpr double kCardEnd = 0.30;
+    constexpr double kMedalStart = 0.20;
+    constexpr double kMedalLands = 0.50;
+    constexpr float kCardDrop = 48.0f;
+    constexpr float kMedalLift = 70.0f;
+    constexpr float kMedalGrowth = 0.6f;
+    constexpr float kBounce = 7.0f;
+    // How far `seconds` is from `from` to `to`, 0 to 1.
+    const auto along = [seconds](double from, double to) {
+        return static_cast<float>(std::clamp((seconds - from) / (to - from), 0.0, 1.0));
+    };
+    const float card_left = 1.0f - along(0.0, kCardEnd);
+    const float fall = along(kMedalStart, kMedalLands);
+    const float height = 1.0f - (fall * fall); // speeding up, as it falls
+    const float bounce = along(kMedalLands, kFinishMotionSeconds);
+    return {.card_opacity = 1.0f - (card_left * card_left),
+            .card_drop = kCardDrop * card_left * card_left * card_left,
+            .medal_opacity = std::min(fall * 2.5f, 1.0f),
+            .medal_lift = (kMedalLift * height) + (kBounce * 4.0f * bounce * (1.0f - bounce)),
+            .medal_scale = 1.0f + (kMedalGrowth * height)};
+}
 
 std::string_view format_hud_time(std::span<char> buffer, const Run& run)
 {
