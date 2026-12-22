@@ -677,6 +677,16 @@ the strength is a half float packed beside the object's identity, and the clock,
 **Look (user):** supersedes G-109's bands and matte rods: poles are wood (still not steel), the finish line is checkered
 and doesn't glow, a checkpoint's is a thin plain line.
 
+### A-105 · 2026-12-22 · A look step after AgX; clouds marched through a height field; wood in satin
+**Decision (user: "more vibrant", approved in the game):** the tonemap applies a power (1.15) and saturation (1.3) after
+AgX's curve: the base look (A-031) is meant to be graded and washed everything out. The visible sky has its own, bluer
+gradient; the lighting sky (G-042) is unchanged. The cloud deck is marched through a height field (8 steps).
+**Rejected for the clouds:** a one-step parallax (liquid swirls), and 6 steps over a tall field (each step leaves its own
+scalloped outline). Octaves on one lattice look regular: turn each one and bend the deck's.
+**Wood (extends G-006):** a gloss varnish (roughness 0.08) mirrored the sun and hid the grain. It is satin, follows the
+grain, and a share of the sunlight goes to an anisotropic, wood-coloured fibre lobe (Marschner et al. 2005).
+**Cost:** 1.2-1.8 ms of GPU time a frame at 1280×720 on the 780M (PERF.md); the deck's march is the first thing to cut.
+
 ---
 
 ## Findings
@@ -793,3 +803,7 @@ ever been saved, so every Windows CI build was cold. Now a given launcher wins (
 through CMake's launcher environment variables, and `.github/scripts/check-sccache.ps1` fails a build sccache served
 nothing. Measured: the Windows release build 7.6 → 3.5 min (PLAN Track C.7).
 
+### F-054 · 2026-12-22 · TAA doesn't save a feature thinner than a pixel; filter it in the shader
+The finish line blinked at a low angle: 0.3 m deep is about 0.4 pixels tall from 23 m, so pixels hit or miss it, and TAA
+rejects the history each time. `line.frag` draws a mesh wider than the paint and blends paint and floor by the paint's
+share of the pixel's footprint; checks average out analytically. Use the same for other thin markings.

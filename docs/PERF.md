@@ -164,6 +164,18 @@ marble seed 1, unless noted. Rows are comparable only while the benchmark level 
 | 2026-12-22 | 11.4 flag ripple | 1280×720, Release, clocks not pinned | movers | 242.2 | 4.13 | 4.004 | 0.178 | 0.503 | 1.169 | 1.855 | 0.299 |
 | 2026-12-22 | 11.4 flag ripple | 1280×720, Release, clocks not pinned | spinner-ramp | 188.0 | 5.32 | 5.175 | 0.165 | 0.450 | 2.229 | 2.028 | 0.303 |
 | 2026-12-22 | 11.4 flag ripple | 1280×720, Release, clocks not pinned | horizon | 159.8 | 6.26 | 6.078 | 0.187 | 0.485 | 1.871 | 3.214 | 0.320 |
+| 2026-12-22 | before 11.5 (1c73628) | 1280×720, Release, clocks not pinned | overview | 331.7 | 3.01 | 2.936 | 0.177 | 0.459 | 1.233 | 0.781 | 0.287 |
+| 2026-12-22 | before 11.5 (1c73628) | 1280×720, Release, clocks not pinned | pegs-low | 221.8 | 4.51 | 4.381 | 0.170 | 0.497 | 1.708 | 1.694 | 0.312 |
+| 2026-12-22 | before 11.5 (1c73628) | 1280×720, Release, clocks not pinned | marble-pegs | 158.1 | 6.33 | 6.141 | 0.173 | 0.508 | 2.288 | 2.829 | 0.343 |
+| 2026-12-22 | before 11.5 (1c73628) | 1280×720, Release, clocks not pinned | movers | 246.3 | 4.06 | 3.947 | 0.176 | 0.494 | 1.150 | 1.830 | 0.297 |
+| 2026-12-22 | before 11.5 (1c73628) | 1280×720, Release, clocks not pinned | spinner-ramp | 189.7 | 5.27 | 5.126 | 0.163 | 0.445 | 2.205 | 2.010 | 0.303 |
+| 2026-12-22 | before 11.5 (1c73628) | 1280×720, Release, clocks not pinned | horizon | 161.4 | 6.20 | 6.015 | 0.186 | 0.481 | 1.847 | 3.181 | 0.320 |
+| 2026-12-22 | 11.5 vibrant sky and wood | 1280×720, Release, clocks not pinned | overview | 202.5 | 4.94 | 4.800 | 0.178 | 0.623 | 2.908 | 0.796 | 0.295 |
+| 2026-12-22 | 11.5 vibrant sky and wood | 1280×720, Release, clocks not pinned | pegs-low | 171.6 | 5.83 | 5.647 | 0.169 | 0.663 | 2.783 | 1.712 | 0.321 |
+| 2026-12-22 | 11.5 vibrant sky and wood | 1280×720, Release, clocks not pinned | marble-pegs | 124.3 | 8.04 | 7.802 | 0.170 | 0.670 | 3.791 | 2.819 | 0.353 |
+| 2026-12-22 | 11.5 vibrant sky and wood | 1280×720, Release, clocks not pinned | movers | 172.1 | 5.81 | 5.633 | 0.175 | 0.662 | 2.641 | 1.846 | 0.309 |
+| 2026-12-22 | 11.5 vibrant sky and wood | 1280×720, Release, clocks not pinned | spinner-ramp | 142.1 | 7.04 | 6.834 | 0.163 | 0.594 | 3.732 | 2.029 | 0.315 |
+| 2026-12-22 | 11.5 vibrant sky and wood | 1280×720, Release, clocks not pinned | horizon | 133.2 | 7.51 | 7.293 | 0.185 | 0.650 | 2.907 | 3.221 | 0.331 |
 
 ## Frame loop input gap
 

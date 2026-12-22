@@ -186,6 +186,9 @@ look approved by the user in the game.
 - 11.4 flags and lines (✅ 2026-12-22; A-104; [archived](plan-history.md#step-11-look-pass-completed-sub-steps)): the
   courses' flags look like the HUD's icons, on capped wooden poles, and their cloth ripples in the wind; the finish line
   is checkered, a checkpoint's a thin plain line. Open: its Windows real-GPU run.
+- 11.5 vibrant sky and wood (✅ 2026-12-22; A-105, F-054; [archived](plan-history.md#step-11-look-pass-completed-sub-steps)):
+  a deeper blue sky, clouds with volume, richer wood whose grain shows under direct sun, a mild contrast and saturation
+  look, and finish and checkpoint lines that don't blink at a low angle. Open: its Windows real-GPU run.
 
 Not in this step: a settings menu, gamepad navigation.
 **Done when:** the user approved each look in the game; screenshots at 720p, 1080p and 4K hold up; the UI's GPU cost is

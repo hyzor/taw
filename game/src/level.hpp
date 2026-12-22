@@ -280,11 +280,18 @@ inline constexpr glm::vec3 kLineCapColor{0.38f, 0.38f, 0.39f};
 // The most [[checkpoint]]s a level may have.
 inline constexpr std::size_t kMaxCheckpoints = 16;
 
-// A line's band in its own space, for lit.frag: 6 mm thick, the line's length less kLineBandInset at each end along
-// `across`; the origin is the centre of its bottom face (place it at the line's position). The finish's is checkered like
-// its flags, in its vertex colors; a checkpoint's is white, tinted like its pennants.
-[[nodiscard]] kiln::MeshData finish_band_mesh(const CourseLine& line);
-[[nodiscard]] kiln::MeshData checkpoint_band_mesh(const CourseLine& line);
+// The paint is filtered in the shader (line.frag), which needs room to blend over: the band's mesh is up to this much wider
+// on each side than its paint, as far as the platform goes. Enough for pixels that cover 2 m of the floor.
+inline constexpr float kLineBlendRoom = 1.0f;
+
+// A line's band in its own space, for line.frag: 6 mm thick, the line's length less kLineBandInset at each end along
+// `across`; the origin is the centre of its bottom face (place it at the line's position). uv: metres along the line from
+// the band's start, and across it from its middle.
+[[nodiscard]] kiln::MeshData line_band_mesh(const CourseLine& line, bool finish);
+
+// MeshRenderer::params of a band's draw for line.frag: the finish is checkered like its flags, in whole squares, all
+// alike; a checkpoint's line is plain, tinted like its pennants.
+[[nodiscard]] glm::vec4 line_band_params(const CourseLine& line, bool finish) noexcept;
 
 // Where a line's two poles stand, on the surface: on the line, kLinePoleInset inside each end.
 [[nodiscard]] std::array<glm::vec3, 2> line_poles(const CourseLine& line) noexcept;

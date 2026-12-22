@@ -14,6 +14,7 @@ struct CourseLine {
     glm::vec3 position{0.0f};                 // the line's middle, on the surface (a checkpoint's respawn point)
     glm::vec3 across{1.0f, 0.0f, 0.0f};       // unit, horizontal: the line's direction (perpendicular to the course)
     float half_length = 0.5f;                 // from the middle to either end: half the platform's width
+    float room = 1.5f;                        // along the course, from the line to the platform's nearer edge
 };
 
 // How high above the surface a crossing still counts: the flag rods' top (kFlagPoleHeight, level.hpp), so a hop over

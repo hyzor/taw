@@ -37,5 +37,5 @@ void main()
     open_sky += sun * kSunDiskScale * pc.frame.sun_color.rgb;
     // The high clouds cover the gradient and the sun disk alike: inside the disk, this pixel's coverage is the
     // coverage toward the sun, so no separate sample is needed.
-    out_color = vec4(visible_sky(dir, open_sky, pc.frame.time.x), 1.0);
+    out_color = vec4(visible_sky(dir, open_sky, pc.frame.sun_direction.xyz, pc.frame.time.x), 1.0);
 }

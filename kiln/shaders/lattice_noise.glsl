@@ -37,6 +37,18 @@ float lattice_noise(vec3 p)
     return mix(mix(x00, x10, u.y), mix(x01, x11, u.y), u.z);
 }
 
+// The same on the lattice plane z = 0: half the hashes, for patterns that live on a plane.
+float lattice_noise2(vec2 p)
+{
+    const vec2 cell = floor(p);
+    const ivec2 i = ivec2(cell);
+    const vec2 f = p - cell;
+    const vec2 u = f * f * (3.0 - 2.0 * f);
+    const float y0 = mix(lattice_value(ivec3(i, 0)), lattice_value(ivec3(i + ivec2(1, 0), 0)), u.x);
+    const float y1 = mix(lattice_value(ivec3(i + ivec2(0, 1), 0)), lattice_value(ivec3(i + ivec2(1, 1), 0)), u.x);
+    return mix(y0, y1, u.y);
+}
+
 // `octaves` octaves of value noise, each at twice the frequency and half the weight of the previous, normalized to
 // [0, 1). Successive octaves are offset so their lattices don't align at the origin.
 float lattice_fbm(vec3 p, int octaves)

@@ -223,7 +223,11 @@ std::expected<void, std::string> TawGame::load()
     if (!metal) {
         return std::unexpected("metal material: " + metal.error());
     }
-    const Materials materials{.wood = *wood, .metal = *metal};
+    auto line = renderer_.add_material({.fragment_shader = "line.frag", .debug_name = "line"});
+    if (!line) {
+        return std::unexpected("line material: " + line.error());
+    }
+    const Materials materials{.wood = *wood, .metal = *metal, .line = *line};
     materials_ = materials; // course switching rebuilds scenes with these (PLAN 10.3d)
     // Glass casts no shadow map shadow: it shades the sun as a SunOccluder (render()).
     // Dynamic: it moves, so TAA reprojects it by its own motion (PLAN 10.2k slice 3).
@@ -1074,13 +1078,17 @@ std::expected<void, std::string> TawGame::load_lines(kiln::UploadBatch& upload, 
     // from its top, pointing along the line to the middle. Returns the band's draw, the two flags' entities.
     const auto add_line = [&](const CourseLine& line, bool finish, const kiln::MeshRenderer& flag)
         -> std::expected<std::pair<ChangingDraw, std::array<kiln::Entity, 2>>, std::string> {
-        auto band = renderer_.meshes().add(upload, finish ? finish_band_mesh(line) : checkpoint_band_mesh(line));
+        auto band = renderer_.meshes().add(upload, line_band_mesh(line, finish));
         if (!band) {
             return std::unexpected("line band mesh: " + band.error());
         }
-        // Painted, matte.
-        const kiln::MeshRenderer band_renderer{
-            .mesh = *band, .color = glm::vec4{finish ? glm::vec3{1.0f} : kFlagRed, 1.0f}, .roughness = 0.6f};
+        // Painted, matte. No shadow: the mesh is wider than its paint.
+        const kiln::MeshRenderer band_renderer{.mesh = *band,
+                                               .color = glm::vec4{finish ? glm::vec3{1.0f} : kFlagRed, 1.0f},
+                                               .roughness = 0.6f,
+                                               .material = materials.line,
+                                               .params = line_band_params(line, finish),
+                                               .casts_shadow = false};
         const kiln::Entity band_entity = scene_.create(kiln::Transform{.position = line.position});
         scene_.set_mesh_renderer(band_entity, band_renderer);
         std::array<kiln::Entity, 2> flags{};
