@@ -63,7 +63,8 @@ add_custom_target(taw_levels DEPENDS ${TAW_LEVEL_OUTPUTS})
 add_dependencies(taw taw_levels)
 
 # Sound clips (PLAN Track A), copied next to the executable (<build>/audio) the same way.
-set(TAW_AUDIO_SOURCES assets/audio/impact_block_1.wav assets/audio/impact_block_2.wav assets/audio/impact_block_3.wav
+set(TAW_AUDIO_SOURCES assets/audio/checkpoint.wav assets/audio/finish.wav
+    assets/audio/impact_block_1.wav assets/audio/impact_block_2.wav assets/audio/impact_block_3.wav
     assets/audio/impact_floor_1.wav assets/audio/impact_floor_2.wav assets/audio/impact_floor_3.wav
     assets/audio/impact_steel_1.wav assets/audio/impact_steel_2.wav assets/audio/impact_steel_3.wav
     assets/audio/rolling.wav)

@@ -109,12 +109,21 @@ inline constexpr float kImpactGainExponent = 1.5f;
 inline constexpr float kImpactMaxGain = 1.0f;
 inline constexpr float kImpactCooldown = 0.08f; // s
 
-// The gains the debug panel (F1, PLAN 10.3b) tunes while playing: the rolling loop's loudest (kRollingMaxGain) and
-// the knocks' scales (kImpactWoodGainScale, kImpactSteelGainScale). Defaults are the constants; nothing is saved.
+// The course's cues (A.3), played once each as recorded: a chime when a checkpoint's flags turn green (once per
+// checkpoint and run), a short piano flourish on the finish line. Both clips peak at the knocks' level.
+inline constexpr std::string_view kCheckpointSoundFile = "checkpoint.wav";
+inline constexpr std::string_view kFinishSoundFile = "finish.wav";
+inline constexpr float kCheckpointGain = 0.6f;
+inline constexpr float kFinishGain = 0.6f;
+
+// The gains the debug panel (F1, PLAN 10.3b) tunes while playing: the rolling loop's loudest (kRollingMaxGain), the
+// knocks' scales (kImpactWoodGainScale, kImpactSteelGainScale) and the cues' (kCheckpointGain, kFinishGain). Defaults are the constants; nothing is saved.
 struct SoundTuning {
     float rolling_max_gain = kRollingMaxGain;
     float wood_knock_gain = kImpactWoodGainScale;
     float steel_knock_gain = kImpactSteelGainScale;
+    float checkpoint_gain = kCheckpointGain;
+    float finish_gain = kFinishGain;
 };
 
 class ImpactDetector {

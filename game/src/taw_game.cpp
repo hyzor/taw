@@ -359,20 +359,20 @@ void TawGame::load_audio()
     // The clip's loudest grains are part of the sound: at 12× RMS the soft clip touches at most 0.02% of its
     // samples (measured on the clips tried), so the grain passes essentially untouched.
     kiln::LoopVoice& rolling = device->add_loop(kiln::prepare_loop(*clip, {.rms = 0.08f, .peak_limit = 12.0f}));
-    // Without a knock the rolling still plays.
+    // Without a knock or a cue the rolling still plays.
     // `damping` > 0 damps the clip by that time constant (kiln::damp()); 0 plays it as recorded.
-    const auto load_knock = [&](std::string_view file, float damping = 0.0f) -> std::optional<kiln::SoundId> {
-        auto knock = kiln::Sound::load_wav(*base / "audio" / file);
-        if (!knock) {
-            kiln::log::warn("{}; no such impact sound", knock.error());
+    const auto load_one_shot = [&](std::string_view file, float damping = 0.0f) -> std::optional<kiln::SoundId> {
+        auto sound = kiln::Sound::load_wav(*base / "audio" / file);
+        if (!sound) {
+            kiln::log::warn("{}; playing without it", sound.error());
             return std::nullopt;
         }
-        return device->add_sound(damping > 0.0f ? kiln::damp(*knock, damping) : std::move(*knock));
+        return device->add_sound(damping > 0.0f ? kiln::damp(*sound, damping) : std::move(*sound));
     };
     const auto load_takes = [&](std::span<const std::string_view> files, float damping = 0.0f) {
         std::vector<kiln::SoundId> takes;
         for (const std::string_view file : files) {
-            if (const std::optional<kiln::SoundId> take = load_knock(file, damping)) {
+            if (const std::optional<kiln::SoundId> take = load_one_shot(file, damping)) {
                 takes.push_back(*take);
             }
         }
@@ -381,6 +381,8 @@ void TawGame::load_audio()
     std::vector<kiln::SoundId> impact_block = load_takes(kImpactBlockSoundFiles, kImpactWalnutDamping);
     std::vector<kiln::SoundId> impact_steel = load_takes(kImpactSteelSoundFiles, kImpactSteelDamping);
     std::vector<kiln::SoundId> impact_floor = load_takes(kImpactFloorSoundFiles);
+    const std::optional<kiln::SoundId> checkpoint = load_one_shot(kCheckpointSoundFile);
+    const std::optional<kiln::SoundId> finish = load_one_shot(kFinishSoundFile);
     if (auto started = device->start(); !started) {
         kiln::log::warn("{}; running without sound", started.error());
         return;
@@ -393,6 +395,15 @@ void TawGame::load_audio()
     impact_block_sounds_.sounds = std::move(impact_block);
     impact_steel_sounds_.sounds = std::move(impact_steel);
     impact_floor_sounds_.sounds = std::move(impact_floor);
+    checkpoint_sound_ = checkpoint;
+    finish_sound_ = finish;
+}
+
+void TawGame::play_cue(std::optional<kiln::SoundId> cue, float gain) noexcept
+{
+    if (cue && audio_) {
+        audio_->play(*cue, gain); // a full queue drops it
+    }
 }
 
 std::optional<kiln::SoundId> TawGame::KnockTakes::next() noexcept
@@ -1667,6 +1678,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 run_.state() == RunState::Finished) {
                 continue;
             }
+            if ((checkpoints_taken_ & (1U << index)) == 0) {
+                play_cue(checkpoint_sound_, sound_tuning_.checkpoint_gain);
+            }
             checkpoints_taken_ |= 1U << index; // the flags turn green, even for a line behind the respawn point
             ghost_recorder_.reach_checkpoint(index, run_.seconds());
             if (run_.reach_checkpoint(index)) {
@@ -1677,6 +1691,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
         if (goal_ && last_marble_centre_ &&
             crosses_line(*goal_, *last_marble_centre_, position, kMarbleRadius) && run_.finish()) {
             finish_seconds_ = 0.0;
+            play_cue(finish_sound_, sound_tuning_.finish_gain);
             if (run_tuned_ || layout_changed_) {
                 // previous_best_ stays empty: a tuned run's card shows no split, and a changed file's saved best is
                 // another layout's.

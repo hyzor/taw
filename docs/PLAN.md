@@ -237,7 +237,7 @@ on 2026-12-14 and judged by ear by the user (HANDBOOK G-047): physical modal syn
 metallic ("laser"), a noise-and-grain model fitted to a reference recording sounded like a firecracker even with
 its spectrum within 2 dB, and a loop with pitch, brightness and random read-head jumps sounded worse than the plain
 clip. The chosen design is the simplest one: **a recorded/generated clip as a seamless loop, its volume and
-playback rate following the marble's speed** (rate added after the first in-game playtest, G-048). Later sounds (peg and block impacts, goal chime, mover creaks) follow the same
+playback rate following the marble's speed** (rate added after the first in-game playtest, G-048). Later sounds (peg and block impacts, checkpoint and finish cues, mover creaks) follow the same
 pattern: a clip with minimal live manipulation, compared as 2–3 rendered variants by ear before coding.
 
 #### A.1 Audio module and the rolling sound · 🚧 in progress (plan approved 2026-12-14; A-078)
@@ -306,6 +306,9 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   either side.
 - **Tests:** the queue (order, full queue drops), a one-shot plays once and goes silent, the pool's voice stealing,
   and the game's impact detection on synthetic velocities (rolling, flying, a bump, a landing, a double step).
+
+- A.3 checkpoint and finish sounds (✅ 2026-12-23; [archived](plan-history.md#track-a-audio-completed-sub-steps)): a chime when
+  a checkpoint's flags turn green, a piano flourish on the finish line. Open: a run on Windows with real audio output.
 
 ### Later (not in the first pass)
 - Brushed brass edge strip on the movers (split from 10.2e, user decision 2026-12-18): `brushed_steel.frag` with a

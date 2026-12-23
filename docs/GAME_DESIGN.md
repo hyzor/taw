@@ -348,8 +348,8 @@ with wood texture applied.
   prompt — without taking control away for long. Retry is one key, immediately.
 - **Audio** (PLAN Track A; the rolling loop first, HANDBOOK G-049): glass rolling on wood tied to speed — a
   recorded loop whose volume follows speed, chosen by ear over synthesis — then a soft knock for
-  blocks/pegs, a whoosh/fall cue, a chime at the goal, mover creaks that telegraph timing. Audio is
-  gameplay information for timing pieces, not just atmosphere. No music that fights concentration;
+  blocks/pegs, a whoosh/fall cue, a chime at each checkpoint and a short piano flourish at the
+  finish (✅ A.3), mover creaks that telegraph timing. Audio is gameplay information for timing pieces, not just atmosphere. No music that fights concentration;
   if music comes, it is quiet and optional.
 
 ---
@@ -426,7 +426,7 @@ Mapping to PLAN.md steps; engine work only where a design need pulls it:
 | 10.6 ✅ | Level 5 ("Halfpipe"): the downhill course — long descents, steel pegs at speed, two spinners, ramp-built halfpipes, one mid-course checkpoint | None; level data and tuning |
 | 10.5 ✅ | Medal times per course, from playtests (§9) | Level keys, finish card, menu, progress |
 | 11 ⏳ | Aesthetics pass: colour coding, supports, environment, HUD, finish moment | Materials, background, UI rendering |
-| Track A 🚧 | Audio: rolling loop, impact knocks; later goal chime, mover creaks | Kiln audio module |
+| Track A 🚧 | Audio: rolling loop, impact knocks, checkpoint chime, finish piano; later mover creaks | Kiln audio module |
 | Later | Curved channel, funnel, seeded courses | Input, procgen, generator |
 
 Each step is one or more PRs, each building, running and showing a result, with PLAN/HANDBOOK/README

@@ -394,6 +394,10 @@ private:
     KnockTakes impact_block_sounds_;
     KnockTakes impact_steel_sounds_;
     KnockTakes impact_floor_sounds_;
+    std::optional<kiln::SoundId> checkpoint_sound_; // the cues (A.3); none if the clip is missing
+    std::optional<kiln::SoundId> finish_sound_;
+    // Plays a cue once; nothing without a device or its clip.
+    void play_cue(std::optional<kiln::SoundId> cue, float gain) noexcept;
     ImpactDetector impact_detector_;
     std::vector<Peg> pegs_; // the level's (or test scene's) steel pegs: an impact against one knocks in steel
     // Walnut an impact knocks on, not floor: the level's blocks, then each spinner's boxes posed every tick (the
