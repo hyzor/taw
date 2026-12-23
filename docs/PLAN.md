@@ -224,6 +224,48 @@ nothing shimmers in motion; `tools/verify.sh` and CI are green.
 `metal.frag`, screen-space reflections, the reflective pass and the probe's rough lookups are gone; the probe itself stays
 for the marble's glass (A-109). Open: a run on a real Windows GPU.
 
+### Step 14: Controller support · ⏳ planned, next (scope approved 2026-12-23; nothing built yet)
+Goal: play the whole game on a controller: roll with the left stick, use the menus, restart, go to the next course. The
+keyboard stays as it is and remains the tuning baseline (GAME_DESIGN "Future input"). No new library: SDL3 has it.
+
+**Checked first (DualSense, USB, CachyOS):** SDL 3.4.22 recognises it as a PS5 controller, with rumble, light bar, motion
+sensors and touchpad (no trigger rumble). It reports about 250 times a second at rest, against the game's 240 Hz tick,
+and its sticks rest within 1/255 of centre. `push()` already takes a direction of length 0 to 1, and ghosts record the
+marble's pose, so neither changes.
+
+| Input | Does |
+|---|---|
+| Left stick, D-pad | roll; move through the menu |
+| Bottom button (Cross, A) | select; next course after the finish |
+| Right button (Circle, B) | back, in the menu |
+| Top button (Triangle, Y) | restart the run |
+| Options (Menu, Start) | open or close the menu |
+
+1. **14.1 Kiln, `Gamepad`** (`platform/gamepad.hpp/.cpp`): the state per tick, as `Keyboard` has it: buttons held, pressed
+   and released, taken from events so a short tap between two ticks counts, plus the left stick. It owns the opened SDL
+   controller (RAII). `pump_events()` fills it. The controller used last is the active one; plugging in and unplugging
+   work at any time. Losing the window's focus releases everything. A system without controller support still starts: a
+   warning, not an error.
+2. **14.2 The stick:** a round dead zone, rescaled so the push starts from 0 at its edge and reaches 1 just before the
+   stick's end. Inside it there is no push, so letting go brakes the marble as releasing the keys does (G-013). Full stick
+   pushes exactly as hard as an arrow key. Stick and keys together are limited to one full push.
+3. **14.3 The game:** `ActionMap` binds buttons beside keys; the menu, restart, next course and the first push read
+   actions. In the menu the stick moves one entry per tilt. Unplugging during a run opens the menu, which pauses.
+   Benchmark and screenshot runs ignore the controller.
+4. **14.4 On-screen hints** name the device used last: "Enter" or the controller's own button name (Cross on a PS5
+   controller, A on an Xbox one).
+
+**Tests:** a tap between two ticks; the dead zone's edges, full tilt and diagonals; stick and keys together; focus loss
+and unplugging release everything; the menu moves once per tilt. SDL's virtual controller drives them, so CI needs no
+hardware. **Checks:** a playtest with the DualSense by the user, plugging and unplugging included; `tools/verify.sh`; one
+CodeRabbit review on GitHub (a new subsystem).
+**Files:** `kiln/platform` (new `gamepad`, `events`, `platform`), `core/action_map.hpp`, `core/game_loop`, `main.cpp`,
+`taw_game.cpp`, `menu`, `hud.cpp`, `run.cpp`, both self tests, README and USAGE.
+**Done when:** a course can be started, finished, restarted and followed by the next without the keyboard, the user likes
+the feel, and the keyboard plays exactly as before.
+**Not in this step:** rumble, the light bar, steering by tilting the controller (ideas for later), remapping, a mouse or
+right-stick camera. Open afterwards: a run on Windows, and with an Xbox controller.
+
 ### Track A: Audio · 🚧 in progress
 
 Sound effects, starting with the marble rolling on wood (GAME_DESIGN §audio, open question 6). Prototyped offline
@@ -318,7 +360,7 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   out of date, suboptimal); if the second is a same-size rebuild after a suboptimal result, skip or defer it.
 - Render thread and `VK_KHR_present_wait` frame pacing (10.2l, plan-history): only once a measurement
   asks for them.
-- Gamepad, mouse camera (audio moved to Track A); a follow camera that turns with the course
+- Mouse camera, controller extras (rumble, light bar, tilt steering; after Step 14); a follow camera that turns with the course
   (auto-yaw, Step 9 keeps the yaw fixed per level).
 - macOS via MoltenVK (Windows is Track X).
 - Exclusive (mode-setting) fullscreen: only if tearing or presentation ever demands it over SDL borderless
