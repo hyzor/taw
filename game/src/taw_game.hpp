@@ -12,6 +12,7 @@
 #include "probe_anchor.hpp"
 #include "progress.hpp"
 #include "settings.hpp"
+#include "rumble.hpp"
 #include "run.hpp"
 #include "sounds.hpp"
 #include "ui_preview.hpp"
@@ -218,11 +219,11 @@ private:
     void sway_flags();
     // Opens the audio device and the rolling loop. Without them (no device, a missing clip) the game runs silent.
     void load_audio();
-    // Sets the rolling loop's volume and playback rate from the marble's rolling speed over the ground — its travel
-    // and its rotation, relative to the surface (after a step).
-    void update_rolling_sound();
-    // Knocks if the step from `velocity_before` changed the marble's velocity like an impact (after a step).
-    void update_impact_sound(const glm::vec3& velocity_before, float dt);
+    // Sets the rolling loop's volume and playback rate, and the controller's rumble (`gamepad`, if any), from the
+    // marble's rolling speed over the ground: its travel and its rotation, relative to the surface (after a step).
+    void update_rolling(kiln::Gamepad* gamepad, float dt);
+    // Knocks, heard and felt, if the step from `velocity_before` changed the marble's velocity like an impact (after a step).
+    void update_impact(const glm::vec3& velocity_before, float dt);
     // --benchmark / --screenshots: picks the views (the level's, one of them, or --screenshot's), prepares the
     // screenshot directory and creates the runner.
     [[nodiscard]] std::expected<void, std::string> start_view_run();
@@ -424,6 +425,8 @@ private:
     std::array<kiln::OverlayDraw, 1> overlays_{};
     MarbleTuning marble_tuning_;
     SoundTuning sound_tuning_;
+    RumbleTuning rumble_tuning_;
+    MarbleRumble rumble_;
     kiln::FollowSettings camera_defaults_;
 };
 

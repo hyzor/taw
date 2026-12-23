@@ -6,6 +6,7 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_init.h>
+#include <SDL3/SDL_timer.h>
 
 #include <glm/geometric.hpp>
 
@@ -29,6 +30,14 @@ static_assert(static_cast<std::size_t>(PadButton::StickDown) + 1 == Gamepad::kBu
 // them keeps a stick held near the edge from pressing twice.
 constexpr float kStickPress = 0.5f;
 constexpr float kStickRelease = 0.3f;
+
+// Rumble goes out in this many steps, so tiny changes send nothing. Each send runs the motors for kRumbleLastMs unless
+// renewed; a change waits until kRumbleGapMs after the last one, unless it is a jump of kRumbleJump steps or a stop.
+constexpr std::uint32_t kRumbleSteps = 64;
+constexpr std::uint32_t kRumbleJump = 6;
+constexpr std::uint32_t kRumbleLastMs = 100;
+constexpr std::uint64_t kRumbleGapMs = 16;
+constexpr std::uint64_t kRumbleRenewMs = 50;
 
 // The left stick as SDL has it: x right, y up, each -1 to 1.
 glm::vec2 read_stick(SDL_Gamepad* pad) noexcept
@@ -135,8 +144,52 @@ void Gamepad::set_button(std::size_t index, bool down) noexcept
     held_.set(index, down);
 }
 
+void Gamepad::send_rumble(std::uint32_t low, std::uint32_t high) noexcept
+{
+    constexpr std::uint32_t kStep = 0xFFFF / kRumbleSteps;
+    if (SDL_Gamepad* pad = find(active_); pad != nullptr) {
+        // False on a controller without motors: nothing to do about it.
+        (void)SDL_RumbleGamepad(pad, static_cast<Uint16>(low * kStep), static_cast<Uint16>(high * kStep),
+                                kRumbleLastMs);
+    }
+    rumble_low_ = low;
+    rumble_high_ = high;
+    rumble_sent_ms_ = SDL_GetTicks();
+}
+
+void Gamepad::stop_rumble() noexcept
+{
+    if (rumble_low_ != 0 || rumble_high_ != 0) {
+        send_rumble(0, 0);
+    }
+}
+
+void Gamepad::set_rumble(float low, float high) noexcept
+{
+    if (unfocused_ || find(active_) == nullptr) {
+        return; // already stopped, when either happened
+    }
+    const auto steps = [](float strength) {
+        return static_cast<std::uint32_t>(
+            std::lround(std::clamp(strength, 0.0f, 1.0f) * static_cast<float>(kRumbleSteps)));
+    };
+    const std::uint32_t low_steps = steps(low);
+    const std::uint32_t high_steps = steps(high);
+    if (low_steps == 0 && high_steps == 0) {
+        stop_rumble();
+        return;
+    }
+    const std::uint64_t since = SDL_GetTicks() - rumble_sent_ms_;
+    const bool changed = low_steps != rumble_low_ || high_steps != rumble_high_;
+    const bool jump = low_steps >= rumble_low_ + kRumbleJump || high_steps >= rumble_high_ + kRumbleJump;
+    if (jump || (changed && since >= kRumbleGapMs) || since >= kRumbleRenewMs) {
+        send_rumble(low_steps, high_steps);
+    }
+}
+
 void Gamepad::release_all() noexcept
 {
+    stop_rumble();
     released_ |= held_;
     held_.reset();
     stick_ = glm::vec2{0.0f};

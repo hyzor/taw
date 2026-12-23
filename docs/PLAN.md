@@ -224,7 +224,7 @@ nothing shimmers in motion; `tools/verify.sh` and CI are green.
 `metal.frag`, screen-space reflections, the reflective pass and the probe's rough lookups are gone; the probe itself stays
 for the marble's glass (A-109). Open: a run on a real Windows GPU.
 
-### Step 14: Controller support · 🚧 built, playtest open (scope approved 2026-12-23)
+### Step 14: Controller support · 🚧 14.1-14.4 playtested and approved, rumble (14.5) to try (scope approved 2026-12-23)
 Goal: play the whole game on a controller: roll with the left stick, use the menus, restart, go to the next course. The
 keyboard stays as it is and remains the tuning baseline (GAME_DESIGN "Input"). Both work at the same time, with nothing
 to switch, and a controller can be plugged in while playing (user, 2026-12-23). No new library: SDL3 has it.
@@ -256,6 +256,11 @@ marble's pose, so neither changes.
 4. **14.4 On-screen hints** name the device used last: "Enter" or the controller's own button name (Cross on a PS5
    controller, A on an Xbox one).
 
+5. **14.5 Rumble** (user, 2026-12-23: "without rumble it feels very flat"): the motors follow what the sounds follow
+   (`game/src/rumble.hpp`). Hits and landings thump by their strength, steel pegs tap in the light motor, rolling hums
+   faintly with speed and stops in the air. Only on the controller in use; the menu, focus loss and unplugging stop it.
+   Strengths tune live in the debug panel.
+
 **Tests:** a tap between two ticks; the dead zone's edges, full tilt and diagonals; stick and keys together; focus loss
 and unplugging release everything; the menu moves once per tilt. SDL's virtual controller drives them, so CI needs no
 hardware. **Checks:** a playtest with the DualSense by the user, plugging and unplugging included; `tools/verify.sh`; one
@@ -264,7 +269,7 @@ CodeRabbit review on GitHub (a new subsystem).
 `taw_game.cpp`, `menu`, `hud.cpp`, `run.cpp`, both self tests, README and USAGE.
 **Done when:** a course can be started, finished, restarted and followed by the next without the keyboard, the user likes
 the feel, and the keyboard plays exactly as before.
-**Not in this step:** rumble, the light bar, steering by tilting the controller (ideas for later), remapping, a mouse or
+**Not in this step:** the light bar, steering by tilting the controller (ideas for later), remapping, a mouse or
 right-stick camera. Open afterwards: a run on Windows, and with an Xbox controller.
 
 ### Track A: Audio · 🚧 in progress
@@ -361,7 +366,7 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   out of date, suboptimal); if the second is a same-size rebuild after a suboptimal result, skip or defer it.
 - Render thread and `VK_KHR_present_wait` frame pacing (10.2l, plan-history): only once a measurement
   asks for them.
-- Mouse camera, controller extras (rumble, light bar, tilt steering; after Step 14); a follow camera that turns with the course
+- Mouse camera, controller extras (light bar, tilt steering; after Step 14); a follow camera that turns with the course
   (auto-yaw, Step 9 keeps the yaw fixed per level).
 - macOS via MoltenVK (Windows is Track X).
 - Exclusive (mode-setting) fullscreen: only if tearing or presentation ever demands it over SDL borderless

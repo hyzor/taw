@@ -404,7 +404,7 @@ std::optional<kiln::SoundId> TawGame::KnockTakes::next() noexcept
     return sounds[last];
 }
 
-void TawGame::update_impact_sound(const glm::vec3& velocity_before, float dt)
+void TawGame::update_impact(const glm::vec3& velocity_before, float dt)
 {
     // The surface picks the threshold (sounds.hpp) as well as the clip, so it is decided before the detector runs.
     const glm::vec3 position = physics().position(marble_body_);
@@ -430,6 +430,7 @@ void TawGame::update_impact_sound(const glm::vec3& velocity_before, float dt)
     if (!delta) {
         return;
     }
+    rumble_.hit(*delta, steel);
     KnockTakes& takes = surface == ImpactSurface::Steel   ? impact_steel_sounds_
                         : surface == ImpactSurface::Floor ? impact_floor_sounds_
                                                           : impact_block_sounds_;
@@ -441,11 +442,8 @@ void TawGame::update_impact_sound(const glm::vec3& velocity_before, float dt)
     }
 }
 
-void TawGame::update_rolling_sound()
+void TawGame::update_rolling(kiln::Gamepad* gamepad, float dt)
 {
-    if (rolling_sound_ == nullptr) {
-        return;
-    }
     const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
     // Both motions relative to the surface under the marble (a mover it rides doesn't count, and its spin is
     // subtracted): how fast it travels over the surface and how fast it turns, either winning (rolling_speed).
@@ -454,6 +452,14 @@ void TawGame::update_rolling_sound()
                                physics().angular_velocity(marble_body_) - ground->angular_velocity, ground->normal,
                                kMarbleRadius)
                : 0.0f;
+    // Felt only on the controller being played with: one lying on the table stays quiet.
+    const RumbleLevel rumble = rumble_.update(speed, dt, rumble_tuning_);
+    if (gamepad != nullptr) {
+        gamepad->set_rumble(pad_used_last_ ? rumble.low : 0.0f, pad_used_last_ ? rumble.high : 0.0f);
+    }
+    if (rolling_sound_ == nullptr) {
+        return;
+    }
     // rolling_gain() peaks at kRollingMaxGain: scaled to the tuned peak.
     rolling_sound_->set_gain(rolling_gain(speed, ground.has_value()) * (sound_tuning_.rolling_max_gain / kRollingMaxGain));
     rolling_sound_->set_rate(rolling_rate(speed));
@@ -1474,6 +1480,10 @@ void TawGame::tick(const kiln::TickContext& ctx)
         if (rolling_sound_ != nullptr) {
             rolling_sound_->set_gain(0.0f);
         }
+        rumble_.stop();
+        if (ctx.gamepad != nullptr) {
+            ctx.gamepad->set_rumble(0.0f, 0.0f);
+        }
         return;
     }
     // Finished: Enter loads the next course (after the last, the menu is for picking one; PLAN 10.3d). A failed
@@ -1587,8 +1597,8 @@ void TawGame::tick(const kiln::TickContext& ctx)
         step_count_ = 0;
     }
     sync_marble();
-    update_rolling_sound();
-    update_impact_sound(velocity_before, static_cast<float>(ctx.dt));
+    update_impact(velocity_before, static_cast<float>(ctx.dt));
+    update_rolling(view_run ? nullptr : ctx.gamepad, static_cast<float>(ctx.dt));
     run_.tick(ctx.dt);
 
     const glm::vec3 position = scene_.transform(marble_).position;
@@ -1922,6 +1932,7 @@ std::span<const kiln::OverlayDraw> TawGame::build_debug_panel(const kiln::FrameC
                                .flying = flying_};
     draw_debug_panel(readout, DebugTunables{.marble = &marble_tuning_,
                                             .sound = &sound_tuning_,
+                                            .rumble = &rumble_tuning_,
                                             .camera = &follow_camera_.settings(),
                                             .camera_defaults = camera_defaults_,
                                             .ambient_occlusion = &options_.ambient_occlusion});

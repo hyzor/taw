@@ -152,6 +152,24 @@ bool run_platform_self_test(Window& window)
     sent = ps5->set_button(PadButton::East, false) && ps5->set_stick(centred);
     pump();
 
+    sent = ps5->set_button(PadButton::South, true) && ps5->set_button(PadButton::South, false) && sent; // in use
+    pump();
+    pad.set_rumble(0.0f, 0.0f);
+    const bool quiet = ps5->rumble_low() == 0.0f && ps5->rumble_high() == 0.0f;
+    pad.set_rumble(1.0f, 0.5f);
+    const bool shaking = ps5->rumble_low() > 0.95f && std::abs(ps5->rumble_high() - 0.5f) < 0.05f;
+    pad.set_rumble(0.0f, 0.0f);
+    const bool stopped = ps5->rumble_low() == 0.0f && ps5->rumble_high() == 0.0f;
+    pad.set_rumble(1.0f, 1.0f);
+    sent = push_focus(window, false) && sent;
+    pump();
+    pad.set_rumble(1.0f, 1.0f);
+    const bool unfocused = ps5->rumble_low() == 0.0f && ps5->rumble_high() == 0.0f;
+    sent = push_focus(window, true) && sent;
+    pump();
+    c.check(sent && quiet && shaking && stopped && unfocused,
+            "rumble reaches the controller in use, stops when told, and at once when the focus is lost");
+
     // Two controllers: the one used last counts, and the other's release doesn't touch it.
     {
         VirtualGamepad xbox{VirtualGamepad::Kind::XboxOne};

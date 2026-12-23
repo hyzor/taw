@@ -5,6 +5,7 @@
 // worth keeping goes into its constant by hand).
 
 #include "marble.hpp"
+#include "rumble.hpp"
 #include "sounds.hpp"
 
 #include <kiln/core/frame_stats.hpp>
@@ -38,6 +39,7 @@ struct DebugReadout {
 struct DebugTunables {
     MarbleTuning* marble = nullptr;
     SoundTuning* sound = nullptr;
+    RumbleTuning* rumble = nullptr;
     kiln::FollowSettings* camera = nullptr;
     kiln::FollowSettings camera_defaults;
     bool* ambient_occlusion = nullptr;

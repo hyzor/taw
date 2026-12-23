@@ -63,7 +63,7 @@ struct TickContext {
     double dt = 0.0;        // seconds per tick (constant)
     std::uint64_t tick = 0; // index of this tick since start
     LoopControl& control;
-    const Gamepad* gamepad = nullptr; // none: the loop runs without controllers
+    Gamepad* gamepad = nullptr; // none: the loop runs without controllers
 };
 
 struct FrameContext {

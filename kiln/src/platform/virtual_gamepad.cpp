@@ -34,6 +34,13 @@ VirtualGamepad::VirtualGamepad(Kind kind)
     desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
     desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
     desc.name = kind == Kind::PlayStation5 ? "Virtual PS5 controller" : "Virtual Xbox controller";
+    desc.userdata = this; // stays put: neither copied nor moved
+    desc.Rumble = [](void* user, Uint16 low, Uint16 high) {
+        auto* self = static_cast<VirtualGamepad*>(user);
+        self->rumble_low_ = static_cast<float>(low) / 65535.0f;
+        self->rumble_high_ = static_cast<float>(high) / 65535.0f;
+        return true;
+    };
     id_ = SDL_AttachVirtualJoystick(&desc);
     if (id_ != 0) {
         joystick_.reset(SDL_OpenJoystick(id_));

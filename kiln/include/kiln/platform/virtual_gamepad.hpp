@@ -38,10 +38,16 @@ public:
     bool set_button(PadButton button, bool down) noexcept;
     bool set_stick(const glm::vec2& stick) noexcept; // x right, y up, each -1 to 1
 
+    // The motors as last set, 0 to 1.
+    [[nodiscard]] float rumble_low() const noexcept { return rumble_low_; }
+    [[nodiscard]] float rumble_high() const noexcept { return rumble_high_; }
+
 private:
     struct CloseJoystick {
         void operator()(SDL_Joystick* joystick) const noexcept;
     };
+    float rumble_low_ = 0.0f;
+    float rumble_high_ = 0.0f;
     std::uint32_t id_ = 0;
     std::unique_ptr<SDL_Joystick, CloseJoystick> joystick_;
 };

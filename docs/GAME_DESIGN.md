@@ -108,7 +108,7 @@ travels towards the camera is still a design smell.
 
 **Input.** Keyboard and controller work at the same time, with nothing to switch; only the on-screen hints follow the
 device used last. The left stick gives the push its direction and strength; at full tilt it pushes exactly as hard as an
-arrow key (PLAN 14). The keyboard is the tuning baseline: a course must be beatable, and interesting, on arrows alone.
+arrow key (PLAN 14). The controller rumbles with the marble's hits, landings and rolling, as the sounds do. The keyboard is the tuning baseline: a course must be beatable, and interesting, on arrows alone.
 Later: a mouse camera.
 
 ---

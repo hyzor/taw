@@ -82,6 +82,12 @@ public:
     // What the active controller calls a button ("Cross", "A", "Options"). Static text, safe to keep.
     [[nodiscard]] std::string_view button_name(PadButton button) const noexcept;
 
+    // Runs the active controller's motors, 0 to 1 each: the strong, low one and the weak, high one. Call it every tick
+    // with the strength wanted now: it stops by itself soon after the calls do (a stalled game doesn't buzz on), and
+    // when the controller or the focus changes. Changes go out at most every few ticks, but a sudden rise or a stop at
+    // once. Nothing without an active controller, or on one without motors.
+    void set_rumble(float low, float high) noexcept;
+
     // For pump_events(): clears the per-tick edges, takes one OS event, and reads the stick once all are in.
     void begin_tick() noexcept;
     void on_event(const SDL_Event& event) noexcept;
@@ -110,6 +116,8 @@ private:
     void activate(std::uint32_t id) noexcept;
     void set_button(std::size_t index, bool down) noexcept;
     void release_all() noexcept;
+    void send_rumble(std::uint32_t low, std::uint32_t high) noexcept;
+    void stop_rumble() noexcept;
 
     std::array<Pad, kMaxPads> pads_;
     std::uint32_t active_ = 0; // SDL's id of the controller used last; 0: none
@@ -117,6 +125,9 @@ private:
     Buttons pressed_;
     Buttons released_;
     glm::vec2 stick_{0.0f};
+    std::uint32_t rumble_low_ = 0; // as last sent, in steps (gamepad.cpp)
+    std::uint32_t rumble_high_ = 0;
+    std::uint64_t rumble_sent_ms_ = 0;
     bool disconnected_ = false;
     bool unfocused_ = false; // the window lost the keyboard focus: no input until it is back
 };
