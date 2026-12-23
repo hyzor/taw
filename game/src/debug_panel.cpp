@@ -105,6 +105,8 @@ void sound_tuning(SoundTuning& s)
     tune("rolling loudest", s.rolling_max_gain, d.rolling_max_gain, 0.0f, 1.0f, "%.2f");
     tune("wood knock", s.wood_knock_gain, d.wood_knock_gain, 0.0f, 2.0f, "%.2f");
     tune("steel knock", s.steel_knock_gain, d.steel_knock_gain, 0.0f, 2.0f, "%.2f");
+    tune("checkpoint", s.checkpoint_gain, d.checkpoint_gain, 0.0f, 2.0f, "%.2f");
+    tune("finish", s.finish_gain, d.finish_gain, 0.0f, 2.0f, "%.2f");
 }
 
 void rumble_tuning(RumbleTuning& r)
