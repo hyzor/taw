@@ -931,26 +931,28 @@ void test_level_physics(Checker& c)
                 "tuning: defaults are the constants, a doubled push is twice as strong, none is none");
     }
     {
-        // Rumble: a hit dies away, a harder one is stronger, steel is felt in the light motor; rolling only hums.
+        // Rumble: a hit dies away, a harder one is stronger, steel is felt in the light motor.
         constexpr float kTick = 1.0f / 240.0f;
         const RumbleTuning tuning;
         MarbleRumble rumble;
-        const RumbleLevel rest = rumble.update(0.0f, kTick, tuning);
-        rumble.hit(kImpactFullDelta, false);
-        rumble.hit(kImpactWoodMinDelta, false); // a weaker one straight after changes nothing
-        const RumbleLevel hard = rumble.update(0.0f, kTick, tuning);
-        const RumbleLevel later = rumble.update(0.0f, kRumbleWoodSeconds, tuning);
-        const RumbleLevel gone = rumble.update(0.0f, kTick, tuning);
-        rumble.hit(kImpactWoodMinDelta, false);
-        const RumbleLevel soft = rumble.update(0.0f, kRumbleWoodSeconds, tuning);
-        rumble.hit(kImpactFullDelta, true);
-        const RumbleLevel steel = rumble.update(0.0f, kRumbleWoodSeconds, tuning);
-        const RumbleLevel slow = rumble.update(2.0f, kTick, tuning);
-        const RumbleLevel fast = rumble.update(kRollingFullSpeed * 2.0f, kTick, tuning);
+        const RumbleLevel rest = rumble.update(kTick, tuning);
+        rumble.hit(kImpactFullDelta, kImpactWoodMinDelta, false);
+        rumble.hit(kImpactWoodMinDelta, kImpactWoodMinDelta, false); // a weaker one straight after changes nothing
+        const RumbleLevel hard = rumble.update(kTick, tuning);
+        const RumbleLevel later = rumble.update(kRumbleWoodSeconds, tuning);
+        const RumbleLevel gone = rumble.update(kTick, tuning);
+        rumble.hit(kImpactWoodMinDelta, kImpactWoodMinDelta, false);
+        const RumbleLevel soft = rumble.update(kRumbleWoodSeconds * 2.0f, tuning);
+        rumble.hit(kImpactFullDelta, kRumbleSteelMinDelta, true);
+        const RumbleLevel steel = rumble.update(kTick, tuning);
         c.check(rest.low == 0.0f && rest.high == 0.0f && hard.low == 1.0f && later.low < hard.low && gone.low == 0.0f &&
-                    std::abs(soft.low - kRumbleSoftestHit) < 1e-5f && steel.high == 1.0f && steel.low < 0.5f &&
-                    slow.low > 0.0f && slow.low < fast.low && fast.low == tuning.rolling,
-                "rumble: hits thump by their strength and die away, steel taps, rolling hums with speed");
+                    std::abs(soft.low - kRumbleSoftestHit) < 1e-5f && steel.high == 1.0f && steel.low < 0.5f,
+                "rumble: hits thump by their strength and die away, steel taps");
+        c.check(rumble_min_delta(ImpactSurface::Floor, 0.0f) == kImpactWoodMinDelta &&
+                    rumble_min_delta(ImpactSurface::Floor, 0.2f) == kRumbleLandingMinDelta &&
+                    rumble_min_delta(ImpactSurface::Walnut, 0.0f) < kImpactWoodMinDelta &&
+                    rumble_min_delta(ImpactSurface::Steel, 0.2f) == kRumbleSteelMinDelta,
+                "rumble: a landing and a piece hit are felt from gentler impacts than rolling over an edge");
     }
     {
         // Arrow keys in screen directions: at heading 0 forward is -Z; turned 90° left (looking along -X), forward is
@@ -3212,22 +3214,36 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
             "in the menu a tilt moves one entry; the right button goes back and the bottom one selects");
 
     // A landing is felt on the controller in use; the menu quiets it, and one lying unused stays quiet.
-    const auto drop = [&] {
+    const auto drop = [&](float height) {
         game.restart_run();
-        game.respawn(game.spawn_position_ + glm::vec3{0.0f, 1.5f, 0.0f});
+        game.respawn(game.spawn_position_ + glm::vec3{0.0f, height, 0.0f});
         float strongest = 0.0f;
-        for (int i = 0; i < 240 && strongest < kRumbleSoftestHit; ++i) {
+        for (int i = 0; i < 240 && strongest == 0.0f; ++i) {
             step();
             strongest = std::max(strongest, ps5->rumble_low());
         }
         return strongest;
     };
-    const float felt = drop();
-    sent = press(PadButton::Start);
+    const float small = drop(0.12f); // too gentle to be heard
+    (void)tilt({0.0f, 0.0f}, 60);
+    float rolling = 0.0f; // rolling along the flat start is never felt
+    game.restart_run();
+    sent = ps5->set_stick({0.0f, 1.0f});
+    for (int i = 0; i < 240; ++i) {
+        step();
+        rolling = std::max({rolling, ps5->rumble_low(), ps5->rumble_high()});
+    }
+    const float speed = glm::length(game.physics().linear_velocity(game.marble_body_));
+    sent = tilt({0.0f, 0.0f}, 1) && sent;
+    const float felt = drop(1.5f);
+    sent = press(PadButton::Start) && sent;
     const bool quiet_menu = game.menu_.open() && ps5->rumble_low() == 0.0f && ps5->rumble_high() == 0.0f;
     sent = press(PadButton::East) && sent;
     game.pad_used_last_ = false; // as after a key press
-    const float unused = drop();
+    const float unused = drop(1.5f);
+    c.check(sent && small >= 0.9f * kRumbleSoftestHit && small < felt && rolling == 0.0f && speed > 1.0f,
+            std::format("a small landing is felt ({:.2f}), a big one more ({:.2f}), and rolling at {:.1f} m/s not at all ({:.2f})",
+                        small, felt, speed, rolling));
     c.check(sent && felt >= kRumbleSoftestHit && quiet_menu && unused == 0.0f,
             "a landing rumbles the controller in use; the menu stops it, and playing on the keyboard keeps it still");
 

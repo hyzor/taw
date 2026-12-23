@@ -1,20 +1,18 @@
 #pragma once
 
-// What the marble feels like in the hands (PLAN 14.5): the controller's motors follow the same impacts and rolling
-// speed as the sounds (sounds.hpp). A hit is a thump that dies away, heavy on wood and a sharper tap on steel; rolling
-// is a faint hum that grows with speed and stops in the air, so a jump and its landing are felt.
+// What the marble feels like in the hands (PLAN 14.5): the controller's motors thump when it hits something or lands,
+// by how hard, and the thump dies away; heavy on wood, a sharper tap on steel. Rolling alone is never felt: a constant
+// hum gets annoying quickly (user, 2026-12-23).
 
 #include "sounds.hpp"
 
 #include <algorithm>
-#include <cmath>
 
 namespace taw {
 
-// The strengths the debug panel (F1) tunes while playing; nothing is saved.
+// The strength the debug panel (F1) tunes while playing; not saved.
 struct RumbleTuning {
-    float impact = 1.0f;   // the hardest hit's thump
-    float rolling = 0.14f; // the hum at kRollingFullSpeed
+    float impact = 1.0f; // the hardest hit's thump
 };
 
 // Both motors, 0 to 1: the strong, low one and the weak, high one.
@@ -23,17 +21,57 @@ struct RumbleLevel {
     float high = 0.0f;
 };
 
-inline constexpr float kRumbleSoftestHit = 0.3f;    // of a full thump, for a hit just at its surface's threshold
-inline constexpr float kRumbleWoodSeconds = 0.16f;  // how long a thump takes to die away
-inline constexpr float kRumbleSteelSeconds = 0.09f;
+// The gentlest impact that is felt (a sudden change of velocity, as ImpactDetector's). Lower than the knocks' for
+// what is surely an impact: a piece hit, or a landing after kRumbleLandingAirTime without the ground. On the floor
+// without that it is the knocks' own: rolling over a ramp's foot changes the velocity too (G-052).
+inline constexpr float kRumbleWalnutMinDelta = 1.8f;    // m/s
+inline constexpr float kRumbleSteelMinDelta = 1.0f;     // m/s
+inline constexpr float kRumbleLandingMinDelta = 1.2f;   // m/s: a drop of about 5 cm
+inline constexpr float kRumbleLandingAirTime = 0.08f;   // s
+
+// The jump the marble is in, or has just landed from: the physics reports the ground a tick before the impact, so a
+// jump's time counts until the marble has been back on the ground for kSettled.
+class AirTime {
+public:
+    void update(bool grounded, float dt) noexcept
+    {
+        on_ground_ = grounded ? on_ground_ + dt : 0.0f;
+        if (!grounded) {
+            seconds_ += dt;
+        } else if (on_ground_ >= kSettled) {
+            seconds_ = 0.0f;
+        }
+    }
+    [[nodiscard]] float seconds() const noexcept { return seconds_; }
+
+private:
+    static constexpr float kSettled = 0.03f; // s
+    float seconds_ = 0.0f;
+    float on_ground_ = 0.0f;
+};
+
+inline constexpr float kRumbleSoftestHit = 0.45f;   // of a full thump, for the gentlest impact
+inline constexpr float kRumbleWoodSeconds = 0.22f;  // how long a thump takes to die away
+inline constexpr float kRumbleSteelSeconds = 0.13f;
+
+// `air_time`: how long the marble had been off the ground.
+[[nodiscard]] constexpr float rumble_min_delta(ImpactSurface surface, float air_time) noexcept
+{
+    if (surface == ImpactSurface::Steel) {
+        return kRumbleSteelMinDelta;
+    }
+    if (air_time >= kRumbleLandingAirTime) {
+        return kRumbleLandingMinDelta;
+    }
+    return surface == ImpactSurface::Walnut ? kRumbleWalnutMinDelta : kImpactWoodMinDelta;
+}
 
 class MarbleRumble {
 public:
-    // An impact of strength `delta` (ImpactDetector). A weaker one doesn't cut a stronger one short.
-    void hit(float delta, bool steel) noexcept
+    // An impact of strength `delta`, at least `min_delta`. A weaker one doesn't cut a stronger one short.
+    void hit(float delta, float min_delta, bool steel) noexcept
     {
-        const float threshold = steel ? kImpactSteelMinDelta : kImpactWoodMinDelta;
-        const float hardness = std::clamp((delta - threshold) / (kImpactFullDelta - threshold), 0.0f, 1.0f);
+        const float hardness = std::clamp((delta - min_delta) / (kImpactFullDelta - min_delta), 0.0f, 1.0f);
         const float strength = kRumbleSoftestHit + ((1.0f - kRumbleSoftestHit) * hardness);
         if (strength >= thump_) {
             thump_ = strength;
@@ -42,14 +80,13 @@ public:
         }
     }
 
-    // The motors for this tick, the marble rolling at `speed` (0 in the air), then `dt` seconds of dying away.
-    [[nodiscard]] RumbleLevel update(float speed, float dt, const RumbleTuning& tuning) noexcept
+    // The motors for this tick, then `dt` seconds of dying away.
+    [[nodiscard]] RumbleLevel update(float dt, const RumbleTuning& tuning) noexcept
     {
-        const float hum = tuning.rolling * std::pow(std::clamp(speed / kRollingFullSpeed, 0.0f, 1.0f), 1.5f);
         const float thump = tuning.impact * thump_;
         thump_ = std::max(thump_ - (fade_ * dt), 0.0f);
-        return {.low = std::min(std::max(thump * (steel_ ? 0.35f : 1.0f), hum), 1.0f),
-                .high = std::min(std::max(thump * (steel_ ? 1.0f : 0.4f), hum), 1.0f)};
+        return {.low = std::min(thump * (steel_ ? 0.4f : 1.0f), 1.0f),
+                .high = std::min(thump * (steel_ ? 1.0f : 0.6f), 1.0f)};
     }
 
     void stop() noexcept { thump_ = 0.0f; }

@@ -256,10 +256,10 @@ marble's pose, so neither changes.
 4. **14.4 On-screen hints** name the device used last: "Enter" or the controller's own button name (Cross on a PS5
    controller, A on an Xbox one).
 
-5. **14.5 Rumble** (user, 2026-12-23: "without rumble it feels very flat"): the motors follow what the sounds follow
-   (`game/src/rumble.hpp`). Hits and landings thump by their strength, steel pegs tap in the light motor, rolling hums
-   faintly with speed and stops in the air. Only on the controller in use; the menu, focus loss and unplugging stop it.
-   Strengths tune live in the debug panel.
+5. **14.5 Rumble** (user, 2026-12-23: "without rumble it feels very flat"): the motors thump on impacts and landings by
+   their strength, and steel pegs tap in the light motor (`game/src/rumble.hpp`). A landing after a jump, or a piece hit,
+   is felt from gentler impacts than are heard. Rolling is never felt: a hum on it was tried and got annoying. Only on
+   the controller in use; the menu, focus loss and unplugging stop it. The strength tunes live in the debug panel.
 
 **Tests:** a tap between two ticks; the dead zone's edges, full tilt and diagonals; stick and keys together; focus loss
 and unplugging release everything; the menu moves once per tilt. SDL's virtual controller drives them, so CI needs no

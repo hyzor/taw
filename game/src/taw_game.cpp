@@ -424,13 +424,18 @@ void TawGame::update_impact(const glm::vec3& velocity_before, float dt)
     const ImpactHit hit = impact_surface(position, kMarbleRadius, impulse, pegs_, walnut_);
     const ImpactSurface surface = hit.surface;
     const bool steel = surface == ImpactSurface::Steel;
+    // Felt from a lower strength than heard (rumble.hpp), so it has a detector of its own.
+    const float felt_from = rumble_min_delta(surface, air_time_.seconds());
+    if (const auto felt = rumble_detector_.update(velocity_before, after, gravity, dt, felt_from)) {
+        rumble_.hit(*felt, felt_from, steel);
+    }
+    air_time_.update(ground_contact(physics(), marble_body_).has_value(), dt);
     const std::optional<float> delta =
         impact_detector_.update(velocity_before, after, gravity, dt,
                                 steel ? kImpactSteelMinDelta : kImpactWoodMinDelta);
     if (!delta) {
         return;
     }
-    rumble_.hit(*delta, steel);
     KnockTakes& takes = surface == ImpactSurface::Steel   ? impact_steel_sounds_
                         : surface == ImpactSurface::Floor ? impact_floor_sounds_
                                                           : impact_block_sounds_;
@@ -442,8 +447,20 @@ void TawGame::update_impact(const glm::vec3& velocity_before, float dt)
     }
 }
 
-void TawGame::update_rolling(kiln::Gamepad* gamepad, float dt)
+void TawGame::update_rumble(kiln::Gamepad* gamepad, float dt)
 {
+    const RumbleLevel rumble = rumble_.update(dt, rumble_tuning_);
+    // Felt only on the controller being played with: one lying on the table stays quiet.
+    if (gamepad != nullptr) {
+        gamepad->set_rumble(pad_used_last_ ? rumble.low : 0.0f, pad_used_last_ ? rumble.high : 0.0f);
+    }
+}
+
+void TawGame::update_rolling_sound()
+{
+    if (rolling_sound_ == nullptr) {
+        return;
+    }
     const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
     // Both motions relative to the surface under the marble (a mover it rides doesn't count, and its spin is
     // subtracted): how fast it travels over the surface and how fast it turns, either winning (rolling_speed).
@@ -452,14 +469,6 @@ void TawGame::update_rolling(kiln::Gamepad* gamepad, float dt)
                                physics().angular_velocity(marble_body_) - ground->angular_velocity, ground->normal,
                                kMarbleRadius)
                : 0.0f;
-    // Felt only on the controller being played with: one lying on the table stays quiet.
-    const RumbleLevel rumble = rumble_.update(speed, dt, rumble_tuning_);
-    if (gamepad != nullptr) {
-        gamepad->set_rumble(pad_used_last_ ? rumble.low : 0.0f, pad_used_last_ ? rumble.high : 0.0f);
-    }
-    if (rolling_sound_ == nullptr) {
-        return;
-    }
     // rolling_gain() peaks at kRollingMaxGain: scaled to the tuned peak.
     rolling_sound_->set_gain(rolling_gain(speed, ground.has_value()) * (sound_tuning_.rolling_max_gain / kRollingMaxGain));
     rolling_sound_->set_rate(rolling_rate(speed));
@@ -1597,8 +1606,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
         step_count_ = 0;
     }
     sync_marble();
+    update_rolling_sound();
     update_impact(velocity_before, static_cast<float>(ctx.dt));
-    update_rolling(view_run ? nullptr : ctx.gamepad, static_cast<float>(ctx.dt));
+    update_rumble(view_run ? nullptr : ctx.gamepad, static_cast<float>(ctx.dt));
     run_.tick(ctx.dt);
 
     const glm::vec3 position = scene_.transform(marble_).position;

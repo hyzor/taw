@@ -110,8 +110,7 @@ void sound_tuning(SoundTuning& s)
 void rumble_tuning(RumbleTuning& r)
 {
     const RumbleTuning d;
-    tune("hits", r.impact, d.impact, 0.0f, 2.0f, "%.2f");
-    tune("rolling at full speed", r.rolling, d.rolling, 0.0f, 1.0f, "%.2f");
+    tune("hits and landings", r.impact, d.impact, 0.0f, 2.0f, "%.2f");
 }
 
 } // namespace
