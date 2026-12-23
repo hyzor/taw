@@ -13,9 +13,12 @@
 
 #include <glm/geometric.hpp>
 
+#include <array>
 #include <cmath>
+#include <format>
 #include <memory>
 #include <optional>
+#include <string_view>
 
 namespace kiln {
 namespace {
@@ -208,6 +211,44 @@ bool run_platform_self_test(Window& window)
     sent = ps5->set_button(PadButton::South, false) && ps5->set_button(PadButton::South, true) && sent;
     pump();
     c.check(sent && pad.held(PadButton::South), "plugged in again, it works again");
+
+    ps5.reset();
+    pump();
+
+    // The major models: each one's buttons, stick, motors and names, through the same code.
+    struct Expected {
+        VirtualGamepad::Kind kind;
+        std::string_view model;
+        std::string_view south;
+        std::string_view north;
+        std::string_view start;
+    };
+    constexpr std::array kModels{
+        Expected{.kind = VirtualGamepad::Kind::PlayStation4, .model = "PS4", .south = "Cross", .north = "Triangle",
+                 .start = "Options"},
+        Expected{.kind = VirtualGamepad::Kind::PlayStation5, .model = "PS5", .south = "Cross", .north = "Triangle",
+                 .start = "Options"},
+        Expected{.kind = VirtualGamepad::Kind::Xbox360, .model = "Xbox 360", .south = "A", .north = "Y",
+                 .start = "Start"},
+        Expected{.kind = VirtualGamepad::Kind::XboxOne, .model = "Xbox One", .south = "A", .north = "Y",
+                 .start = "Menu"},
+        Expected{.kind = VirtualGamepad::Kind::XboxSeries, .model = "Xbox Series X", .south = "A", .north = "Y",
+                 .start = "Menu"},
+    };
+    for (const Expected& expected : kModels) {
+        VirtualGamepad device{expected.kind};
+        pump();
+        sent = device.connected() && device.set_button(PadButton::South, true) && device.set_stick({0.0f, 1.0f});
+        pump();
+        pad.set_rumble(1.0f, 1.0f);
+        c.check(sent && pad.held(PadButton::South) && pad.stick().y == 1.0f && device.rumble_low() > 0.95f &&
+                    pad.button_name(PadButton::South) == expected.south &&
+                    pad.button_name(PadButton::North) == expected.north &&
+                    pad.button_name(PadButton::Start) == expected.start,
+                std::format("{} controller: works, its buttons named as on it ({}, {}, {})", expected.model,
+                            pad.button_name(PadButton::South), pad.button_name(PadButton::North),
+                            pad.button_name(PadButton::Start)));
+    }
 
     if (c.failures() == 0) {
         log::info("Self test: platform passed");

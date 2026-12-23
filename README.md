@@ -18,7 +18,8 @@ course geometry are generated procedurally: no textures and no hand-made models.
 
 ## Controls
 
-Keyboard and controller work side by side; a controller can be plugged in at any time.
+Keyboard and controller work side by side; a controller can be plugged in at any time. PlayStation 4 and 5, Xbox 360,
+Xbox One and Xbox Series controllers are supported, and others that SDL knows.
 
 | Key | Controller | Action |
 |---|---|---|

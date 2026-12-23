@@ -270,7 +270,9 @@ CodeRabbit review on GitHub (a new subsystem).
 **Done when:** a course can be started, finished, restarted and followed by the next without the keyboard, the user likes
 the feel, and the keyboard plays exactly as before.
 **Not in this step:** the light bar, steering by tilting the controller (ideas for later), remapping, a mouse or
-right-stick camera. Open afterwards: a run on Windows, and with an Xbox controller.
+right-stick camera. Open afterwards: a run on Windows, and with real controllers
+other than the DualSense. The major ones (PS4, PS5, Xbox 360, One and Series; user, 2026-12-23) need no code of their own:
+SDL maps them to the same buttons, and the self test runs a virtual one of each.
 
 ### Track A: Audio · 🚧 in progress
 

@@ -24,7 +24,7 @@ bool push_focus(const Window& window, bool focused) noexcept;
 
 class VirtualGamepad {
 public:
-    enum class Kind : std::uint8_t { PlayStation5, XboxOne };
+    enum class Kind : std::uint8_t { PlayStation4, PlayStation5, Xbox360, XboxOne, XboxSeries };
 
     // Plugs it in; check connected().
     explicit VirtualGamepad(Kind kind);

@@ -12,6 +12,33 @@
 #include <cmath>
 
 namespace kiln::testing {
+namespace {
+
+// The USB ids SDL tells the models apart by.
+struct Model {
+    Uint16 vendor;
+    Uint16 product;
+    const char* name;
+};
+
+Model model(VirtualGamepad::Kind kind) noexcept
+{
+    switch (kind) {
+    case VirtualGamepad::Kind::PlayStation4:
+        return {.vendor = 0x054c, .product = 0x09cc, .name = "Virtual PS4 controller"};
+    case VirtualGamepad::Kind::PlayStation5:
+        return {.vendor = 0x054c, .product = 0x0ce6, .name = "Virtual PS5 controller"};
+    case VirtualGamepad::Kind::Xbox360:
+        return {.vendor = 0x045e, .product = 0x028e, .name = "Virtual Xbox 360 controller"};
+    case VirtualGamepad::Kind::XboxOne:
+        return {.vendor = 0x045e, .product = 0x02ea, .name = "Virtual Xbox One controller"};
+    case VirtualGamepad::Kind::XboxSeries:
+        break;
+    }
+    return {.vendor = 0x045e, .product = 0x0b12, .name = "Virtual Xbox Series X controller"};
+}
+
+} // namespace
 
 bool push_focus(const Window& window, bool focused) noexcept
 {
@@ -28,12 +55,12 @@ VirtualGamepad::VirtualGamepad(Kind kind)
     SDL_VirtualJoystickDesc desc;
     SDL_INIT_INTERFACE(&desc);
     desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
-    // The USB ids SDL tells the types apart by.
-    desc.vendor_id = kind == Kind::PlayStation5 ? 0x054c : 0x045e;
-    desc.product_id = kind == Kind::PlayStation5 ? 0x0ce6 : 0x02ea;
+    const Model ids = model(kind);
+    desc.vendor_id = ids.vendor;
+    desc.product_id = ids.product;
     desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
     desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
-    desc.name = kind == Kind::PlayStation5 ? "Virtual PS5 controller" : "Virtual Xbox controller";
+    desc.name = ids.name;
     desc.userdata = this; // stays put: neither copied nor moved
     desc.Rumble = [](void* user, Uint16 low, Uint16 high) {
         auto* self = static_cast<VirtualGamepad*>(user);
