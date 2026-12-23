@@ -125,3 +125,10 @@ listed here; their reasoning lives in the review thread.
 - [ ] `groove.glsl`: at a plank corner where one joint is too fine to resolve and the other isn't, the bent ambient
   direction depends on which joint `add_seam()` handles first (corner pixels at middle distance; not visible so far)
   ([PR #133](https://github.com/hyzor/taw/pull/133#discussion_r5019883201)).
+
+## Controllers and settings
+
+- [ ] A stick flicked there and back within one tick on a controller not in use yet doesn't press in the menu; the next
+  one does ([PR #142](https://github.com/hyzor/taw/pull/142#discussion_r5026085593)).
+- [ ] Two running instances: toggling the ghost in one writes the rumble setting it read at startup over the other's
+  change ([PR #142](https://github.com/hyzor/taw/pull/142#pullrequestreview-6471291753)).

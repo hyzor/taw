@@ -1441,6 +1441,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     if (pad_used_last_ && in.gamepad != nullptr && in.gamepad->disconnected() && run_.state() == RunState::Running &&
         !menu_.open()) {
         menu_.open_menu();
+        rumble_.stop(); // not on to another controller
     }
     update_input_hints(in);
     // Esc: in a view run it quits (as before); in play it opens/resumes the course menu instead (PLAN 10.3d).

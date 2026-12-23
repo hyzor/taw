@@ -3298,6 +3298,7 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
     step();
     sent = ps5->connected() && tilt({0.0f, 1.0f}, 2) && sent;
     const bool pad_named = game.input_hints_.next == "Cross";
+    sent = ps5->set_button(PadButton::Start, true) && sent; // in the same tick: it doesn't undo the pause
     ps5.reset();
     step();
     c.check(sent && keys_named && plays_on && pad_named && game.menu_.open() && game.input_hints_.next == "Enter",

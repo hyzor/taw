@@ -128,6 +128,13 @@ bool run_platform_self_test(Window& window)
     c.check(sent && flick && !pad.pressed(PadButton::StickUp),
             "a flick of the stick between two ticks counts; a sideways one springing back doesn't");
 
+    tilt({0.0f, 1.0f});
+    sent = push_focus(window, false) && push_focus(window, true) && sent;
+    pump();
+    c.check(sent && pad.held(PadButton::StickUp) && !pad.pressed(PadButton::StickUp),
+            "a stick held through a focus loss is held again, not pressed anew");
+    tilt(centred);
+
     // Actions take either device; the stick and the keys never mix up which was let go.
     enum class Action { Go, Count };
     ActionMap<Action> actions;

@@ -128,8 +128,7 @@ void Gamepad::remove(std::uint32_t id) noexcept
 void Gamepad::activate(std::uint32_t id) noexcept
 {
     if (id != active_) {
-        release_all(); // what the other controller held
-        pressed_.reset(); // and pressed
+        release_all(); // what the other controller held and pressed
         active_ = id;
     }
 }
@@ -195,6 +194,7 @@ void Gamepad::release_all() noexcept
     stop_rumble();
     released_ |= held_;
     held_.reset();
+    pressed_.reset(); // a press just before an unplug or a focus loss doesn't outlive it
     raw_stick_ = glm::vec2{0.0f};
     stick_ = glm::vec2{0.0f};
 }
@@ -261,6 +261,13 @@ void Gamepad::on_event(const SDL_Event& event) noexcept
 
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
         unfocused_ = false;
+        // A stick held all along is held again, not pressed anew: a menu doesn't move for it a second time.
+        if (SDL_Gamepad* pad = find(active_); pad != nullptr) {
+            raw_stick_ = read_stick(pad);
+            stick_ = apply_dead_zone(raw_stick_);
+            update_stick_buttons();
+            pressed_.reset();
+        }
         break;
 
     default:
