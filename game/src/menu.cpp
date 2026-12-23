@@ -77,7 +77,7 @@ Medal course_medal(const MenuCourse& menu_course, std::size_t index, const Progr
 
 bool CourseMenu::selectable(std::size_t entry, std::size_t courses, const Progress& progress) noexcept
 {
-    // Resume (0), Restart (courses+1), Ghost (courses+2) and Quit (courses+3) always; a course only when unlocked.
+    // Resume (0), Restart (courses+1), Ghost (courses+2), Rumble (courses+3) and Quit (courses+4) always; a course only when unlocked.
     return entry == 0 || entry > courses || progress.unlocked(entry - 1);
 }
 
@@ -128,11 +128,14 @@ CourseMenu::Choice CourseMenu::activate(std::size_t courses) const noexcept
     if (selected_ == courses + 2) {
         return {.kind = Kind::Ghost};
     }
+    if (selected_ == courses + 3) {
+        return {.kind = Kind::Rumble};
+    }
     return {.kind = Kind::Quit};
 }
 
 void CourseMenu::draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std::optional<std::size_t> current,
-                      const Progress& progress, bool ghost_on)
+                      const Progress& progress, bool ghost_on, bool rumble_on)
 {
     const std::size_t courses = course_list.size();
     const std::size_t rows = entry_count(courses);
@@ -163,7 +166,8 @@ void CourseMenu::draw(kiln::Ui& ui, std::span<const MenuCourse> course_list, std
     }
     labels[1 + courses] = "Restart";
     labels[2 + courses] = ghost_on ? "Ghost: on" : "Ghost: off";
-    labels[3 + courses] = "Quit";
+    labels[3 + courses] = rumble_on ? "Rumble: on" : "Rumble: off";
+    labels[4 + courses] = "Quit";
     float name_width = 0.0f;
     for (std::size_t i = 0; i < rows; ++i) {
         name_width = std::max(name_width, ui.text_width(labels[i]));

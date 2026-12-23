@@ -34,7 +34,7 @@ A glass marble is mostly reflection and refraction, so lighting is a core engine
 | Shaders | GLSL → SPIR-V via `glslc` at build time | |
 | Physics | **Jolt Physics** | |
 | Profiling | **Tracy** (optional, `profile` preset) | CPU zones + GPU timestamps. |
-| Controls | **Keyboard only**: arrow keys roll, `R` resets (`N`: next marble look, for testing) | Mouse/gamepad later. |
+| Controls | **Keyboard and controller** at the same time: arrow keys, stick or D-pad roll (Step 14) | Mouse camera later. |
 | Marble | **Glass sphere**, look generated in the shader | Plain sphere mesh; the swirl inside is computed by the shader. |
 | Levels | **Wooden** courses, wood grain generated in the shader | No texture files. |
 
@@ -112,7 +112,7 @@ taw/
   kiln/               # the engine (static library)
     include/kiln/     # public headers, mirroring src/
     src/
-      platform/       # SDL3 window, keyboard input, timing
+      platform/       # SDL3 window, keyboard and controller input, timing
       core/           # app loop, logging, allocators, scene, transforms
       render/         # Vulkan context, swapchain, pipelines, meshes, lighting, IBL, shadows, post
       physics/        # thin wrapper over Jolt
@@ -224,6 +224,12 @@ nothing shimmers in motion; `tools/verify.sh` and CI are green.
 `metal.frag`, screen-space reflections, the reflective pass and the probe's rough lookups are gone; the probe itself stays
 for the marble's glass (A-109). Open: a run on a real Windows GPU.
 
+### Step 14: Controller support · ✅ done (2026-12-23; [history](plan-history.md)); open: Windows and other real controllers
+The whole game plays on a controller, beside the keyboard and with nothing to switch: stick and D-pad, menus, restart, next
+course, live plugging in and out, hints that name the device used last, and rumble on hits and landings (menu toggle).
+PS4, PS5, Xbox 360, One and Series run virtually in the self test. Open: a run on Windows, and with real controllers other
+than the DualSense.
+
 ### Track A: Audio · 🚧 in progress
 
 Sound effects, starting with the marble rolling on wood (GAME_DESIGN §audio, open question 6). Prototyped offline
@@ -318,7 +324,7 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   out of date, suboptimal); if the second is a same-size rebuild after a suboptimal result, skip or defer it.
 - Render thread and `VK_KHR_present_wait` frame pacing (10.2l, plan-history): only once a measurement
   asks for them.
-- Gamepad, mouse camera (audio moved to Track A); a follow camera that turns with the course
+- Mouse camera, controller extras (light bar, tilt steering; after Step 14); a follow camera that turns with the course
   (auto-yaw, Step 9 keeps the yaw fixed per level).
 - macOS via MoltenVK (Windows is Track X).
 - Exclusive (mode-setting) fullscreen: only if tearing or presentation ever demands it over SDL borderless

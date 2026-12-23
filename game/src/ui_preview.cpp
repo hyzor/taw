@@ -28,6 +28,9 @@ std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept
     if (name == "finish-creator") {
         return UiPreview::FinishCreator;
     }
+    if (name == "finish-pad") {
+        return UiPreview::FinishPad;
+    }
     if (name == "finish-slow") {
         return UiPreview::FinishSlow;
     }
@@ -50,7 +53,7 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
             const double seconds = i == 0 ? medals.creator * 0.99 : i == 1 ? medals.gold : medals.silver;
             (void)progress.record_finish(i, seconds, static_cast<std::uint32_t>(i));
         }
-        CourseMenu{}.draw(ui, courses, std::min<std::size_t>(1, courses.size()), progress, true);
+        CourseMenu{}.draw(ui, courses, std::min<std::size_t>(1, courses.size()), progress, true, true);
         return;
     }
     Run run;
@@ -60,6 +63,16 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
         run.finish();
         draw_hud(ui, course_name, run,
                  {.enter_next = true, .previous_best = 42.05, .new_best = true, .medals = kSampleMedals});
+        return;
+    }
+    if (preview == UiPreview::FinishPad) {
+        run.finish();
+        draw_hud(ui, course_name, run,
+                 {.enter_next = true,
+                  .previous_best = 42.05,
+                  .new_best = true,
+                  .medals = kSampleMedals,
+                  .keys = {.roll = "left stick", .restart = "Triangle", .next = "Cross", .menu = "Options"}});
         return;
     }
     if (preview == UiPreview::FinishCreator) {

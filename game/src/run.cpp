@@ -54,7 +54,8 @@ glm::vec3 respawn_point(const glm::vec3& start, std::span<const CourseLine> chec
     return checkpoint.has_value() && *checkpoint < checkpoints.size() ? checkpoints[*checkpoint].position : start;
 }
 
-std::string_view format_run_title(std::span<char> buffer, std::string_view level_name, const Run& run)
+std::string_view format_run_title(std::span<char> buffer, std::string_view level_name, const Run& run,
+                                  const InputHints& keys)
 {
     // A long level name is cut short so the run's status always fits in a title-sized buffer.
     const std::string_view name = kiln::utf8::prefix(level_name, kMaxTitleNameLength);
@@ -63,7 +64,7 @@ std::string_view format_run_title(std::span<char> buffer, std::string_view level
     std::format_to_n_result<char*> result{};
     switch (run.state()) {
     case RunState::Ready:
-        result = std::format_to_n(buffer.data(), size, "Taw · {} · arrow keys to start", name);
+        result = std::format_to_n(buffer.data(), size, "Taw · {} · {} to start", name, keys.roll);
         break;
     case RunState::Running:
         // Tenths, rounded down, so the shown time never runs ahead of the clock.
@@ -71,8 +72,8 @@ std::string_view format_run_title(std::span<char> buffer, std::string_view level
                                   std::floor(run.seconds() * 10.0) / 10.0, run.falls(), falls_word);
         break;
     case RunState::Finished:
-        result = std::format_to_n(buffer.data(), size, "Taw · {} · finished in {:.2f} s · {} {} · R to restart",
-                                  name, run.seconds(), run.falls(), falls_word);
+        result = std::format_to_n(buffer.data(), size, "Taw · {} · finished in {:.2f} s · {} {} · {} to restart",
+                                  name, run.seconds(), run.falls(), falls_word, keys.restart);
         break;
     }
     // Cut short only if the buffer is smaller than a title needs: never in the middle of a character.

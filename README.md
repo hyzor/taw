@@ -18,17 +18,21 @@ course geometry are generated procedurally: no textures and no hand-made models.
 
 ## Controls
 
-| Key | Action |
-|---|---|
-| Arrow keys | Roll the marble |
-| `R` | Restart the run |
-| `Enter` | Next course, after finishing |
-| `Esc` | Course menu (pauses the game) |
-| `G` | Race ghost on/off |
-| `N` | Next marble look |
-| `H` | Hide/show the HUD |
-| `F11` or `Alt+Enter` | Fullscreen |
-| `F12` | Screenshot |
+Keyboard and controller work side by side; a controller can be plugged in at any time. PlayStation 4 and 5, Xbox 360,
+Xbox One and Xbox Series controllers are supported, and others that SDL knows.
+
+| Key | Controller | Action |
+|---|---|---|
+| Arrow keys | Left stick, D-pad | Roll the marble; move in the menu |
+| `R` | Top button (Triangle, Y) | Restart the run |
+| `Enter` | Bottom button (Cross, A) | Next course, after finishing; select in the menu |
+| `Esc` | Options, Menu or Start | Course menu (pauses the game) |
+| | Right button (Circle, B) | Close the menu |
+| `G` | | Race ghost on/off |
+| `N` | | Next marble look |
+| `H` | | Hide/show the HUD |
+| `F11` or `Alt+Enter` | | Fullscreen |
+| `F12` | | Screenshot |
 
 ## Building
 

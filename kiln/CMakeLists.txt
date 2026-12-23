@@ -11,9 +11,12 @@ add_library(kiln STATIC
     src/debug_ui/debug_ui.cpp
     src/debug_ui/self_test.cpp
     src/platform/events.cpp
+    src/platform/gamepad.cpp
     src/platform/image.cpp
     src/platform/keyboard.cpp
     src/platform/platform.cpp
+    src/platform/self_test.cpp
+    src/platform/virtual_gamepad.cpp
     src/platform/window.cpp
     src/physics/physics.cpp
     src/physics/self_test.cpp

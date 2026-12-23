@@ -76,7 +76,7 @@ struct FinishMotion {
 // `seconds` after the finish; settled from kFinishMotionSeconds on.
 [[nodiscard]] FinishMotion finish_motion(double seconds) noexcept;
 
-// What the finish card shows besides the run: whether Enter loads a next course, the course's best as it was before
+// What the finish card shows besides the run: whether there is a next course to load, the course's best as it was before
 // this finish (none outside the shipped courses or on a first finish) and whether this finish beat it.
 struct HudFinish {
     bool enter_next = false;
@@ -89,6 +89,7 @@ struct HudFinish {
     std::optional<MedalTimes> medals;
     // Since the finish, for finish_motion(); by default the card has settled.
     double seconds = kFinishMotionSeconds;
+    InputHints keys; // what the hints name
 };
 
 // Draws the HUD in `ui`'s units: the top-left panel while the run is ready or running, the finish card once it is

@@ -106,9 +106,10 @@ more steeply from further back and aims ahead of the marble, so the track behind
 forward it is the plain follow, so hitting a block at speed doesn't jerk the view. Short backward sections (backing up to a turn, a return leg on a pad) are fine; a long section that
 travels towards the camera is still a design smell.
 
-**Future input.** Gamepad is a natural fit (analogue push direction and strength) and should come before
-mouse camera. Keyboard remains supported and is the tuning baseline: a course must be beatable, and
-interesting, on arrows alone.
+**Input.** Keyboard and controller work at the same time, with nothing to switch; only the on-screen hints follow the
+device used last. The left stick gives the push its direction and strength; at full tilt it pushes exactly as hard as an
+arrow key (PLAN 14). The controller rumbles when the marble hits something or lands, never for rolling alone (tried: annoying). The keyboard is the tuning baseline: a course must be beatable, and interesting, on arrows alone.
+Later: a mouse camera.
 
 ---
 
@@ -377,7 +378,7 @@ with wood texture applied.
   ghost or unlock), so every record is set with the shipped feel.
 - **Persistence:** unlocked courses, best times/falls, marble seed/palette, settings, the best run's ghost. Local file, no
   account, no network.
-- **Accessibility and options, designed in, not bolted on:** remappable keys, gamepad, camera distance/
+- **Accessibility and options, designed in, not bolted on:** remappable keys, camera distance/
   pitch options, reduced motion for camera smoothing, colour-blind-safe distinction for moving pieces
   (shape/motion as well as colour), and an assist option (stronger air control or slower movers) that
   is recorded with the run if it affects comparability. Difficulty should be adjustable without making
@@ -426,7 +427,7 @@ Mapping to PLAN.md steps; engine work only where a design need pulls it:
 | 10.5 ✅ | Medal times per course, from playtests (§9) | Level keys, finish card, menu, progress |
 | 11 ⏳ | Aesthetics pass: colour coding, supports, environment, HUD, finish moment | Materials, background, UI rendering |
 | Track A 🚧 | Audio: rolling loop, impact knocks; later goal chime, mover creaks | Kiln audio module |
-| Later | Gamepad, curved channel, funnel, seeded courses | Input, procgen, generator |
+| Later | Curved channel, funnel, seeded courses | Input, procgen, generator |
 
 Each step is one or more PRs, each building, running and showing a result, with PLAN/HANDBOOK/README
 kept in sync (AGENTS.md). Design changes that need engine work are planned here first, then broken

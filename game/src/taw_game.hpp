@@ -12,6 +12,7 @@
 #include "probe_anchor.hpp"
 #include "progress.hpp"
 #include "settings.hpp"
+#include "rumble.hpp"
 #include "run.hpp"
 #include "sounds.hpp"
 #include "ui_preview.hpp"
@@ -46,6 +47,9 @@
 
 namespace kiln {
 class UploadBatch;
+namespace testing {
+class Checker;
+}
 class Window;
 } // namespace kiln
 
@@ -72,7 +76,11 @@ enum class Action {
     ToggleDebug,      // F1: the debug panel (debug_panel.hpp)
     ToggleHud,        // H: hide/show the HUD (clean F12 shots)
     ToggleGhost,      // G: the race ghost on/off (PLAN 10.7; the menu toggles it too)
-    Quit,
+    Menu,     // Esc, or the controller's Start: the course menu (a view run quits)
+    MenuUp,
+    MenuDown,
+    MenuBack, // closes the menu
+    Confirm,  // the menu's selected entry; after the finish, the next course
     Count,
 };
 
@@ -103,6 +111,8 @@ struct GameOptions {
 
 class TawGame {
     friend bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window); // course switching and pause
+    friend void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& window,
+                                 kiln::LoopControl& control);
 
 public:
     // `window` shows the run's time and falls in its title bar.
@@ -166,6 +176,8 @@ private:
     // The race ghost (PLAN 10.7): the setting flipped and saved (G, the menu); the course's ghost loaded on entry; the
     // finished run saved as the ghost when it set the best; the ghost's pose for this tick.
     void toggle_ghost();
+    void toggle_rumble(); // turning it on gives a thump
+    void save_settings();
     void load_ghost();
     // After a progress save: keeps the ghost only if it is the saved best's run (else the file's, else none).
     void reconcile_ghost();
@@ -198,6 +210,8 @@ private:
     void reset_movers();
     // Shows the run in the title bar if its text changed.
     void update_title();
+    // Which device the on-screen hints name: the one used last.
+    void update_input_hints(const kiln::Input& input) noexcept;
     // Adds the finish's and checkpoints' bands, rods and flags to the scene (PLAN 10.8a; none of them collides).
     [[nodiscard]] std::expected<void, std::string> load_lines(kiln::UploadBatch& upload, const Level& level,
                                                               const Materials& materials);
@@ -210,8 +224,10 @@ private:
     // Sets the rolling loop's volume and playback rate from the marble's rolling speed over the ground — its travel
     // and its rotation, relative to the surface (after a step).
     void update_rolling_sound();
-    // Knocks if the step from `velocity_before` changed the marble's velocity like an impact (after a step).
-    void update_impact_sound(const glm::vec3& velocity_before, float dt);
+    // Runs `gamepad`'s motors (if any) from the last impact.
+    void update_rumble(kiln::Gamepad* gamepad, float dt);
+    // Knocks, heard and felt, if the step from `velocity_before` changed the marble's velocity like an impact (after a step).
+    void update_impact(const glm::vec3& velocity_before, float dt);
     // --benchmark / --screenshots: picks the views (the level's, one of them, or --screenshot's), prepares the
     // screenshot directory and creates the runner.
     [[nodiscard]] std::expected<void, std::string> start_view_run();
@@ -312,6 +328,8 @@ private:
     // The course menu and switching (PLAN 10.3d): the menu's state, the shipped courses as it lists them, the course
     // being played (none for --playground/--test-scene/benchmark views), and the materials the scenes draw with.
     CourseMenu menu_;
+    InputHints input_hints_;     // named after the device used last
+    bool pad_used_last_ = false; // that device is a controller
     std::vector<MenuCourse> menu_courses_;
     std::optional<std::size_t> course_index_;
     Materials materials_{};
@@ -411,6 +429,10 @@ private:
     std::array<kiln::OverlayDraw, 1> overlays_{};
     MarbleTuning marble_tuning_;
     SoundTuning sound_tuning_;
+    RumbleTuning rumble_tuning_;
+    MarbleRumble rumble_;
+    ImpactDetector rumble_detector_;
+    AirTime air_time_;
     kiln::FollowSettings camera_defaults_;
 };
 

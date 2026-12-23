@@ -18,7 +18,7 @@ inline constexpr std::size_t kMaxSettingsBytes = std::size_t{64} * 1024;
 
 std::string serialize_settings(const Settings& settings)
 {
-    return std::format("ghost = {}\n", settings.ghost ? "true" : "false");
+    return std::format("ghost = {}\nrumble = {}\n", settings.ghost, settings.rumble);
 }
 
 std::expected<Settings, std::string> parse_settings(std::string_view text)
@@ -28,12 +28,19 @@ std::expected<Settings, std::string> parse_settings(std::string_view text)
         return std::unexpected(std::format("{}", parsed.error().description()));
     }
     Settings settings;
-    if (const toml::node* ghost_node = parsed["ghost"].node()) {
-        const auto ghost = ghost_node->value_exact<bool>();
-        if (!ghost) {
-            return std::unexpected(std::string{"'ghost' must be a boolean"});
+    struct Switch {
+        std::string_view key;
+        bool& value;
+    };
+    for (const Switch& entry : {Switch{.key = "ghost", .value = settings.ghost},
+                                Switch{.key = "rumble", .value = settings.rumble}}) {
+        if (const toml::node* node = parsed[entry.key].node()) {
+            const auto value = node->value_exact<bool>();
+            if (!value) {
+                return std::unexpected(std::format("'{}' must be a boolean", entry.key));
+            }
+            entry.value = *value;
         }
-        settings.ghost = *ghost;
     }
     return settings;
 }

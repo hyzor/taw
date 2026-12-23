@@ -19,6 +19,7 @@
 #include "kiln/core/frame_arena.hpp"
 #include "kiln/core/frame_stats.hpp"
 #include "kiln/platform/events.hpp"
+#include "kiln/platform/gamepad.hpp"
 #include "kiln/platform/keyboard.hpp"
 #include "kiln/platform/window.hpp"
 
@@ -59,9 +60,10 @@ private:
 
 struct TickContext {
     const Keyboard& keyboard;
-    double dt;           // seconds per tick (constant)
-    std::uint64_t tick;  // index of this tick since start
+    double dt = 0.0;        // seconds per tick (constant)
+    std::uint64_t tick = 0; // index of this tick since start
     LoopControl& control;
+    Gamepad* gamepad = nullptr; // none: the loop runs without controllers
 };
 
 struct FrameContext {
@@ -91,8 +93,9 @@ template <class G>
     }
 }
 
+// `gamepad` may be null: no controllers.
 template <Game G>
-void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig& config)
+void run_game_loop(Window& window, Keyboard& keyboard, Gamepad* gamepad, G& game, const LoopConfig& config)
 {
     using Clock = std::chrono::steady_clock;
     using std::chrono::nanoseconds;
@@ -136,9 +139,10 @@ void run_game_loop(Window& window, Keyboard& keyboard, G& game, const LoopConfig
         }
 
         while (accumulator >= tick_step && !control.quit_requested()) {
-            pump_events(window, keyboard);
+            pump_events(window, keyboard, gamepad);
             stats.record_input_read(Clock::now());
-            game.tick(TickContext{.keyboard = keyboard, .dt = tick_seconds, .tick = tick, .control = control});
+            game.tick(TickContext{.keyboard = keyboard, .dt = tick_seconds, .tick = tick, .control = control,
+                                  .gamepad = gamepad});
             accumulator -= tick_step;
             ++tick;
             stats.record_ticks(1);

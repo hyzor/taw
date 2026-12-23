@@ -107,6 +107,12 @@ void sound_tuning(SoundTuning& s)
     tune("steel knock", s.steel_knock_gain, d.steel_knock_gain, 0.0f, 2.0f, "%.2f");
 }
 
+void rumble_tuning(RumbleTuning& r)
+{
+    const RumbleTuning d;
+    tune("hits and landings", r.impact, d.impact, 0.0f, 2.0f, "%.2f");
+}
+
 } // namespace
 
 void draw_debug_panel(const DebugReadout& readout, const DebugTunables& tunables)
@@ -141,6 +147,9 @@ void draw_debug_panel(const DebugReadout& readout, const DebugTunables& tunables
     }
     if (tunables.sound != nullptr && ImGui::CollapsingHeader("Sound")) {
         sound_tuning(*tunables.sound);
+    }
+    if (tunables.rumble != nullptr && ImGui::CollapsingHeader("Rumble")) {
+        rumble_tuning(*tunables.rumble);
     }
     ImGui::End();
 }

@@ -1,6 +1,7 @@
 #include "kiln/platform/events.hpp"
 
 #include "kiln/core/log.hpp"
+#include "kiln/platform/gamepad.hpp"
 #include "kiln/platform/keyboard.hpp"
 #include "kiln/platform/window.hpp"
 
@@ -12,9 +13,12 @@
 
 namespace kiln {
 
-void pump_events(Window& window, Keyboard& keyboard) noexcept
+void pump_events(Window& window, Keyboard& keyboard, Gamepad* gamepad) noexcept
 {
     keyboard.begin_tick();
+    if (gamepad != nullptr) {
+        gamepad->begin_tick();
+    }
     window.pointer_.moved = false;
     window.pointer_.clicked = false;
 
@@ -28,6 +32,9 @@ void pump_events(Window& window, Keyboard& keyboard) noexcept
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         const bool taken = listener.on_event != nullptr && listener.on_event(listener.user, event);
+        if (gamepad != nullptr) {
+            gamepad->on_event(event);
+        }
         switch (event.type) {
         case SDL_EVENT_QUIT:
             window.close_requested_ = true;
@@ -115,6 +122,10 @@ void pump_events(Window& window, Keyboard& keyboard) noexcept
         default:
             break;
         }
+    }
+
+    if (gamepad != nullptr) {
+        gamepad->end_events();
     }
 
     // A platform that settles a request without the enter/leave event: flags matching the target clears it.
