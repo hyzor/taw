@@ -119,6 +119,15 @@ bool run_platform_self_test(Window& window)
             "the stick as a button: one press for each tilt up or down, none for one sideways");
     tilt(centred);
 
+    sent = ps5->set_stick({0.0f, 1.0f}) && ps5->set_stick(centred) && sent;
+    pump();
+    const bool flick = pad.pressed(PadButton::StickUp) && !pad.held(PadButton::StickUp) && pad.stick() == centred;
+    tilt({0.8f, 0.6f});
+    sent = ps5->set_stick(centred) && sent;
+    pump();
+    c.check(sent && flick && !pad.pressed(PadButton::StickUp),
+            "a flick of the stick between two ticks counts; a sideways one springing back doesn't");
+
     // Actions take either device; the stick and the keys never mix up which was let go.
     enum class Action { Go, Count };
     ActionMap<Action> actions;
@@ -192,6 +201,20 @@ bool run_platform_self_test(Window& window)
         pump();
         c.check(sent && taken && kept && pad.stick().y == 1.0f && pad.button_name(PadButton::South) == "Cross",
                 "the controller used last is the one that counts");
+
+        // All within one tick: the first lets go as the other takes over.
+        sent = ps5->set_stick(centred) && xbox.set_stick({1.0f, 0.0f});
+        pump();
+        const bool stick_over = pad.stick().x == 1.0f && pad.button_name(PadButton::South) == "A";
+        sent = xbox.set_stick(centred) && xbox.set_button(PadButton::East, true) &&
+               ps5->set_button(PadButton::South, true) && sent;
+        pump();
+        const bool button_over = pad.pressed(PadButton::South) && !pad.pressed(PadButton::East);
+        sent = xbox.set_button(PadButton::East, false) && ps5->set_button(PadButton::South, false) &&
+               ps5->set_stick({0.0f, 1.0f}) && sent;
+        pump();
+        c.check(sent && stick_over && button_over && pad.stick().y == 1.0f,
+                "another controller takes over within a tick, without the first one's presses");
     }
     pump();
     const bool other_gone = !pad.disconnected() && pad.stick().y == 1.0f;

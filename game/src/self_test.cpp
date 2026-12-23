@@ -3212,8 +3212,10 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
     const bool moved_once = game.menu_.selected() == 1;
     sent = tilt({0.0f, 0.0f}, 1) && tilt({0.0f, 1.0f}, 60) && tilt({0.0f, 0.0f}, 1) && sent;
     const bool moved_back = game.menu_.selected() == 0;
-    sent = press(PadButton::DpadDown) && press(PadButton::DpadUp) && sent;
-    const bool dpad = game.menu_.selected() == 0;
+    sent = press(PadButton::DpadDown) && sent;
+    const bool dpad_down = game.menu_.selected() == 1;
+    sent = press(PadButton::DpadUp) && sent;
+    const bool dpad = dpad_down && game.menu_.selected() == 0;
     sent = press(PadButton::East) && sent;
     const bool backed = !game.menu_.open();
     sent = press(PadButton::Start) && press(PadButton::South) && sent; // Resume

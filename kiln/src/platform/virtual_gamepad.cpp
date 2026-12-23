@@ -50,7 +50,8 @@ bool push_focus(const Window& window, bool focused) noexcept
 
 VirtualGamepad::VirtualGamepad(Kind kind)
 {
-    // The test's window may not have the keyboard focus (an offscreen one never does).
+    // The test's window may not have the keyboard focus (an offscreen one never does). Left on for the rest of the
+    // process: another virtual controller may still need it.
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     SDL_VirtualJoystickDesc desc;
     SDL_INIT_INTERFACE(&desc);
@@ -83,7 +84,6 @@ VirtualGamepad::~VirtualGamepad()
     if (id_ != 0) {
         SDL_DetachVirtualJoystick(id_);
     }
-    SDL_ResetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS);
 }
 
 void VirtualGamepad::CloseJoystick::operator()(SDL_Joystick* joystick) const noexcept

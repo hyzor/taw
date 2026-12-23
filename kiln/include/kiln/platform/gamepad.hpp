@@ -116,6 +116,7 @@ private:
     void activate(std::uint32_t id) noexcept;
     void set_button(std::size_t index, bool down) noexcept;
     void release_all() noexcept;
+    void update_stick_buttons() noexcept;
     void send_rumble(std::uint32_t low, std::uint32_t high) noexcept;
     void stop_rumble() noexcept;
 
@@ -124,6 +125,7 @@ private:
     Buttons held_;
     Buttons pressed_;
     Buttons released_;
+    glm::vec2 raw_stick_{0.0f}; // the active controller's, before the dead zone
     glm::vec2 stick_{0.0f};
     std::uint32_t rumble_low_ = 0; // as last sent, in steps (gamepad.cpp)
     std::uint32_t rumble_high_ = 0;
