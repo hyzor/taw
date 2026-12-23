@@ -79,7 +79,7 @@ Kept in `~/.local/share/Taw/` on Linux and `%APPDATA%\Taw\` on Windows:
 |---|---|
 | `progress.toml` | Best times, unlocks, last course. An unparsable file is renamed `progress.toml.bad` and play starts fresh |
 | `ghosts/<course>-r<revision>.ghost` | Each course's best run. Unreadable or outdated ones are ignored |
-| `settings.toml` | The race ghost on/off setting |
+| `settings.toml` | The race ghost and controller rumble on/off settings |
 | `pipeline_cache.bin` | Vulkan pipeline cache; safe to delete |
 
 ## Windows notes

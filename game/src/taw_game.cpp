@@ -452,7 +452,8 @@ void TawGame::update_rumble(kiln::Gamepad* gamepad, float dt)
     const RumbleLevel rumble = rumble_.update(dt, rumble_tuning_);
     // Felt only on the controller being played with: one lying on the table stays quiet.
     if (gamepad != nullptr) {
-        gamepad->set_rumble(pad_used_last_ ? rumble.low : 0.0f, pad_used_last_ ? rumble.high : 0.0f);
+        const bool on = pad_used_last_ && settings_.rumble;
+        gamepad->set_rumble(on ? rumble.low : 0.0f, on ? rumble.high : 0.0f);
     }
 }
 
@@ -857,12 +858,27 @@ void TawGame::toggle_ghost()
 {
     // Its own file: a display setting never rewrites progress.toml, so it can't race another instance's finish.
     settings_.ghost = !settings_.ghost;
+    save_settings();
+    kiln::log::info("Ghost {}", settings_.ghost ? "on" : "off");
+}
+
+void TawGame::toggle_rumble()
+{
+    settings_.rumble = !settings_.rumble;
+    save_settings();
+    if (settings_.rumble) {
+        rumble_.hit(kImpactFullDelta, kImpactWoodMinDelta, false); // what it feels like
+    }
+    kiln::log::info("Rumble {}", settings_.rumble ? "on" : "off");
+}
+
+void TawGame::save_settings()
+{
     if (settings_path_.has_value()) {
         if (auto saved = save_settings_file(*settings_path_, settings_); !saved) {
             kiln::log::warn("Settings: {}", saved.error());
         }
     }
-    kiln::log::info("Ghost {}", settings_.ghost ? "on" : "off");
 }
 
 std::optional<std::filesystem::path> TawGame::ghost_path() const
@@ -1434,6 +1450,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
             return;
         }
         menu_.toggle();
+        rumble_.stop(); // a hit just before the pause doesn't shake on in the menu
     } else if (menu_.open() && actions_.pressed(in, Action::MenuBack)) {
         menu_.close();
         return; // the button is used up: nothing below reads it this tick
@@ -1474,6 +1491,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
             case CourseMenu::Kind::Ghost:
                 toggle_ghost(); // the menu stays open on the flipped entry
                 break;
+            case CourseMenu::Kind::Rumble:
+                toggle_rumble(); // likewise
+                break;
             case CourseMenu::Kind::Quit:
                 ctx.control.request_quit();
                 return;
@@ -1489,10 +1509,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
         if (rolling_sound_ != nullptr) {
             rolling_sound_->set_gain(0.0f);
         }
-        rumble_.stop();
-        if (ctx.gamepad != nullptr) {
-            ctx.gamepad->set_rumble(0.0f, 0.0f);
-        }
+        update_rumble(ctx.gamepad, static_cast<float>(ctx.dt)); // only the Rumble entry's sample thump
         return;
     }
     // Finished: Enter loads the next course (after the last, the menu is for picking one; PLAN 10.3d). A failed
@@ -1901,7 +1918,8 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
             draw_hud(*ui_, level_name_, run_, finish, hud_splits(splits));
         }
         if (menu_.open()) {
-            menu_.draw(*ui_, menu_courses_, course_index_, progress_, settings_.ghost);
+            menu_.draw(*ui_, menu_courses_, course_index_, progress_, settings_.ghost,
+                       settings_.rumble);
         }
         if (options_.ui_preview && (options_.screenshots || options_.benchmark)) {
             draw_ui_preview(*ui_, *options_.ui_preview, level_name_, menu_courses_);

@@ -12,7 +12,8 @@
 namespace taw {
 
 struct Settings {
-    bool ghost = true; // the race ghost shows (G and the menu toggle it)
+    bool ghost = true;  // the race ghost shows (G and the menu toggle it)
+    bool rumble = true; // the controller rumbles (the menu toggles it)
 
     bool operator==(const Settings&) const = default;
 };

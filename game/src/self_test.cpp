@@ -3066,12 +3066,16 @@ void test_ghost(Checker& c)
     fs::remove_all(root, ignored);
 
     Settings settings;
-    c.check(settings.ghost, "the ghost is on by default");
+    c.check(settings.ghost && settings.rumble, "the ghost and rumble are on by default");
     settings.ghost = false;
     const auto reread = parse_settings(serialize_settings(settings));
     c.check(reread && !reread->ghost && !parse_settings("ghost = 1\n") && parse_settings("")->ghost &&
                 parse_progress("ghost = false\n", revs).has_value(),
             "the ghost setting round-trips through settings.toml and must be a boolean (progress ignores it)");
+    const auto rumble_off = parse_settings(serialize_settings({.rumble = false}));
+    c.check(rumble_off && !rumble_off->rumble && rumble_off->ghost && !parse_settings("rumble = \"no\"\n") &&
+                parse_settings("ghost = false\n")->rumble,
+            "so does the rumble setting; a file from before it leaves rumble on");
 
     CourseMenu menu;
     const std::size_t courses = kCourses.size();
@@ -3084,8 +3088,12 @@ void test_ghost(Checker& c)
     for (std::size_t step = 0; step < courses + 2; ++step) {
         menu.move(1, courses, all);
     }
-    c.check(CourseMenu::entry_count(courses) == courses + 4 && menu.activate(courses).kind == CourseMenu::Kind::Ghost,
+    c.check(CourseMenu::entry_count(courses) == courses + 5 && menu.activate(courses).kind == CourseMenu::Kind::Ghost,
             "the menu lists a Ghost toggle after Restart course");
+    menu.move(1, courses, all);
+    const bool rumble_entry = menu.activate(courses).kind == CourseMenu::Kind::Rumble;
+    menu.move(1, courses, all);
+    c.check(rumble_entry && menu.activate(courses).kind == CourseMenu::Kind::Quit, "then a Rumble toggle, then Quit");
 }
 
 } // namespace
@@ -3247,6 +3255,24 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
     c.check(sent && felt >= kRumbleSoftestHit && quiet_menu && unused == 0.0f,
             "a landing rumbles the controller in use; the menu stops it, and playing on the keyboard keeps it still");
 
+    // The menu's Rumble entry: off, a landing isn't felt; on again, a thump shows it at once.
+    sent = press(PadButton::Start);
+    while (game.menu_.activate(kCourses.size()).kind != CourseMenu::Kind::Rumble) {
+        game.menu_.move(1, kCourses.size(), game.progress_);
+    }
+    sent = press(PadButton::South) && sent;
+    const auto saved_off = load_settings_file(game.settings_path_.value_or(std::filesystem::path{}));
+    const bool off = !game.settings_.rumble && saved_off && !saved_off->rumble && ps5->rumble_low() == 0.0f;
+    sent = press(PadButton::East) && sent;
+    const float off_felt = drop(1.5f);
+    sent = press(PadButton::Start) && sent;
+    const bool silent = ps5->rumble_low() == 0.0f;
+    sent = press(PadButton::South) && sent;
+    const bool sample = game.settings_.rumble && game.menu_.open() && ps5->rumble_low() > 0.5f;
+    sent = press(PadButton::East) && sent;
+    c.check(sent && off && off_felt == 0.0f && silent && sample,
+            "the menu turns rumble off and on, saved; turning it on gives a thump");
+
     // Finished: the bottom button goes on to the next course (open since course 1's saved finish).
     game.restart_run();
     game.run_.pushed();
@@ -3389,7 +3415,7 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
     CourseMenu mouse_menu;
     mouse_menu.open_menu();
     const bool undrawn = mouse_menu.select_at(640.0f, 360.0f, kCourses.size(), medal_progress);
-    mouse_menu.draw(ui, medal_courses, 0, medal_progress, true);
+    mouse_menu.draw(ui, medal_courses, 0, medal_progress, true, true);
     c.check(card_drawn && !ui.empty() && ui.dropped_quads() == 0,
             "the finish card and the course menu draw medals and ratings within the quad batch");
 

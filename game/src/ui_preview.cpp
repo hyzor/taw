@@ -53,7 +53,7 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
             const double seconds = i == 0 ? medals.creator * 0.99 : i == 1 ? medals.gold : medals.silver;
             (void)progress.record_finish(i, seconds, static_cast<std::uint32_t>(i));
         }
-        CourseMenu{}.draw(ui, courses, std::min<std::size_t>(1, courses.size()), progress, true);
+        CourseMenu{}.draw(ui, courses, std::min<std::size_t>(1, courses.size()), progress, true, true);
         return;
     }
     Run run;

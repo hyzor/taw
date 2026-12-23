@@ -259,7 +259,8 @@ marble's pose, so neither changes.
 5. **14.5 Rumble** (user, 2026-12-23: "without rumble it feels very flat"): the motors thump on impacts and landings by
    their strength, and steel pegs tap in the light motor (`game/src/rumble.hpp`). A landing after a jump, or a piece hit,
    is felt from gentler impacts than are heard. Rolling is never felt: a hum on it was tried and got annoying. Only on
-   the controller in use; the menu, focus loss and unplugging stop it. The strength tunes live in the debug panel.
+   the controller in use; the menu, focus loss and unplugging stop it. The strength tunes live in the debug panel, and
+   the menu turns rumble on or off (saved in `settings.toml`).
 
 **Tests:** a tap between two ticks; the dead zone's edges, full tilt and diagonals; stick and keys together; focus loss
 and unplugging release everything; the menu moves once per tilt. SDL's virtual controller drives them, so CI needs no
