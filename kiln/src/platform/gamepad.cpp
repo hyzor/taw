@@ -1,0 +1,275 @@
+#include "kiln/platform/gamepad.hpp"
+
+#include "kiln/core/log.hpp"
+
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_init.h>
+
+#include <glm/geometric.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+
+namespace kiln {
+namespace {
+
+static_assert(static_cast<int>(PadButton::South) == SDL_GAMEPAD_BUTTON_SOUTH);
+static_assert(static_cast<int>(PadButton::East) == SDL_GAMEPAD_BUTTON_EAST);
+static_assert(static_cast<int>(PadButton::North) == SDL_GAMEPAD_BUTTON_NORTH);
+static_assert(static_cast<int>(PadButton::Start) == SDL_GAMEPAD_BUTTON_START);
+static_assert(static_cast<int>(PadButton::DpadUp) == SDL_GAMEPAD_BUTTON_DPAD_UP);
+static_assert(static_cast<int>(PadButton::DpadRight) == SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+static_assert(static_cast<int>(PadButton::StickUp) >= SDL_GAMEPAD_BUTTON_COUNT);
+static_assert(static_cast<std::size_t>(PadButton::StickDown) + 1 == Gamepad::kButtonCount);
+
+// The stick as a button (PadButton::StickUp): how far it is tilted to press it, and back to release it. The gap between
+// them keeps a stick held near the edge from pressing twice.
+constexpr float kStickPress = 0.5f;
+constexpr float kStickRelease = 0.3f;
+
+// The left stick as SDL has it: x right, y up, each -1 to 1.
+glm::vec2 read_stick(SDL_Gamepad* pad) noexcept
+{
+    constexpr float kAxisMax = SDL_JOYSTICK_AXIS_MAX;
+    const auto axis = [pad](SDL_GamepadAxis which) {
+        return std::max(static_cast<float>(SDL_GetGamepadAxis(pad, which)) / kAxisMax, -1.0f);
+    };
+    return {axis(SDL_GAMEPAD_AXIS_LEFTX), -axis(SDL_GAMEPAD_AXIS_LEFTY)};
+}
+
+} // namespace
+
+glm::vec2 apply_dead_zone(const glm::vec2& stick) noexcept
+{
+    const float length = glm::length(stick);
+    if (length <= kStickDeadZone) {
+        return glm::vec2{0.0f};
+    }
+    const float push = std::min((length - kStickDeadZone) / (kStickFull - kStickDeadZone), 1.0f);
+    return stick * (push / length);
+}
+
+std::expected<std::unique_ptr<Gamepad>, std::string> Gamepad::create()
+{
+    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
+        return std::unexpected(std::format("SDL_InitSubSystem(gamepad) failed: {}", SDL_GetError()));
+    }
+    return std::unique_ptr<Gamepad>{new Gamepad}; // the constructor is private
+}
+
+Gamepad::~Gamepad()
+{
+    for (Pad& pad : pads_) {
+        pad.handle.reset(); // before the subsystem that owns them stops
+    }
+    SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+}
+
+void Gamepad::ClosePad::operator()(SDL_Gamepad* pad) const noexcept
+{
+    SDL_CloseGamepad(pad);
+}
+
+SDL_Gamepad* Gamepad::find(std::uint32_t id) const noexcept
+{
+    const auto pad = std::ranges::find_if(pads_, [id](const Pad& p) { return p.handle != nullptr && p.id == id; });
+    return pad != pads_.end() ? pad->handle.get() : nullptr;
+}
+
+void Gamepad::add(std::uint32_t id) noexcept
+{
+    if (find(id) != nullptr) {
+        return;
+    }
+    const auto slot = std::ranges::find_if(pads_, [](const Pad& p) { return p.handle == nullptr; });
+    if (slot == pads_.end()) {
+        log::warn("Gamepad: more than {} connected; ignoring one", kMaxPads);
+        return;
+    }
+    slot->handle.reset(SDL_OpenGamepad(id));
+    if (slot->handle == nullptr) {
+        log::warn("Gamepad: SDL_OpenGamepad failed: {}", SDL_GetError());
+        return;
+    }
+    slot->id = id;
+    const char* name = SDL_GetGamepadName(slot->handle.get());
+    log::info("Gamepad: '{}' connected", name != nullptr ? name : "unnamed");
+}
+
+void Gamepad::remove(std::uint32_t id) noexcept
+{
+    const auto pad = std::ranges::find_if(pads_, [id](const Pad& p) { return p.handle != nullptr && p.id == id; });
+    if (pad == pads_.end()) {
+        return;
+    }
+    pad->handle.reset();
+    if (id == active_) {
+        release_all();
+        active_ = 0;
+        disconnected_ = true;
+    }
+    log::info("Gamepad: disconnected");
+}
+
+void Gamepad::activate(std::uint32_t id) noexcept
+{
+    if (id != active_) {
+        release_all(); // what the other controller held
+        active_ = id;
+    }
+}
+
+void Gamepad::set_button(std::size_t index, bool down) noexcept
+{
+    if (index >= kButtonCount) {
+        return;
+    }
+    if (down && !held_.test(index)) {
+        pressed_.set(index);
+    } else if (!down && held_.test(index)) {
+        released_.set(index);
+    }
+    held_.set(index, down);
+}
+
+void Gamepad::release_all() noexcept
+{
+    released_ |= held_;
+    held_.reset();
+    stick_ = glm::vec2{0.0f};
+}
+
+void Gamepad::begin_tick() noexcept
+{
+    pressed_.reset();
+    released_.reset();
+    disconnected_ = false;
+}
+
+void Gamepad::on_event(const SDL_Event& event) noexcept
+{
+    switch (event.type) {
+    case SDL_EVENT_GAMEPAD_ADDED:
+        add(event.gdevice.which);
+        break;
+
+    case SDL_EVENT_GAMEPAD_REMOVED:
+        remove(event.gdevice.which);
+        break;
+
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        if (!unfocused_ && find(event.gbutton.which) != nullptr) {
+            activate(event.gbutton.which);
+            set_button(event.gbutton.button, true);
+        }
+        break;
+
+    case SDL_EVENT_GAMEPAD_BUTTON_UP:
+        if (event.gbutton.which == active_) {
+            set_button(event.gbutton.button, false);
+        }
+        break;
+
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        // Another controller's stick takes over only from one at rest, so two tilted at once don't take turns.
+        if ((event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX || event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) &&
+            event.gaxis.which != active_ && !unfocused_ && held_.none() && stick_ == glm::vec2{0.0f}) {
+            SDL_Gamepad* pad = find(event.gaxis.which);
+            if (pad != nullptr && apply_dead_zone(read_stick(pad)) != glm::vec2{0.0f}) {
+                activate(event.gaxis.which);
+            }
+        }
+        break;
+
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        unfocused_ = true;
+        release_all();
+        break;
+
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        unfocused_ = false;
+        break;
+
+    default:
+        break;
+    }
+}
+
+void Gamepad::end_events() noexcept
+{
+    // The stick's place now, not from its events: one still held when the focus comes back sends none.
+    SDL_Gamepad* pad = unfocused_ ? nullptr : find(active_);
+    stick_ = pad != nullptr ? apply_dead_zone(read_stick(pad)) : glm::vec2{0.0f};
+
+    const auto tilt = [this](PadButton button, float towards) {
+        const auto index = static_cast<std::size_t>(button);
+        // Pressed only by a mostly vertical tilt; held until it comes back.
+        const bool down = held_.test(index) ? towards > kStickRelease
+                                            : towards >= kStickPress && towards > std::abs(stick_.x);
+        set_button(index, down);
+    };
+    tilt(PadButton::StickUp, stick_.y);
+    tilt(PadButton::StickDown, -stick_.y);
+}
+
+std::string_view Gamepad::button_name(PadButton button) const noexcept
+{
+    SDL_Gamepad* pad = find(active_);
+    const SDL_GamepadType type = pad != nullptr ? SDL_GetGamepadType(pad) : SDL_GAMEPAD_TYPE_UNKNOWN;
+    if (button == PadButton::Start) {
+        switch (type) {
+        case SDL_GAMEPAD_TYPE_PS4:
+        case SDL_GAMEPAD_TYPE_PS5:
+            return "Options";
+        case SDL_GAMEPAD_TYPE_XBOXONE:
+            return "Menu";
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+            return "+";
+        default:
+            return "Start";
+        }
+    }
+    const SDL_GamepadButtonLabel label =
+        pad != nullptr && button <= PadButton::DpadRight
+            ? SDL_GetGamepadButtonLabel(pad, static_cast<SDL_GamepadButton>(button))
+            : SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
+    switch (label) {
+    case SDL_GAMEPAD_BUTTON_LABEL_A:
+        return "A";
+    case SDL_GAMEPAD_BUTTON_LABEL_B:
+        return "B";
+    case SDL_GAMEPAD_BUTTON_LABEL_X:
+        return "X";
+    case SDL_GAMEPAD_BUTTON_LABEL_Y:
+        return "Y";
+    case SDL_GAMEPAD_BUTTON_LABEL_CROSS:
+        return "Cross";
+    case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE:
+        return "Circle";
+    case SDL_GAMEPAD_BUTTON_LABEL_SQUARE:
+        return "Square";
+    case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE:
+        return "Triangle";
+    default:
+        break;
+    }
+    // An unlabelled controller: the face buttons by place.
+    switch (button) {
+    case PadButton::South:
+        return "Bottom button";
+    case PadButton::East:
+        return "Right button";
+    case PadButton::West:
+        return "Left button";
+    case PadButton::North:
+        return "Top button";
+    default:
+        return "Button";
+    }
+}
+
+} // namespace kiln

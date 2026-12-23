@@ -24,7 +24,7 @@ Building and the game's controls are in the [README](../README.md).
 | `--self-test` | Run Kiln's and Taw's GPU self tests; exits with 0 on success |
 | `--benchmark` | See [Benchmark](#benchmark) |
 | `--screenshots`, `--screenshot` | See [Screenshots](#screenshots) |
-| `--ui hud\|finish\|finish-creator\|finish-slow\|menu` | Draw that piece of UI with sample data over a benchmark or screenshot run |
+| `--ui hud\|finish\|finish-creator\|finish-slow\|finish-pad\|menu` | Draw that piece of UI with sample data over a benchmark or screenshot run |
 
 ## Debug keys
 

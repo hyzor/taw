@@ -10,8 +10,10 @@
 #include <kiln/core/log.hpp>
 #include <kiln/physics/physics.hpp>
 #include <kiln/physics/self_test.hpp>
+#include <kiln/platform/gamepad.hpp>
 #include <kiln/platform/keyboard.hpp>
 #include <kiln/platform/platform.hpp>
+#include <kiln/platform/self_test.hpp>
 #include <kiln/platform/window.hpp>
 #include <kiln/render/gpu_context.hpp>
 #include <kiln/render/renderer.hpp>
@@ -26,6 +28,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -99,7 +102,7 @@ std::optional<Options> parse_options(std::span<char*> args)
         "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--fullscreen] [--debug-menu] [--self-test] "
         "[--benchmark] [--probe-size <64..512, power of two>] [--probe-interval <frames>] [--samples <1..16>] [--no-occlusion] "
         "[--screenshots] [--view <name>] [--screenshot --camera <x,y,z> --target <x,y,z> [--marble <x,y,z>] [--at <seconds>]] "
-        "[--ui hud|finish|finish-creator|finish-slow|menu] [--shots <directory>] [--size <width>x<height>]";
+        "[--ui hud|finish|finish-creator|finish-slow|finish-pad|menu] [--shots <directory>] [--size <width>x<height>]";
     Options options;
     // --screenshot's pose, checked once all arguments are read.
     std::optional<glm::vec3> camera;
@@ -311,12 +314,13 @@ int main(int argc, char** argv) try
         // Both run even if Kiln's fail, so one run reports everything.
         const bool kiln_passed = kiln::run_render_self_test(**gpu);
         const bool physics_passed = kiln::physics::run_physics_self_test();
+        const bool platform_passed = kiln::run_platform_self_test(*window);
         const bool audio_passed = kiln::run_audio_self_test();
         const bool taw_passed = taw::run_game_self_test(**gpu);
         const bool presentation_passed = kiln::run_presentation_self_test(**gpu, *window);
         const bool debug_ui_passed = kiln::run_debug_ui_self_test(**gpu, *window);
         const bool ui_passed = taw::run_ui_self_test(**gpu, *window);
-        return kiln_passed && physics_passed && audio_passed && taw_passed && presentation_passed && debug_ui_passed &&
+        return kiln_passed && physics_passed && platform_passed && audio_passed && taw_passed && presentation_passed && debug_ui_passed &&
                        ui_passed
                    ? 0
                    : 1;
@@ -364,12 +368,22 @@ int main(int argc, char** argv) try
                     loop_config.max_frame_rate > 0 ? std::to_string(loop_config.max_frame_rate) + " fps" : "off");
 
     kiln::Keyboard keyboard;
+    // A benchmark or screenshot run takes no input, so it starts no controller support. Without it (no permission, no
+    // driver) the keyboard still plays.
+    std::unique_ptr<kiln::Gamepad> gamepad;
+    if (!options->game.benchmark && !options->game.screenshots) {
+        if (auto created = kiln::Gamepad::create(); created) {
+            gamepad = std::move(*created);
+        } else {
+            kiln::log::warn("{}; playing without controllers", created.error());
+        }
+    }
     taw::TawGame game{**renderer, *window, options->game};
     if (auto loaded = game.load(); !loaded) {
         kiln::log::error("Loading failed: {}", loaded.error());
         return 1;
     }
-    kiln::run_game_loop(*window, keyboard, game, loop_config);
+    kiln::run_game_loop(*window, keyboard, gamepad.get(), game, loop_config);
 
     kiln::log::info("Shutting down");
     if (game.view_run_failed()) {

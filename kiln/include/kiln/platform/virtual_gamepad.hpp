@@ -1,0 +1,49 @@
+#pragma once
+
+// A controller that exists only in SDL (test support): self tests press its buttons and tilt its stick, and the events
+// take the same way as a real one's. Create it after a Gamepad (which starts SDL's controller support) and destroy it
+// first.
+
+#include "kiln/platform/gamepad.hpp"
+
+#include <glm/vec2.hpp>
+
+#include <cstdint>
+#include <memory>
+
+struct SDL_Joystick;
+
+namespace kiln {
+class Window;
+}
+
+namespace kiln::testing {
+
+// Queues the event that says the window got (or lost) the keyboard focus. False if SDL refused.
+bool push_focus(const Window& window, bool focused) noexcept;
+
+class VirtualGamepad {
+public:
+    enum class Kind : std::uint8_t { PlayStation5, XboxOne };
+
+    // Plugs it in; check connected().
+    explicit VirtualGamepad(Kind kind);
+    VirtualGamepad(const VirtualGamepad&) = delete;
+    VirtualGamepad& operator=(const VirtualGamepad&) = delete;
+    ~VirtualGamepad(); // unplugs it
+
+    [[nodiscard]] bool connected() const noexcept { return joystick_ != nullptr; }
+
+    // Each change is an event of its own, so several between two pumps all count. False if SDL refused.
+    bool set_button(PadButton button, bool down) noexcept;
+    bool set_stick(const glm::vec2& stick) noexcept; // x right, y up, each -1 to 1
+
+private:
+    struct CloseJoystick {
+        void operator()(SDL_Joystick* joystick) const noexcept;
+    };
+    std::uint32_t id_ = 0;
+    std::unique_ptr<SDL_Joystick, CloseJoystick> joystick_;
+};
+
+} // namespace kiln::testing

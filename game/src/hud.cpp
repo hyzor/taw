@@ -216,16 +216,16 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
                                              "{:.2f} s", goal->seconds))
                   : std::string_view{};
 
-    // The keys in their own colour. After the last course there is no next one: the menu (Esc) is where to pick another.
+    // The keys in their own colour. After the last course there is no next one: the menu is where to pick another.
     struct Piece {
         std::string_view text;
         glm::vec4 color;
         float gap_after = 0.0f; // the space between the two hints
     };
     const std::array<Piece, 4> hints{{
-        {.text = "R", .color = kKeyColor},
+        {.text = finish.keys.restart, .color = kKeyColor},
         {.text = " restart", .color = kStatusColor, .gap_after = kHintGap},
-        {.text = finish.enter_next ? "Enter" : "Esc", .color = kKeyColor},
+        {.text = finish.enter_next ? finish.keys.next : finish.keys.menu, .color = kKeyColor},
         {.text = finish.enter_next ? " next" : " menu", .color = kStatusColor},
     }};
 

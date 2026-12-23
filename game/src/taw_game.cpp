@@ -201,7 +201,23 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::ToggleDebug, kiln::Key::F1);
     actions_.bind(Action::ToggleHud, kiln::Key::H);
     actions_.bind(Action::ToggleGhost, kiln::Key::G);
-    actions_.bind(Action::Quit, kiln::Key::Escape);
+    actions_.bind(Action::Menu, kiln::Key::Escape);
+    actions_.bind(Action::MenuUp, kiln::Key::Up);
+    actions_.bind(Action::MenuDown, kiln::Key::Down);
+    actions_.bind(Action::Confirm, kiln::Key::Return);
+    // The controller (PLAN 14): the stick rolls too, read in tick().
+    actions_.bind(Action::RollForward, kiln::PadButton::DpadUp);
+    actions_.bind(Action::RollBack, kiln::PadButton::DpadDown);
+    actions_.bind(Action::RollLeft, kiln::PadButton::DpadLeft);
+    actions_.bind(Action::RollRight, kiln::PadButton::DpadRight);
+    actions_.bind(Action::Reset, kiln::PadButton::North);
+    actions_.bind(Action::Menu, kiln::PadButton::Start);
+    actions_.bind(Action::MenuUp, kiln::PadButton::DpadUp);
+    actions_.bind(Action::MenuUp, kiln::PadButton::StickUp);
+    actions_.bind(Action::MenuDown, kiln::PadButton::DpadDown);
+    actions_.bind(Action::MenuDown, kiln::PadButton::StickDown);
+    actions_.bind(Action::MenuBack, kiln::PadButton::East);
+    actions_.bind(Action::Confirm, kiln::PadButton::South);
 
     marble_ = scene_.create(kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
 }
@@ -1387,39 +1403,49 @@ void TawGame::tick(const kiln::TickContext& ctx)
 {
     scene_.begin_tick();
 
-    // A benchmark or screenshot run takes no input but Quit: its views and the marble's rest must not be disturbed.
+    // A benchmark or screenshot run takes no input but Esc: its views and the marble's rest must not be disturbed.
     const bool view_run = benchmark_.has_value();
+    const kiln::Input in{.keyboard = ctx.keyboard, .gamepad = view_run ? nullptr : ctx.gamepad};
+    // The controller in use was unplugged during a run: pause, under the menu.
+    if (pad_used_last_ && in.gamepad != nullptr && in.gamepad->disconnected() && run_.state() == RunState::Running &&
+        !menu_.open()) {
+        menu_.open_menu();
+    }
+    update_input_hints(in);
     // Esc: in a view run it quits (as before); in play it opens/resumes the course menu instead (PLAN 10.3d).
-    if (actions_.pressed(ctx.keyboard, Action::Quit)) {
+    if (actions_.pressed(in, Action::Menu)) {
         if (view_run) {
             ctx.control.request_quit();
             return;
         }
         menu_.toggle();
+    } else if (menu_.open() && actions_.pressed(in, Action::MenuBack)) {
+        menu_.close();
+        return; // the button is used up: nothing below reads it this tick
     }
     // Paused under the menu: no physics, movers or clock tick, and the rolling loop is muted. Only the menu (and
     // the debug panel's F1) reads input here.
     if (menu_.open()) {
-        if (debug_ui_ && actions_.pressed(ctx.keyboard, Action::ToggleDebug)) {
+        if (debug_ui_ && actions_.pressed(in, Action::ToggleDebug)) {
             debug_ui_->set_open(!debug_ui_->open());
         }
         // Alt+Enter is the fullscreen chord, latched the same tick its Return press lands: it must toggle fullscreen
         // here too, never activate the selected entry.
-        if ((actions_.pressed(ctx.keyboard, Action::ToggleFullscreen) || ctx.keyboard.alt_enter_pressed()) &&
+        if ((actions_.pressed(in, Action::ToggleFullscreen) || ctx.keyboard.alt_enter_pressed()) &&
             !window_.set_fullscreen(!window_.fullscreen_wanted())) {
             kiln::log::warn("Fullscreen toggle failed");
         }
-        if (ctx.keyboard.pressed(kiln::Key::Up)) {
+        if (actions_.pressed(in, Action::MenuUp)) {
             menu_.move(-1, kCourses.size(), progress_);
         }
-        if (ctx.keyboard.pressed(kiln::Key::Down)) {
+        if (actions_.pressed(in, Action::MenuDown)) {
             menu_.move(1, kCourses.size(), progress_);
         }
         // The mouse selects only when it moves, so one lying still doesn't undo the arrow keys.
         const kiln::Pointer& pointer = window_.pointer();
         const bool on_entry =
             (pointer.moved || pointer.clicked) && menu_.select_at(pointer.x, pointer.y, kCourses.size(), progress_);
-        const bool entered = ctx.keyboard.pressed(kiln::Key::Return) && !ctx.keyboard.alt_enter_pressed();
+        const bool entered = actions_.pressed(in, Action::Confirm) && !ctx.keyboard.alt_enter_pressed();
         if (entered || (pointer.clicked && on_entry)) {
             const CourseMenu::Choice choice = menu_.activate(kCourses.size());
             switch (choice.kind) {
@@ -1452,7 +1478,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     }
     // Finished: Enter loads the next course (after the last, the menu is for picking one; PLAN 10.3d). A failed
     // load opens the menu on its error instead of failing silently.
-    if (!view_run && run_.state() == RunState::Finished && ctx.keyboard.pressed(kiln::Key::Return) &&
+    if (!view_run && run_.state() == RunState::Finished && actions_.pressed(in, Action::Confirm) &&
         !ctx.keyboard.alt_enter_pressed() && course_index_.has_value() && next_course_open()) {
         if (!change_course(*course_index_ + 1, ctx.control)) {
             menu_.open_keep_error();
@@ -1460,13 +1486,13 @@ void TawGame::tick(const kiln::TickContext& ctx)
         return;
     }
     const bool input = !view_run;
-    if (input && actions_.pressed(ctx.keyboard, Action::NextMarble)) {
+    if (input && actions_.pressed(in, Action::NextMarble)) {
         marble_seed_ = (marble_seed_ + 1) & kMaxMarbleSeed;
         apply_marble_seed();
         probe_force_capture_ = true; // the marble in the probe is the old look until recaptured
         taa_reset_ = true;
     }
-    if (input && actions_.pressed(ctx.keyboard, Action::ToggleFly)) {
+    if (input && actions_.pressed(in, Action::ToggleFly)) {
         flying_ = !flying_;
         if (flying_) {
             // Start where the follow camera is, so toggling doesn't jump.
@@ -1479,34 +1505,34 @@ void TawGame::tick(const kiln::TickContext& ctx)
     // Alt+Enter arrives latched from the event pump (Alt may be up again by tick time); F11 takes the same path.
     // Toggle from fullscreen_wanted(): the pending target during an async configure, else the reported state
     // (so a window-manager exit fullscreen is picked up on the next press instead of toggling the wrong way).
-    if (input && (actions_.pressed(ctx.keyboard, Action::ToggleFullscreen) || ctx.keyboard.alt_enter_pressed()) &&
+    if (input && (actions_.pressed(in, Action::ToggleFullscreen) || ctx.keyboard.alt_enter_pressed()) &&
         !window_.set_fullscreen(!window_.fullscreen_wanted())) {
         kiln::log::warn("Fullscreen toggle failed");
     }
     if (flying_ && input) {
         const kiln::FlyInput fly{
-            .move = {actions_.axis(ctx.keyboard, Action::FlyLeft, Action::FlyRight),
-                     actions_.axis(ctx.keyboard, Action::FlyDown, Action::FlyUp),
-                     actions_.axis(ctx.keyboard, Action::FlyBack, Action::FlyForward)},
-            .turn = actions_.axis(ctx.keyboard, Action::RollRight, Action::RollLeft),
-            .look = actions_.axis(ctx.keyboard, Action::RollBack, Action::RollForward),
-            .fast = actions_.held(ctx.keyboard, Action::FlyFast),
+            .move = {actions_.axis(in, Action::FlyLeft, Action::FlyRight),
+                     actions_.axis(in, Action::FlyDown, Action::FlyUp),
+                     actions_.axis(in, Action::FlyBack, Action::FlyForward)},
+            .turn = actions_.axis(in, Action::RollRight, Action::RollLeft),
+            .look = actions_.axis(in, Action::RollBack, Action::RollForward),
+            .fast = actions_.held(in, Action::FlyFast),
         };
         fly_camera_.update(fly, static_cast<float>(ctx.dt));
     }
-    if (input && debug_ui_ && actions_.pressed(ctx.keyboard, Action::ToggleDebug)) {
+    if (input && debug_ui_ && actions_.pressed(in, Action::ToggleDebug)) {
         debug_ui_->set_open(!debug_ui_->open());
     }
-    if (input && actions_.pressed(ctx.keyboard, Action::ToggleHud)) {
+    if (input && actions_.pressed(in, Action::ToggleHud)) {
         hud_visible_ = !hud_visible_;
     }
-    if (input && actions_.pressed(ctx.keyboard, Action::ToggleGhost)) {
+    if (input && actions_.pressed(in, Action::ToggleGhost)) {
         toggle_ghost();
     }
-    if (input && actions_.pressed(ctx.keyboard, Action::Screenshot)) {
+    if (input && actions_.pressed(in, Action::Screenshot)) {
         manual_shot_wanted_ = true; // the next rendered frame is captured (render())
     }
-    if (input && actions_.pressed(ctx.keyboard, Action::Reset)) {
+    if (input && actions_.pressed(in, Action::Reset)) {
         restart_run();
     }
     // After a restart, before the step: every tick that steps with tuned dynamics marks the run, a value tuned while
@@ -1515,13 +1541,17 @@ void TawGame::tick(const kiln::TickContext& ctx)
         run_tuned_ = true;
     }
 
-    // The arrow keys roll the marble in screen directions (G-014). Not while flying: then the arrows turn the camera.
+    // The arrow keys, the D-pad and the stick roll the marble in screen directions (G-014), together no harder than one
+    // of them (camera_relative()). Not while flying: then the arrows turn the camera.
     // Not after the finish either: the marble coasts to rest under the locked camera until R or Enter.
     const bool finished = run_.state() == RunState::Finished;
     bool pushing = false;
     if (!flying_ && input && !finished) {
-        const glm::vec2 roll{actions_.axis(ctx.keyboard, Action::RollLeft, Action::RollRight),
-                             actions_.axis(ctx.keyboard, Action::RollBack, Action::RollForward)};
+        glm::vec2 roll{actions_.axis(in, Action::RollLeft, Action::RollRight),
+                       actions_.axis(in, Action::RollBack, Action::RollForward)};
+        if (in.gamepad != nullptr) {
+            roll += in.gamepad->stick();
+        }
         if (roll != glm::vec2{0.0f}) {
             pushing = true;
             run_.pushed();
@@ -1665,10 +1695,25 @@ void TawGame::update_lines(double dt)
     finish_seconds_ += dt;
 }
 
+void TawGame::update_input_hints(const kiln::Input& input) noexcept
+{
+    if (input.gamepad != nullptr && input.gamepad->used()) {
+        pad_used_last_ = true;
+        input_hints_ = {.roll = "left stick",
+                        .restart = input.gamepad->button_name(kiln::PadButton::North),
+                        .next = input.gamepad->button_name(kiln::PadButton::South),
+                        .menu = input.gamepad->button_name(kiln::PadButton::Start)};
+    } else if (pad_used_last_ &&
+               (input.keyboard.any_pressed() || input.gamepad == nullptr || input.gamepad->disconnected())) {
+        pad_used_last_ = false;
+        input_hints_ = {};
+    }
+}
+
 void TawGame::update_title()
 {
     std::array<char, std::tuple_size_v<decltype(title_)>> text{};
-    const std::string_view title = format_run_title(text, level_name_, run_);
+    const std::string_view title = format_run_title(text, level_name_, run_, input_hints_);
     if (title == std::string_view{title_.data(), title_length_}) {
         return;
     }
@@ -1830,6 +1875,7 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
                               ? menu_courses_[*course_index_].medals
                               : std::nullopt,
                 .seconds = finish_seconds_,
+                .keys = input_hints_,
             };
             std::array<HudSplit, kGhostMaxCheckpoints + 1> splits{};
             draw_hud(*ui_, level_name_, run_, finish, hud_splits(splits));

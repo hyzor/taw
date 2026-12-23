@@ -112,7 +112,7 @@ taw/
   kiln/               # the engine (static library)
     include/kiln/     # public headers, mirroring src/
     src/
-      platform/       # SDL3 window, keyboard input, timing
+      platform/       # SDL3 window, keyboard and controller input, timing
       core/           # app loop, logging, allocators, scene, transforms
       render/         # Vulkan context, swapchain, pipelines, meshes, lighting, IBL, shadows, post
       physics/        # thin wrapper over Jolt
@@ -224,9 +224,10 @@ nothing shimmers in motion; `tools/verify.sh` and CI are green.
 `metal.frag`, screen-space reflections, the reflective pass and the probe's rough lookups are gone; the probe itself stays
 for the marble's glass (A-109). Open: a run on a real Windows GPU.
 
-### Step 14: Controller support · ⏳ planned, next (scope approved 2026-12-23; nothing built yet)
+### Step 14: Controller support · 🚧 built, playtest open (scope approved 2026-12-23)
 Goal: play the whole game on a controller: roll with the left stick, use the menus, restart, go to the next course. The
-keyboard stays as it is and remains the tuning baseline (GAME_DESIGN "Future input"). No new library: SDL3 has it.
+keyboard stays as it is and remains the tuning baseline (GAME_DESIGN "Input"). Both work at the same time, with nothing
+to switch, and a controller can be plugged in while playing (user, 2026-12-23). No new library: SDL3 has it.
 
 **Checked first (DualSense, USB, CachyOS):** SDL 3.4.22 recognises it as a PS5 controller, with rumble, light bar, motion
 sensors and touchpad (no trigger rumble). It reports about 250 times a second at rest, against the game's 240 Hz tick,
@@ -243,7 +244,7 @@ marble's pose, so neither changes.
 
 1. **14.1 Kiln, `Gamepad`** (`platform/gamepad.hpp/.cpp`): the state per tick, as `Keyboard` has it: buttons held, pressed
    and released, taken from events so a short tap between two ticks counts, plus the left stick. It owns the opened SDL
-   controller (RAII). `pump_events()` fills it. The controller used last is the active one; plugging in and unplugging
+   controllers (RAII). `pump_events()` fills it. The controller used last is the active one; plugging in and unplugging
    work at any time. Losing the window's focus releases everything. A system without controller support still starts: a
    warning, not an error.
 2. **14.2 The stick:** a round dead zone, rescaled so the push starts from 0 at its edge and reaches 1 just before the

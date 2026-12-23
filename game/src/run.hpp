@@ -23,6 +23,15 @@ enum class RunState : std::uint8_t {
     Finished, // reached the goal; the clock is stopped
 };
 
+// What the on-screen hints call the controls: the keyboard's by default, else the controller's own button names (PLAN
+// 14.4). Static text.
+struct InputHints {
+    std::string_view roll = "arrow keys";
+    std::string_view restart = "R";
+    std::string_view next = "Enter";
+    std::string_view menu = "Esc";
+};
+
 class Run {
 public:
     // A push was given this tick: the clock starts if it hasn't.
@@ -63,6 +72,7 @@ inline constexpr std::size_t kMaxTitleNameLength = 48;
 
 // The run as one line for the title bar, e.g. "Taw · First steps · 12.3 s · 2 falls", written into `buffer`
 // (truncated if it doesn't fit; no heap allocation). Returns the written part.
-[[nodiscard]] std::string_view format_run_title(std::span<char> buffer, std::string_view level_name, const Run& run);
+[[nodiscard]] std::string_view format_run_title(std::span<char> buffer, std::string_view level_name, const Run& run,
+                                                const InputHints& keys = {});
 
 } // namespace taw

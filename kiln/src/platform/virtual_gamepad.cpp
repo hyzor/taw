@@ -1,0 +1,78 @@
+#include "kiln/platform/virtual_gamepad.hpp"
+
+#include "kiln/core/log.hpp"
+#include "kiln/platform/window.hpp"
+
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_hints.h>
+#include <SDL3/SDL_joystick.h>
+
+#include <cmath>
+
+namespace kiln::testing {
+
+bool push_focus(const Window& window, bool focused) noexcept
+{
+    SDL_Event event{};
+    event.type = focused ? SDL_EVENT_WINDOW_FOCUS_GAINED : SDL_EVENT_WINDOW_FOCUS_LOST;
+    event.window.windowID = window.id();
+    return SDL_PushEvent(&event);
+}
+
+VirtualGamepad::VirtualGamepad(Kind kind)
+{
+    // The test's window may not have the keyboard focus (an offscreen one never does).
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    // The USB ids SDL tells the types apart by.
+    desc.vendor_id = kind == Kind::PlayStation5 ? 0x054c : 0x045e;
+    desc.product_id = kind == Kind::PlayStation5 ? 0x0ce6 : 0x02ea;
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.name = kind == Kind::PlayStation5 ? "Virtual PS5 controller" : "Virtual Xbox controller";
+    id_ = SDL_AttachVirtualJoystick(&desc);
+    if (id_ != 0) {
+        joystick_.reset(SDL_OpenJoystick(id_));
+    }
+    if (joystick_ == nullptr) {
+        log::error("Virtual gamepad: {}", SDL_GetError());
+    }
+}
+
+VirtualGamepad::~VirtualGamepad()
+{
+    joystick_.reset();
+    if (id_ != 0) {
+        SDL_DetachVirtualJoystick(id_);
+    }
+    SDL_ResetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS);
+}
+
+void VirtualGamepad::CloseJoystick::operator()(SDL_Joystick* joystick) const noexcept
+{
+    SDL_CloseJoystick(joystick);
+}
+
+bool VirtualGamepad::set_button(PadButton button, bool down) noexcept
+{
+    const bool set = SDL_SetJoystickVirtualButton(joystick_.get(), static_cast<int>(button), down);
+    SDL_UpdateJoysticks(); // queues the event now
+    return set;
+}
+
+bool VirtualGamepad::set_stick(const glm::vec2& stick) noexcept
+{
+    const auto axis = [](float value) {
+        return static_cast<Sint16>(std::lround(value * static_cast<float>(SDL_JOYSTICK_AXIS_MAX)));
+    };
+    const bool set = SDL_SetJoystickVirtualAxis(joystick_.get(), SDL_GAMEPAD_AXIS_LEFTX, axis(stick.x)) &&
+                     SDL_SetJoystickVirtualAxis(joystick_.get(), SDL_GAMEPAD_AXIS_LEFTY, axis(-stick.y));
+    SDL_UpdateJoysticks();
+    return set;
+}
+
+} // namespace kiln::testing

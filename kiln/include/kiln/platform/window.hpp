@@ -96,7 +96,7 @@ public:
     [[nodiscard]] std::uint32_t id() const noexcept { return id_; }
 
 private:
-    friend void pump_events(Window& window, class Keyboard& keyboard) noexcept;
+    friend void pump_events(Window& window, class Keyboard& keyboard, class Gamepad* gamepad) noexcept;
 
     Window() = default;
     void destroy() noexcept;

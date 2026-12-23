@@ -66,6 +66,8 @@ std::expected<std::unique_ptr<DebugUi>, std::string> DebugUi::create(Window& win
         return std::unexpected(std::string{"Debug UI: the SDL3 backend failed to start"});
     }
     ui->sdl_backend_ = true;
+    // Controllers belong to the game (kiln::Gamepad): ImGui opens none.
+    ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
 
     const VkFormat format = renderer.swapchain().format();
     ImGui_ImplVulkan_InitInfo info{};

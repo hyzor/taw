@@ -20,7 +20,9 @@
 #include <kiln/core/file.hpp>
 #include <kiln/core/log.hpp>
 #include <kiln/platform/events.hpp>
+#include <kiln/platform/gamepad.hpp>
 #include <kiln/platform/keyboard.hpp>
+#include <kiln/platform/virtual_gamepad.hpp>
 #include <kiln/platform/platform.hpp>
 #include <kiln/platform/window.hpp>
 #include <kiln/physics/physics.hpp>
@@ -1711,6 +1713,15 @@ void test_run(Checker& c)
             std::format("the title shows the run ('{}', '{}', '{}')", ready, running, finished));
     std::array<char, 10> small{};
     std::array<char, 5> tiny{}; // "Taw " and the first of the two bytes of '·'
+    const InputHints pad_keys{.roll = "left stick", .restart = "Triangle", .next = "Cross", .menu = "Options"};
+    Run pad_run;
+    const std::string pad_ready{format_run_title(buffer, "First steps", pad_run, pad_keys)};
+    pad_run.pushed();
+    pad_run.finish();
+    c.check(pad_ready == "Taw · First steps · left stick to start" &&
+                format_run_title(buffer, "First steps", pad_run, pad_keys) ==
+                    "Taw · First steps · finished in 0.00 s · 0 falls · Triangle to restart",
+            "with a controller in use, the title names its controls");
     c.check(format_run_title(small, "First steps", run) == "Taw · Fir" && format_run_title(tiny, "x", run) == "Taw ",
             "a title too long for its buffer is cut short, never in the middle of a UTF-8 character");
     // A long level name is cut short (never splitting a character), so the run's status still fits in 128 bytes.
@@ -3086,6 +3097,128 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
     return false;
 }
 
+// The game played on a (virtual) controller (PLAN 14.3): each step pumps the events and runs one tick, as the loop does.
+void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& window, kiln::LoopControl& control)
+{
+    using kiln::PadButton;
+    auto gamepad = kiln::Gamepad::create();
+    if (c.expect(gamepad, "controller support starts") == nullptr || !game.change_course(0, control)) {
+        c.check(false, "the controller test starts on course 1");
+        return;
+    }
+    kiln::Gamepad& pad = **gamepad;
+    kiln::Keyboard keyboard;
+    std::uint64_t tick = 5000;
+    // On a desktop the test's window may have lost the focus, and the controller is let go without it.
+    kiln::pump_events(window, keyboard, &pad);
+    kiln::testing::push_focus(window, true);
+    const auto step = [&] {
+        kiln::pump_events(window, keyboard, &pad);
+        game.tick(kiln::TickContext{
+            .keyboard = keyboard, .dt = 1.0 / 240.0, .tick = tick++, .control = control, .gamepad = &pad});
+    };
+    std::optional<kiln::testing::VirtualGamepad> ps5{std::in_place, kiln::testing::VirtualGamepad::Kind::PlayStation5};
+    if (!ps5->connected()) {
+        c.check(false, "a virtual controller connects");
+        return;
+    }
+    step();
+    const auto press = [&](PadButton button) {
+        bool sent = ps5->set_button(button, true);
+        step();
+        sent = ps5->set_button(button, false) && sent;
+        step();
+        return sent;
+    };
+    const auto tilt = [&](const glm::vec2& stick, int ticks) {
+        const bool sent = ps5->set_stick(stick);
+        for (int i = 0; i < ticks; ++i) {
+            step();
+        }
+        return sent;
+    };
+
+    // How far the marble is pushed from the start in half a second, by whatever `hold` keeps down.
+    const auto speed_after = [&](const auto& hold, const auto& let_go) {
+        game.restart_run();
+        hold();
+        for (int i = 0; i < 120; ++i) {
+            step();
+        }
+        const glm::vec3 velocity = game.physics().linear_velocity(game.marble_body_);
+        let_go();
+        step();
+        return velocity;
+    };
+    const auto up_key = [&](bool down) { keyboard.set_key(static_cast<std::uint16_t>(kiln::Key::Up), down); };
+    const glm::vec3 by_key = speed_after([&] { up_key(true); }, [&] { up_key(false); });
+    bool sent = true;
+    const auto stick_up = [&](float y) { sent = ps5->set_stick({0.0f, y}) && sent; };
+    const glm::vec3 by_stick = speed_after([&] { stick_up(1.0f); }, [&] { stick_up(0.0f); });
+    const glm::vec3 by_half = speed_after([&] { stick_up(0.55f); }, [&] { stick_up(0.0f); });
+    const glm::vec3 by_both = speed_after([&] { up_key(true); stick_up(1.0f); }, [&] { up_key(false); stick_up(0.0f); });
+    const float full = glm::length(by_key);
+    c.check(sent && full > 0.1f && glm::distance(by_key, by_stick) < 0.01f * full &&
+                glm::distance(by_key, by_both) < 0.01f * full && glm::length(by_half) > 0.3f * full &&
+                glm::length(by_half) < 0.7f * full,
+            "a full stick pushes as an arrow key does, half a stick about half, and both together no harder");
+
+    // The first push started the clock and the hints; restart, then the menu.
+    sent = tilt({0.0f, 1.0f}, 5);
+    const bool started = game.run_.state() == RunState::Running && game.input_hints_.next == "Cross" &&
+                         game.input_hints_.menu == "Options";
+    sent = tilt({0.0f, 0.0f}, 1) && press(PadButton::North) && sent;
+    const bool restarted = game.run_.state() == RunState::Ready;
+    c.check(sent && started && restarted, "the stick starts the run, and the top button restarts it");
+
+    sent = press(PadButton::Start);
+    const bool opened = game.menu_.open();
+    while (game.menu_.selected() != 0) {
+        game.menu_.move(-1, kCourses.size(), game.progress_);
+    }
+    sent = tilt({0.0f, -1.0f}, 60) && sent;
+    const bool moved_once = game.menu_.selected() == 1;
+    sent = tilt({0.0f, 0.0f}, 1) && tilt({0.0f, 1.0f}, 60) && tilt({0.0f, 0.0f}, 1) && sent;
+    const bool moved_back = game.menu_.selected() == 0;
+    sent = press(PadButton::DpadDown) && press(PadButton::DpadUp) && sent;
+    const bool dpad = game.menu_.selected() == 0;
+    sent = press(PadButton::East) && sent;
+    const bool backed = !game.menu_.open();
+    sent = press(PadButton::Start) && press(PadButton::South) && sent; // Resume
+    c.check(sent && opened && moved_once && moved_back && dpad && backed && !game.menu_.open() &&
+                game.run_.state() == RunState::Ready,
+            "in the menu a tilt moves one entry; the right button goes back and the bottom one selects");
+
+    // Finished: the bottom button goes on to the next course (open since course 1's saved finish).
+    game.restart_run();
+    game.run_.pushed();
+    (void)game.run_.finish();
+    const bool next_open = game.next_course_open();
+    sent = press(PadButton::South);
+    c.check(sent && next_open && game.course_index_ == std::size_t{1} && game.run_.state() == RunState::Ready,
+            "after the finish, the bottom button loads the next course");
+
+    // Unplugged while the keyboard is in use: play goes on. While it is itself in use: the menu pauses the run.
+    sent = tilt({0.0f, 1.0f}, 2) && tilt({0.0f, 0.0f}, 1);
+    keyboard.set_key(static_cast<std::uint16_t>(kiln::Key::H), true); // begin_tick() clears the press: tick directly
+    game.tick(kiln::TickContext{
+        .keyboard = keyboard, .dt = 1.0 / 240.0, .tick = tick++, .control = control, .gamepad = &pad});
+    keyboard.release_all();
+    const bool keys_named = game.input_hints_.next == "Enter" && game.run_.state() == RunState::Running;
+    ps5.reset();
+    step();
+    const bool plays_on = !game.menu_.open();
+    ps5.emplace(kiln::testing::VirtualGamepad::Kind::PlayStation5);
+    step();
+    sent = ps5->connected() && tilt({0.0f, 1.0f}, 2) && sent;
+    const bool pad_named = game.input_hints_.next == "Cross";
+    ps5.reset();
+    step();
+    c.check(sent && keys_named && plays_on && pad_named && game.menu_.open() && game.input_hints_.next == "Enter",
+            "unplugging the controller in use pauses the run under the menu; one lying unused doesn't");
+    game.menu_.close();
+}
+
 bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
 {
     Checker c;
@@ -3608,6 +3741,8 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                     stale_ok = stale && unknown_counts && game.change_course(0, control) && !game.layout_changed_;
                 }
                 c.check(stale_ok, "a course file changed since startup saves nothing and shows no old ghost");
+
+                check_controller(c, game, window, control);
             }
         }
         std::filesystem::remove_all(switch_root, ignored);

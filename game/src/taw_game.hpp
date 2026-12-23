@@ -46,6 +46,9 @@
 
 namespace kiln {
 class UploadBatch;
+namespace testing {
+class Checker;
+}
 class Window;
 } // namespace kiln
 
@@ -72,7 +75,11 @@ enum class Action {
     ToggleDebug,      // F1: the debug panel (debug_panel.hpp)
     ToggleHud,        // H: hide/show the HUD (clean F12 shots)
     ToggleGhost,      // G: the race ghost on/off (PLAN 10.7; the menu toggles it too)
-    Quit,
+    Menu,     // Esc, or the controller's Start: the course menu (a view run quits)
+    MenuUp,
+    MenuDown,
+    MenuBack, // closes the menu
+    Confirm,  // the menu's selected entry; after the finish, the next course
     Count,
 };
 
@@ -103,6 +110,8 @@ struct GameOptions {
 
 class TawGame {
     friend bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window); // course switching and pause
+    friend void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& window,
+                                 kiln::LoopControl& control);
 
 public:
     // `window` shows the run's time and falls in its title bar.
@@ -198,6 +207,8 @@ private:
     void reset_movers();
     // Shows the run in the title bar if its text changed.
     void update_title();
+    // Which device the on-screen hints name: the one used last.
+    void update_input_hints(const kiln::Input& input) noexcept;
     // Adds the finish's and checkpoints' bands, rods and flags to the scene (PLAN 10.8a; none of them collides).
     [[nodiscard]] std::expected<void, std::string> load_lines(kiln::UploadBatch& upload, const Level& level,
                                                               const Materials& materials);
@@ -312,6 +323,8 @@ private:
     // The course menu and switching (PLAN 10.3d): the menu's state, the shipped courses as it lists them, the course
     // being played (none for --playground/--test-scene/benchmark views), and the materials the scenes draw with.
     CourseMenu menu_;
+    InputHints input_hints_;     // named after the device used last
+    bool pad_used_last_ = false; // that device is a controller
     std::vector<MenuCourse> menu_courses_;
     std::optional<std::size_t> course_index_;
     Materials materials_{};

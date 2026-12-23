@@ -28,6 +28,9 @@ std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept
     if (name == "finish-creator") {
         return UiPreview::FinishCreator;
     }
+    if (name == "finish-pad") {
+        return UiPreview::FinishPad;
+    }
     if (name == "finish-slow") {
         return UiPreview::FinishSlow;
     }
@@ -60,6 +63,16 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
         run.finish();
         draw_hud(ui, course_name, run,
                  {.enter_next = true, .previous_best = 42.05, .new_best = true, .medals = kSampleMedals});
+        return;
+    }
+    if (preview == UiPreview::FinishPad) {
+        run.finish();
+        draw_hud(ui, course_name, run,
+                 {.enter_next = true,
+                  .previous_best = 42.05,
+                  .new_best = true,
+                  .medals = kSampleMedals,
+                  .keys = {.roll = "left stick", .restart = "Triangle", .next = "Cross", .menu = "Options"}});
         return;
     }
     if (preview == UiPreview::FinishCreator) {

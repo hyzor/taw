@@ -46,6 +46,9 @@ public:
     [[nodiscard]] bool pressed(Key key) const noexcept { return pressed_.test(index(key)); }
     [[nodiscard]] bool released(Key key) const noexcept { return released_.test(index(key)); }
 
+    // Any key went down this tick.
+    [[nodiscard]] bool any_pressed() const noexcept { return pressed_.any(); }
+
     // Clears per-tick edges. Called by pump_events() before processing new events.
     void begin_tick() noexcept
     {

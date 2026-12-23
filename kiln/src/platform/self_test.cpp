@@ -1,0 +1,202 @@
+// Platform self test (PLAN 14.1): the controller's state per tick, from SDL's virtual controllers.
+
+#include "kiln/platform/self_test.hpp"
+
+#include "kiln/core/action_map.hpp"
+#include "kiln/core/log.hpp"
+#include "kiln/platform/events.hpp"
+#include "kiln/platform/gamepad.hpp"
+#include "kiln/platform/keyboard.hpp"
+#include "kiln/platform/virtual_gamepad.hpp"
+#include "kiln/platform/window.hpp"
+#include "kiln/render/test_support.hpp"
+
+#include <glm/geometric.hpp>
+
+#include <cmath>
+#include <memory>
+#include <optional>
+
+namespace kiln {
+namespace {
+
+using testing::Checker;
+using testing::push_focus;
+using testing::VirtualGamepad;
+
+void check_dead_zone(Checker& c)
+{
+    const auto near = [](float a, float b) { return std::abs(a - b) < 1e-4f; };
+    const glm::vec2 none{0.0f};
+    const float middle = (kStickDeadZone + kStickFull) * 0.5f;
+    const glm::vec2 diagonal = apply_dead_zone({0.71f, 0.71f});
+    const glm::vec2 corner = apply_dead_zone({1.0f, -1.0f});
+    c.check(apply_dead_zone(none) == none && apply_dead_zone({kStickDeadZone, 0.0f}) == none &&
+                apply_dead_zone({0.1f, 0.1f}) == none && apply_dead_zone({0.12f, 0.12f}) != none,
+            "the stick's dead zone is round: nothing inside it, on an axis or between two");
+    c.check(glm::length(apply_dead_zone({0.0f, kStickDeadZone + 0.001f})) < 0.01f &&
+                near(apply_dead_zone({middle, 0.0f}).x, 0.5f) && near(apply_dead_zone({0.0f, -kStickFull}).y, -1.0f) &&
+                near(apply_dead_zone({-1.0f, 0.0f}).x, -1.0f),
+            "the push rises from 0 at the dead zone's edge to 1 just before the stick's end");
+    c.check(near(glm::length(diagonal), 1.0f) && near(diagonal.x, diagonal.y) && near(glm::length(corner), 1.0f) &&
+                corner.x > 0.0f && corner.y < 0.0f,
+            "a full diagonal tilt pushes as hard as a straight one, and keeps its direction");
+}
+
+} // namespace
+
+bool run_platform_self_test(Window& window)
+{
+    Checker c;
+    log::info("Self test: platform (controllers)");
+    check_dead_zone(c);
+
+    auto created = Gamepad::create();
+    std::unique_ptr<Gamepad>* created_ptr = c.expect(created, "controller support starts");
+    if (created_ptr == nullptr) {
+        return false;
+    }
+    Gamepad& pad = **created_ptr;
+    Keyboard keyboard;
+    const auto pump = [&] { pump_events(window, keyboard, &pad); };
+    const glm::vec2 centred{0.0f};
+    pump();
+    // A test started from a terminal may leave the window without the focus: begin with it.
+    bool sent = push_focus(window, true);
+
+    std::optional<VirtualGamepad> ps5{std::in_place, VirtualGamepad::Kind::PlayStation5};
+    if (!ps5->connected()) {
+        c.check(false, "a virtual controller connects");
+        return false;
+    }
+    pump();
+    c.check(!pad.used() && pad.stick() == centred, "a controller plugged in and left alone does nothing");
+
+    sent = ps5->set_button(PadButton::South, true) && ps5->set_button(PadButton::South, false) && sent;
+    pump();
+    const bool tapped = pad.pressed(PadButton::South) && pad.released(PadButton::South) && !pad.held(PadButton::South);
+    pump();
+    c.check(sent && tapped && !pad.pressed(PadButton::South) && !pad.released(PadButton::South),
+            "a tap between two ticks counts, for one tick");
+
+    sent = ps5->set_button(PadButton::DpadLeft, true);
+    pump();
+    const bool down = pad.pressed(PadButton::DpadLeft) && pad.held(PadButton::DpadLeft);
+    pump();
+    const bool still_down = !pad.pressed(PadButton::DpadLeft) && pad.held(PadButton::DpadLeft);
+    sent = ps5->set_button(PadButton::DpadLeft, false) && sent;
+    pump();
+    c.check(sent && down && still_down && pad.released(PadButton::DpadLeft) && !pad.held(PadButton::DpadLeft),
+            "a button is pressed once, held until let go, then released");
+
+    c.check(pad.button_name(PadButton::South) == "Cross" && pad.button_name(PadButton::North) == "Triangle" &&
+                pad.button_name(PadButton::Start) == "Options",
+            "a PS5 controller's buttons have their own names");
+
+    // One tilt is one press, a wobble round the threshold and a longer hold included; sideways presses neither.
+    int presses = 0;
+    const auto tilt = [&](const glm::vec2& stick) {
+        sent = ps5->set_stick(stick) && sent;
+        pump();
+        presses += pad.pressed(PadButton::StickUp) ? 1 : 0;
+    };
+    sent = true;
+    for (const float y : {0.3f, 0.7f, 1.0f, 1.0f, 0.55f, 0.6f, 0.5f, 1.0f}) {
+        tilt({0.0f, y});
+    }
+    const bool one = presses == 1 && pad.stick().y == 1.0f;
+    tilt(centred);
+    tilt({0.0f, 1.0f});
+    const bool two = presses == 2;
+    tilt(centred);
+    tilt({0.9f, 0.4f});
+    const bool sideways = presses == 2 && pad.stick().x > 0.8f;
+    tilt({0.0f, -1.0f});
+    c.check(sent && one && two && sideways && pad.pressed(PadButton::StickDown),
+            "the stick as a button: one press for each tilt up or down, none for one sideways");
+    tilt(centred);
+
+    // Actions take either device; the stick and the keys never mix up which was let go.
+    enum class Action { Go, Count };
+    ActionMap<Action> actions;
+    actions.bind(Action::Go, Key::Return);
+    actions.bind(Action::Go, PadButton::South);
+    const Input input{.keyboard = keyboard, .gamepad = &pad};
+    keyboard.set_key(static_cast<std::uint16_t>(Key::Return), true);
+    const bool by_key = actions.pressed(input, Action::Go) && actions.held(input, Action::Go);
+    sent = ps5->set_button(PadButton::South, true) && sent;
+    pump();
+    const bool by_pad = actions.pressed(input, Action::Go);
+    const bool ignored = !actions.pressed(Input{.keyboard = keyboard}, Action::Go);
+    keyboard.set_key(static_cast<std::uint16_t>(Key::Return), false);
+    const bool still_held = actions.held(input, Action::Go) && !actions.released(input, Action::Go);
+    sent = ps5->set_button(PadButton::South, false) && sent;
+    pump();
+    c.check(sent && by_key && by_pad && ignored && still_held && actions.released(input, Action::Go) &&
+                !actions.held(input, Action::Go),
+            "an action bound to a key and a button takes either, and ends when both are let go");
+
+    sent = ps5->set_button(PadButton::East, true) && ps5->set_stick({1.0f, 0.0f});
+    pump();
+    const bool before = pad.held(PadButton::East) && pad.stick().x == 1.0f;
+    sent = push_focus(window, false) && sent;
+    pump();
+    const bool let_go = pad.released(PadButton::East) && !pad.held(PadButton::East) && pad.stick() == centred;
+    sent = ps5->set_button(PadButton::North, true) && ps5->set_button(PadButton::North, false) && sent;
+    pump();
+    const bool deaf = !pad.used();
+    sent = push_focus(window, true) && sent;
+    pump();
+    c.check(sent && before && let_go && deaf && pad.stick().x == 1.0f && !pad.held(PadButton::East),
+            "losing the focus releases everything; a stick still tilted counts again when it is back");
+    sent = ps5->set_button(PadButton::East, false) && ps5->set_stick(centred);
+    pump();
+
+    // Two controllers: the one used last counts, and the other's release doesn't touch it.
+    {
+        VirtualGamepad xbox{VirtualGamepad::Kind::XboxOne};
+        pump();
+        sent = ps5->set_button(PadButton::East, true) && sent;
+        pump();
+        sent = xbox.set_button(PadButton::South, true) && sent;
+        pump();
+        const bool taken = pad.held(PadButton::South) && !pad.held(PadButton::East) &&
+                           pad.button_name(PadButton::South) == "A" && pad.button_name(PadButton::Start) == "Menu";
+        sent = ps5->set_button(PadButton::East, false) && ps5->set_stick({0.0f, 1.0f}) && sent;
+        pump();
+        const bool kept = pad.held(PadButton::South) && pad.stick() == centred;
+        sent = xbox.set_button(PadButton::South, false) && ps5->set_stick(centred) && sent;
+        pump();
+        sent = ps5->set_stick({0.0f, 1.0f}) && sent;
+        pump();
+        c.check(sent && taken && kept && pad.stick().y == 1.0f && pad.button_name(PadButton::South) == "Cross",
+                "the controller used last is the one that counts");
+    }
+    pump();
+    const bool other_gone = !pad.disconnected() && pad.stick().y == 1.0f;
+    sent = ps5->set_button(PadButton::South, true) && sent;
+    pump();
+    ps5.reset();
+    pump();
+    const bool gone = pad.disconnected() && !pad.held(PadButton::South) && pad.stick() == centred;
+    pump();
+    c.check(sent && other_gone && gone && !pad.disconnected() && !pad.used(),
+            "unplugging the controller in use releases everything and is told once; another's isn't told");
+
+    ps5.emplace(VirtualGamepad::Kind::PlayStation5);
+    sent = ps5->connected() && ps5->set_button(PadButton::South, true);
+    pump();
+    // Its press may come before it is open: SDL tells of the controller first, so the next one counts at the latest.
+    sent = ps5->set_button(PadButton::South, false) && ps5->set_button(PadButton::South, true) && sent;
+    pump();
+    c.check(sent && pad.held(PadButton::South), "plugged in again, it works again");
+
+    if (c.failures() == 0) {
+        log::info("Self test: platform passed");
+    } else {
+        log::error("Self test: platform: {} check(s) failed", c.failures());
+    }
+    return c.failures() == 0;
+}
+
+} // namespace kiln
