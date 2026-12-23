@@ -198,7 +198,7 @@ Not in this step: a settings menu, gamepad navigation.
 **Done when:** the user approved each look in the game; screenshots at 720p, 1080p and 4K hold up; the UI's GPU cost is
 measured before and after; `tools/verify.sh` and CI are green.
 
-### Step 12: Depth · 🚧 in progress (plan approved 2026-12-22)
+### Step 12: Depth · ✅ done (2026-12-23; plan approved 2026-12-22); open: Windows real-GPU runs
 Goal: the courses look deep and solid: dark joints between planks, and pieces that sit on the floor instead of floating
 over it. The materials are already physically based; what was missing is light being *blocked*. No texture files and no
 new library. One PR per sub-step, each look approved by the user in the game; collision, and so times and ghosts, don't
@@ -210,8 +210,9 @@ change.
 - 12.2 screen-space ambient occlusion (✅ 2026-12-22; A-107;
   [archived](plan-history.md#step-12-depth-completed-sub-steps)): soft shade where blocks, pegs, ramps and spinners meet
   the floor. Open: its Windows real-GPU run.
-- 12.3 grain relief · ⏳ planned, next: a normal map's job done from the procedural grain: rings and pores tilt the
-  normal slightly, faded out by the pixel's footprint so distant planks don't shimmer.
+- 12.3 grain relief (✅ 2026-12-23; G-112;
+  [archived](plan-history.md#step-12-depth-completed-sub-steps)): the grain tilts the normal, and every board has its own
+  arches, ovals and uneven rings. Open: its Windows real-GPU run.
 - 12.4 sharper sun shadows near the marble (✅ 2026-12-22; A-108;
   [archived](plan-history.md#step-12-depth-completed-sub-steps)): a second, near view of the sun, so shadows start at
   their casters' feet and the marble's ribbons show in its shadow, on every course. Open: its Windows real-GPU run.
