@@ -40,17 +40,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          pr=$(gh pr view "$PR" --json isCrossRepository,headRefOid)
+          pr=$(gh pr view "$PR" --json isCrossRepository,headRefOid,baseRefOid)
           if [ "$(jq -r .isCrossRepository <<< "$pr")" != "false" ]; then
             echo "::error::Claude review only runs on PRs from this repository"; exit 1
           fi
-          echo "head=$(jq -r .headRefOid <<< "$pr")" >> "$GITHUB_OUTPUT"
+          jq -r '"head=\(.headRefOid)", "base=\(.baseRefOid)"' <<< "$pr" >> "$GITHUB_OUTPUT"
 
       - name: Check out the PR's head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.pr.outputs.head }}
+          fetch-depth: 0 # the merge base, for the diff below
           persist-credentials: false
+
+      # Not `gh pr diff`: after a push during the review it would no longer match the checkout.
+      - name: Write the PR's diff
+        env:
+          BASE: ${{ steps.pr.outputs.base }}
+          HEAD: ${{ steps.pr.outputs.head }}
+        run: git diff "$BASE...$HEAD" > claude-review.diff
 
       - name: Review
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
@@ -61,8 +69,8 @@ jobs:
             Review pull request #${{ github.event.issue.number }} of ${{ github.repository }}, whose head commit
             ${{ steps.pr.outputs.head }} is checked out here. Report only; don't change files.
 
-            Read the description and diff (`gh pr view`, `gh pr diff`), then the code around each change: callers, owners,
-            destructors and error paths, including files the PR doesn't touch. Follow AGENTS.md. Look for real bugs the PR
+            Read the description (`gh pr view`) and the diff (claude-review.diff), then the code around each change: callers,
+            owners, destructors and error paths, including files the PR doesn't touch. Follow AGENTS.md. Look for real bugs the PR
             introduces, above all what a diff alone doesn't show: Vulkan synchronization and layouts, resource lifetimes and
             destruction order, threading, error paths that leak or leave state half made, save-file compatibility,
             platform differences between Linux and Windows, and tests that can pass without testing anything.
@@ -74,4 +82,4 @@ jobs:
             or Minor), then the failure scenario and the smallest fix. Finish with one `gh pr comment` headed
             "## Claude review" that names the head commit and lists the findings by severity, or says there are none.
           claude_args: |
-            --allowedTools "Read,Grep,Glob,mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)"
+            --allowedTools "Read,Grep,Glob,mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*),Bash(gh pr comment:*)"
