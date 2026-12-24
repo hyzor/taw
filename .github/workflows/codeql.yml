@@ -21,7 +21,7 @@ on:
   push:
     branches: [main]
     # Nothing here is compiled, so none of it can change the analysis (course layouts: A-101).
-    paths-ignore: ["**.md", "docs/**", "game/levels/*.toml", ".pr_agent.toml"]
+    paths-ignore: ["**.md", "docs/**", "game/levels/*.toml", "cubic.yaml"]
   workflow_dispatch:
   schedule:
     - cron: "17 4 * * 1" # weekly, Monday 04:17 UTC: picks up new queries without code changes
