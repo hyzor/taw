@@ -7,6 +7,8 @@
 #include <kiln/platform/platform.hpp>
 
 #include <algorithm>
+#include <charconv>
+#include <cstdint>
 #include <format>
 #include <ranges>
 #include <span>
@@ -56,7 +58,7 @@ std::string generated_file_name(const CourseRecipe& recipe)
     return std::format("{}{}-{}-{}{}", kPrefix, recipe.difficulty, length_name(recipe.length), recipe.seed, kSuffix);
 }
 
-bool is_generated_file_name(std::string_view name) noexcept
+bool is_generated_file_name(std::string_view name)
 {
     // <prefix><1 to 5>-<length>-<seed><suffix>
     if (!name.starts_with(kPrefix) || !name.ends_with(kSuffix)) {
@@ -73,11 +75,17 @@ bool is_generated_file_name(std::string_view name) noexcept
         return false;
     }
     const std::string_view seed = name.substr(dash + 1);
-    return !seed.empty() && seed.size() <= 10 && std::ranges::all_of(seed, [](char c) { return c >= '0' && c <= '9'; });
+    // A 32-bit number as the generator writes it: any other name is the user's file.
+    std::uint32_t value = 0;
+    const auto [end, ec] = std::from_chars(seed.data(), seed.data() + seed.size(), value);
+    return ec == std::errc{} && std::to_string(value) == seed;
 }
 
 std::expected<fs::path, std::string> write_generated_course(const fs::path& directory, const CourseRecipe& recipe)
 {
+    if (directory.empty()) {
+        return std::unexpected(std::string{"no directory to write generated courses to"});
+    }
     std::error_code error;
     if (is_link(directory)) { // its target may not be ours to tidy
         return std::unexpected(std::format("'{}' is a link; move it away", kiln::to_utf8(directory)));

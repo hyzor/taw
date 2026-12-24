@@ -820,6 +820,7 @@ bool TawGame::change_course(std::size_t index, kiln::LoopControl& control)
 
 bool TawGame::load_course_file(const std::filesystem::path& file, kiln::LoopControl& control)
 {
+    control.mark_one_off(); // reading, building and uploading a course allocates
     const std::filesystem::path previous_file = level_file_;
     auto prepared = prepare_course(file);
     if (!prepared) {
@@ -858,7 +859,11 @@ std::filesystem::path TawGame::generated_directory() const
             root = std::move(*prefs);
         } else {
             std::error_code error;
-            root = std::filesystem::temp_directory_path(error) / "Taw";
+            root = std::filesystem::temp_directory_path(error);
+            if (error) {
+                return {}; // never a path relative to wherever the game was started
+            }
+            root /= "Taw";
         }
     }
     return root / "generated";
@@ -866,6 +871,7 @@ std::filesystem::path TawGame::generated_directory() const
 
 bool TawGame::generate_new_course(kiln::LoopControl& control)
 {
+    control.mark_one_off(); // writing the file allocates, even when it then fails
     // Any seed will do, as long as it is a new one; six digits are easy to read and pass on.
     constexpr std::uint32_t kSeeds = 1'000'000;
     const auto now = static_cast<std::uint64_t>(std::chrono::system_clock::now().time_since_epoch().count());

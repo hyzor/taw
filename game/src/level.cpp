@@ -1206,10 +1206,14 @@ std::string serialize_level(const Level& level, std::string_view comment)
     }
     std::string name;
     for (const char c : level.name) {
+        if (const auto byte = static_cast<unsigned char>(c); byte < 0x20 || byte == 0x7F) {
+            name += std::format("\\u{:04X}", byte); // TOML allows control characters only escaped
+            continue;
+        }
         if (c == '"' || c == '\\') {
             name += '\\';
         }
-        name += static_cast<unsigned char>(c) < 0x20 ? ' ' : c;
+        name += c;
     }
     add("name = \"{}\"\nrevision = {}\n", name, level.revision);
     if (level.difficulty) {

@@ -18,7 +18,7 @@ inline constexpr std::size_t kGeneratedCoursesKept = 10;
 // "random-3-medium-48213.toml".
 [[nodiscard]] std::string generated_file_name(const CourseRecipe& recipe);
 // Whether `name` is shaped like one: the only files ever deleted from the directory.
-[[nodiscard]] bool is_generated_file_name(std::string_view name) noexcept;
+[[nodiscard]] bool is_generated_file_name(std::string_view name);
 
 // Generates `recipe`'s course into `directory` (created if missing), deletes the oldest generated files beyond
 // kGeneratedCoursesKept, and returns the new file's path.

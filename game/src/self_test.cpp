@@ -780,6 +780,19 @@ void test_level_writing(Checker& c)
                     read->pegs.size() == level->pegs.size() && read->movers.size() == level->movers.size() &&
                     read->spinners.size() == level->spinners.size() && before.kill_height == after.kill_height &&
                     before.shapes.size() == after.shapes.size();
+        const auto same_line = [](const CourseLine& x, const CourseLine& y) {
+            return x.position == y.position && x.across == y.across && x.half_length == y.half_length && x.room == y.room;
+        };
+        same = same && std::abs(read->camera_yaw - level->camera_yaw) < 1e-6f && same_line(read->goal, level->goal) &&
+               std::ranges::equal(read->checkpoints, level->checkpoints, same_line) &&
+               std::ranges::equal(read->views, level->views, [](const View& x, const View& y) {
+                   return x.name == y.name && x.camera == y.camera && x.target == y.target && x.marble == y.marble;
+               });
+        if (same && level->medals) {
+            same = read->medals && read->medals->gold == level->medals->gold &&
+                   read->medals->silver == level->medals->silver && read->medals->bronze == level->medals->bronze &&
+                   read->medals->creator == level->medals->creator;
+        }
         for (std::size_t i = 0; same && i < before.shapes.size(); ++i) {
             // Banks and yaws pass through degrees, so turned pieces may differ in the last digits.
             same = close(before.piece_bounds[i].min, after.piece_bounds[i].min, 1e-4f) &&
@@ -805,9 +818,9 @@ void test_level_writing(Checker& c)
     }
     auto quoted = parse_level(kTestLevel, "test.toml");
     if (c.expect(quoted, "the test level parses")) {
-        quoted->name = R"(a "quoted" \ name)";
+        quoted->name = "a \"quoted\" \\ name\nof two lines";
         auto read = parse_level(serialize_level(*quoted, ""), "quoted.toml");
-        c.check(read && read->name == quoted->name, "a name with quotes and a backslash reads back");
+        c.check(read && read->name == quoted->name, "a name with quotes, a backslash and a line break reads back");
     }
 }
 
@@ -873,7 +886,8 @@ void test_course_generator(Checker& c)
                 std::filesystem::exists(foreign) && load_level(newest).has_value(),
             "the newest generated courses are kept, older ones deleted, other files left alone");
     c.check(is_generated_file_name("random-5-long-4294967295.toml") && !is_generated_file_name("random-6-long-1.toml") &&
-                !is_generated_file_name("random-1-long-.toml") && !is_generated_file_name("random-.toml") &&
+                !is_generated_file_name("random-1-long-.toml") && !is_generated_file_name("random-1-long-4294967296.toml") &&
+                !is_generated_file_name("random-1-long-007.toml") && !is_generated_file_name("random-.toml") &&
                 !is_generated_file_name("level1.toml"),
             "only names the generator writes count as generated files");
     std::filesystem::remove_all(root, ignored);

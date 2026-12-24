@@ -283,8 +283,14 @@ std::optional<Options> parse_options(std::span<char*> args)
         kiln::log::error("--camera, --target, --marble and --at go with --screenshot. {}", kUsage);
         return std::nullopt;
     }
-    if (options.game.generate && (!options.game.level_path.empty() || options.game.test_scene)) {
-        kiln::log::error("--generate makes the level; it doesn't go with --level or --test-scene. {}", kUsage);
+    if (options.game.generate && (!options.game.level_path.empty() || options.game.test_scene ||
+                                  options.game.shipped_level != taw::GameOptions{}.shipped_level)) {
+        kiln::log::error("--generate makes the level; it doesn't go with --level, --playground or --test-scene. {}",
+                         kUsage);
+        return std::nullopt;
+    }
+    if (options.generator_sweep && options.self_test) {
+        kiln::log::error("--generator-sweep and --self-test are separate runs. {}", kUsage);
         return std::nullopt;
     }
     if (options.game.ui_preview && !options.game.screenshots && !options.game.benchmark) {

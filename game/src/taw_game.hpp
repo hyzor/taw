@@ -171,7 +171,7 @@ private:
     // Generates the course of options_.recipe with a new seed and loads it (C).
     bool generate_new_course(kiln::LoopControl& control);
     // Where generated courses are written: `generated` in the preference directory, or in the system's temporary one
-    // when there is none.
+    // when there is none; empty without either (write_generated_course() then fails).
     [[nodiscard]] std::filesystem::path generated_directory() const;
     // After a finish: there is a next course and it is unlocked (a tuned finish unlocks nothing, G-108).
     [[nodiscard]] bool next_course_open() const noexcept;

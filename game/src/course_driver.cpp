@@ -188,7 +188,7 @@ bool sweep_courses(std::uint32_t first_seed, std::uint32_t count)
     };
     {
         std::vector<std::jthread> threads;
-        for (unsigned i = 1; i < std::thread::hardware_concurrency(); ++i) {
+        for (unsigned i = 1; i < std::min<unsigned>(count, std::thread::hardware_concurrency()); ++i) {
             threads.emplace_back(work);
         }
         work();
