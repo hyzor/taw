@@ -3900,6 +3900,10 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
         const bool opens = settles();
         moving_menu.move(1, kCourses.size());
         const bool glides = settles();
+        moving_menu.point(0.0f, 0.0f);
+        moving_menu.move(1, kCourses.size());
+        c.check(!draw_after(0.01f), "with the mouse in use the highlight is there at once");
+        moving_menu.forget_pointer();
         moving_menu.enter(Menu::Screen::Courses);
         const bool goes = settles();
         moving_menu.change_tab(1);

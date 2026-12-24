@@ -271,7 +271,8 @@ its selection. The keys, stick, D-pad and mouse work on all of them, and the hin
     scene without the UI is captured soon after loading, and saved with the course; one saved before this gets it when next played.
 - 18.3 🚧 **Motion** (built on Linux, the user's playtest open)**:** a screen fades in and slides 40 units into place over 0.15 s, from the
   right going deeper, from the left going back; between tabs only what is under them moves. The highlight glides to the selected entry, in
-  the lists and the marbles' grid. Driven by the frame's time, never delaying a press: the layout and the mouse's areas are where things
+  the lists and the marbles' grid. With the mouse in use it jumps instead (user: trailing the pointer felt sluggish; with keys and
+  controller it is right, and the screens' motion is with either). Driven by the frame's time, never delaying a press: the layout and the mouse's areas are where things
   end up, only the drawing lags. The setting "Animations" turns it off, and the finish card's motion with it (GAME_DESIGN's accessibility
   rule).
 - 18.4 **Live previews in Kiln's UI:** `Ui::image()` also shows the output of a small off-screen scene: some meshes, a camera

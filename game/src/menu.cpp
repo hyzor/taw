@@ -223,7 +223,8 @@ void Menu::Slide::apply(kiln::Ui& ui) const noexcept
 
 void Menu::draw_highlight(kiln::Ui& ui, const View& view, const Glide& place, const kiln::UiPlateStyle& style)
 {
-    const float share = view.dt && glide_.placed ? 1.0f - std::exp(-std::min(*view.dt, kLongestStep) * kGlideRate) : 1.0f;
+    // Under the mouse it is there at once: trailing the pointer felt sluggish (playtest 2026-12-24).
+    const float share = view.dt && glide_.placed && !pointer_ ? 1.0f - std::exp(-std::min(*view.dt, kLongestStep) * kGlideRate) : 1.0f;
     Glide next{.x = std::lerp(glide_.x, place.x, share),
                .y = std::lerp(glide_.y, place.y, share),
                .width = std::lerp(glide_.width, place.width, share),
