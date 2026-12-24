@@ -14,6 +14,7 @@ static_assert(static_cast<int>(Key::Return) == SDL_SCANCODE_RETURN);
 static_assert(static_cast<int>(Key::Escape) == SDL_SCANCODE_ESCAPE);
 static_assert(static_cast<int>(Key::Backspace) == SDL_SCANCODE_BACKSPACE);
 static_assert(static_cast<int>(Key::Tab) == SDL_SCANCODE_TAB);
+static_assert(static_cast<int>(Key::Delete) == SDL_SCANCODE_DELETE);
 static_assert(static_cast<int>(Key::Space) == SDL_SCANCODE_SPACE);
 static_assert(static_cast<int>(Key::F1) == SDL_SCANCODE_F1);
 static_assert(static_cast<int>(Key::F12) == SDL_SCANCODE_F12);

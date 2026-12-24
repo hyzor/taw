@@ -123,6 +123,24 @@ endforeach()
 add_custom_target(taw_icons DEPENDS ${TAW_ICON_OUTPUTS})
 add_dependencies(taw taw_icons)
 
+# The courses' pictures (PLAN 18.2), copied next to the executable (<build>/courses); tools/course_pictures.cmake takes them.
+set(TAW_PICTURE_SOURCES assets/courses/level1.png assets/courses/level2.png assets/courses/level3.png
+    assets/courses/level4.png assets/courses/level5.png)
+set(TAW_PICTURE_OUTPUTS)
+foreach(asset ${TAW_PICTURE_SOURCES})
+    get_filename_component(name ${asset} NAME)
+    set(output ${PROJECT_BINARY_DIR}/courses/${name})
+    add_custom_command(
+        OUTPUT ${output}
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/${asset} ${output}
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${asset}
+        COMMENT "Copying course picture ${name}"
+        VERBATIM)
+    list(APPEND TAW_PICTURE_OUTPUTS ${output})
+endforeach()
+add_custom_target(taw_pictures DEPENDS ${TAW_PICTURE_OUTPUTS})
+add_dependencies(taw taw_pictures)
+
 # Verification tests (PLAN Track X.1): the checks tools/verify.sh used to make by grepping run logs, now CTest
 # tests driven by cmake/run_check.cmake, so they are identical on every OS (`ctest --preset <preset>`, and
 # through the tools/verify.sh / tools/verify.ps1 wrappers). Debug runs must be validation-clean; Release game

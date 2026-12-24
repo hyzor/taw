@@ -61,6 +61,7 @@ constexpr float kKindGlyph = 0.0f;
 constexpr float kKindSolid = 1.0f;
 constexpr float kKindPlate = 2.0f;
 constexpr float kKindIcon = 3.0f;
+constexpr float kKindImage = 5.0f;
 constexpr float kKindCarved = 4.0f; // a glyph of wood: `shape` its corner uvs, `kind.y` the pixels per unit
 static_assert(sizeof(UiVertex) == 72, "UiVertex must match ui.vert's interleaved layout");
 
@@ -220,9 +221,10 @@ std::size_t glyph_index(char32_t codepoint, std::size_t size) noexcept
     return static_cast<std::size_t>(kSizeGlyphOffset[size]) + static_cast<std::size_t>(codepoint - first);
 }
 
-// Icons, ready for the GPU: every mip level of every layer, premultiplied and sRGB-encoded.
-struct BuiltIcons {
-    std::uint32_t size = 1;
+// Same-sized images, ready for the GPU: every mip level of every layer, premultiplied and sRGB-encoded.
+struct BuiltImages {
+    std::uint32_t width = 1;
+    std::uint32_t height = 1;
     std::uint32_t layers = 2; // at least two, so the default view is always an array; unused ones stay clear
     std::uint32_t levels = 1;
     std::vector<std::byte> pixels;
@@ -241,62 +243,72 @@ std::byte linear_to_srgb8(float value) noexcept
 
 // Premultiplying before the averaging keeps whatever colour hides in transparent texels out of the edges, and
 // averaging in linear light keeps small sizes as bright as the original.
-std::expected<BuiltIcons, std::string> build_icons(std::span<const LoadedImage> icons)
+std::expected<BuiltImages, std::string> build_images(std::span<const LoadedImage> images)
 {
-    constexpr std::uint32_t kMaxIconSize = 1024;
-    constexpr std::size_t kMaxIcons = 256; // every Vulkan device has at least this many layers
-    BuiltIcons built;
-    if (icons.empty()) {
+    constexpr std::uint32_t kMaxSide = 2048;
+    constexpr std::size_t kMaxImages = 256; // every Vulkan device has at least this many layers
+    BuiltImages built;
+    if (images.empty()) {
         built.pixels.resize(std::size_t{built.layers} * 4);
         return built;
     }
-    const std::uint32_t size = icons.front().width;
-    if (!std::has_single_bit(size) || size > kMaxIconSize || icons.size() > kMaxIcons) {
-        return std::unexpected(std::format("{} icons of {} px: at most {}, a power of two up to {} px", icons.size(), size,
-                                           kMaxIcons, kMaxIconSize));
+    const std::uint32_t width = images.front().width;
+    const std::uint32_t height = images.front().height;
+    if (width == 0 || height == 0 || width > kMaxSide || height > kMaxSide || images.size() > kMaxImages) {
+        return std::unexpected(std::format("{} images of {}x{} px: at most {}, up to {} px a side", images.size(), width,
+                                           height, kMaxImages, kMaxSide));
     }
-    built.size = size;
-    built.layers = std::max(static_cast<std::uint32_t>(icons.size()), built.layers);
-    built.levels = static_cast<std::uint32_t>(std::bit_width(size));
-    const std::size_t texels = std::size_t{size} * size;
+    built.width = width;
+    built.height = height;
+    built.layers = std::max(static_cast<std::uint32_t>(images.size()), built.layers);
+    // Halved while that is exact, so the box filter below never drops a row.
+    built.levels = 1 + static_cast<std::uint32_t>(std::countr_zero(width | height));
+    const std::size_t texels = std::size_t{width} * height;
+    std::array<float, 256> linear{};
+    for (std::size_t i = 0; i < linear.size(); ++i) {
+        linear[i] = srgb_to_linear(static_cast<float>(i) / 255.0f);
+    }
     std::vector<glm::vec4> level(texels * built.layers, glm::vec4{0.0f});
-    for (std::size_t i = 0; i < icons.size(); ++i) {
-        const LoadedImage& icon = icons[i];
-        if (icon.width != size || icon.height != size || icon.rgba.size() != texels * 4) {
-            return std::unexpected(std::format("icon {} is {}x{}, the first one {}x{}", i, icon.width, icon.height, size,
-                                               size));
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        const LoadedImage& image = images[i];
+        if (image.width != width || image.height != height || image.rgba.size() != texels * 4) {
+            return std::unexpected(std::format("image {} is {}x{}, the first one {}x{}", i, image.width, image.height, width,
+                                               height));
         }
         for (std::size_t t = 0; t < texels; ++t) {
-            const auto channel = [&](std::size_t c) {
-                return static_cast<float>(std::to_integer<int>(icon.rgba[(t * 4) + c])) / 255.0f;
-            };
-            const float alpha = channel(3);
-            level[(i * texels) + t] = {srgb_to_linear(channel(0)) * alpha, srgb_to_linear(channel(1)) * alpha,
-                                       srgb_to_linear(channel(2)) * alpha, alpha};
+            const auto channel = [&](std::size_t c) { return std::to_integer<std::size_t>(image.rgba[(t * 4) + c]); };
+            const float alpha = static_cast<float>(channel(3)) / 255.0f;
+            level[(i * texels) + t] = {linear[channel(0)] * alpha, linear[channel(1)] * alpha, linear[channel(2)] * alpha,
+                                       alpha};
         }
     }
-    for (std::size_t side = size;; side /= 2) {
+    std::size_t w = width;
+    std::size_t h = height;
+    for (std::uint32_t mip = 0;; ++mip) {
         for (const glm::vec4& texel : level) {
             built.pixels.insert(built.pixels.end(),
                                 {linear_to_srgb8(texel.r), linear_to_srgb8(texel.g), linear_to_srgb8(texel.b),
                                  static_cast<std::byte>(std::lround(texel.a * 255.0f))});
         }
-        if (side == 1) {
+        if (mip + 1 == built.levels) {
             return built;
         }
-        const std::size_t half = side / 2;
-        std::vector<glm::vec4> next(half * half * built.layers);
+        const std::size_t half_w = w / 2;
+        const std::size_t half_h = h / 2;
+        std::vector<glm::vec4> next(half_w * half_h * built.layers);
         for (std::size_t layer = 0; layer < built.layers; ++layer) {
-            const glm::vec4* from = &level[layer * side * side];
-            for (std::size_t y = 0; y < half; ++y) {
-                for (std::size_t x = 0; x < half; ++x) {
-                    const glm::vec4* corner = from + (y * 2 * side) + (x * 2);
-                    next[(layer * half * half) + (y * half) + x] =
-                        (corner[0] + corner[1] + corner[side] + corner[side + 1]) * 0.25f;
+            const glm::vec4* from = &level[layer * w * h];
+            for (std::size_t y = 0; y < half_h; ++y) {
+                for (std::size_t x = 0; x < half_w; ++x) {
+                    const glm::vec4* corner = from + (y * 2 * w) + (x * 2);
+                    next[(layer * half_w * half_h) + (y * half_w) + x] =
+                        (corner[0] + corner[1] + corner[w] + corner[w + 1]) * 0.25f;
                 }
             }
         }
         level = std::move(next);
+        w = half_w;
+        h = half_h;
     }
 }
 
@@ -313,6 +325,8 @@ struct Ui::Impl {
     Image atlas;
     Image icons;
     std::uint32_t icon_count = 0;
+    Image pictures;
+    std::uint32_t picture_count = 0;
     std::array<Buffer, Renderer::kFramesInFlight> buffers;
     std::vector<std::byte> text_font;
     std::vector<std::byte> heading_font;
@@ -388,18 +402,19 @@ struct Ui::Impl {
              .debug_name = "ui"});
     }
 
-    [[nodiscard]] std::expected<void, std::string> upload_icons(std::span<const LoadedImage> images)
+    [[nodiscard]] std::expected<Image, std::string> upload_images(std::span<const LoadedImage> images,
+                                                                  const char* debug_name) const
     {
-        const auto built = build_icons(images);
+        const auto built = build_images(images);
         if (!built) {
             return std::unexpected(built.error());
         }
         auto image = Image::create(*gpu, {.format = VK_FORMAT_R8G8B8A8_SRGB,
-                                          .extent = {.width = built->size, .height = built->size},
+                                          .extent = {.width = built->width, .height = built->height},
                                           .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                                           .mip_levels = built->levels,
                                           .array_layers = built->layers,
-                                          .debug_name = "ui icons"});
+                                          .debug_name = debug_name});
         if (!image) {
             return std::unexpected(image.error());
         }
@@ -408,9 +423,7 @@ struct Ui::Impl {
         if (auto submitted = upload.submit(); !submitted) {
             return std::unexpected(submitted.error());
         }
-        icons = std::move(*image);
-        icon_count = static_cast<std::uint32_t>(images.size());
-        return {};
+        return image;
     }
 
     [[nodiscard]] std::expected<void, std::string> rebuild_atlas(int pixel_height)
@@ -504,7 +517,7 @@ std::expected<std::unique_ptr<Ui>, std::string> Ui::create(Renderer& renderer, c
     impl->heading_font.assign(fonts.heading.begin(), fonts.heading.end());
     impl->vertices.resize(static_cast<std::size_t>(desc.max_quads) * kVerticesPerQuad);
 
-    std::array<VkDescriptorSetLayoutBinding, 2> bindings{}; // the font atlas, the icons
+    std::array<VkDescriptorSetLayoutBinding, 3> bindings{}; // the font atlas, the icons, the pictures
     for (std::uint32_t i = 0; i < bindings.size(); ++i) {
         bindings[i] = {.binding = i,
                        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
@@ -524,9 +537,22 @@ std::expected<std::unique_ptr<Ui>, std::string> Ui::create(Renderer& renderer, c
         return std::unexpected(sampler.error());
     }
     impl->sampler = std::move(*sampler);
-    if (auto icons = impl->upload_icons(desc.icons); !icons) {
+    if (!desc.icons.empty() &&
+        (desc.icons.front().width != desc.icons.front().height || !std::has_single_bit(desc.icons.front().width))) {
+        return std::unexpected(std::string{"UI icons: not square, or not a power of two"});
+    }
+    auto icons = impl->upload_images(desc.icons, "ui icons");
+    if (!icons) {
         return std::unexpected("UI icons: " + icons.error());
     }
+    impl->icons = std::move(*icons);
+    impl->icon_count = static_cast<std::uint32_t>(desc.icons.size());
+    auto pictures = impl->upload_images(desc.pictures, "ui pictures");
+    if (!pictures) {
+        return std::unexpected("UI pictures: " + pictures.error());
+    }
+    impl->pictures = std::move(*pictures);
+    impl->picture_count = static_cast<std::uint32_t>(desc.pictures.size());
 
     const VkFormat format = renderer.swapchain().format();
     auto pipeline = impl->make_pipeline(format);
@@ -695,6 +721,21 @@ void Ui::icon(float x, float y, float size, std::uint32_t index, float alpha) no
                     {.position = {x + size, y + size}, .uv = {1.0f, 1.0f}, .color = glm::vec4{1.0f}});
 }
 
+void Ui::image(float x, float y, float width, float height, std::uint32_t index, float radius,
+               const glm::vec4& tint) noexcept
+{
+    if (width <= 0.0f || height <= 0.0f || index >= impl_->picture_count) {
+        return;
+    }
+    const glm::vec2 half{width * 0.5f, height * 0.5f};
+    impl_->add_quad({.position = {x, y},
+                     .uv = {0.0f, 0.0f},
+                     .color = tint,
+                     .shape = {half.x, half.y, std::clamp(radius, 0.0f, std::min(half.x, half.y)), 0.0f},
+                     .kind = {kKindImage, static_cast<float>(index)}},
+                    {.position = {x + width, y + height}, .uv = {1.0f, 1.0f}, .color = tint});
+}
+
 void Ui::text(float x, float y, std::string_view text, const glm::vec4& color, Align align, TextSize size) noexcept
 {
     draw_glyphs(x, y, text, color, align, size, false);
@@ -768,9 +809,9 @@ void Ui::record(void* user, VkCommandBuffer cmd) noexcept
         log::error("UI: uploading vertices failed");
         return;
     }
-    const std::array<VkImageView, 2> views{u.atlas.view(), u.icons.view()};
-    std::array<VkDescriptorImageInfo, 2> infos{};
-    std::array<VkWriteDescriptorSet, 2> writes{};
+    const std::array<VkImageView, 3> views{u.atlas.view(), u.icons.view(), u.pictures.view()};
+    std::array<VkDescriptorImageInfo, 3> infos{};
+    std::array<VkWriteDescriptorSet, 3> writes{};
     for (std::uint32_t i = 0; i < writes.size(); ++i) {
         infos[i] = {.sampler = u.sampler.handle(),
                     .imageView = views[i],

@@ -45,4 +45,9 @@ static_assert(kIconFiles[kTimerIcon] == "timer.png" && kIconFiles[kCheckpointFla
 [[nodiscard]] std::expected<std::vector<kiln::LoadedImage>, std::string>
 load_icons(const std::filesystem::path& directory);
 
+// Each shipped course's picture for the menu (game/assets/courses, copied to <build>/courses; tools/course_pictures.cmake
+// takes them), in kCourses' order: kiln::Ui picture indices.
+[[nodiscard]] std::expected<std::vector<kiln::LoadedImage>, std::string>
+load_course_pictures(const std::filesystem::path& directory);
+
 } // namespace taw
