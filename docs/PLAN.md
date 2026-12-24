@@ -13,7 +13,7 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Now:** Step 15, the course generator, waits for the user's verdict and new medal times; next are 15.2 and 15.3, the mouse camera
-(16.2), the marble carousel (18) and pickups (19), both plans to be approved. The jump (17) is parked. Runs on Windows are collected under
+(16.2), the menu and marble collection (18) and pickups (19), both plans to be approved. The jump (17) is parked. Runs on Windows are collected under
 [Open checks](#open-checks).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
@@ -239,28 +239,54 @@ generator may place them, only ever for an optional route, so every course can b
 **First step then:** one test course with two or three tokens. If that isn't more fun than the plain game, the jump and `--jump` go. Keeping any
 version with a button changes GAME_DESIGN's first pillar ("There is no jump button").
 
-### Step 18: Marble carousel · ⏳ proposed (2026-12-24), plan to be approved by the user
-Goal: choose a marble by its picture and name instead of stepping through nameless seeds with "Next marble" (user request).
+### Step 18: A proper menu, and the marble collection · ⏳ proposed (2026-12-24), plan to be approved by the user
+Goal: the menu becomes screens and sub-screens that can hold pictures, live 3D previews and animation (user, 2026-12-24), and choosing a
+marble gets a screen of its own. Today it is one list of 14 entries in which settings, courses and actions are mixed. One PR per sub-step.
 
-- 18.1 **Named marbles:** about 12 chosen looks (seeds) with names, at least one from each of the 8 palettes, picked by the user from a rendered
-  sheet of about 30. The choice is saved in `settings.toml`; `--marble-seed` still shows any look. The menu entry steps through them.
-- 18.2 **The carousel:** the entry opens it in place of the course list: the current marble large with its name, a smaller neighbour on
-  each side; left and right (stick, D-pad, click) move, `Enter` picks, `Esc` goes back unchanged.
+**The screens:**
 
-- 18.3 **Marbles as rewards** (user, 2026-12-24): most marbles start locked, and are earned with a number of gold medals or a number of
-  collectibles found on the courses (Step 19). A locked one shows in the carousel as a dark silhouette with what it takes ("3 gold medals",
-  "8 of 10 mibs"); the finish card says when one is earned. Both counts only ever grow and nothing is spent, so there is no currency.
+| Screen | Holds |
+|---|---|
+| Main | Resume, Restart, Courses, Random course, Marbles, Settings, Quit |
+| Courses | The courses with difficulty, best time and medal; beside the list the chosen one's picture and its medal times |
+| Random course | Difficulty, Play, Save this course, the saved courses |
+| Marbles | The carousel: the chosen marble large and turning, its name, a neighbour on each side |
+| Settings | Ghost, rumble; later camera speed, mouse sensitivity (16.2), volume, fullscreen |
 
-**Proposed split of 12,** with today's five courses (at most 5 golds, and 15 collectibles at three a course): 4 free from the start; 4 for 1, 2, 3
-and 5 golds; 4 for 3, 6, 10 and 15 collectibles. The special marble for every hidden medal stays a thirteenth, later.
-**Needs first:** medal times. They were wiped for the new handling (G-113), so no gold can be won until the user sets new ones.
-**To decide:** whether a marble stays earned when a revised course drops its records. Proposed: yes, so earned marbles are saved; working
-them out from the medals each time, as medals are from times (G-110), would take them away again.
+`Esc` or the right button goes back one screen, and from Main to the game; the controller's Start closes the menu from anywhere. Each screen remembers
+its selection. The keys, stick, D-pad and mouse work on all of them, and the hints at the bottom name the device in use.
 
-**To decide:** pictures. Proposed: small images the game renders of its own marbles, shipped as UI icons: no new rendering code, but
-they don't turn and must be rendered again when the glass changes. Live, turning marbles look better and need a glass pass of their own.
-**Done when:** the user approved the set, the names and the look, and the choice survives a restart.
-**Order:** 18.1 and 18.2 with every marble free, then 18.3 with the golds once medal times are set, then the collectibles with Step 19.
+- 18.1 **Screens:** the menu as a stack of screens, each a plain struct with its entries, drawn by shared parts (list, toggle, slider, choice,
+  hint bar). Same look as now (A-103). Moves what exists, adds nothing new to it but the grouping.
+- 18.2 **Motion:** screens slide and fade over about 0.15 s, the selection glides between entries. Driven by the frame's time, never delaying a
+  press: input acts at once on the new screen. A "reduced motion" setting turns it off (GAME_DESIGN's accessibility rule).
+- 18.3 **Pictures and live previews in Kiln's UI:** `Ui::image()` draws a picture, or the output of a small off-screen scene: some meshes, a camera
+  and the sky's light, drawn with the game's own materials into a texture, as the reflection probe already does for its cube. Only drawn while a
+  screen shows it; the size is fixed, so the cost is bounded. Needs care: glass refracts a copy of the scene, so the preview needs its own.
+- 18.4 **The Marbles screen:** about 12 named looks (seeds), at least one from each of the 8 palettes, picked by the user from a rendered sheet of about
+  30. Left and right turn the carousel, `Enter` picks, going back changes nothing. The choice is saved in `settings.toml`; `--marble-seed` still
+  shows any look. All marbles free at first.
+- 18.5 **Marbles as rewards** (user, 2026-12-24): most marbles start locked, and are earned with a number of gold medals or a number of
+  collectibles found on the courses (Step 19). A locked one shows as a dark silhouette with what it takes ("3 gold medals"); the finish card says
+  when one is earned. Both counts only ever grow and nothing is spent, so there is no currency.
+  Proposed split, with today's five courses (at most 5 golds, and 15 collectibles at three a course): 4 free; 4 for 1, 2, 3 and 5 golds; 4 for 3,
+  6, 10 and 15 collectibles. The special marble for every hidden medal stays a thirteenth, later.
+  **Needs first:** medal times, wiped for the new handling (G-113): no gold can be won until the user sets new ones.
+
+**Our own UI, not a library:** Kiln's `ui` already has the look, scales with the window and draws in one call. RmlUi (HTML-like screens) would replace
+all of it and still need our renderer and materials; Dear ImGui stays for debugging. The parts above are few. To reconsider if screens multiply.
+
+**To decide:**
+
+| Question | Proposed |
+|---|---|
+| Start in the menu, or in the last course as now | As now: straight into play (pillar 4); a title screen can come later |
+| Course pictures | Shipped images taken with `--screenshots`; live ones would mean loading each course |
+| Where the live marble turns | Before a plain, softly lit backdrop; a wooden stand if it looks bare |
+| An earned marble when a revised course drops its records | Stays earned, so earned marbles are saved |
+
+**Done when:** everything the old list did is reachable in at most two steps from Main, on keyboard, controller and mouse; the user approved the look
+and the motion; no allocation in a steady menu frame; the preview's GPU cost is measured (PERF.md); the marble choice survives a restart.
 
 ### Step 19: Pickups on the courses · ⏳ idea (user, 2026-12-24), plan to be approved by the user
 Things to roll through on a course. Two kinds, on one shared piece:
@@ -277,7 +303,7 @@ burst when taken. The jump token (Step 17) would be a third kind.
   are (G-099). A trail of coins only marks the line the player rolls anyway.
 - **What they are:** small glass marbles ("mibs", the target marbles in a game of marbles; the taw is the one that hits them). They fit the
   theme and reuse the glass; coins suggest a currency, which GAME_DESIGN rules out, and fruit has no tie to the workshop.
-- **What they give:** the menu shows them per course (●●○). Their total over all courses unlocks marbles (user, 2026-12-24; 18.3).
+- **What they give:** the menu shows them per course (●●○). Their total over all courses unlocks marbles (user, 2026-12-24; 18.5).
 - **Times stay apart:** they never change the clock or the medals, so a fast run and a full one are two goals.
 
 **The key (19.3), proposed:**
@@ -302,7 +328,7 @@ burst when taken. The jump token (Step 17) would be a third kind.
 | Shipped courses | Collectibles fit all five without a new layout; a key only on a new course |
 
 **Order:** 19.1 with 19.2 on one course as a trial, judged by the user; then the other courses and saving; then the key on a new course.
-After 18.2, since collectibles unlock marbles. **Done when:** the user finds that they make a finished course worth another run.
+After 18.4, since collectibles unlock marbles. **Done when:** the user finds that they make a finished course worth another run.
 
 ### Track A: Audio
 A.1 rolling, A.2 impacts and A.3 checkpoint and finish sounds are built and tuned by ear on Linux
@@ -320,7 +346,7 @@ same pattern: a recorded or generated clip with minimal live changes, two or thr
   noise octaves where the pattern is faded anyway, a baked 3D grain texture, or deriving the fibres from the rings'
   noise. Measure with a pinned GPU clock first.
 - Level hot reload.
-- From Step 10, if playtests want them: a settings menu, checkpoints in levels 1–2, a funnel or bowl, a seesaw, surface types (felt,
+- From Step 10, if playtests want them: checkpoints in levels 1–2, a funnel or bowl, a seesaw, surface types (felt,
   polished varnish), a special marble for all hidden medals.
 - Fullscreen toggle hitch (user report 2026-12-16, both FIFO and mailbox, slightly longer under FIFO): going
   fullscreen rebuilds the swapchain twice within ≈ 150 ms at the same size (`vkDeviceWaitIdle`, all screen-sized
