@@ -273,21 +273,20 @@ its selection. The keys, stick, D-pad and mouse work on all of them, and the hin
 - 18.4 **Live previews in Kiln's UI:** `Ui::image()` also shows the output of a small off-screen scene: some meshes, a camera
   and the sky's light, drawn with the game's own materials into a texture, as the reflection probe already does for its cube. Only drawn while a
   screen shows it; the size is fixed, so the cost is bounded. Needs care: glass refracts a copy of the scene, so the preview needs its own.
-- 18.5 🚧 **The Marbles screen** (user, 2026-12-24: 3 marbles from the start with basic ribbons, then 5 to unlock, each more elaborate and
-  with coloured glass). Replaces the earlier idea of 12 looks picked from random seeds.
-  - *The marbles* (prototyped, looks to be approved): Cat's Eye, Bluebell and Ember in clear glass with plain ribbons; then Toffee (split
-    ribbons, amber), Sea Glass (pinstripes, green), Rose Window (net core, rose), Deep Current (filigree, cobalt), Nebula (8 mixed ribbons,
-    violet). Each has a reserved seed, so a look stays one number for the shader, `--marble-seed` and the ghost.
-  - *The screen:* all eight in a grid, the chosen one large beside it with its name; a locked one dark, with what it takes. `Enter` or a click
-    picks; going back changes nothing. Pictures first, in `Ui`; the large one turns live once 18.4 is in. Replaces "Next marble" on Main.
-  - *Saved* in `settings.toml` as the marble's name; an unknown or locked one falls back to the first. `--marble-seed` still shows any look.
-  - *Files:* `marble_look.{hpp,glsl}`, `menu.{hpp,cpp}`, `settings.{hpp,cpp}`, `taw_game.cpp`, self tests, a script for the pictures.
-- 18.6 **Marbles as rewards** (user, 2026-12-24): most marbles start locked, and are earned with a number of gold medals or a number of
-  collectibles found on the courses (Step 19). A locked one shows as a dark silhouette with what it takes ("3 gold medals"); the finish card says
-  when one is earned. Both counts only ever grow and nothing is spent, so there is no currency.
-  Proposed split, with today's five courses (at most 5 golds, and 15 collectibles at three a course): 4 free; 4 for 1, 2, 3 and 5 golds; 4 for 3,
-  6, 10 and 15 collectibles. The special marble for every hidden medal stays a thirteenth, later.
-  **Needs first:** medal times, wiped for the new handling (G-113): no gold can be won until the user sets new ones.
+- 18.5 🚧 **The Marbles screen** (built on Linux, the user's playtest open)**:** eight designed marbles in a grid of four by two (user,
+  2026-12-24), the one in play framed and marked "Selected". `Enter` or a click picks one, and it is kept in `settings.toml` by name.
+  - *The marbles,* from plain to elaborate: Cat's Eye, Bluebell and Ember in clear glass with plain ribbons; Toffee (split ribbons, amber
+    glass), Sea Glass (pinstripes, green), Rose Window (net core, rose), Deep Current (filigree, cobalt), Nebula (eight mixed ribbons, violet).
+    Each has a reserved seed, so a look stays one number; `--marble-seed` still shows any look, random ones included.
+  - *Pictures* from `tools/marble_pictures.cmake`. A large marble turning live waits for 18.4.
+  - *Locks:* a dimmed marble, a padlock and what it takes are drawn already (`--ui menu-marbles-locked`), but **all eight are free** until
+    there is something to earn them with (user): 18.6.
+- 18.6 **Marbles as rewards** (user, 2026-12-24): the first three stay free, the other five are earned, the more elaborate the later, with
+  gold medals or with collectibles found on the courses (Step 19). The finish card says when one is earned. Both counts only ever grow and
+  nothing is spent, so there is no currency. Proposed: 1 to 5 golds, or as many steps of collectibles once those exist; to decide then.
+  A marble in play when the locks arrive must not be taken away silently: decide whether it stays earned.
+  **Needs first:** medal times, wiped for the new handling (G-113), or Step 19's collectibles. The special marble for every hidden medal
+  stays a later idea.
 
 **Our own UI, not a library:** Kiln's `ui` already has the look, scales with the window and draws in one call. RmlUi (HTML-like screens) would replace
 all of it and still need our renderer and materials; Dear ImGui stays for debugging. The parts above are few. To reconsider if screens multiply.

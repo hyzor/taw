@@ -177,7 +177,7 @@ kiln::FollowCamera follow_camera(float yaw, float floor)
 } // namespace
 
 TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions options)
-    : renderer_{renderer}, window_{window}, options_{std::move(options)}, marble_seed_{options_.marble_seed & kMaxMarbleSeed}
+    : renderer_{renderer}, window_{window}, options_{std::move(options)}, marble_seed_{options_.marble_seed.value_or(1U) & kMaxMarbleSeed}
 {
     actions_.bind(Action::RollForward, kiln::Key::Up);
     actions_.bind(Action::RollBack, kiln::Key::Down);
@@ -221,6 +221,8 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::MenuUp, kiln::PadButton::StickUp);
     actions_.bind(Action::MenuDown, kiln::PadButton::DpadDown);
     actions_.bind(Action::MenuDown, kiln::PadButton::StickDown);
+    actions_.bind(Action::MenuLeft, kiln::PadButton::StickLeft);
+    actions_.bind(Action::MenuRight, kiln::PadButton::StickRight);
     // Not the stick: a slanted push down the list would change tabs.
     actions_.bind(Action::MenuPreviousTab, kiln::PadButton::DpadLeft);
     actions_.bind(Action::MenuPreviousTab, kiln::PadButton::LeftShoulder);
@@ -238,6 +240,10 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
 std::expected<void, std::string> TawGame::load()
 {
     load_progress();
+    // View runs keep their one look, so their pictures compare across machines whatever was picked there.
+    if (!options_.marble_seed && !options_.benchmark && !options_.screenshots) {
+        marble_seed_ = kNamedMarbleFirst + static_cast<std::uint32_t>(settings_.marble);
+    }
     auto world = kiln::physics::World::create();
     if (!world) {
         return std::unexpected("physics: " + world.error());
@@ -996,9 +1002,11 @@ void TawGame::delete_saved_course(std::size_t index, kiln::LoopControl& control)
     menu_.select(std::min(index, std::max<std::size_t>(saved_courses_.size(), 1) - 1));
 }
 
-void TawGame::next_marble()
+void TawGame::pick_marble(std::size_t index)
 {
-    marble_seed_ = (marble_seed_ + 1) & kMaxMarbleSeed;
+    settings_.marble = index;
+    save_settings();
+    marble_seed_ = kNamedMarbleFirst + static_cast<std::uint32_t>(index);
     apply_marble_seed();
     probe_force_capture_ = true; // the marble in the probe is the old look until recaptured
     taa_reset_ = true;
@@ -1671,17 +1679,24 @@ void TawGame::tick(const kiln::TickContext& ctx)
             menu_.move(1, kCourses.size());
         }
         if (actions_.pressed(in, Action::MenuPreviousTab)) {
-            menu_.change_tab(-1);
+            menu_.move_sideways(-1);
         }
         if (actions_.pressed(in, Action::MenuNextTab)) {
-            menu_.change_tab(1);
+            menu_.move_sideways(1);
+        }
+        if (menu_.screen() == Menu::Screen::Marbles && actions_.pressed(in, Action::MenuLeft)) {
+            menu_.move_sideways(-1);
+        }
+        if (menu_.screen() == Menu::Screen::Marbles && actions_.pressed(in, Action::MenuRight)) {
+            menu_.move_sideways(1);
         }
         if (actions_.pressed(in, Action::MenuDelete)) {
             menu_.ask_delete();
         }
         // The mouse selects only when it moves (or a screen opens under it), so one lying still doesn't undo the keys.
         constexpr std::array kMenuActions{Action::MenuUp,      Action::MenuDown,   Action::MenuPreviousTab,
-                                          Action::MenuNextTab, Action::MenuDelete, Action::Confirm};
+                                          Action::MenuNextTab, Action::MenuDelete, Action::Confirm,
+                                          Action::MenuLeft,    Action::MenuRight};
         if (std::ranges::any_of(kMenuActions, [&](Action action) { return actions_.pressed(in, action); })) {
             menu_.forget_pointer();
         }
@@ -1716,8 +1731,14 @@ void TawGame::tick(const kiln::TickContext& ctx)
             case Menu::Kind::Rumble:
                 toggle_rumble(); // likewise
                 break;
+            case Menu::Kind::Marbles:
+                menu_.enter(Menu::Screen::Marbles);
+                if (const NamedMarble* named = named_marble(marble_seed_)) {
+                    menu_.select(static_cast<std::size_t>(named - kNamedMarbles.data()));
+                }
+                break;
             case Menu::Kind::Marble:
-                next_marble(); // likewise: the marble shows beside the panel
+                pick_marble(choice.index); // the menu stays open on it, now marked
                 break;
             case Menu::Kind::Random:
                 menu_.generated().difficulty = static_cast<std::uint8_t>(choice.index + 1);
@@ -2197,6 +2218,9 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
                               .progress = progress_,
                               .ghost = settings_.ghost,
                               .rumble = settings_.rumble,
+                              .marble = named_marble(marble_seed_) != nullptr
+                                            ? std::optional<std::size_t>{marble_seed_ - kNamedMarbleFirst}
+                                            : std::nullopt,
                               .keys = input_hints_});
         }
         if (options_.ui_preview && (options_.screenshots || options_.benchmark)) {

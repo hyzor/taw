@@ -3,6 +3,7 @@
 // The UI's icons (game/assets/icons, copied to <build>/icons): their files, in the order kiln::Ui draws them by, and
 // which one shows a medal.
 
+#include "marble_look.hpp"
 #include "medals.hpp"
 
 #include <kiln/platform/image.hpp>
@@ -18,7 +19,7 @@
 
 namespace taw {
 
-inline constexpr std::array<std::string_view, 12> kIconFiles{
+inline constexpr std::array<std::string_view, 21> kIconFiles{
     // Whole medals: tall, for the finish card.
     "medal_bronze.png", "medal_silver.png", "medal_gold.png", "medal_creator.png",
     // The discs alone: readable at a text row's height.
@@ -27,6 +28,10 @@ inline constexpr std::array<std::string_view, 12> kIconFiles{
     "flag_checkpoint.png", // red, beside a checkpoint's split
     "flag_finish.png",     // checkered, beside the finish's
     "arrow_back.png",      // the menu's way back
+    "lock.png",            // over a locked marble
+    // The designed marbles (kNamedMarbles), in order; tools/marble_pictures.cmake takes them.
+    "marble_1.png", "marble_2.png", "marble_3.png", "marble_4.png", "marble_5.png", "marble_6.png", "marble_7.png",
+    "marble_8.png",
 };
 
 // The share of its square a whole medal's icon fills across (its height fills it, but for the margin).
@@ -36,8 +41,12 @@ inline constexpr std::uint32_t kTimerIcon = 8;
 inline constexpr std::uint32_t kCheckpointFlagIcon = 9;
 inline constexpr std::uint32_t kFinishFlagIcon = 10;
 inline constexpr std::uint32_t kBackIcon = 11;
+inline constexpr std::uint32_t kLockIcon = 12;
+inline constexpr std::uint32_t kFirstMarbleIcon = 13;
+static_assert(kFirstMarbleIcon + kNamedMarbles.size() == kIconFiles.size());
 static_assert(kIconFiles[kTimerIcon] == "timer.png" && kIconFiles[kCheckpointFlagIcon] == "flag_checkpoint.png" &&
-              kIconFiles[kFinishFlagIcon] == "flag_finish.png" && kIconFiles[kBackIcon] == "arrow_back.png");
+              kIconFiles[kFinishFlagIcon] == "flag_finish.png" && kIconFiles[kBackIcon] == "arrow_back.png" &&
+              kIconFiles[kLockIcon] == "lock.png" && kIconFiles[kFirstMarbleIcon] == "marble_1.png");
 
 // Kiln::Ui icon indices. None for no medal.
 [[nodiscard]] std::optional<std::uint32_t> medal_icon(Medal medal) noexcept;

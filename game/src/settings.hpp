@@ -4,6 +4,7 @@
 // setting change writes only this file, so it can never race another running instance's finish and save an older
 // copy of the records over it. A missing or unreadable file gives the defaults; the next change rewrites it.
 
+#include <cstddef>
 #include <expected>
 #include <filesystem>
 #include <string>
@@ -14,6 +15,7 @@ namespace taw {
 struct Settings {
     bool ghost = true;  // the race ghost shows (G and the menu toggle it)
     bool rumble = true; // the controller rumbles (the menu toggles it)
+    std::size_t marble = 0; // the marble in play, into kNamedMarbles (the file has its name)
 
     bool operator==(const Settings&) const = default;
 };

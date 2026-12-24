@@ -51,6 +51,12 @@ std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept
     if (name == "menu-saved") {
         return UiPreview::MenuSaved;
     }
+    if (name == "menu-marbles") {
+        return UiPreview::MenuMarbles;
+    }
+    if (name == "menu-marbles-locked") {
+        return UiPreview::MenuMarblesLocked;
+    }
     if (name == "menu-settings") {
         return UiPreview::MenuSettings;
     }
@@ -99,11 +105,21 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
             menu.enter(Menu::Screen::Saved);
             menu.select(8);
             menu.ask_delete();
+        } else if (preview == UiPreview::MenuMarbles || preview == UiPreview::MenuMarblesLocked) {
+            menu.enter(Menu::Screen::Marbles);
+            menu.select(preview == UiPreview::MenuMarbles ? 2 : 4);
+            if (preview == UiPreview::MenuMarblesLocked) {
+                constexpr std::array<std::string_view, 5> kNeeds{"1 gold medal", "2 gold medals", "3 gold medals",
+                                                                 "4 gold medals", "5 gold medals"};
+                for (std::size_t i = 0; i < kNeeds.size(); ++i) {
+                    menu.marbles()[3 + i] = {.unlocked = false, .needs = kNeeds.at(i)};
+                }
+            }
         } else if (preview == UiPreview::MenuSettings) {
             menu.enter(Menu::Screen::Settings);
             menu.point(790.0f / ui.pixel(), 477.0f / ui.pixel()); // on the arrow back
         }
-        menu.draw(ui, {.courses = sample, .current = playing, .progress = progress, .rumble = false, .keys = {}});
+        menu.draw(ui, {.courses = sample, .current = playing, .progress = progress, .rumble = false, .marble = 0, .keys = {}});
         return;
     }
     Run run;

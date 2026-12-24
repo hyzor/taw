@@ -75,6 +75,15 @@ execute_process(
             -strip -depth 8 PNG32:${icons}/arrow_back.png
     COMMAND_ERROR_IS_FATAL ANY)
 
+# The padlock over a locked marble, likewise drawn here.
+execute_process(
+    COMMAND ${MAGICK} -size 256x256 xc:none -fill none -stroke "#dddcd6" -strokewidth 24
+            -draw "path 'M 82,120 L 82,84 A 46,46 0 0 1 174,84 L 174,120'"
+            -fill "#dddcd6" -stroke none -draw "roundrectangle 52,114 204,230 18,18"
+            -fill "#1d2126" -draw "circle 128,160 128,144" -draw "roundrectangle 120,160 136,200 6,6"
+            -strip -depth 8 PNG32:${icons}/lock.png
+    COMMAND_ERROR_IS_FATAL ANY)
+
 # The split table's flags, a JPEG with a painted checkerboard and drop shadows: cut out by their outlines. Their poles are
 # cut shorter than drawn, so the flags are larger at a text row's height, and both crops start at the pole, so the flags
 # line up below each other.

@@ -3282,6 +3282,15 @@ void test_ghost(Checker& c)
     c.check(rumble_off && !rumble_off->rumble && rumble_off->ghost && !parse_settings("rumble = \"no\"\n") &&
                 parse_settings("ghost = false\n")->rumble,
             "so does the rumble setting; a file from before it leaves rumble on");
+    bool marbles_kept = true;
+    for (std::size_t i = 0; i < kNamedMarbles.size(); ++i) {
+        const auto picked = parse_settings(serialize_settings({.marble = i}));
+        marbles_kept = marbles_kept && picked && picked->marble == i;
+    }
+    const auto unknown_marble = parse_settings("marble = \"Not one\"\nghost = false\n");
+    c.check(marbles_kept && unknown_marble && unknown_marble->marble == 0 && !unknown_marble->ghost &&
+                !parse_settings("marble = 3\n") && parse_settings("")->marble == 0,
+            "the marble picked is kept by its name; an unknown name is the first marble");
 
     const std::size_t courses = kCourses.size();
     CourseRevisions menu_revisions{};
@@ -3303,7 +3312,7 @@ void test_ghost(Checker& c)
     using Screen = Menu::Screen;
     Menu menu;
     menu.open_menu();
-    const bool main_list = kinds(menu) == std::vector{Kind::Resume, Kind::Restart, Kind::Courses, Kind::Marble,
+    const bool main_list = kinds(menu) == std::vector{Kind::Resume, Kind::Restart, Kind::Courses, Kind::Marbles,
                                                       Kind::Settings, Kind::Quit};
     menu.enter(Screen::Settings);
     const bool settings_list = kinds(menu) == std::vector{Kind::Ghost, Kind::Rumble};
@@ -3350,6 +3359,26 @@ void test_ghost(Checker& c)
     c.check(menu.selected() == 1 && menu.activate(courses, fresh).kind == Kind::None &&
                 menu.activate(courses, all).kind == Kind::Course,
             "a locked course can be selected but does nothing");
+
+    // The marbles' grid, four across: down and up change row, left and right go through all, a locked one can't be picked.
+    menu.enter(Screen::Marbles);
+    menu.select(1);
+    menu.move(1, courses);
+    const bool below = menu.selected() == 5;
+    menu.move(1, courses);
+    const bool wrapped = menu.selected() == 1;
+    menu.move(-1, courses);
+    const bool above = menu.selected() == 5;
+    menu.select(7);
+    menu.move_sideways(1);
+    const bool first_again = menu.selected() == 0;
+    menu.move_sideways(-1);
+    const bool all_free = std::ranges::all_of(menu.marbles(), &MenuMarble::unlocked);
+    const bool picks = menu.activate(courses, all).kind == Kind::Marble && menu.activate(courses, all).index == 7;
+    menu.marbles()[7].unlocked = false;
+    c.check(below && wrapped && above && first_again && all_free && picks && menu.activate(courses, all).kind == Kind::None,
+            "the marbles' grid moves by row and by marble, all of them free, and a locked one couldn't be picked");
+    menu.marbles()[7].unlocked = true;
 
     // Deleting asks; moving on, going back and changing tabs all mean no.
     menu.ask_delete();
@@ -3696,6 +3725,11 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
     sent = press(PadButton::Start) && sent;
     c.check(sent && off && off_felt == 0.0f && silent && sample,
             "the menu turns rumble off and on, saved; turning it on gives a thump");
+    game.pick_marble(4);
+    const auto saved_marble = load_settings_file(game.settings_path_.value_or(std::filesystem::path{}));
+    c.check(saved_marble && saved_marble->marble == 4 && game.marble_seed_ == kNamedMarbleFirst + 4U &&
+                game.marble_tint_ == kNamedMarbles[4].tint,
+            "a marble picked in the menu is in play at once, and saved");
 
     // Finished: the bottom button goes on to the next course (open since course 1's saved finish).
     game.restart_run();
@@ -3913,7 +3947,7 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
     // The arrow back to the main screen, on every screen under it: the leftmost thing to click.
     bool all_back = true;
     for (const Menu::Screen screen :
-         {Menu::Screen::Courses, Menu::Screen::Random, Menu::Screen::Saved, Menu::Screen::Settings}) {
+         {Menu::Screen::Courses, Menu::Screen::Random, Menu::Screen::Saved, Menu::Screen::Marbles, Menu::Screen::Settings}) {
         mouse_menu.enter(screen);
         (void)draw_menu();
         for (int x = 0; x < 1280 && mouse_menu.screen() == screen; x += 4) {
