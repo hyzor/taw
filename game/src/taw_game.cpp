@@ -52,6 +52,11 @@ namespace {
 // it (camera_turn.hpp). The place is in play_camera.hpp: ~6.0 m up, ~7.2 m behind in world space. The focus trails the
 // marble by 2 v / stiffness: 1.4 m at 7 m/s horizontally; vertically it follows slopes and hops more slowly, so they
 // don't bob the view.
+// A saved course's picture: the shipped ones' size, taken this many frames after loading, when the temporal antialiasing
+// and the reflection probe have settled and the marble has hardly moved.
+constexpr std::uint32_t kCoursePictureWidth = 1024;
+constexpr std::uint32_t kCoursePictureHeight = 576;
+constexpr std::uint32_t kCourseShotFrames = 30;
 constexpr float kCameraHorizontalStiffness = 10.0f;  // 1/s
 constexpr float kCameraVerticalStiffness = 4.0f;     // 1/s
 // Framing from the marble's velocity (HANDBOOK A-052, G-024, G-025): while it rolls towards the camera, the view looks
@@ -359,6 +364,11 @@ std::expected<void, std::string> TawGame::load_ui()
         return std::unexpected(ui.error());
     }
     ui_ = std::move(*ui);
+    if (options_.ui_preview == UiPreview::MenuSaved) { // its sample course borrows a shipped one's
+        if (auto set = ui_->set_extra_picture(pictures->back()); !set) {
+            return set;
+        }
+    }
     hud_visible_ = !(options_.benchmark || options_.screenshots);
     return {};
 }
@@ -597,6 +607,11 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
     const std::uint32_t wood_material = materials_.wood;
     const std::filesystem::path& path = prepared.file;
     level_file_ = path;
+    course_shot_.reset(); // the previous course's
+    course_shot_wait_ = kCourseShotFrames;
+    if (capture_for_ == CaptureFor::Course) {
+        capture_for_ = CaptureFor::None;
+    }
     level_id_ = shot_directory_name(kiln::to_utf8(path.stem())); // a plain name: never ".." or a separator
     const Level* level = &prepared.level;
     const LevelGeometry& geometry = prepared.geometry;
@@ -924,6 +939,7 @@ bool TawGame::on_generated_course() const
 void TawGame::refresh_menu(kiln::LoopControl& control)
 {
     control.mark_one_off(); // reads a directory
+    course_shot_new_ = false;
     MenuGenerated& generated = menu_.generated();
     saved_courses_.clear();
     generated.saved.clear();
@@ -947,13 +963,59 @@ void TawGame::refresh_menu(kiln::LoopControl& control)
         if (saved_courses_[i] == level_file_) {
             generated.playing = i;
         }
+        if (saved_courses_[i] == level_file_ || (on_generated_course() && saved_courses_[i].filename() == level_file_.filename())) {
+            write_course_picture(saved_courses_[i]);
+        }
     }
+    generated.picture.reset(); // the list may have changed, or a picture been added
+    pictured_course_.clear();
     const bool saved = std::ranges::any_of(saved_courses_, [&](const std::filesystem::path& file) {
         return file.filename() == level_file_.filename();
     });
     generated.save = !on_generated_course() ? MenuGenerated::Save::Nothing
                      : saved                ? MenuGenerated::Save::Done
                                             : MenuGenerated::Save::Possible;
+}
+
+void TawGame::write_course_picture(const std::filesystem::path& course) const
+{
+    std::filesystem::path path = course;
+    path.replace_extension(".png");
+    std::error_code error;
+    if (!course_shot_ || std::filesystem::exists(std::filesystem::symlink_status(path, error))) {
+        return;
+    }
+    const kiln::LoadedImage picture = kiln::scaled_to_cover({.width = course_shot_->width,
+                                                             .height = course_shot_->height,
+                                                             .bgra = course_shot_->bgra,
+                                                             .pixels = course_shot_->pixels},
+                                                            kCoursePictureWidth, kCoursePictureHeight);
+    if (auto saved = kiln::save_png(path, {.width = picture.width, .height = picture.height, .pixels = picture.rgba}); !saved) {
+        kiln::log::warn("Course picture: {}", saved.error()); // the menu says it has none
+    }
+}
+
+void TawGame::load_saved_picture(kiln::LoopControl& control)
+{
+    if (!ui_ || menu_.screen() != Menu::Screen::Saved || menu_.selected() >= saved_courses_.size() ||
+        saved_courses_[menu_.selected()] == pictured_course_) {
+        return;
+    }
+    control.mark_one_off(); // reads and uploads an image
+    pictured_course_ = saved_courses_[menu_.selected()];
+    menu_.generated().picture.reset();
+    std::filesystem::path path = pictured_course_;
+    path.replace_extension(".png");
+    std::error_code error;
+    if (!std::filesystem::exists(path, error)) {
+        return;
+    }
+    auto shown = kiln::load_png(path).and_then([&](const kiln::LoadedImage& picture) { return ui_->set_extra_picture(picture); });
+    if (!shown) {
+        kiln::log::warn("Course picture: {}", shown.error());
+        return;
+    }
+    menu_.generated().picture = menu_.selected();
 }
 
 void TawGame::save_course(kiln::LoopControl& control)
@@ -990,6 +1052,12 @@ void TawGame::delete_saved_course(std::size_t index, kiln::LoopControl& control)
         }
     } else {
         std::filesystem::remove(file, error);
+    }
+    if (!error) {
+        std::filesystem::path picture = file;
+        picture.replace_extension(".png");
+        std::error_code ignored; // without its course it is only a stray file
+        std::filesystem::remove(picture, ignored);
     }
     if (error) {
         menu_.set_error(std::format("deleting '{}' failed: {}", kiln::to_utf8(file), error.message()));
@@ -1771,6 +1839,12 @@ void TawGame::tick(const kiln::TickContext& ctx)
             }
             }
         }
+        if (menu_.open()) {
+            if (course_shot_new_) {
+                refresh_menu(ctx.control);
+            }
+            load_saved_picture(ctx.control);
+        }
         if (rolling_sound_ != nullptr) {
             rolling_sound_->set_gain(0.0f);
         }
@@ -2346,6 +2420,12 @@ bool TawGame::handle_captures(const kiln::Camera& camera, glm::vec3 marble_centr
     if (gave_up) {
         kiln::log::warn("Screenshot: the capture never arrived");
     }
+    if (capture_for_ == CaptureFor::Course && (image || gave_up)) {
+        capture_for_ = CaptureFor::None;
+        course_shot_new_ = image.has_value();
+        course_shot_ = std::move(image); // kept whole: shrinking it now would be felt in play
+        return true;
+    }
     if (capture_for_ != CaptureFor::None && (image || gave_up)) {
         one_off = true;
         const CaptureFor what = std::exchange(capture_for_, CaptureFor::None);
@@ -2388,6 +2468,18 @@ bool TawGame::handle_captures(const kiln::Camera& camera, glm::vec3 marble_centr
         } else {
             kiln::log::warn("Screenshot skipped: this display's swapchain images can't be copied");
         }
+    }
+    // The course just loaded, once the image has settled: only one that is saved, or can be, needs a picture.
+    if (course_shot_wait_ == 1 && capture_for_ == CaptureFor::None) { // else after the capture in flight
+        course_shot_wait_ = 0;
+        one_off = true; // the paths compared here allocate too
+        const bool wanted = !benchmark_ && (on_generated_course() || level_file_.parent_path() == saved_directory());
+        if (wanted && renderer_.request_capture(kiln::CaptureStage::BeforeOverlays)) {
+            capture_for_ = CaptureFor::Course;
+            capture_wait_frames_ = 0;
+        }
+    } else if (course_shot_wait_ > 1) {
+        --course_shot_wait_;
     }
     return one_off;
 }

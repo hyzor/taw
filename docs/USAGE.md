@@ -103,7 +103,7 @@ Kept in `~/.local/share/Taw/` on Linux and `%APPDATA%\Taw\` on Windows:
 | `ghosts/<course>-r<revision>.ghost` | Each course's best run. Unreadable or outdated ones are ignored |
 | `settings.toml` | The race ghost and controller rumble on/off settings, and the marble picked |
 | `generated/` | The newest 10 generated courses |
-| `courses/` | The generated courses you saved |
+| `courses/` | The generated courses you saved, each with a picture (`.png`) for the menu |
 | `pipeline_cache.bin` | Vulkan pipeline cache; safe to delete |
 
 ## Windows notes

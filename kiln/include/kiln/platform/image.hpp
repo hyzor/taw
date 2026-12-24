@@ -34,4 +34,8 @@ struct LoadedImage {
 };
 [[nodiscard]] std::expected<LoadedImage, std::string> load_png(const std::filesystem::path& path);
 
+// The middle of `image` in the shape of `width` x `height`, scaled to that size and opaque: each pixel the average, in
+// linear light, of those it covers, in part or whole (repeated ones when it enlarges). Empty if a size is 0 or the pixels don't match theirs.
+[[nodiscard]] LoadedImage scaled_to_cover(const PixelsView& image, std::uint32_t width, std::uint32_t height);
+
 } // namespace kiln

@@ -109,6 +109,9 @@ struct OverlayDraw {
 
 // A frame's final image, as presented: tonemapped, 8-bit sRGB, 4 bytes per pixel (B, G, R, A when `bgra`, else
 // R, G, B, A), rows top to bottom without padding.
+// What Renderer::request_capture() copies: the finished image, or the scene without end_frame()'s overlays.
+enum class CaptureStage : std::uint8_t { Final, BeforeOverlays };
+
 struct CapturedImage {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
@@ -210,10 +213,10 @@ public:
     // Linear multiplier applied to the HDR image before tonemapping.
     void set_exposure(float exposure) noexcept { exposure_ = exposure; }
 
-    // Makes the next end_frame() copy its final image (after tonemapping, outside the timed passes) for
+    // Makes the next end_frame() copy its image (after tonemapping; the copy before the overlays counts in their time) for
     // take_capture(). False, and nothing requested, when the swapchain images can't be copied from (the surface
     // doesn't offer TRANSFER_SRC). Meant for occasional screenshots: each capture allocates a readback buffer.
-    bool request_capture() noexcept;
+    bool request_capture(CaptureStage stage = CaptureStage::Final) noexcept;
     // The requested capture once the GPU has finished that frame (read in a later begin_frame(), like the GPU
     // times), then empty again. Empty also when the capture failed (logged).
     [[nodiscard]] std::optional<CapturedImage> take_capture() noexcept { return std::exchange(capture_, std::nullopt); }
@@ -293,9 +296,11 @@ private:
     void destroy_present_semaphores() noexcept;
     void read_timestamps(FrameSlot& slot) noexcept;
     void read_capture(FrameSlot& slot);
-    // Records end_frame()'s final transition of the swapchain image to PRESENT_SRC, through a copy into the slot's
-    // capture buffer when one was requested (and the buffer could be created).
-    void record_present_transition(const Frame& frame, FrameSlot& slot);
+    // Creates the slot's capture buffer if a capture was requested; false if not, or if that failed (logged).
+    [[nodiscard]] bool create_capture_buffer(const Frame& frame, FrameSlot& slot);
+    // Copies the swapchain image (COLOR_ATTACHMENT_OPTIMAL) into the slot's capture buffer and leaves it for the overlays
+    // (BeforeOverlays) or for presentation (Final).
+    void record_capture(const Frame& frame, const FrameSlot& slot, CaptureStage stage) noexcept;
     void fail(std::string_view what, VkResult result) noexcept;
     bool recreate_swapchain();
 
@@ -353,6 +358,7 @@ private:
     bool failed_ = false;
     std::optional<GpuFrameTimes> last_gpu_times_;
     bool capture_requested_ = false;
+    CaptureStage capture_stage_ = CaptureStage::Final;
     bool capture_work_ = false; // take_capture_work()
     std::optional<CapturedImage> capture_;
     double timestamp_period_ns_ = 0.0;

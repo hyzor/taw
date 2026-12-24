@@ -4027,8 +4027,9 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
         renderer.end_frame(*frame, std::span{overlays}.first(count));
         return !renderer.failed();
     };
-    const auto capture_frame = [&](bool with_hud) -> std::optional<kiln::CapturedImage> {
-        if (!renderer.request_capture()) {
+    const auto capture_frame =
+        [&](bool with_hud, kiln::CaptureStage stage = kiln::CaptureStage::Final) -> std::optional<kiln::CapturedImage> {
+        if (!renderer.request_capture(stage)) {
             return std::nullopt;
         }
         for (int attempt = 0; attempt < 64; ++attempt) {
@@ -4092,6 +4093,13 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
         if (clear_image && hud_image) {
             check_hud_pixels(*hud_image, *clear_image, "HUD dark panel and text draw top-left, screen centre clear");
         }
+        const auto without_hud = capture_frame(true, kiln::CaptureStage::BeforeOverlays);
+        c.check(clear_image && without_hud && without_hud->width == clear_image->width &&
+                    std::ranges::equal(without_hud->pixels, clear_image->pixels,
+                                       [](std::byte a, std::byte b) {
+                                           return std::abs(std::to_integer<int>(a) - std::to_integer<int>(b)) <= 1;
+                                       }),
+                "a capture before the overlays has none of the HUD drawn that frame");
     }
 
     renderer.request_swapchain_rebuild();
@@ -4394,7 +4402,40 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                             game.physics().active(game.marble_body_) && !control.quit_requested();
                 game.refresh_menu(control);
                 const bool can_save = game.menu_.generated().save == MenuGenerated::Save::Possible;
+                // Its picture is a frame of the game soon after loading (sooner here), and may come after the course is saved.
                 game.save_course(control);
+                const std::filesystem::path picture_file =
+                    std::filesystem::path{switch_root / "courses" / game.level_file_.filename()}.replace_extension(".png");
+                const bool none_yet = !std::filesystem::exists(picture_file);
+                const bool shot_later = game.course_shot_wait_ > 3;
+                game.course_shot_wait_ = 3;
+                kiln::FrameStats frame_stats;
+                kiln::FrameArena frame_arena{std::size_t{1} << 20};
+                for (std::uint64_t drawn = 0; renderer2.swapchain().readable() && drawn < 64 && !game.course_shot_; ++drawn) {
+                    frame_arena.reset();
+                    game.render(kiln::FrameContext{.alpha = 0.0f,
+                                                   .frame_dt = 1.0 / 60.0,
+                                                   .frame = drawn,
+                                                   .window = window,
+                                                   .stats = frame_stats,
+                                                   .arena = frame_arena,
+                                                   .control = control});
+                }
+                c.check(shot_later && (game.course_shot_.has_value() || !renderer2.swapchain().readable()),
+                        "a generated course is captured for its picture soon after loading");
+                if (!game.course_shot_) {
+                    game.course_shot_ = kiln::CapturedImage{
+                        .width = 64, .height = 64, .pixels = std::vector<std::byte>(std::size_t{64} * 64 * 4, std::byte{200})};
+                    game.course_shot_new_ = true;
+                }
+                game.menu_.open_menu();
+                game.menu_.enter(Menu::Screen::Saved);
+                game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = 0, .control = control});
+                const auto picture = kiln::load_png(picture_file);
+                c.check(none_yet && picture && picture->width == 1024 && picture->height == 576 &&
+                            (!game.ui_ || game.menu_.generated().picture == 0),
+                        "a saved course gets a picture, even one saved too soon, and the open menu shows it");
+                game.menu_.close();
                 c.check(generated && can_save && game.menu_.generated().save == MenuGenerated::Save::Done &&
                             game.saved_courses_.size() == 1 && game.saved_courses_[0].parent_path() == switch_root / "courses" &&
                             game.load_course_file(game.saved_courses_[0], control) && game.on_generated_course(),
@@ -4410,6 +4451,8 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                             game.menu_.generated().saved.empty() && game.menu_.screen() == Menu::Screen::Saved &&
                             game.menu_.error().empty() && std::filesystem::exists(first_file),
                         "a saved course is marked while it is played, and deleted with nothing else");
+                c.check(!std::filesystem::exists(picture_file) && !game.course_shot_.has_value(),
+                        "its picture goes with it, and another course's is never kept for the next");
                 game.save_course(control);
                 const bool saved_again = game.saved_courses_.size() == 1 && std::filesystem::exists(saved_file);
                 const std::filesystem::path playing_file = game.level_file_;

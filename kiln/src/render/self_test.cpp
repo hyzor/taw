@@ -108,6 +108,40 @@ void test_png(Checker& c)
                loaded->rgba[i + 2] == bgra[i] && loaded->rgba[i + 3] == std::byte{255};
     }
     c.check(same, "the PNG reads back with the same colors, opaque, rows top to bottom");
+    // Six columns, the outer two cut off by the square shape; the middle four, black and white by turns, average in
+    // linear light (188, not 128). The bottom half is blue, given as B, G, R.
+    std::vector<std::byte> stripes;
+    for (std::uint32_t y = 0; y < 4; ++y) {
+        for (std::uint32_t x = 0; x < 6; ++x) {
+            const bool edge = x == 0 || x == 5;
+            const std::byte grey = !edge && x % 2 == 0 ? std::byte{255} : std::byte{0};
+            stripes.insert(stripes.end(), {y < 2 ? grey : std::byte{255}, y < 2 ? grey : std::byte{0},
+                                           edge ? std::byte{255} : (y < 2 ? grey : std::byte{0}), std::byte{0}});
+        }
+    }
+    const PixelsView view{.width = 6, .height = 4, .bgra = true, .pixels = stripes};
+    const LoadedImage half = scaled_to_cover(view, 2, 2);
+    const std::vector<std::byte> expected{std::byte{188}, std::byte{188}, std::byte{188}, std::byte{255},
+                                          std::byte{188}, std::byte{188}, std::byte{188}, std::byte{255},
+                                          std::byte{0},   std::byte{0},   std::byte{255}, std::byte{255},
+                                          std::byte{0},   std::byte{0},   std::byte{255}, std::byte{255}};
+    const LoadedImage larger = scaled_to_cover(view, 32, 18);
+    // Three columns, the middle one white, over two: each new pixel has half of it, a third of what it covers.
+    std::vector<std::byte> middle(std::size_t{3} * 3 * 4, std::byte{0});
+    for (std::size_t y = 0; y < 3; ++y) {
+        std::fill_n(middle.begin() + static_cast<std::ptrdiff_t>((y * 12) + 4), 4, std::byte{255});
+    }
+    const LoadedImage shared = scaled_to_cover({.width = 3, .height = 3, .pixels = middle}, 2, 2);
+    bool even = shared.rgba.size() == 16;
+    for (std::size_t i = 0; even && i < shared.rgba.size(); ++i) {
+        even = shared.rgba[i] == (i % 4 == 3 ? std::byte{255} : std::byte{156});
+    }
+    constexpr std::uint32_t kHuge = 1U << 31U; // whose bytes wrap round to 0
+    c.check(even && scaled_to_cover({.width = kHuge, .height = kHuge}, 2, 2).rgba.empty(),
+            "a pixel between two new ones is shared by them; a size that doesn't match the pixels gives nothing");
+    c.check(half.width == 2 && half.height == 2 && half.rgba == expected && larger.rgba.size() == std::size_t{32} * 18 * 4 &&
+                scaled_to_cover(view, 0, 2).rgba.empty(),
+            "an image scales to its middle in the new shape, averaged in linear light");
     std::error_code ignored;
     std::filesystem::remove(path, ignored);
     const auto short_pixels =

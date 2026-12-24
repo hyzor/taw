@@ -104,6 +104,7 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
         } else if (preview == UiPreview::MenuSaved) {
             menu.enter(Menu::Screen::Saved);
             menu.select(8);
+            menu.generated().picture = 8;
             menu.ask_delete();
         } else if (preview == UiPreview::MenuMarbles || preview == UiPreview::MenuMarblesLocked) {
             menu.enter(Menu::Screen::Marbles);

@@ -760,23 +760,37 @@ void Menu::draw_saved(kiln::Ui& ui, float x, float y, float width)
         return;
     }
     const MenuCourse& shown = generated_.saved[selected()];
-    draw_name(ui, x, y, shown.name);
-    y += medium + kDetailGap;
-    if (shown.difficulty) {
-        draw_rating(ui, x + width, y - medium - kDetailGap, *shown.difficulty);
-        draw_contents(ui, x, y, *shown.difficulty);
-        y += static_cast<float>(kRandomContents.size()) * (line + kRowGap);
+    const float height = width / kPictureAspect;
+    if (generated_.picture == selected()) {
+        ui.image(x, y, width, height, kiln::Ui::kExtraPicture, kPictureRadius);
+    } else { // saved before it had been seen, or by an older build
+        ui.plate(x, y, width, height, kCellStyle);
+        constexpr std::string_view kWhen = "It gets a picture when you play it";
+        const std::string_view words = ui.text_width(kWhen) <= width ? kWhen : "No picture yet"; // in a narrow window
+        ui.text(x + (width * 0.5f), y + ((height - line) * 0.5f), words, kLockedColor,
+                kiln::Ui::Align::Center);
     }
-    y += kSectionGap;
+    y += height + kDetailGap;
+    draw_name(ui, x, y, shown.name);
+    if (shown.difficulty) {
+        draw_rating(ui, x + width, y, *shown.difficulty);
+    }
+    y += medium + kRowGap;
+    const float button_y = y - kButtonPadY; // their words on the line
     if (!asking_) {
-        delete_area_ = draw_button(ui, x, y, "Delete", kTextColor);
+        delete_area_ = draw_button(ui, x, button_y, "Delete", kTextColor);
         return;
     }
     // "Keep" where "Delete" was, so a double click deletes nothing.
-    ui.text(x, y, "Delete this course for good?", kSelectedColor);
-    y += line + kRowGap;
-    keep_area_ = draw_button(ui, x, y, "Keep", kSelectedColor);
-    delete_area_ = draw_button(ui, x + (keep_area_.right * ui.pixel()) - (keep_area_.left * ui.pixel()) + kMedalGap, y, "Delete", kErrorColor);
+    keep_area_ = draw_button(ui, x, button_y, "Keep", kSelectedColor);
+    const float next = x + ((keep_area_.right - keep_area_.left) * ui.pixel()) + kMedalGap;
+    delete_area_ = draw_button(ui, next, button_y, "Delete", kErrorColor);
+    // Left out where it doesn't fit: the buttons and the hints below ask the same.
+    constexpr std::string_view kQuestion = "Delete this course for good?";
+    const float question_x = next + ((delete_area_.right - delete_area_.left) * ui.pixel()) + kDetailGap;
+    if (question_x + ui.text_width(kQuestion) <= x + width) {
+        ui.text(question_x, y, kQuestion, kSelectedColor);
+    }
 }
 
 void Menu::draw_hints(kiln::Ui& ui, const View& view) const

@@ -1,6 +1,7 @@
 #include "kiln/ui/ui.hpp"
 
 #include "kiln/core/log.hpp"
+#include "kiln/core/srgb.hpp"
 #include "kiln/render/gpu_context.hpp"
 #include "kiln/render/gpu_memory.hpp"
 #include "kiln/render/pipeline.hpp"
@@ -62,6 +63,7 @@ constexpr float kKindSolid = 1.0f;
 constexpr float kKindPlate = 2.0f;
 constexpr float kKindIcon = 3.0f;
 constexpr float kKindImage = 5.0f;
+constexpr float kKindExtraImage = 6.0f;
 constexpr float kKindCarved = 4.0f; // a glyph of wood: `shape` its corner uvs, `kind.y` the pixels per unit
 static_assert(sizeof(UiVertex) == 72, "UiVertex must match ui.vert's interleaved layout");
 
@@ -230,17 +232,6 @@ struct BuiltImages {
     std::vector<std::byte> pixels;
 };
 
-float srgb_to_linear(float value) noexcept
-{
-    return value <= 0.04045f ? value / 12.92f : std::pow((value + 0.055f) / 1.055f, 2.4f);
-}
-
-std::byte linear_to_srgb8(float value) noexcept
-{
-    const float encoded = value <= 0.0031308f ? value * 12.92f : (1.055f * std::pow(value, 1.0f / 2.4f)) - 0.055f;
-    return static_cast<std::byte>(std::lround(std::clamp(encoded, 0.0f, 1.0f) * 255.0f));
-}
-
 // Premultiplying before the averaging keeps whatever colour hides in transparent texels out of the edges, and
 // averaging in linear light keeps small sizes as bright as the original.
 std::expected<BuiltImages, std::string> build_images(std::span<const LoadedImage> images)
@@ -327,6 +318,8 @@ struct Ui::Impl {
     std::uint32_t icon_count = 0;
     Image pictures;
     std::uint32_t picture_count = 0;
+    Image extra_picture; // set_extra_picture()'s, or a blank
+    bool has_extra_picture = false;
     std::array<Buffer, Renderer::kFramesInFlight> buffers;
     std::vector<std::byte> text_font;
     std::vector<std::byte> heading_font;
@@ -517,7 +510,7 @@ std::expected<std::unique_ptr<Ui>, std::string> Ui::create(Renderer& renderer, c
     impl->heading_font.assign(fonts.heading.begin(), fonts.heading.end());
     impl->vertices.resize(static_cast<std::size_t>(desc.max_quads) * kVerticesPerQuad);
 
-    std::array<VkDescriptorSetLayoutBinding, 3> bindings{}; // the font atlas, the icons, the pictures
+    std::array<VkDescriptorSetLayoutBinding, 4> bindings{}; // the font atlas, icons, pictures and the extra picture
     for (std::uint32_t i = 0; i < bindings.size(); ++i) {
         bindings[i] = {.binding = i,
                        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
@@ -553,6 +546,11 @@ std::expected<std::unique_ptr<Ui>, std::string> Ui::create(Renderer& renderer, c
     }
     impl->pictures = std::move(*pictures);
     impl->picture_count = static_cast<std::uint32_t>(desc.pictures.size());
+    auto blank = impl->upload_images({}, "ui extra picture"); // something to bind until there is one
+    if (!blank) {
+        return std::unexpected("UI extra picture: " + blank.error());
+    }
+    impl->extra_picture = std::move(*blank);
 
     const VkFormat format = renderer.swapchain().format();
     auto pipeline = impl->make_pipeline(format);
@@ -721,18 +719,35 @@ void Ui::icon(float x, float y, float size, std::uint32_t index, float alpha) no
                     {.position = {x + size, y + size}, .uv = {1.0f, 1.0f}, .color = glm::vec4{1.0f}});
 }
 
+std::expected<void, std::string> Ui::set_extra_picture(const LoadedImage& picture)
+{
+    Impl& u = *impl_;
+    auto image = u.upload_images({&picture, 1}, "ui extra picture");
+    if (!image) {
+        return std::unexpected("UI extra picture: " + image.error());
+    }
+    // The previous one may still be sampled by a frame in flight; like the atlas, this is an occasional event.
+    if (const VkResult r = vkDeviceWaitIdle(u.gpu->device()); r != VK_SUCCESS) {
+        return std::unexpected(std::format("UI extra picture: vkDeviceWaitIdle failed ({})", static_cast<int>(r)));
+    }
+    u.extra_picture = std::move(*image);
+    u.has_extra_picture = true;
+    return {};
+}
+
 void Ui::image(float x, float y, float width, float height, std::uint32_t index, float radius,
                const glm::vec4& tint) noexcept
 {
-    if (width <= 0.0f || height <= 0.0f || index >= impl_->picture_count) {
+    if (width <= 0.0f || height <= 0.0f || (index == kExtraPicture ? !impl_->has_extra_picture : index >= impl_->picture_count)) {
         return;
     }
+    const glm::vec2 kind = index == kExtraPicture ? glm::vec2{kKindExtraImage, 0.0f} : glm::vec2{kKindImage, static_cast<float>(index)};
     const glm::vec2 half{width * 0.5f, height * 0.5f};
     impl_->add_quad({.position = {x, y},
                      .uv = {0.0f, 0.0f},
                      .color = tint,
                      .shape = {half.x, half.y, std::clamp(radius, 0.0f, std::min(half.x, half.y)), 0.0f},
-                     .kind = {kKindImage, static_cast<float>(index)}},
+                     .kind = kind},
                     {.position = {x + width, y + height}, .uv = {1.0f, 1.0f}, .color = tint});
 }
 
@@ -809,9 +824,9 @@ void Ui::record(void* user, VkCommandBuffer cmd) noexcept
         log::error("UI: uploading vertices failed");
         return;
     }
-    const std::array<VkImageView, 3> views{u.atlas.view(), u.icons.view(), u.pictures.view()};
-    std::array<VkDescriptorImageInfo, 3> infos{};
-    std::array<VkWriteDescriptorSet, 3> writes{};
+    const std::array<VkImageView, 4> views{u.atlas.view(), u.icons.view(), u.pictures.view(), u.extra_picture.view()};
+    std::array<VkDescriptorImageInfo, 4> infos{};
+    std::array<VkWriteDescriptorSet, 4> writes{};
     for (std::uint32_t i = 0; i < writes.size(); ++i) {
         infos[i] = {.sampler = u.sampler.handle(),
                     .imageView = views[i],
