@@ -1081,6 +1081,22 @@ void test_follow_camera(Checker& c)
             "the camera sits at the offset from the focus, along the heading, and keeps the lens");
     c.check(glm::length(half.position - follow.at(follow.focus() * 0.5f).position) < 1e-5f,
             "interpolated() blends the previous and current tick");
+
+    // Turned between ticks: the heading blends too; a cut (place()) doesn't.
+    follow.place(target);
+    follow.settings().yaw = settings.yaw + 0.02f;
+    follow.update(target, 1.0f / 240.0f);
+    const auto looks = [&](float alpha, float yaw) {
+        const glm::quat expected = yaw_pitch_orientation(yaw, settings.pitch);
+        const Camera seen = follow.interpolated(alpha);
+        return glm::length((seen.orientation * glm::vec3{0.0f, 0.0f, -1.0f}) -
+                           (expected * glm::vec3{0.0f, 0.0f, -1.0f})) < 1e-5f &&
+               glm::length(seen.position - (follow.focus() + (expected * settings.offset))) < 1e-4f;
+    };
+    const bool blended = looks(0.0f, settings.yaw) && looks(0.5f, settings.yaw + 0.01f) && looks(1.0f, settings.yaw + 0.02f);
+    follow.settings().yaw = settings.yaw + 1.0f;
+    follow.place(target);
+    c.check(blended && looks(0.0f, settings.yaw + 1.0f), "a turned heading blends between ticks, and place() cuts to it");
 }
 
 void test_camera(Checker& c)

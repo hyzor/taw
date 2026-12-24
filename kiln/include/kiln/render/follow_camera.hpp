@@ -1,6 +1,6 @@
 #pragma once
 
-// A third-person camera that follows a target point (HANDBOOK A-050): a fixed heading, pitch and distance, with the
+// A third-person camera that follows a target point (HANDBOOK A-050): a set heading, pitch and distance, with the
 // point it looks at (the focus) chasing the target through a critically damped spring: it settles as fast as it can
 // without overshooting, and reacts to sudden moves (a bump, a collision) smoothly. Horizontal and vertical motion have
 // their own stiffness, so the view can track steering closely while slopes and hops don't bob it. Below a floor height
@@ -9,8 +9,9 @@
 // Framing from the target's velocity (off by default): while the target moves towards the camera, against its heading,
 // the camera blends to a steeper pitch and another offset and aims ahead of it (a capped look-ahead added to the focus
 // spring's aim), so what lies behind the target stays in view (HANDBOOK A-052, G-024, G-025). Driven by a smoothed
-// copy of the target's velocity, so collisions don't jerk it. The heading
-// never changes, so screen directions stay fixed. Both are smoothed by springs of their own.
+// copy of the target's velocity, so collisions don't jerk it. Both are
+// smoothed by springs of their own. The camera never turns by itself: the heading is the caller's, who may turn it
+// round the target by setting settings().yaw before each update() (unwrapped: the blend between ticks is linear).
 //
 // Updated once per simulation tick and interpolated between ticks for rendering, like FlyCamera. The springs are solved
 // exactly for each tick (for a target that holds still during it), so the motion is the same at any tick rate.
@@ -52,7 +53,10 @@ struct FollowSettings {
 
 class FollowCamera {
 public:
-    explicit FollowCamera(const FollowSettings& settings = {}) noexcept : settings_{settings} {}
+    explicit FollowCamera(const FollowSettings& settings = {}) noexcept
+        : settings_{settings}, yaw_{settings.yaw}, previous_yaw_{settings.yaw}
+    {
+    }
 
     // Jumps to `target` at rest, without interpolating from the old focus (a respawn).
     void place(const glm::vec3& target) noexcept;
@@ -78,9 +82,11 @@ public:
     [[nodiscard]] FollowSettings& settings() noexcept { return settings_; }
 
 private:
-    [[nodiscard]] Camera compose(const glm::vec3& focus, float framing, const Camera& base) const noexcept;
+    [[nodiscard]] Camera compose(const glm::vec3& focus, float yaw, float framing, const Camera& base) const noexcept;
 
     FollowSettings settings_;
+    float yaw_ = 0.0f; // the heading at the last tick, and at the one before
+    float previous_yaw_ = 0.0f;
     glm::vec3 focus_{0.0f};
     glm::vec3 previous_focus_{0.0f};
     glm::vec3 velocity_{0.0f};

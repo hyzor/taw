@@ -1,6 +1,7 @@
 #include "self_test.hpp"
 
 #include "benchmark.hpp"
+#include "camera_turn.hpp"
 #include "course_driver.hpp"
 #include "course_files.hpp"
 #include "course_generator.hpp"
@@ -2201,11 +2202,11 @@ void test_probe_anchor(Checker& c)
     const glm::vec3 moved_target = probe_anchor_target(moved, 0.0f);
     ProbeAnchor coarse;
     coarse.place(marble, 0.0f);
-    coarse.update(moved, 0.5f);
+    coarse.update(moved, 0.0f, 0.5f);
     ProbeAnchor fine;
     fine.place(marble, 0.0f);
     for (int tick = 0; tick < 120; ++tick) { // 0.5 s at 240 Hz
-        fine.update(moved, 1.0f / 240.0f);
+        fine.update(moved, 0.0f, 1.0f / 240.0f);
     }
     c.check(near(coarse.anchor(), fine.anchor(), 1e-4f),
             "the anchor spring gives the same result however the time is split into ticks");
@@ -2214,7 +2215,7 @@ void test_probe_anchor(Checker& c)
     ProbeAnchor settling;
     settling.place(marble, 0.0f);
     for (int tick = 0; tick < 240 * 3; ++tick) {
-        settling.update(moved, 1.0f / 240.0f);
+        settling.update(moved, 0.0f, 1.0f / 240.0f);
         const float distance = glm::length(settling.anchor() - moved_target);
         overshoot = overshoot || distance > closest + 1e-6f;
         closest = std::min(closest, distance);
@@ -2224,7 +2225,7 @@ void test_probe_anchor(Checker& c)
     // Interpolation spans the last tick only.
     ProbeAnchor span;
     span.place(marble, 0.0f);
-    span.update(moved, 1.0f / 240.0f);
+    span.update(moved, 0.0f, 1.0f / 240.0f);
     c.check(span.interpolated(0.0f) == placed && span.interpolated(1.0f) == span.anchor() &&
                 near(span.interpolated(0.5f), (placed + span.anchor()) * 0.5f, 1e-6f),
             "the rendered anchor interpolates across the last tick");
@@ -2238,6 +2239,56 @@ void test_probe_anchor(Checker& c)
     c.check(probe_last_capture(true, placed) == glm::vec4{placed, kiln::kProbeFlagEnabled} &&
                 probe_last_capture(false, placed) == glm::vec4{0.0f},
             "the last capture's anchor is enabled, and no completed capture disables the probe");
+}
+
+// The player's camera turn: right is a smaller yaw, it eases to a stop, and the swing back goes the shorter way round.
+void test_camera_turn(Checker& c)
+{
+    kiln::log::info("Taw self test: turning the camera");
+    constexpr float kDt = 1.0f / 240.0f;
+    constexpr float kCircle = 2.0f * std::numbers::pi_v<float>;
+    CameraTurn turn;
+    turn.set_heading(0.5f);
+    const auto run = [&](float input, bool recentre, int ticks) {
+        for (int i = 0; i < ticks; ++i) {
+            turn.update(input, recentre && i == 0, kDt);
+        }
+    };
+    run(0.0f, false, 240);
+    const bool still = turn.yaw() == 0.5f;
+    run(1.0f, false, 240);
+    const float right = turn.yaw() - 0.5f;
+    run(0.0f, false, 240);
+    const float rest = turn.yaw();
+    run(0.0f, false, 240);
+    c.check(still && right < -0.9f * kCameraTurnSpeed && right > -kCameraTurnSpeed && turn.yaw() == rest &&
+                rest - 0.5f - right > -0.3f,
+            std::format("the camera turns while held ({:.2f} rad in 1 s) and stops soon after", right));
+
+    // 1.6 circles to the left: the nearest heading is two circles on, and nothing jumps on the way.
+    turn.set_heading(0.0f);
+    while (turn.yaw() < 1.6f * kCircle) {
+        turn.update(-1.0f, false, kDt);
+    }
+    float fastest = 0.0f;
+    for (int i = 0; i < 120; ++i) {
+        const float before = turn.yaw();
+        turn.update(0.1f, i == 0, kDt); // the click's own small tilt doesn't stop it
+        fastest = std::max(fastest, std::abs(turn.yaw() - before));
+    }
+    run(0.0f, false, 240);
+    c.check(std::abs(turn.yaw() - (2.0f * kCircle)) < 0.01f && fastest < 0.1f,
+            std::format("recentring swings the shorter way round, without a jump ({:.3f} rad, {:.3f} a tick at most)",
+                        turn.yaw(), fastest));
+
+    turn.set_heading(0.0f);
+    run(1.0f, false, 240);
+    run(0.0f, true, 12);
+    const float swinging = turn.yaw();
+    run(1.0f, false, 120);
+    c.check(turn.yaw() < swinging, "turning takes over from the swing back");
+    turn.reset();
+    c.check(turn.yaw() == 0.0f, "a reset looks along the course's heading at once");
 }
 
 // The rolling sound's volume: silent at rest and in the air, fading in at a crawl, the clip's own level at the reference
@@ -3284,6 +3335,7 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
     test_ghost(checker);
     test_checkpoints(checker);
     test_probe_anchor(checker);
+    test_camera_turn(checker);
     test_rolling_sound(checker);
     test_impact_sound(checker);
     test_level_parsing(checker);
@@ -3373,6 +3425,46 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
                 glm::distance(by_key, by_both) < 0.01f * full && glm::length(by_half) > 0.3f * full &&
                 glm::length(by_half) < 0.7f * full,
             "a full stick pushes as an arrow key does, half a stick about half, and both together no harder");
+
+    // The right stick, or E, turns the camera to the right; the push then goes where the camera looks. A fall keeps the
+    // heading, a click swings back to the course's, and a restart is there at once.
+    game.restart_run();
+    const float heading = game.follow_camera_.settings().yaw;
+    const auto turned = [&] { return game.follow_camera_.settings().yaw - heading; };
+    const auto steps = [&](int ticks) {
+        for (int i = 0; i < ticks; ++i) {
+            step();
+        }
+    };
+    sent = ps5->set_right_stick({1.0f, 0.0f});
+    steps(120);
+    sent = ps5->set_right_stick({0.0f, 0.0f}) && sent;
+    steps(120);
+    const float by_right_stick = turned();
+    const bool clock_waits = game.run_.state() == RunState::Ready;
+    sent = tilt({0.0f, 1.0f}, 60) && sent;
+    const glm::vec3 rolled = game.physics().linear_velocity(game.marble_body_);
+    sent = tilt({0.0f, 0.0f}, 1) && sent;
+    const glm::vec2 ahead = camera_relative({0.0f, 1.0f}, game.follow_camera_.settings().yaw);
+    const float along = glm::dot(glm::normalize(glm::vec2{rolled.x, rolled.z}), ahead);
+    game.respawn(game.respawn_position());
+    step();
+    const bool kept = std::abs(turned() - by_right_stick) < 0.01f; // it may still be easing out
+    sent = press(PadButton::RightStick) && sent;
+    steps(360);
+    const bool back = std::abs(turned()) < 0.01f;
+    const auto e_key = [&](bool down) { keyboard.set_key(static_cast<std::uint16_t>(kiln::Key::E), down); };
+    e_key(true);
+    steps(120);
+    e_key(false);
+    steps(120);
+    const float by_e = turned();
+    game.restart_run();
+    c.check(sent && std::abs(by_right_stick + (0.5f * kCameraTurnSpeed)) < 0.05f &&
+                std::abs(by_e - by_right_stick) < 0.05f && clock_waits && along > 0.99f && kept && back && turned() == 0.0f,
+            std::format("the right stick and E turn the camera ({:.2f} and {:.2f} rad) and the push with it; a fall "
+                        "keeps the heading, a click and a restart don't",
+                        by_right_stick, by_e));
 
     // The first push started the clock and the hints; restart, then the menu.
     sent = tilt({0.0f, 1.0f}, 5);

@@ -34,7 +34,7 @@ A glass marble is mostly reflection and refraction, so lighting is a core engine
 | Shaders | GLSL → SPIR-V via `glslc` at build time | |
 | Physics | **Jolt Physics** | |
 | Profiling | **Tracy** (optional, `profile` preset) | CPU zones + GPU timestamps. |
-| Controls | **Keyboard and controller** at the same time: arrow keys, stick or D-pad roll (Step 14) | Mouse camera later. |
+| Controls | **Keyboard and controller** at the same time: arrow keys, left stick or D-pad roll (Step 14); `Q`/`E` or the right stick turn the camera (Step 16) | `WASD` and mouse camera: 16.2. |
 | Marble | **Glass sphere**, look generated in the shader | Plain sphere mesh; the swirl inside is computed by the shader. |
 | Levels | **Wooden** courses, wood grain generated in the shader | No texture files. |
 
@@ -278,6 +278,20 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
 **Later, if wanted:** best times and ghosts for saved courses; banked corners, halfpipes and kicker jumps as sections; a daily
 course; endless mode.
 
+### Step 16: A camera the player turns · 🚧 in progress (plan approved 2026-12-24)
+Goal: look round the marble at any time, on a controller or the keyboard (HANDBOOK G-114).
+
+- 16.1 🚧 built, playtested and approved on Linux (2026-12-24), Windows run open: **right stick and `Q`/`E`:** left and right only; the pitch stays automatic. The push follows the heading the player set.
+  A course starts at its `camera_yaw`; `R` goes back to it, a fall keeps the player's heading, and `C` or a click of the right stick swings
+  back. The debug fly camera keeps `Q`/`E` while it is on. Files: `game/src/camera_turn.hpp` (new), `taw_game.*`, `probe_anchor.hpp`,
+  Kiln's `gamepad`, `virtual_gamepad` and `follow_camera`, their self tests. **Done when:** checks are green, and the user has
+  played it on both devices and likes the turning speed.
+- 16.2 ⏳ **`WASD` and mouse:** `WASD` rolls beside the arrows, the mouse turns the camera beside `Q`/`E`. Needs the pointer captured in
+  play and freed in the menu, and a sensitivity setting.
+
+**Risk:** courses are laid out, and the generator checks them, for one heading: from another a block or an upper layer can hide the
+marble. Playtest first; if it annoys, move the camera closer when something is in the way.
+
 ### Track A: Audio · 🚧 in progress
 
 Sound effects, starting with the marble rolling on wood (GAME_DESIGN §audio, open question 6). Prototyped offline
@@ -383,7 +397,7 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   first. Not checked on other machines.
 - Render thread and `VK_KHR_present_wait` frame pacing (10.2l, plan-history): only once a measurement
   asks for them.
-- Mouse camera, controller extras (light bar, tilt steering; after Step 14); a follow camera that turns with the course
+- Controller extras (light bar, tilt steering; after Step 14); a follow camera that turns with the course
   (auto-yaw, Step 9 keeps the yaw fixed per level).
 - macOS via MoltenVK (Windows is Track X).
 - Exclusive (mode-setting) fullscreen: only if tearing or presentation ever demands it over SDL borderless

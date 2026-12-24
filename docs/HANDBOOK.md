@@ -260,6 +260,11 @@ wants no difference between them and the hand-made ones, in handling or camera (
 **Consequence:** every best, ghost and medal time was set with the old handling: all wiped (each course's revision raised, `[medals]`
 removed) until new times are set.
 
+### G-114 · 2026-12-24 · The player turns the camera; it never turns by itself
+**Decision (with the user):** the right stick, or `Q`/`E`, turns the follow camera, and the push follows it. Supersedes G-014's and A-050's
+fixed heading; G-014's objection stands for a camera that turns with the motion, which would rotate the controls mid-roll.
+`Q`/`E` rather than `A`/`D`: that leaves `WASD` free to roll beside a mouse camera, with nothing to switch.
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform

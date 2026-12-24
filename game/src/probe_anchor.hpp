@@ -2,8 +2,8 @@
 
 // Where the dynamic reflection probe captures from (PLAN 10.2g slice 3), and when. The anchor is offset from
 // the marble -- never at its centre, which is inside the marble mesh and would cull it from its own probe --
-// 1.6 m horizontally towards the camera (against the level's fixed camera forward, so the direction is stable
-// per level) and 0.8 m up: ~1.8 m from the marble centre, so the 1 m marble subtends roughly 32 degrees in
+// 1.6 m horizontally towards the camera (against the camera's heading, so it
+// swings round with a camera the player turns, PLAN 16) and 0.8 m up: ~1.8 m from the marble centre, so the 1 m marble subtends roughly 32 degrees in
 // the capture while the anchor stays near the pegs the marble is beside. It chases that target through a
 // critically damped spring (the follow camera's style, HANDBOOK A-050, solved exactly per tick) so
 // reflections don't swim as the marble rolls; on respawn/teleport it snaps, like the follow camera. Updated
@@ -31,7 +31,7 @@ inline constexpr float kProbeAnchorUp = 0.8f;   // metres above the marble centr
 inline constexpr float kProbeAnchorHorizontalStiffness = 16.0f; // 1/s; lag at 7 m/s is 0.875 m
 inline constexpr float kProbeAnchorVerticalStiffness = 8.0f;    // 1/s
 
-// The anchor's target for a marble at `marble_centre` in a level whose camera heading is `camera_yaw`
+// The anchor's target for a marble at `marble_centre` with the camera's heading at `camera_yaw`
 // (FollowSettings::yaw's convention: 0 looks along -Z, so towards the camera is +Z rotated by the yaw).
 [[nodiscard]] inline glm::vec3 probe_anchor_target(glm::vec3 marble_centre, float camera_yaw) noexcept
 {
@@ -60,19 +60,18 @@ inline constexpr float kProbeAnchorVerticalStiffness = 8.0f;    // 1/s
 class ProbeAnchor {
 public:
     // Jumps to the target for `marble_centre` at rest, without interpolating from the old anchor (level
-    // load, respawn/teleport). Also records the heading the target is computed against.
+    // load, respawn/teleport).
     void place(glm::vec3 marble_centre, float camera_yaw) noexcept
     {
-        camera_yaw_ = camera_yaw;
-        anchor_ = previous_anchor_ = probe_anchor_target(marble_centre, camera_yaw_);
+        anchor_ = previous_anchor_ = probe_anchor_target(marble_centre, camera_yaw);
         velocity_ = glm::vec3{0.0f};
     }
 
     // Advances the spring one tick of `dt` seconds towards the target for `marble_centre`.
-    void update(glm::vec3 marble_centre, float dt) noexcept
+    void update(glm::vec3 marble_centre, float camera_yaw, float dt) noexcept
     {
         previous_anchor_ = anchor_;
-        const glm::vec3 target = probe_anchor_target(marble_centre, camera_yaw_);
+        const glm::vec3 target = probe_anchor_target(marble_centre, camera_yaw);
         spring_step(anchor_.x, velocity_.x, target.x, kProbeAnchorHorizontalStiffness, dt);
         spring_step(anchor_.z, velocity_.z, target.z, kProbeAnchorHorizontalStiffness, dt);
         spring_step(anchor_.y, velocity_.y, target.y, kProbeAnchorVerticalStiffness, dt);
@@ -85,7 +84,6 @@ public:
     }
 
     [[nodiscard]] const glm::vec3& anchor() const noexcept { return anchor_; }
-    [[nodiscard]] float camera_yaw() const noexcept { return camera_yaw_; }
 
 private:
     // One tick of a critically damped spring pulling `x` towards a fixed `target`, solved exactly (the
@@ -102,7 +100,6 @@ private:
     glm::vec3 anchor_{0.0f};
     glm::vec3 previous_anchor_{0.0f};
     glm::vec3 velocity_{0.0f};
-    float camera_yaw_ = 0.0f;
 };
 
 } // namespace taw

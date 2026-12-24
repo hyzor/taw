@@ -24,6 +24,8 @@ Xbox One and Xbox Series controllers are supported, and others that SDL knows.
 | Key | Controller | Action |
 |---|---|---|
 | Arrow keys | Left stick, D-pad | Roll the marble; move and choose in the menu |
+| `Q`, `E` | Right stick | Turn the camera |
+| `C` | Click the right stick | Swing the camera back to the course's own direction |
 | `R` | Top button (Triangle, Y) | Restart the run |
 | `Enter` | Bottom button (Cross, A) | Next course, after finishing; select in the menu |
 | `Esc` | Options, Menu or Start | Menu (pauses the game): courses, [random courses](docs/USAGE.md#generated-courses), marble look, ghost |

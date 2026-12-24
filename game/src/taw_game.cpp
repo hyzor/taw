@@ -48,10 +48,10 @@
 namespace taw {
 namespace {
 
-// The follow camera (HANDBOOK A-050): a fixed heading (the level's camera_yaw), behind and above the marble. The
-// place is in play_camera.hpp: ~6.0 m up, ~7.2 m behind in world space. The focus trails the marble by
-// 2 v / stiffness: 1.4 m at 7 m/s horizontally; vertically it follows slopes and hops more slowly, so they don't bob
-// the view.
+// The follow camera (HANDBOOK A-050): behind and above the marble, along the level's camera_yaw unless the player turns
+// it (camera_turn.hpp). The place is in play_camera.hpp: ~6.0 m up, ~7.2 m behind in world space. The focus trails the
+// marble by 2 v / stiffness: 1.4 m at 7 m/s horizontally; vertically it follows slopes and hops more slowly, so they
+// don't bob the view.
 constexpr float kCameraHorizontalStiffness = 10.0f;  // 1/s
 constexpr float kCameraVerticalStiffness = 4.0f;     // 1/s
 // Framing from the marble's velocity (HANDBOOK A-052, G-024, G-025): while it rolls towards the camera, the view looks
@@ -184,6 +184,9 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::RollLeft, kiln::Key::Left);
     actions_.bind(Action::RollRight, kiln::Key::Right);
     actions_.bind(Action::Reset, kiln::Key::R);
+    actions_.bind(Action::TurnLeft, kiln::Key::Q);
+    actions_.bind(Action::TurnRight, kiln::Key::E);
+    actions_.bind(Action::Recentre, kiln::Key::C);
     actions_.bind(Action::ToggleFly, kiln::Key::F);
     actions_.bind(Action::FlyForward, kiln::Key::W);
     actions_.bind(Action::FlyBack, kiln::Key::S);
@@ -202,7 +205,8 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::MenuLeft, kiln::Key::Left);
     actions_.bind(Action::MenuRight, kiln::Key::Right);
     actions_.bind(Action::Confirm, kiln::Key::Return);
-    // The controller (PLAN 14): the stick rolls too, read in tick().
+    // The controller (PLAN 14): the left stick rolls and the right one turns the camera too, read in tick().
+    actions_.bind(Action::Recentre, kiln::PadButton::RightStick);
     actions_.bind(Action::RollForward, kiln::PadButton::DpadUp);
     actions_.bind(Action::RollBack, kiln::PadButton::DpadDown);
     actions_.bind(Action::RollLeft, kiln::PadButton::DpadLeft);
@@ -673,6 +677,7 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
     kill_height_ = geometry.kill_height;
     // The marble's centre on the level's lowest surface would be about here (the bounds include the pieces' depth).
     follow_camera_ = follow_camera(level->camera_yaw, geometry.bounds.min.y + kMarbleRadius);
+    camera_turn_.set_heading(level->camera_yaw);
     const glm::vec3 size = geometry.bounds.max - geometry.bounds.min;
     shadow_bounds_ = {.centre = (geometry.bounds.min + geometry.bounds.max) * 0.5f,
                       .radius = glm::length((size * 0.5f) + glm::vec3{kShadowMargin})};
@@ -985,6 +990,8 @@ void TawGame::restart_run()
     new_best_ = false;
     run_tuned_ = false;
     previous_best_.reset();
+    camera_turn_.reset(); // a fall keeps the player's heading, a restart doesn't
+    follow_camera_.settings().yaw = camera_turn_.yaw();
     respawn(spawn_position_);
     reset_movers();
     restart_ghost();
@@ -1424,6 +1431,7 @@ std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upl
     level_name_ = "lighting test scene"; // no goal: a run never finishes
     kill_height_ = kFloorTop - kKillDepth;
     follow_camera_ = follow_camera(0.0f, spawn_position_.y);
+    camera_turn_.set_heading(0.0f);
     shadow_bounds_ = kTestShadowBounds;
     probe_box_centre_ = kTestProbeBoxCentre;
     probe_box_half_extents_ = kTestProbeBoxHalfExtents;
@@ -1745,6 +1753,15 @@ void TawGame::tick(const kiln::TickContext& ctx)
     // of them (camera_relative()). Not while flying: then the arrows turn the camera.
     // Not after the finish either: the marble coasts to rest under the locked camera until R or Enter.
     const bool finished = run_.state() == RunState::Finished;
+    // Turned before the push, so both use the same heading. Q and E move the fly camera while flying.
+    if (!flying_ && input && !finished) {
+        float turn = actions_.axis(in, Action::TurnLeft, Action::TurnRight);
+        if (in.gamepad != nullptr) {
+            turn += in.gamepad->right_stick().x;
+        }
+        camera_turn_.update(turn, actions_.pressed(in, Action::Recentre), static_cast<float>(ctx.dt));
+        follow_camera_.settings().yaw = camera_turn_.yaw();
+    }
     bool pushing = false;
     if (!flying_ && input && !finished) {
         glm::vec2 roll{actions_.axis(in, Action::RollLeft, Action::RollRight),
@@ -1822,7 +1839,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
             // alpha 1): locked on the goal, no further framing or zoom.
             follow_camera_.update(position, static_cast<float>(ctx.dt), physics().linear_velocity(marble_body_));
         }
-        probe_anchor_.update(position, static_cast<float>(ctx.dt));
+        probe_anchor_.update(position, follow_camera_.settings().yaw, static_cast<float>(ctx.dt));
         // Swept from the last tick's centre (PLAN 10.8a): no speed skips a line. A held marble (a view) crosses none.
         for (std::size_t i = 0; i < checkpoints_.size() && last_marble_centre_.has_value(); ++i) {
             const auto index = static_cast<std::uint32_t>(i);
@@ -1967,8 +1984,9 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
     }
 
     const glm::vec3 marble = scene_.interpolated(marble_, ctx.alpha).position;
-    // After the finish the follow camera no longer ticks (fixed_update()): its current state, not a blend, is the view.
-    const float follow_alpha = run_.state() == RunState::Finished ? 1.0f : ctx.alpha;
+    // After the finish and under the menu the follow camera no longer ticks (tick()): its current state, not a blend, is
+    // the view.
+    const float follow_alpha = run_.state() == RunState::Finished || menu_.open() ? 1.0f : ctx.alpha;
     const kiln::Camera camera =
         flying_ ? fly_camera_.interpolated(ctx.alpha) : follow_camera_.interpolated(follow_alpha);
     if (handle_captures(camera, marble)) {

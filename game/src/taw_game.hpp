@@ -3,6 +3,7 @@
 // Taw's game state and per-tick logic. Driven by kiln::run_game_loop().
 
 #include "benchmark.hpp"
+#include "camera_turn.hpp"
 #include "course_generator.hpp"
 #include "courses.hpp"
 #include "debug_panel.hpp"
@@ -62,6 +63,9 @@ enum class Action {
     RollLeft,
     RollRight,
     Reset,
+    TurnLeft, // the camera round the marble (camera_turn.hpp); the right stick too, read in tick()
+    TurnRight,
+    Recentre, // the camera back to the course's heading
     // Fly camera (debug aid, `F` toggles): WASD moves, Q/E down/up, arrows turn, Shift is faster.
     ToggleFly,
     FlyForward,
@@ -395,6 +399,7 @@ private:
     std::uint32_t step_count_ = 0;
     double time_ = 0.0; // seconds of rendered time, for shaders
     kiln::FollowCamera follow_camera_; // set up at load, from the level's camera heading
+    CameraTurn camera_turn_;           // the player turning it: sets its heading each tick
     kiln::FlyCamera fly_camera_;
     bool flying_ = false; // the fly camera is active: arrows turn it, the marble stays put
     // Sound (PLAN Track A): none if the device or a clip is missing. The voice lives as long as the device.
