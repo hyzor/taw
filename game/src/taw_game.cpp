@@ -2513,8 +2513,13 @@ void TawGame::apply_marble_seed()
     marble_renderer_.params = glass_params(marble_seed_);
     scene_.set_mesh_renderer(marble_, marble_renderer_);
     const MarbleLook look = marble_look(marble_seed_);
-    marble_tint_ = kMarbleTints[look.tint].transmittance;
+    marble_tint_ = marble_tint(look);
     marble_contents_ = marble_contents(look);
+    if (const NamedMarble* named = named_marble(marble_seed_)) {
+        kiln::log::info("Marble '{}' (seed {}): {} ribbons, twist {:.2f}, {} core, {} outer strands", named->name,
+                        marble_seed_, look.ribbons, look.twist, kMarbleCores[look.core], look.threads);
+        return;
+    }
     kiln::log::info("Marble seed {}: {} ribbons, {} palette, twist {:.2f}, thickness {:.3f}, {} glass, {} core, "
                     "{} outer strands",
                     marble_seed_, look.ribbons, kMarblePalettes[look.palette].name, look.twist, look.thickness,

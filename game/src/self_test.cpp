@@ -343,7 +343,8 @@ void test_glass(const kiln::GpuContext& gpu, Checker& c)
     }
 
     bool decoded = true;
-    for (const std::uint32_t seed : {0U, 1U, 7U, 12345U, kMaxMarbleSeed}) {
+    for (const std::uint32_t seed : {0U, 1U, 7U, 12345U, kNamedMarbleFirst - 1U, kNamedMarbleFirst, kNamedMarbleFirst + 4U,
+                                     kNamedMarbleFirst + 7U, kMaxMarbleSeed}) {
         const std::vector<glm::vec4> pixels = render_glass(gpu, c, r, 1.0f, glass_params(seed, kGlassIor, 1.0f, 1.0f));
         if (pixels.empty()) {
             return;
