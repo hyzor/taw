@@ -292,6 +292,11 @@ Goal: look round the marble at any time, on a controller or the keyboard (HANDBO
 **Risk:** courses are laid out, and the generator checks them, for one heading: from another a block or an upper layer can hide the
 marble. Playtest first; if it annoys, move the camera closer when something is in the way.
 
+### Step 17: A jump button, on trial · 🚧 in progress (2026-12-24)
+The user wants to try a small jump. Behind `--jump`, off by default: `Space` or the bottom button, from the ground only, 0.5 m (`F1` tunes
+it); its runs aren't saved. **Done when** the user has decided. Kept, it changes GAME_DESIGN's first pillar ("no jump button"), makes most
+gaps easy (0.5 m carries about 4.5 m at full speed) and asks for a retune of the courses and the generator; dropped, the code goes.
+
 ### Track A: Audio · 🚧 in progress
 
 Sound effects, starting with the marble rolling on wood (GAME_DESIGN §audio, open question 6). Prototyped offline

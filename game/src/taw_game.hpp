@@ -62,6 +62,7 @@ enum class Action {
     RollBack,
     RollLeft,
     RollRight,
+    Jump, // only with a jump height set (MarbleTuning)
     Reset,
     TurnLeft, // the camera round the marble (camera_turn.hpp); the right stick too, read in tick()
     TurnRight,
@@ -112,6 +113,7 @@ struct GameOptions {
     std::optional<UiPreview> ui_preview; // --ui: draw this piece of the UI, with sample data, over a view run
     std::filesystem::path shots_root = "screenshots"; // --shots: where screenshots go (shots.hpp)
     bool debug_menu = false; // --debug-menu: start with the debug panel open (not in a benchmark: it costs GPU time)
+    bool jump = false; // --jump: the jump button works (a trial, PLAN 17); such runs aren't saved
     std::filesystem::path progress_dir; // where progress.toml lives; empty = the preference directory (tests: a temp dir)
 };
 
@@ -454,6 +456,7 @@ private:
     std::unique_ptr<kiln::DebugUi> debug_ui_;
     std::array<kiln::OverlayDraw, 1> overlays_{};
     MarbleTuning marble_tuning_;
+    float jump_wanted_ = 0.0f; // seconds a jump pressed in the air still waits for the ground
     SoundTuning sound_tuning_;
     RumbleTuning rumble_tuning_;
     MarbleRumble rumble_;

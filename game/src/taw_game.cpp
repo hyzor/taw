@@ -183,6 +183,7 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::RollBack, kiln::Key::Down);
     actions_.bind(Action::RollLeft, kiln::Key::Left);
     actions_.bind(Action::RollRight, kiln::Key::Right);
+    actions_.bind(Action::Jump, kiln::Key::Space);
     actions_.bind(Action::Reset, kiln::Key::R);
     actions_.bind(Action::TurnLeft, kiln::Key::Q);
     actions_.bind(Action::TurnRight, kiln::Key::E);
@@ -223,6 +224,8 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::MenuRight, kiln::PadButton::StickRight);
     actions_.bind(Action::MenuBack, kiln::PadButton::East);
     actions_.bind(Action::Confirm, kiln::PadButton::South);
+    actions_.bind(Action::Jump, kiln::PadButton::South); // Confirm only counts in the menu and after the finish
+    marble_tuning_.jump_height = options_.jump ? kTrialJumpHeight : 0.0f;
 
     marble_ = scene_.create(kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
 }
@@ -1526,6 +1529,7 @@ void TawGame::respawn(const glm::vec3& position)
     const glm::quat upright{1.0f, 0.0f, 0.0f, 0.0f};
     physics().reset(marble_body_, position, upright);
     parked_marble_.reset();
+    jump_wanted_ = 0.0f;
     scene_.teleport(marble_, kiln::Transform{.position = position, .scale = glm::vec3{kMarbleRadius}});
     follow_camera_.place(position); // a cut, not a sweep across the level
     probe_anchor_.place(position, follow_camera_.settings().yaw); // likewise: no sweep, fresh capture
@@ -1779,6 +1783,15 @@ void TawGame::tick(const kiln::TickContext& ctx)
             physics().add_force(marble_body_, p.force);
             physics().add_torque(marble_body_, p.torque);
         }
+        jump_wanted_ = actions_.pressed(in, Action::Jump) ? kJumpBuffer
+                                                          : std::max(jump_wanted_ - static_cast<float>(ctx.dt), 0.0f);
+        if (jump_wanted_ > 0.0f && marble_tuning_.jump_height > 0.0f) {
+            if (const std::optional<Ground> ground = ground_contact(physics(), marble_body_)) {
+                run_.pushed();
+                jump(physics(), marble_body_, *ground, marble_tuning_.jump_height);
+                jump_wanted_ = 0.0f;
+            }
+        }
     }
 
     // Letting go brakes the marble on the flat (G-013).
@@ -1864,7 +1877,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
             if (run_tuned_ || layout_changed_) {
                 // previous_best_ stays empty: a tuned run's card shows no split, and a changed file's saved best is
                 // another layout's.
-                kiln::log::info("Finish not saved: {}", run_tuned_ ? "the marble was tuned in the debug panel during the run"
+                kiln::log::info("Finish not saved: {}", run_tuned_ ? "the marble was tuned (debug panel or --jump) during the run"
                                                                    : "the course file changed since startup");
             } else if (course_index_.has_value() && !options_.benchmark && !options_.screenshots) {
                 previous_best_ = progress_.course(*course_index_).best_seconds;
