@@ -10,7 +10,7 @@
 
 namespace taw {
 
-inline constexpr float kCameraTurnSpeed = 2.4f; // radians/s with the control held fully: a full circle in 2.6 s
+inline constexpr float kCameraTurnSpeed = 1.7f; // radians/s with the control held fully: a full circle in 3.7 s
 inline constexpr float kCameraTurnEase = 14.0f; // 1/s: how fast the turning follows the control
 inline constexpr float kCameraRecentreStiffness = 9.0f; // 1/s: back at the course's heading in about half a second
 // Clicking the stick also tilts it a little: less than this doesn't stop the swing back.
