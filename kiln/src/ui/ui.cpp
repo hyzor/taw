@@ -339,6 +339,7 @@ struct Ui::Impl {
     std::array<SizeMetrics, kSizeCount> metrics{}; // pixels
 
     float opacity = 1.0f; // set_opacity()
+    glm::vec2 offset{0.0f}; // set_offset()
     float pixels_per_unit = 1.0f;
     float width_units = 0.0f;
     std::array<float, kSizeCount> ascent_units{};
@@ -473,6 +474,9 @@ struct Ui::Impl {
         v[1].uv.x = v[2].uv.x = v[4].uv.x = max.uv.x;
         v[2].position.y = v[4].position.y = v[5].position.y = max.position.y;
         v[2].uv.y = v[4].uv.y = v[5].uv.y = max.uv.y;
+        for (std::size_t i = 0; i < kVerticesPerQuad; ++i) {
+            v[i].position += offset;
+        }
         vertex_count += kVerticesPerQuad;
     }
 };
@@ -581,6 +585,7 @@ bool Ui::begin_frame(VkExtent2D extent)
     u.dropped = 0;
     u.overflowed = false;
     u.opacity = 1.0f;
+    u.offset = glm::vec2{0.0f};
     if (extent.width == 0 || extent.height == 0) {
         u.width_units = 0.0f;
         return false;
@@ -675,6 +680,11 @@ std::uint32_t Ui::dropped_quads() const noexcept
 void Ui::set_opacity(float opacity) noexcept
 {
     impl_->opacity = std::clamp(opacity, 0.0f, 1.0f);
+}
+
+void Ui::set_offset(float x, float y) noexcept
+{
+    impl_->offset = {x, y};
 }
 
 void Ui::panel(float x, float y, float width, float height, const glm::vec4& color) noexcept

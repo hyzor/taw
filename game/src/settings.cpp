@@ -21,7 +21,7 @@ inline constexpr std::size_t kMaxSettingsBytes = std::size_t{64} * 1024;
 
 std::string serialize_settings(const Settings& settings)
 {
-    return std::format("ghost = {}\nrumble = {}\nmarble = \"{}\"\n", settings.ghost, settings.rumble,
+    return std::format("ghost = {}\nrumble = {}\nanimations = {}\nmarble = \"{}\"\n", settings.ghost, settings.rumble, settings.animations,
                        kNamedMarbles[std::min(settings.marble, kNamedMarbles.size() - 1)].name);
 }
 
@@ -37,7 +37,8 @@ std::expected<Settings, std::string> parse_settings(std::string_view text)
         bool& value;
     };
     for (const Switch& entry : {Switch{.key = "ghost", .value = settings.ghost},
-                                Switch{.key = "rumble", .value = settings.rumble}}) {
+                                Switch{.key = "rumble", .value = settings.rumble},
+                                Switch{.key = "animations", .value = settings.animations}}) {
         if (const toml::node* node = parsed[entry.key].node()) {
             const auto value = node->value_exact<bool>();
             if (!value) {

@@ -94,6 +94,8 @@ public:
 
     // Fades everything drawn from here on (0: invisible, 1: as given), until changed; begin_frame() sets it back to 1.
     void set_opacity(float opacity) noexcept;
+    // Moves everything drawn from here on by so many units, likewise: for motion, the layout staying where it ends up.
+    void set_offset(float x, float y) noexcept;
 
     // A solid rectangle in units, top-left origin.
     void panel(float x, float y, float width, float height, const glm::vec4& color) noexcept;

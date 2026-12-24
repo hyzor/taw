@@ -15,6 +15,7 @@ namespace taw {
 struct Settings {
     bool ghost = true;  // the race ghost shows (G and the menu toggle it)
     bool rumble = true; // the controller rumbles (the menu toggles it)
+    bool animations = true; // the menu's and the finish card's motion (likewise)
     std::size_t marble = 0; // the marble in play, into kNamedMarbles (the file has its name)
 
     bool operator==(const Settings&) const = default;

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <format>
 #include <string>
@@ -56,6 +57,11 @@ constexpr float kButtonPad = 20.0f;
 constexpr float kButtonPadY = 8.0f;
 constexpr kiln::UiPlateStyle kButtonStyle{
     .slate = {0.05f, 0.055f, 0.06f, 1.0f}, .radius = 9.0f, .frame = 2.0f, .shadow = 0.0f};
+// The motion (Menu::Slide, Menu::Glide).
+constexpr float kSlide = 40.0f;
+constexpr float kGlideRate = 30.0f; // a second: nine tenths of the way in 0.08 s
+constexpr float kLongestStep = 1.0f / 30.0f; // after a hitch (a course or picture loaded) it still shows
+
 // The marbles' grid.
 constexpr std::size_t kMarbleColumns = 4;
 constexpr float kCellWidth = 240.0f;
@@ -192,6 +198,48 @@ struct Menu::Row {
     bool group_end = false;
 };
 
+void Menu::show(Screen screen) noexcept
+{
+    if (!open_) {
+        slide_ = {.elapsed = 0.0f, .y = kSlide};
+    } else if (screen != screen_) {
+        const bool tabs = tab_of(screen_) && tab_of(screen);
+        slide_ = {.elapsed = 0.0f, .x = screen > screen_ ? kSlide : -kSlide, .under_tabs = tabs};
+    }
+    screen_ = screen;
+    asking_ = false;
+    fresh_ = true;
+    glide_.placed = false;
+    forget_areas(); // the mouse finds nothing until this screen is drawn
+}
+
+void Menu::Slide::apply(kiln::Ui& ui) const noexcept
+{
+    const float left = 1.0f - std::min(elapsed / kSeconds, 1.0f);
+    const float away = left * left * left; // fast at first, then settling
+    ui.set_opacity(1.0f - away);
+    ui.set_offset(x * away, y * away);
+}
+
+void Menu::draw_highlight(kiln::Ui& ui, const View& view, const Glide& place, const kiln::UiPlateStyle& style)
+{
+    const float share = view.dt && glide_.placed ? 1.0f - std::exp(-std::min(*view.dt, kLongestStep) * kGlideRate) : 1.0f;
+    Glide next{.x = std::lerp(glide_.x, place.x, share),
+               .y = std::lerp(glide_.y, place.y, share),
+               .width = std::lerp(glide_.width, place.width, share),
+               .height = std::lerp(glide_.height, place.height, share),
+               .placed = true};
+    next.moving = std::abs(next.x - place.x) + std::abs(next.y - place.y) + std::abs(next.width - place.width) +
+                      std::abs(next.height - place.height) >
+                  ui.pixel() * 0.25f;
+    if (!next.moving) {
+        next = place;
+        next.placed = true;
+    }
+    glide_ = next;
+    ui.plate(glide_.x, glide_.y, glide_.width, glide_.height, style);
+}
+
 void Menu::enter_courses(std::optional<std::size_t> current) noexcept
 {
     selected_[index(Screen::Random)] = std::clamp<std::size_t>(generated_.difficulty, 1, kDots) - 1;
@@ -236,7 +284,7 @@ std::size_t Menu::entry_count(std::size_t courses) const noexcept
     case Screen::Marbles:
         return marbles_.size();
     case Screen::Settings:
-        return 2;
+        return 3;
     default:
         return 6;
     }
@@ -258,7 +306,7 @@ Menu::Kind Menu::kind_of(std::size_t entry, std::size_t courses) const noexcept
     case Screen::Marbles:
         return Kind::Marble;
     case Screen::Settings:
-        return entry == 0 ? Kind::Ghost : Kind::Rumble;
+        return entry == 0 ? Kind::Ghost : entry == 1 ? Kind::Rumble : Kind::Animations;
     default:
         return kMain[entry];
     }
@@ -400,6 +448,8 @@ Menu::Row Menu::make_row(std::size_t entry, const View& view) const
         return {.label = "Ghost", .value = view.ghost ? "on" : "off"};
     case Kind::Rumble:
         return {.label = "Rumble", .value = view.rumble ? "on" : "off"};
+    case Kind::Animations:
+        return {.label = "Animations", .value = view.animations ? "on" : "off"};
     case Kind::Marble: // drawn as a grid (draw_marbles())
     case Kind::Delete:
     case Kind::None:
@@ -408,7 +458,8 @@ Menu::Row Menu::make_row(std::size_t entry, const View& view) const
     return {};
 }
 
-float Menu::draw_rows(kiln::Ui& ui, std::span<const Row> rows, std::size_t first, float left, float right, float y)
+float Menu::draw_rows(kiln::Ui& ui, std::span<const Row> rows, std::size_t first, float left, float right, float y,
+                      const View& view)
 {
     const float line = ui.line_height();
     const float pixels = 1.0f / ui.pixel();
@@ -417,6 +468,16 @@ float Menu::draw_rows(kiln::Ui& ui, std::span<const Row> rows, std::size_t first
     const float value_right = right - (medals ? kMedalGap + line : 0.0f);
     first_row_ = first;
     rows_drawn_ = rows.size();
+    // Under every entry's words, since it passes over the ones between.
+    float highlight_y = y;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        if (first + i == selected()) {
+            draw_highlight(ui, view,
+                           {.x = left - bleed, .y = highlight_y - 3.0f, .width = right - left + (2.0f * bleed), .height = line + 6.0f},
+                           kSelectedStyle);
+        }
+        highlight_y += line + kRowGap + (rows[i].group_end ? kSectionGap - kRowGap : 0.0f);
+    }
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const Row& row = rows[i];
         const bool chosen = first + i == selected();
@@ -425,9 +486,6 @@ float Menu::draw_rows(kiln::Ui& ui, std::span<const Row> rows, std::size_t first
                          .top = (y - (kRowGap * 0.5f)) * pixels,
                          .right = (right + bleed) * pixels,
                          .bottom = (y + line + (kRowGap * 0.5f)) * pixels};
-        if (chosen) {
-            ui.plate(left - bleed, y - 3.0f, right - left + (2.0f * bleed), line + 6.0f, kSelectedStyle);
-        }
         ui.text(left, y, row.label,
                 row.locked    ? (chosen ? kTextColor : kLockedColor)
                 : row.playing ? kPlayingColor
@@ -492,7 +550,7 @@ void Menu::draw_small(kiln::Ui& ui, const View& view)
         ui.text(x + (width * 0.5f), y + kPadY, kHeading, kPlayingColor, kiln::Ui::Align::Center, TextSize::Medium);
     }
     const float end =
-        draw_rows(ui, rows, 0, x + kPadX, x + width - kPadX, y + kPadY + title_height + kTitleGap);
+        draw_rows(ui, rows, 0, x + kPadX, x + width - kPadX, y + kPadY + title_height + kTitleGap, view);
     ui.text(x + kPadX, end - kRowGap + kErrorGap, error_, kErrorColor);
 }
 
@@ -522,10 +580,20 @@ void Menu::draw_marbles(kiln::Ui& ui, const View& view)
     const float pixels = 1.0f / ui.pixel();
     first_row_ = 0;
     rows_drawn_ = marbles_.size();
-    for (std::size_t i = 0; i < marbles_.size(); ++i) {
-        const float cell_x = x + kPadX + (static_cast<float>(i % kMarbleColumns) * (cell_width + kCellGap));
+    const auto cell = [&](std::size_t i) {
         const std::size_t row = i / kMarbleColumns;
-        const float cell_y = y + kPadY + medium + kTitleGap + (static_cast<float>(row) * (cell_height + kCellGap));
+        return Glide{.x = x + kPadX + (static_cast<float>(i % kMarbleColumns) * (cell_width + kCellGap)),
+                     .y = y + kPadY + medium + kTitleGap + (static_cast<float>(row) * (cell_height + kCellGap)),
+                     .width = cell_width,
+                     .height = cell_height};
+    };
+    for (std::size_t i = 0; i < marbles_.size(); ++i) {
+        ui.plate(cell(i).x, cell(i).y, cell_width, cell_height, kCellStyle);
+    }
+    draw_highlight(ui, view, cell(selected()), kCellChosenStyle);
+    for (std::size_t i = 0; i < marbles_.size(); ++i) {
+        const float cell_x = cell(i).x;
+        const float cell_y = cell(i).y;
         const float centre = cell_x + (cell_width * 0.5f);
         const float ball_y = cell_y + kCellPad;
         const bool chosen = i == selected();
@@ -535,10 +603,6 @@ void Menu::draw_marbles(kiln::Ui& ui, const View& view)
                          .top = cell_y * pixels,
                          .right = (cell_x + cell_width) * pixels,
                          .bottom = (cell_y + cell_height) * pixels};
-        ui.plate(cell_x, cell_y, cell_width, cell_height, kCellStyle);
-        if (chosen) {
-            ui.plate(cell_x, cell_y, cell_width, cell_height, kCellChosenStyle);
-        }
         if (in_play) {
             ui.plate(cell_x, cell_y, cell_width, cell_height, kCellInPlayStyle);
         }
@@ -608,6 +672,9 @@ void Menu::draw_courses(kiln::Ui& ui, const View& view)
 
     const float top = y + kPadY + medium + kTitleGap;
     const float left = x + kPadX;
+    if (slide_.under_tabs) {
+        slide_.apply(ui);
+    }
     const float list_right = detail >= kLeastDetail ? left + kListWidth : x + width - kPadX;
     // As many as fit; the list scrolls to keep the entry before and after the selected one in sight.
     const std::size_t count = entry_count(view.courses.size());
@@ -623,7 +690,7 @@ void Menu::draw_courses(kiln::Ui& ui, const View& view)
     for (std::size_t i = 0; i < shown; ++i) {
         list[i] = make_row(first + i, view);
     }
-    draw_rows(ui, std::span{list}.first(shown), first, left, list_right, top);
+    draw_rows(ui, std::span{list}.first(shown), first, left, list_right, top, view);
     if (count == 0) {
         ui.text(left, top, "No saved courses yet", kLockedColor);
     }
@@ -845,6 +912,10 @@ void Menu::draw(kiln::Ui& ui, const View& view)
         return; // nothing to measure with yet
     }
     ui.panel(0.0f, 0.0f, ui.width_units(), kiln::Ui::kHeightUnits, kDimColor); // the paused game, set back
+    slide_.elapsed = view.dt ? slide_.elapsed + std::min(*view.dt, kLongestStep) : Slide::kSeconds;
+    if (!slide_.under_tabs) {
+        slide_.apply(ui);
+    }
     if (tab_of(screen_)) {
         draw_courses(ui, view);
     } else if (screen_ == Screen::Marbles) {
@@ -852,6 +923,8 @@ void Menu::draw(kiln::Ui& ui, const View& view)
     } else {
         draw_small(ui, view);
     }
+    ui.set_opacity(1.0f);
+    ui.set_offset(0.0f, 0.0f);
     if (std::exchange(fresh_, false) && pointer_) {
         (void)select_at(pointer_->x, pointer_->y, view.courses.size()); // the entry it opened under: lit from the next frame
     }
