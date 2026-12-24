@@ -27,7 +27,7 @@ Building and the game's controls are in the [README](../README.md).
 | `--self-test` | Run Kiln's and Taw's GPU self tests; exits with 0 on success |
 | `--benchmark` | See [Benchmark](#benchmark) |
 | `--screenshots`, `--screenshot` | See [Screenshots](#screenshots) |
-| `--ui hud\|finish\|finish-creator\|finish-slow\|finish-pad\|menu` | Draw that piece of UI with sample data over a benchmark or screenshot run |
+| `--ui hud\|finish\|finish-creator\|finish-slow\|finish-pad\|menu\|menu-courses\|menu-settings` | Draw that piece of UI with sample data over a benchmark or screenshot run |
 
 ## Debug keys
 
@@ -76,7 +76,7 @@ Levels are TOML files in `game/levels/`. The format is described by the comments
 
 ### Generated courses
 
-"Random course" in the menu makes a new one; left and right choose its difficulty, 1 to 5. After its finish, `Enter` (the
+"Random course" under Courses in the menu makes a new one; left and right choose its difficulty, 1 to 5. After its finish, `Enter` (the
 bottom button) makes another. The same difficulty and seed, shown as its name, give the same course on every machine, as
 long as the generator's version (in the file's first line) is the same.
 

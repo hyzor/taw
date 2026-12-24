@@ -201,6 +201,7 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::Screenshot, kiln::Key::F12);
     actions_.bind(Action::ToggleDebug, kiln::Key::F1);
     actions_.bind(Action::Menu, kiln::Key::Escape);
+    actions_.bind(Action::MenuBack, kiln::Key::Escape); // read first while the menu is open
     actions_.bind(Action::MenuUp, kiln::Key::Up);
     actions_.bind(Action::MenuDown, kiln::Key::Down);
     actions_.bind(Action::MenuLeft, kiln::Key::Left);
@@ -1600,14 +1601,20 @@ void TawGame::tick(const kiln::TickContext& ctx)
             ctx.control.request_quit();
             return;
         }
-        menu_.toggle();
-        if (menu_.open()) {
+        if (!menu_.open()) {
+            menu_.open_menu();
             refresh_menu(ctx.control);
+            rumble_.stop(); // a hit just before the pause doesn't shake on in the menu
+        } else if (actions_.pressed(in, Action::MenuBack)) {
+            menu_.back(); // Esc
+        } else {
+            menu_.close(); // Start
         }
-        rumble_.stop(); // a hit just before the pause doesn't shake on in the menu
     } else if (menu_.open() && actions_.pressed(in, Action::MenuBack)) {
-        menu_.close();
-        return; // the button is used up: nothing below reads it this tick
+        menu_.back();
+        if (!menu_.open()) {
+            return; // the button is used up: nothing below reads it this tick
+        }
     }
     // Paused under the menu: no physics, movers or clock tick, and the rolling loop is muted. Only the menu (and
     // the debug panel's F1) reads input here.
@@ -1639,43 +1646,49 @@ void TawGame::tick(const kiln::TickContext& ctx)
             (pointer.moved || pointer.clicked) && menu_.select_at(pointer.x, pointer.y, kCourses.size(), progress_);
         const bool entered = actions_.pressed(in, Action::Confirm) && !ctx.keyboard.alt_enter_pressed();
         if (entered || (pointer.clicked && on_entry)) {
-            const CourseMenu::Choice choice = menu_.activate(kCourses.size());
+            const Menu::Choice choice = menu_.activate(kCourses.size());
             switch (choice.kind) {
-            case CourseMenu::Kind::Resume:
+            case Menu::Kind::Resume:
                 menu_.close();
                 break;
-            case CourseMenu::Kind::Restart:
+            case Menu::Kind::Courses:
+                menu_.enter_courses(course_index_);
+                break;
+            case Menu::Kind::Settings:
+                menu_.enter(Menu::Screen::Settings);
+                break;
+            case Menu::Kind::Restart:
                 menu_.close();
                 restart_run();
                 break;
-            case CourseMenu::Kind::Ghost:
+            case Menu::Kind::Ghost:
                 toggle_ghost(); // the menu stays open on the flipped entry
                 break;
-            case CourseMenu::Kind::Rumble:
+            case Menu::Kind::Rumble:
                 toggle_rumble(); // likewise
                 break;
-            case CourseMenu::Kind::Marble:
+            case Menu::Kind::Marble:
                 next_marble(); // likewise: the marble shows beside the panel
                 break;
-            case CourseMenu::Kind::Random:
+            case Menu::Kind::Random:
                 if (generate_new_course(ctx.control)) {
                     menu_.close();
                 }
                 break;
-            case CourseMenu::Kind::Saved: {
+            case Menu::Kind::Saved: {
                 const std::size_t index = menu_.generated().saved_index;
                 if (index < saved_courses_.size() && load_course_file(saved_courses_[index], ctx.control)) {
                     menu_.close();
                 }
                 break;
             }
-            case CourseMenu::Kind::Save:
+            case Menu::Kind::Save:
                 save_course(ctx.control);
                 break;
-            case CourseMenu::Kind::Quit:
+            case Menu::Kind::Quit:
                 ctx.control.request_quit();
                 return;
-            case CourseMenu::Kind::Course: {
+            case Menu::Kind::Course: {
                 const bool already = course_index_.has_value() && *course_index_ == choice.course;
                 if (already || change_course(choice.course, ctx.control)) {
                     menu_.close();
@@ -1943,7 +1956,8 @@ void TawGame::update_input_hints(const kiln::Input& input) noexcept
         input_hints_ = {.roll = "left stick",
                         .restart = input.gamepad->button_name(kiln::PadButton::North),
                         .next = input.gamepad->button_name(kiln::PadButton::South),
-                        .menu = input.gamepad->button_name(kiln::PadButton::Start)};
+                        .menu = input.gamepad->button_name(kiln::PadButton::Start),
+                        .back = input.gamepad->button_name(kiln::PadButton::East)};
     } else if (pad_used_last_ &&
                (input.keyboard.any_pressed() || input.gamepad == nullptr || input.gamepad->disconnected())) {
         pad_used_last_ = false;
@@ -2123,8 +2137,8 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
             draw_hud(*ui_, level_name_, run_, finish, hud_splits(splits));
         }
         if (menu_.open()) {
-            menu_.draw(*ui_, menu_courses_, course_index_, progress_, settings_.ghost,
-                       settings_.rumble);
+            menu_.draw(*ui_, menu_courses_, course_index_, progress_, settings_.ghost, settings_.rumble,
+                       input_hints_);
         }
         if (options_.ui_preview && (options_.screenshots || options_.benchmark)) {
             draw_ui_preview(*ui_, *options_.ui_preview, level_name_, menu_courses_);

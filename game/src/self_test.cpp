@@ -3282,7 +3282,6 @@ void test_ghost(Checker& c)
                 parse_settings("ghost = false\n")->rumble,
             "so does the rumble setting; a file from before it leaves rumble on");
 
-    CourseMenu menu;
     const std::size_t courses = kCourses.size();
     CourseRevisions menu_revisions{};
     menu_revisions.fill(1u);
@@ -3290,38 +3289,65 @@ void test_ghost(Checker& c)
     for (std::size_t i = 0; i < courses; ++i) {
         (void)all.record_finish(i, 10.0, 0);
     }
-    for (std::size_t step = 0; step < courses + 1; ++step) {
-        menu.move(1, courses, all);
-    }
-    const bool random_entry = menu.activate(courses).kind == CourseMenu::Kind::Random;
+    // Every entry of the screen shown, once round from its first.
+    const auto kinds = [&](Menu& menu) {
+        std::vector<Menu::Kind> found;
+        do {
+            found.push_back(menu.activate(courses).kind);
+            menu.move(1, courses, all);
+        } while (menu.activate(courses).kind != found.front() || menu.activate(courses).course != 0);
+        return found;
+    };
+    using Kind = Menu::Kind;
+    Menu menu;
+    menu.open_menu();
+    const bool main_list = kinds(menu) == std::vector{Kind::Resume, Kind::Restart, Kind::Courses, Kind::Marble,
+                                                      Kind::Settings, Kind::Quit};
+    menu.enter(Menu::Screen::Settings);
+    const bool settings_list = kinds(menu) == std::vector{Kind::Ghost, Kind::Rumble};
+    menu.enter_courses(0);
+    std::vector<Kind> expected(courses, Kind::Course);
+    expected.push_back(Kind::Random);
+    const bool courses_list = kinds(menu) == expected; // nothing saved, nothing to save: those two are skipped
+    c.check(main_list && settings_list && courses_list, "the menu's main, courses and settings screens list their entries");
+
+    menu.enter_courses(std::nullopt); // a random course is being played: the selection stays
+    menu.move(-1, courses, all);
+    const bool random_entry = menu.activate(courses).kind == Kind::Random;
     for (int i = 0; i < 9; ++i) {
         menu.adjust(1, courses);
     }
     const bool hardest = menu.generated().difficulty == kMaxCourseDifficulty;
     menu.adjust(-1, courses);
     c.check(random_entry && hardest && menu.generated().difficulty == kMaxCourseDifficulty - 1,
-            "the menu lists a random course after the shipped ones, left and right choosing its difficulty");
-    menu.move(1, courses, all);
-    const bool skipped = menu.activate(courses).kind == CourseMenu::Kind::Restart; // nothing saved, nothing to save
+            "a random course comes after the shipped ones, left and right choosing its difficulty");
     menu.generated().saved = {"a", "b"};
     menu.generated().save = MenuGenerated::Save::Possible;
-    menu.move(-1, courses, all);
-    const bool save_entry = menu.activate(courses).kind == CourseMenu::Kind::Save;
-    menu.move(-1, courses, all);
+    menu.move(1, courses, all);
+    const bool saved_entry = menu.activate(courses).kind == Kind::Saved;
     menu.adjust(-1, courses);
-    c.check(skipped && save_entry && menu.activate(courses).kind == CourseMenu::Kind::Saved && menu.generated().saved_index == 1,
-            "then the saved courses and saving, skipped while there is nothing to load or save");
-    for (int i = 0; i < 3; ++i) {
-        menu.move(1, courses, all);
-    }
-    const bool marble_entry = menu.activate(courses).kind == CourseMenu::Kind::Marble;
     menu.move(1, courses, all);
-    c.check(marble_entry && menu.activate(courses).kind == CourseMenu::Kind::Ghost,
-            "the menu lists the marble's look and a Ghost toggle after Restart course");
+    c.check(saved_entry && menu.generated().saved_index == 1 && menu.activate(courses).kind == Kind::Save,
+            "then the saved courses and saving, once there is something to load or save");
+
+    // Back: from a screen to the main one, on the entry that led there; from the main one, out.
+    menu.open_menu();
     menu.move(1, courses, all);
-    const bool rumble_entry = menu.activate(courses).kind == CourseMenu::Kind::Rumble;
     menu.move(1, courses, all);
-    c.check(rumble_entry && menu.activate(courses).kind == CourseMenu::Kind::Quit, "then a Rumble toggle, then Quit");
+    menu.enter_courses(3);
+    const bool on_current = menu.activate(courses).course == 3;
+    menu.set_error("an error");
+    menu.back();
+    const bool back_to_main = menu.open() && menu.screen() == Menu::Screen::Main && menu.error().empty() &&
+                              menu.activate(courses).kind == Kind::Courses;
+    menu.back();
+    const bool closed = !menu.open();
+    menu.set_error("an error");
+    menu.open_keep_error();
+    const bool shows_error = menu.open() && menu.screen() == Menu::Screen::Courses && !menu.error().empty();
+    menu.open_menu();
+    c.check(on_current && back_to_main && closed && shows_error && menu.selected() == 0 && menu.error().empty(),
+            "the menu goes back a screen at a time, then closes; a failed load opens it on the courses");
 }
 
 } // namespace
@@ -3539,7 +3565,33 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
     const bool dpad_down = game.menu_.selected() == 1;
     sent = press(PadButton::DpadUp) && sent;
     const bool dpad = dpad_down && game.menu_.selected() == 0;
+    // Into the courses and back a screen at a time; Start closes from anywhere.
+    for (int i = 0; i < 2; ++i) {
+        sent = press(PadButton::DpadDown) && sent;
+    }
+    sent = press(PadButton::South) && sent;
+    const bool in_courses = game.menu_.open() && game.menu_.screen() == Menu::Screen::Courses && game.course_index_ == game.menu_.selected();
     sent = press(PadButton::East) && sent;
+    const bool in_main = game.menu_.open() && game.menu_.screen() == Menu::Screen::Main;
+    sent = press(PadButton::South) && press(PadButton::Start) && sent;
+    const bool start_closes = !game.menu_.open();
+    // Esc: open, into the courses, back, out.
+    const auto escape = [&] {
+        keyboard.set_key(static_cast<std::uint16_t>(kiln::Key::Escape), true);
+        game.tick(kiln::TickContext{
+            .keyboard = keyboard, .dt = 1.0 / 240.0, .tick = tick++, .control = control, .gamepad = &pad});
+        keyboard.release_all();
+        step();
+    };
+    escape();
+    const bool escape_opens = game.menu_.open();
+    game.menu_.enter_courses(game.course_index_);
+    escape();
+    const bool escape_backs = game.menu_.open() && game.menu_.screen() == Menu::Screen::Main;
+    escape();
+    c.check(sent && in_courses && in_main && start_closes && escape_opens && escape_backs && !game.menu_.open(),
+            "the right button and Esc go back one screen, then out of the menu; Start closes it from any screen");
+    sent = press(PadButton::Start) && press(PadButton::East) && sent;
     const bool backed = !game.menu_.open();
     sent = press(PadButton::Start) && press(PadButton::South) && sent; // Resume
     c.check(sent && opened && moved_once && moved_back && dpad && backed && !game.menu_.open() &&
@@ -3582,19 +3634,21 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
 
     // The menu's Rumble entry: off, a landing isn't felt; on again, a thump shows it at once.
     sent = press(PadButton::Start);
-    while (game.menu_.activate(kCourses.size()).kind != CourseMenu::Kind::Rumble) {
+    game.menu_.enter(Menu::Screen::Settings);
+    while (game.menu_.activate(kCourses.size()).kind != Menu::Kind::Rumble) {
         game.menu_.move(1, kCourses.size(), game.progress_);
     }
     sent = press(PadButton::South) && sent;
     const auto saved_off = load_settings_file(game.settings_path_.value_or(std::filesystem::path{}));
     const bool off = !game.settings_.rumble && saved_off && !saved_off->rumble && ps5->rumble_low() == 0.0f;
-    sent = press(PadButton::East) && sent;
+    sent = press(PadButton::Start) && sent;
     const float off_felt = drop(1.5f);
     sent = press(PadButton::Start) && sent;
     const bool silent = ps5->rumble_low() == 0.0f;
+    game.menu_.enter(Menu::Screen::Settings); // still on Rumble
     sent = press(PadButton::South) && sent;
     const bool sample = game.settings_.rumble && game.menu_.open() && ps5->rumble_low() > 0.5f;
-    sent = press(PadButton::East) && sent;
+    sent = press(PadButton::Start) && sent;
     c.check(sent && off && off_felt == 0.0f && silent && sample,
             "the menu turns rumble off and on, saved; turning it on gives a thump");
 
@@ -3738,12 +3792,12 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
     draw_hud(ui, "First steps", medal_run, {.previous_best = 9.4, .medals = medal_times});
     const bool card_drawn = !ui.empty() && ui.dropped_quads() == 0;
     (void)ui.begin_frame({.width = 1280, .height = 720});
-    CourseMenu mouse_menu;
+    Menu mouse_menu;
     mouse_menu.generated().saved = {"Random 5 · 4294967295"};
     mouse_menu.generated().save = MenuGenerated::Save::Possible;
-    mouse_menu.open_menu();
+    mouse_menu.enter_courses(0);
     const bool undrawn = mouse_menu.select_at(640.0f, 360.0f, kCourses.size(), medal_progress);
-    mouse_menu.draw(ui, medal_courses, 0, medal_progress, true, true);
+    mouse_menu.draw(ui, medal_courses, 0, medal_progress, true, true, {});
     c.check(card_drawn && !ui.empty() && ui.dropped_quads() == 0,
             "the finish card and the course menu draw medals and ratings within the quad batch");
 
@@ -3759,15 +3813,23 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
         }
         return found;
     };
-    std::vector<std::size_t> all_entries(CourseMenu::entry_count(kCourses.size()));
+    std::vector<std::size_t> all_entries(Menu::entry_count(Menu::Screen::Courses, kCourses.size()));
     std::ranges::iota(all_entries, std::size_t{0});
     std::vector<std::size_t> open_entries = all_entries;
-    std::erase_if(open_entries, [](std::size_t entry) { return entry >= 2 && entry <= kCourses.size(); });
+    std::erase_if(open_entries, [](std::size_t entry) { return entry >= 1 && entry < kCourses.size(); });
     const bool all_found = entries_down(medal_progress) == all_entries;
     const bool locked_skipped = entries_down(Progress{medal_revisions}) == open_entries;
     const bool beside = mouse_menu.select_at(5.0f, 360.0f, kCourses.size(), medal_progress);
     c.check(!undrawn && all_found && locked_skipped && !beside,
             "the mouse finds each menu entry where it is drawn, but no locked course and nothing beside the menu");
+    mouse_menu.back();
+    mouse_menu.open_menu();
+    const bool too_early = mouse_menu.select_at(640.0f, 360.0f, kCourses.size(), medal_progress);
+    mouse_menu.draw(ui, medal_courses, 0, medal_progress, true, true, {});
+    std::vector<std::size_t> main_entries(Menu::entry_count(Menu::Screen::Main, kCourses.size()));
+    std::ranges::iota(main_entries, std::size_t{0});
+    c.check(!too_early && entries_down(medal_progress) == main_entries,
+            "going to another screen, the mouse waits until it is drawn");
 
     kiln::Keyboard keyboard;
     Run run;

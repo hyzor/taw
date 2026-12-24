@@ -1,7 +1,7 @@
 #pragma once
 
 // The game's UI with sample data, for looking at it (PLAN 11.1): `--screenshot --ui
-// hud|finish|finish-creator|finish-slow|finish-pad|menu` draws one piece over the view, the same every time and without playing a
+// hud|finish|finish-creator|finish-slow|finish-pad|menu|menu-courses|menu-settings` draws one piece over the view, the same every time and without playing a
 // course to get there. View runs only (a benchmark measures its cost).
 
 #include "medals.hpp"
@@ -18,10 +18,10 @@ class Ui;
 
 namespace taw {
 
-enum class UiPreview : std::uint8_t { Hud, Finish, FinishCreator, FinishSlow, FinishPad, Menu };
+enum class UiPreview : std::uint8_t { Hud, Finish, FinishCreator, FinishSlow, FinishPad, Menu, MenuCourses, MenuSettings };
 
 // "hud", "finish" (a record and a medal), "finish-creator" (the hidden medal), "finish-slow" (behind the best, no medal),
-// "finish-pad" (the hints on a PlayStation controller) or "menu"; none for anything else.
+// "finish-pad" (the hints on a PlayStation controller) "menu", "menu-courses" or "menu-settings"; none for anything else.
 [[nodiscard]] std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept;
 
 // Draws `preview` in `ui` (after its begin_frame()). `courses` are the menu's.

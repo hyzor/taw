@@ -28,8 +28,8 @@ Xbox One and Xbox Series controllers are supported, and others that SDL knows.
 | `C` | Click the right stick | Swing the camera back to the course's own direction |
 | `R` | Top button (Triangle, Y) | Restart the run |
 | `Enter` | Bottom button (Cross, A) | Next course, after finishing; select in the menu |
-| `Esc` | Options, Menu or Start | Menu (pauses the game): courses, [random courses](docs/USAGE.md#generated-courses), marble look, ghost |
-| | Right button (Circle, B) | Close the menu |
+| `Esc` | Options, Menu or Start | Menu (pauses the game): courses, [random courses](docs/USAGE.md#generated-courses), marble look, settings |
+| `Esc` in the menu | Right button (Circle, B) | Back a screen, then out of the menu |
 | `F11` or `Alt+Enter` | | Fullscreen |
 | `F12` | | Screenshot |
 
