@@ -281,13 +281,13 @@ course; endless mode.
 ### Step 16: A camera the player turns · 🚧 in progress (plan approved 2026-12-24)
 Goal: look round the marble at any time, on a controller or the keyboard (HANDBOOK G-114).
 
-- 16.1 🚧 **right stick and `Q`/`E`:** left and right only; the pitch stays automatic. The push follows the heading the player set.
+- 16.1 🚧 built, playtested and approved on Linux (2026-12-24), Windows run open: **right stick and `Q`/`E`:** left and right only; the pitch stays automatic. The push follows the heading the player set.
   A course starts at its `camera_yaw`; `R` goes back to it, a fall keeps the player's heading, and `C` or a click of the right stick swings
   back. The debug fly camera keeps `Q`/`E` while it is on. Files: `game/src/camera_turn.hpp` (new), `taw_game.*`, `probe_anchor.hpp`,
   Kiln's `gamepad`, `virtual_gamepad` and `follow_camera`, their self tests. **Done when:** checks are green, and the user has
   played it on both devices and likes the turning speed.
 - 16.2 ⏳ **`WASD` and mouse:** `WASD` rolls beside the arrows, the mouse turns the camera beside `Q`/`E`. Needs the pointer captured in
-  play and freed in the menu, and a sensitivity setting. After 16.1's playtest.
+  play and freed in the menu, and a sensitivity setting.
 
 **Risk:** courses are laid out, and the generator checks them, for one heading: from another a block or an upper layer can hide the
 marble. Playtest first; if it annoys, move the camera closer when something is in the way.

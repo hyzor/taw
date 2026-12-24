@@ -3460,8 +3460,8 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
     steps(120);
     const float by_e = turned();
     game.restart_run();
-    c.check(sent && std::abs(by_right_stick + (0.5f * kCameraTurnSpeed)) < 0.05f && std::abs(by_e - by_right_stick) < 0.05f && clock_waits && along > 0.99f &&
-                kept && back && turned() == 0.0f,
+    c.check(sent && std::abs(by_right_stick + (0.5f * kCameraTurnSpeed)) < 0.05f &&
+                std::abs(by_e - by_right_stick) < 0.05f && clock_waits && along > 0.99f && kept && back && turned() == 0.0f,
             std::format("the right stick and E turn the camera ({:.2f} and {:.2f} rad) and the push with it; a fall "
                         "keeps the heading, a click and a restart don't",
                         by_right_stick, by_e));
