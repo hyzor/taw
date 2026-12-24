@@ -1,6 +1,6 @@
 # Deferred bugs
 
-Minor and Trivial review findings (CodeRabbit or our own) that were deferred instead of starting a review round
+Minor and Trivial review findings (from PR reviews or our own) that were deferred instead of starting a review round
 (AGENTS.md, "One push per review round"). One line each: what is wrong, and where it was found.
 Fix them in a later PR: delete the line in the PR that fixes it (the commit is the history). Declined findings are not
 listed here; their reasoning lives in the review thread.

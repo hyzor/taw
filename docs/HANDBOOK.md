@@ -752,6 +752,15 @@ top of the ball turns dark grey, with a mirrored sky it loses the warm wood. Its
 sampler's anisotropy stays too: NVIDIA's driver applies it even to `textureLod()`, and the glass changes without it.
 **Comparing screenshots:** use `--samples 1`. TAA's jitter lands on a different step each run and changes every edge.
 
+### A-110 · 2026-12-24 · Cubic reviews PRs, Claude the risky ones; CodeRabbit is gone
+Supersedes the CodeRabbit parts of A-011, A-098 and A-101.
+**Decision (user):** Cubic (a GitHub app, free for public repositories) reviews every code PR when it opens. Big or risky
+PRs also get a Claude review, on an `@claude review` comment. The local review before the first push is dropped.
+**Why:** CodeRabbit's free allowance was too small for this repository's pace. Claude runs only on request because it uses
+the user's plan limits.
+**Tried first:** PR-Agent with DeepSeek V4.1 Flash 1214 through OpenRouter. On a 22k-token PR it once spent its whole
+65k-token output limit without an answer, and once hadn't answered after 9 minutes; a stronger model cost too much.
+
 ---
 
 ## Findings

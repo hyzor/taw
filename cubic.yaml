@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=https://cubic.dev/schema/cubic-repository-config.schema.json
+# Cubic reviews pull requests on GitHub (HANDBOOK A-110). It reads this file from main only, and AGENTS.md by itself.
+version: 1
+
+reviews:
+  enabled: true
+  sensitivity: medium
+  # Pushes aren't reviewed by themselves: the free allowance for public repositories isn't published, and most pushes
+  # are small fixes. Ask with "@cubic-dev-ai incremental review".
+  incremental_commits: false
+  check_drafts: false
+  auto_approve_behavior: disabled
+  # Not part of the free plan; "@claude review" is the deeper review here.
+  ultrareview: disabled
+  custom_instructions: |
+    Report only real problems this PR introduces, each with a concrete failure scenario and the smallest fix. No style
+    nits: clang-tidy and warnings-as-errors cover them.
+    C++ (kiln/, game/): every resource has one RAII owner, moves leave the source empty, and early returns release what
+    was already created. GPU resources are destroyed only after the GPU is done with them. Check Vulkan barriers, stage
+    and access masks, image layouts and ignored VkResults. No heap allocation in the steady-state frame loop. Kiln
+    never includes game headers.
+    Scripts, CMake and CI: .sh and .ps1 scripts come in pairs with the same behaviour, and checks must not be able to
+    pass without testing anything.
+  ignore:
+    # Layouts are judged in playtest (A-101); docs and assets hold nothing a code review would catch.
+    files:
+      - "**/*.md"
+      - docs/**
+      - game/levels/**
+      - game/assets/**
+
+pr_descriptions:
+  generate: false
+
+# Review only: Cubic doesn't push commits here.
+issues:
+  fix_with_cubic_buttons: false
+  pr_comment_fixes: false
+  auto_fix: "off"
