@@ -269,6 +269,7 @@ void Menu::move(int delta, std::size_t courses) noexcept
 void Menu::ask_delete() noexcept
 {
     asking_ = screen_ == Screen::Saved && selected() < generated_.saved.size();
+    delete_area_ = keep_area_ = {}; // a click meant for the old button can't say yes: drawn again first
 }
 
 bool Menu::select_at(float x, float y, std::size_t courses) noexcept

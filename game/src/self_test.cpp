@@ -3894,12 +3894,19 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
     const bool asks = click_until(kBelowTabs, [&](Menu::Kind) { return mouse_menu.asking(); });
     const bool waits = !click_until(kBelowTabs, [&](Menu::Kind kind) { return kind == Menu::Kind::Delete; }); // until drawn again
     (void)draw_menu();
+    const bool keeps_early = [&] { // Del, then a click where the button was before it was drawn again
+        mouse_menu.back();
+        (void)draw_menu();
+        mouse_menu.ask_delete();
+        return !click_until(kBelowTabs, [&](Menu::Kind kind) { return kind == Menu::Kind::Delete; });
+    }();
+    (void)draw_menu();
     const bool keeps = click_until(kBelowTabs, [&](Menu::Kind) { return !mouse_menu.asking(); });
     mouse_menu.ask_delete();
     (void)draw_menu();
     const bool still_asking = mouse_menu.asking();
     const bool row_keeps = mouse_menu.select_at(200.0f, 170.0f, kCourses.size()) && !mouse_menu.asking();
-    c.check(tab_clicked && asks && waits && keeps && still_asking && row_keeps,
+    c.check(tab_clicked && asks && waits && keeps_early && keeps && still_asking && row_keeps,
             "clicks change tabs and ask before deleting, and a click on the list keeps the course");
 
     // The arrow back to the main screen, on every screen under it: the leftmost thing to click.
@@ -4353,10 +4360,18 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                 game.menu_.enter(Menu::Screen::Saved);
                 game.menu_.ask_delete();
                 game.delete_saved_course(0, control);
+                const bool undoable = game.menu_.generated().save == MenuGenerated::Save::Possible;
                 c.check(marked && !saved_file.empty() && !std::filesystem::exists(saved_file) && game.saved_courses_.empty() &&
                             game.menu_.generated().saved.empty() && game.menu_.screen() == Menu::Screen::Saved &&
                             game.menu_.error().empty() && std::filesystem::exists(first_file),
                         "a saved course is marked while it is played, and deleted with nothing else");
+                game.save_course(control);
+                const bool saved_again = game.saved_courses_.size() == 1 && std::filesystem::exists(saved_file);
+                const std::filesystem::path playing_file = game.level_file_;
+                game.delete_saved_course(0, control); // now only a copy of the one being played
+                c.check(undoable && saved_again && game.saved_courses_.empty() && !std::filesystem::exists(saved_file) &&
+                            game.level_file_ == playing_file && std::filesystem::exists(playing_file),
+                        "deleted while it is played, it can be saved again");
                 c.check(generated && game.change_course(0, control),
                         "generated courses load one after another, and a shipped one after them, each with its handling");
 

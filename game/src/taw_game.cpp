@@ -972,7 +972,20 @@ void TawGame::delete_saved_course(std::size_t index, kiln::LoopControl& control)
     control.mark_one_off();
     const std::filesystem::path file = saved_courses_[index];
     std::error_code error;
-    if (std::filesystem::remove(file, error); error) {
+    if (file == level_file_ && on_generated_course()) {
+        // It is being played: back among the temporary ones, so it can be saved again and still has a file.
+        const std::filesystem::path temporary = generated_directory() / file.filename();
+        std::filesystem::create_directories(temporary.parent_path(), error);
+        if (!error) {
+            std::filesystem::rename(file, temporary, error);
+        }
+        if (!error) {
+            level_file_ = temporary;
+        }
+    } else {
+        std::filesystem::remove(file, error);
+    }
+    if (error) {
         menu_.set_error(std::format("deleting '{}' failed: {}", kiln::to_utf8(file), error.message()));
         kiln::log::warn("Saved course: {}", menu_.error());
     } else {

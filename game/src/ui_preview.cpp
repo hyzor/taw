@@ -77,7 +77,15 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
             const double seconds = i == 0 ? medals.creator * 0.99 : i == 1 ? medals.gold : medals.silver;
             (void)progress.record_finish(i, seconds, static_cast<std::uint32_t>(i));
         }
-        Menu menu;
+        // Made once: a benchmark counts the menu's own allocations. Thirty saved courses are enough to scroll.
+        static Menu menu = [] {
+            Menu made;
+            for (std::uint8_t i = 0; i < 30; ++i) {
+                const CourseRecipe recipe{.difficulty = static_cast<std::uint8_t>(1 + (i % 5)), .seed = 48213U + (i * 977U)};
+                made.generated().saved.push_back({.name = taw::course_name(recipe), .difficulty = recipe.difficulty});
+            }
+            return made;
+        }();
         const std::size_t playing = std::min<std::size_t>(1, courses.size());
         if (preview == UiPreview::MenuCourses) {
             menu.enter_courses(playing);
@@ -88,10 +96,6 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
             menu.select(2);
             menu.point(300.0f / ui.pixel(), 185.0f / ui.pixel()); // on the first tab
         } else if (preview == UiPreview::MenuSaved) {
-            for (std::uint8_t i = 0; i < 30; ++i) { // enough to scroll
-                const CourseRecipe recipe{.difficulty = static_cast<std::uint8_t>(1 + (i % 5)), .seed = 48213U + (i * 977U)};
-                menu.generated().saved.push_back({.name = taw::course_name(recipe), .difficulty = recipe.difficulty});
-            }
             menu.enter(Menu::Screen::Saved);
             menu.select(8);
             menu.ask_delete();
