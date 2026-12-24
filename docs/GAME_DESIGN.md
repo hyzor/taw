@@ -301,7 +301,7 @@ A short, curated set first; quantity after the pieces exist. Each course introdu
 
 Progression: finish a course to unlock the next; all finished courses stay replayable for time/falls.
 No grinding, no currency. Marbles are the reward: named looks, unlocked by gold medals and by collectibles found on the
-courses (user, 2026-12-24; PLAN 18.5). They change nothing in play.
+courses (user, 2026-12-24; PLAN 18.6). They change nothing in play.
 
 Difficulty curve across the set: each course's hardest move is a little harder than the previous
 course's, and each new piece is taught safely in its first course before it is combined. A player who
@@ -457,7 +457,7 @@ Decisions for the user, to be recorded in HANDBOOK when made:
 4. **Theme breadth:** one workshop/dawn identity for all courses, or themed sets (kiln yard, night,
    winter) with palette and lighting changes?
 5. **Rewards:** medals ✅ decided 2026-12-19 (gold/silver/bronze times, G-099, §9); marbles as
-   unlocks ✅ decided 2026-12-24 (user): earned with a number of gold medals or of collectibles; which and how many is open (PLAN 18.5). A hidden reward for beating the creator's time on a course (user idea
+   unlocks ✅ decided 2026-12-24 (user): earned with a number of gold medals or of collectibles; which and how many is open (PLAN 18.6). A hidden reward for beating the creator's time on a course (user idea
    2026-12-21): a secret medal per course (PLAN 10.5), a green marble
    under a crown, in the user's own image (2026-12-22); a special marble for all of them is a later idea.
 6. **Audio priority:** ✅ decided 2026-12-14: the rolling sound now (PLAN A.1), impacts next (A.2); goal and
