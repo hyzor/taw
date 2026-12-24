@@ -55,6 +55,7 @@ jobs:
           CONFIG__CUSTOM_MODEL_MAX_TOKENS: "1048576"
           CONFIG__MAX_OUTPUT_TOKENS: "65536"
           OPENROUTER__REASONING_EFFORT: low
+          OPENROUTER__PROVIDER_ONLY: '["parasail/fp8", "deepinfra/fp8", "siliconflow/fp8"]'
           GITHUB_ACTION_CONFIG__AUTO_REVIEW: "true"
           GITHUB_ACTION_CONFIG__AUTO_DESCRIBE: "false"
           GITHUB_ACTION_CONFIG__AUTO_IMPROVE: "false"

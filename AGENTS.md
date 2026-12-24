@@ -72,8 +72,8 @@ piece catalogue, open questions) before proposing or tuning anything.
        `gh run list --event issue_comment`.
      - Say in the PR which reviews ran.
 
-     Settings and review rules are in `.pr_agent.toml`, read from `main`. The workflow repeats its model and limits, and
-     the workflow's values win: change both.
+     Settings and review rules are in `.pr_agent.toml`, read from `main`. The workflow repeats its model, limits and
+     providers, and the workflow's values win: change both.
    - **Review locally before every push** (HANDBOOK A-081): a GitHub round waits on all of CI, so find
      problems first.
      1. Review every code path the change touches, not only the line a finding names: error paths, interruptions,

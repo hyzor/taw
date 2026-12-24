@@ -16,6 +16,9 @@ repo_context_max_lines = 1000
 
 [openrouter]
 reasoning_effort = "low"
+# Full-precision (fp8) providers that serve both models. By default OpenRouter favours the cheapest provider, and the main
+# model sometimes spent its whole output limit without an answer there.
+provider_only = ["parasail/fp8", "deepinfra/fp8", "siliconflow/fp8"]
 
 [ignore]
 # Layouts are judged in playtest (A-101); plan-history is a verbatim archive of text already reviewed.
