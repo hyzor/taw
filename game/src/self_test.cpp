@@ -717,6 +717,9 @@ void test_level_parsing(Checker& c)
         c.expect(shipped4, "level4.toml loads");
         auto shipped5 = load_level(*dir / "level5.toml");
         c.expect(shipped5, "level5.toml loads");
+        // Not in kCourses until its playtest gives it a rating and medal times (PLAN 10.11).
+        auto shipped6 = load_level(*dir / "level6.toml");
+        c.expect(shipped6, "level6.toml loads");
         // Every course states its revision (PLAN 10.9): the default of 1 would silently wipe nothing or everything.
         const CourseRevisions revisions = read_course_revisions(*dir);
         for (std::size_t i = 0; i < kCourses.size(); ++i) {

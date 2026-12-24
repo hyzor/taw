@@ -163,6 +163,53 @@ is tuned by playtest before new code depends on it.
   medal for beating the creator's time, from each level file's `[medals]`; the user's 1-5 `difficulty` in the course
   menu. Later: a special marble for all hidden medals. Open: their Windows run.
 
+#### 10.11 Level 6 "The Splinter" · 🚧 in progress, paused by the user 2026-12-24 (plan approved 2026-12-23)
+- **Goal:** the first expert course (design target 4) and the longest: ≈ 165 m (Halfpipe ≈ 130 m), dropping ≈ 15 m, with
+  three checkpoints. Down ramps studded with steel pegs, sideways shuttles, a fork, tight manoeuvres. No spinners,
+  halfpipes or jumps: those are levels 4 and 5. Existing pieces only, no engine work.
+- **The fork** (user request 2026-12-23) departs from "shortcuts, not forks" (G-099: level 3's fork diluted the course, and its
+  hard route was too easy). So: one fork, ≈ 35 m, both routes in view from the split and both expert, asking different
+  things (control against timing). If it still dilutes the course in playtest, the weaker route goes.
+- **Sections** (widths, slopes and gaps are starting values for the playtest):
+  0. *Splinters:* a 12 m descent at 14°, 2.1 m wide, two pegs 6 m apart at x = ±0.5,
+     taken near full speed. Teaches pegs on a slope.
+  1. *The needle:* a 1.2 m bridge, a 2 m sidestep off a banked wall, a 1.1 m bridge with a 1.1 m gate at its end. Arrives
+     fast off the ramp, so the first question is where to brake.
+  2. *Twin shuttles:* two in a row with no island between, 2.8 m wide, sliding opposite ways across the lane, the second
+     0.5 s behind (at 2.0 m wide there was almost no window): a well-timed run rolls over both without stopping. **Checkpoint 1.**
+  3. *The fork:* a 7 m wide pad, two routes to the same pad 4 m lower. **Left, steel:** safer, slower: four pegs in two
+     pairs, a walled sidestep, low rails on its flat. **Right, drift:** a bare ramp onto two quick shuttles from opposite
+     sides, a 3 m island between; ≈ 4 s faster. **Checkpoint 2** where they meet.
+  4. *The long splinter:* 16 m at 16.7°, narrowing from 2.1 to 1.9 m, two pegs 6 m apart, then an offset 1.1 m gate 3 m past
+     its foot: the exit speed decides the gate.
+  5. *Crosscurrent:* three shuttles with 1.5 m islands, phased as a wave, then a banked corner into a 1.6 m lane.
+     Stopping on an island is possible but costs a full cycle. **Checkpoint 3.**
+  6. *Finale:* a bare 12 m descent that ends at a gap with a shuttle crossing it, so it has to be paced to meet
+     the shuttle; then a 1.0 m bridge and the finish.
+- **Numbers behind it** (calculated, not played): weaving pegs 3 m apart with the 4 m/s² push allows a sideways swing A of
+  ≈ 4 × (3 / (π v))² m, and a 0.15 m peg at ±x needs A ≈ 0.65 − x. So the offset sets the top speed: ≈ 4.9 m/s at ±0.5,
+  3.8 at ±0.4, 3.5 at ±0.35. Shuttles: 4.2 m travel, all on a 4.4 s period,
+  peak 3.3 m/s (drift 3.8), past the grip a released marble has on purpose: they are rolled over, not ridden. Pegs stand upright, so on a slope
+  they are sunk ≈ 5 cm to leave no gap on the downhill side.
+- **One flow** (user direction 2026-12-23): a skilled run never stops for a shuttle. Phases follow the arrival times of a
+  clean non-stop run, and the shared period keeps them lined up once the twins are caught. Simulated with a scripted
+  marble that never stops: 28 of 35 drift runs finish across paces (0.92 to 1.1) and starts (±0.3 s), all misses at the
+  twins; ≈ 45 s by drift, ≈ 49.5 s by steel. Changing a distance between shuttles needs new phases.
+- **Tried and reverted** (user, 2026-12-23): 8 m diagonal sweeps instead of the sidesteps, wider bridges and gates. Faster
+  (≈ 33 s), but the difficulty was gone: the tight turns are part of the challenge.
+- **Playtest changes (user, 2026-12-23):** shuttles too easy (3.4 → 5 m of travel, then 4.2 m but faster); pegs could be passed along the edges
+  (lanes narrowed so they can't); too many pegs, not enough speed (18 → 8, none in the finale, 6 m apart where speed matters, banked corners);
+  the fork's peg route safer but slower, its shuttle route faster but riskier (a second shuttle, both quicker).
+- **Open when resumed:** the user finds the flow of this layout not good enough yet, but its difficulty right. Ask where it
+  breaks (catching the twins, a later shuttle, or a spot without shuttles), then change one thing at a time.
+- **Not in the menu yet:** a shipped course needs a rating and medal times, which come from the playtest. Until then it
+  runs with `taw --level game/levels/level6.toml`.
+- **Files:** `game/levels/level6.toml` (with `[[view]]`s), `game/CMakeLists.txt` (level list), `game/src/courses.hpp`
+  (sixth course, after the playtest), any self test or menu layout that assumes five, GAME_DESIGN (roster, fork principle), README. A
+  HANDBOOK entry on the fork only after the playtest's verdict.
+- **Done when:** every section passes the crawl test, the user has finished the course and rated it, both fork routes get
+  used, medals are set from the user's times, the menu fits six courses, and the verify wrapper and CI are green.
+
 **Still open from the done work:** runs on the Windows machine's real GPU of 10.2g (reflection probe), 10.2k (TAA), 10.3b (debug menu),
 10.3c (game UI), 10.3d (course switching), 10.7 (the ghost's transparent draw) and 10.8a (the line bands and rods), before 10.3 is called ✅. Unmeasured costs: 10.2f's SSR march and
 second capture on their own (the same view with them off), and 10.2k's TAA cost with the marble rolling in play. Deferred from 10.3: the UI's final look
@@ -229,6 +276,35 @@ The whole game plays on a controller, beside the keyboard and with nothing to sw
 course, live plugging in and out, hints that name the device used last, and rumble on hits and landings (menu toggle).
 PS4, PS5, Xbox 360, One and Series run virtually in the self test. Open: a run on Windows, and with real controllers other
 than the DualSense.
+
+### Step 15: Level generator · ⏳ planned (proposed 2026-12-23, awaiting the user's review)
+Goal: one command writes a complete, playable course from a few inputs:
+`taw --generate <file.toml> --difficulty 1..5 [--seed <n>] [--length <m>] [--sections <list>]`. The same inputs give the same
+file on the same build. The output is an ordinary commented level file (G-008), to play with `--level` and edit by hand.
+
+- **In the game's executable, not a separate script** (C++, no new dependency): it runs the same on Linux and Windows, writes
+  what `parse_level()` reads, and tests each course with the real physics. A Python script would have to copy the piece
+  rules, and couldn't tell whether a course can be finished.
+- **Built from sections, not loose pieces.** Each section is a small function with an entry, an exit and parameters: descent,
+  peg slalom, narrow bridge, gate, sidestep with a banked wall, gap jump, shuttles, spinner pad, fork, finale. The
+  generator picks and joins them: easy ones first, a rest between hard ones, no kind twice in a row, a checkpoint every
+  40 to 60 m, nothing overlapping, mostly travelling away from the camera (GAME_DESIGN §3, §5).
+- **Difficulty** sets the sections allowed and their numbers, from GAME_DESIGN §4 (widths, gate gaps, slopes, jumps): level 1 has
+  no movers, spinners arrive at 3, forks and shuttle groups at 4. It is a target; the user's rating stays the real one.
+- **Rules learned from The Splinter (10.11)** are built in: no way past pegs along an edge, peg spacing that suits the speed, one
+  period for all shuttles, phases set so that a clean run never stops, banked walls where a turn would kill the speed.
+- **Autopilot check:** a scripted marble (from 10.11's throwaway test program) drives each course without graphics. It
+  measures arrival times to set the shuttle phases, then must finish at several paces. A section that fails is
+  re-rolled; after a fixed number of tries the command fails with the reason and writes nothing.
+- **Limits:** it proves that a course can be finished, not that it is fun; shipped courses still get a playtest, a rating and
+  medal times by hand. An existing file is only overwritten with `--force`.
+- **Sub-steps, one PR each:** 15.1 the generator with static sections, difficulty 1 to 3, and the autopilot; 15.2 shuttles,
+  spinners, phases and forks, difficulty 4 and 5. Later: "random course" and a daily course in the menu.
+- **Files:** `game/src/generator.{hpp,cpp}`, `game/src/autopilot.{hpp,cpp}`, `game/src/main.cpp` (options), `game/src/self_test.cpp`,
+  `game/CMakeLists.txt`, USAGE, GAME_DESIGN §12 (question 7), a HANDBOOK entry on the approach.
+- **Done when:** for each difficulty, 20 seeds in a row give courses that load and that the autopilot finishes; the self test
+  covers one seed per difficulty and that the same seed repeats; the user has played a few of each and finds the difficulty
+  steps right; the verify wrapper and CI are green.
 
 ### Track A: Audio · 🚧 in progress
 
@@ -320,7 +396,7 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
 - Cheaper wood grain (HANDBOOK G-006): the procedural pattern roughly doubles the scene pass at 720p. Options: fewer
   noise octaves where the pattern is faded anyway, a baked 3D grain texture, or deriving the fibres from the rings'
   noise. Measure with a pinned GPU clock first.
-- Seeded level generation (a generator producing level pieces) and level hot reload.
+- Level hot reload (seeded level generation is Step 15).
 - Fullscreen toggle hitch (user report 2026-12-16, both FIFO and mailbox, slightly longer under FIFO): going
   fullscreen rebuilds the swapchain twice within ≈ 150 ms at the same size (`vkDeviceWaitIdle`, all screen-sized
   targets reallocated, TAA history and probe restarted each time). Measure each rebuild and its trigger (resize,

@@ -1,0 +1,478 @@
+# Level 6: The Splinter.
+# Run it with: taw --level game/levels/level6.toml
+#
+# The first expert course (PLAN 10.11): down ramps studded with steel pegs, sideways shuttles, one fork, tight
+# manoeuvres. Three checkpoints:
+#   0. Splinters: a 12 m descent with two pegs, taken near full speed.
+#   1. The needle: a 1.2 m bridge, a sidestep off a banked wall, a 1.1 m bridge and an offset 1.1 m gate.
+#   2. Twin shuttles: two in a row, no island between. Checkpoint 1.
+#   3. The fork: steel (left, pegs: safer, slower) or drift (right, two fast shuttles). Checkpoint 2.
+#   4. The long splinter: 16 m of narrowing descent, two pegs, then an offset gate.
+#   5. Crosscurrent: three shuttles as a wave, a banked corner, a 1.6 m lane. Checkpoint 3.
+#   6. The finale: a bare descent that ends at a shuttle, a 1.0 m bridge, the finish.
+# About 165 m of path, dropping from y = 0 to y = -14.8.
+#
+# How fast pegs can be woven: D metres apart, with a 4 m/s2 push, the marble can swing about 4 x (D / (pi v))^2 m to
+# each side, and a 0.15 m peg at x = +/-p needs 0.65 - p. 6 m apart they can be taken at full speed; 3 m apart at
+# p = 0.35 (the steel route) it is about 3.5 m/s. Pegs stand upright, so on a slope they are sunk 5 to 6 cm to leave
+# no gap on their downhill side.
+#
+# Shuttles: 4.2 m of travel, all with the same 4.4 s period. Most dwell 0.3 s (peak 3.3 m/s, 7.0 m/s2), the drift
+# route's two 0.55 s (3.8 m/s, 9.3 m/s2). That is past the grip a released marble has on a mover (about 4.5 m/s2,
+# F-033), on purpose: they are for rolling over, not for standing on.
+#
+# One flow (user direction 2026-12-23): a skilled run never stops for a shuttle. The phases are set from the arrival
+# times of a clean non-stop run (twins at 13.5 s, drift 20.2 and 21.3, crosscurrent 30.4 to 32.0, finale 41.5), so
+# each is under the lane as the marble arrives. The shared period keeps that true whenever the twins are caught, at
+# any start or after a fall there. Anything that changes the time between two shuttles needs new phases.
+#
+# No way past the pegs along an edge (user playtest 2026-12-23: the first, wider ramps had one): the marble needs
+# 0.65 m beside a peg's middle, and every peg stands at most 0.55 m from the edge on its own side,
+# or has a rail there.
+#
+# Metres, Y up, -Z forward. Platform, ramp and mover positions are on their top surface (a ramp's at its low
+# edge); block and peg positions are the centre of their bottom face. Sizes are full extents [x, y, z].
+
+name = "The Splinter"
+# The layout's revision: bump it when a change makes old times incomparable (PLAN 10.9).
+revision = 1
+# No difficulty or [medals] yet: both come from the user's playtest (PLAN 10.5, 10.10).
+kill_height = -20.0
+camera_yaw = 0.0
+
+[start]
+position = [0.0, 0.0, 1.5]
+
+[goal]
+position = [8.9, -14.8, -146.7]
+direction = "forward"
+
+# ---- 0. Splinters ----------------------------------------------------------------------------------------------------
+
+# Start pad: z = +3..-3, 3 m wide.
+
+[[platform]]
+position = [0.0, 0.0, 0.0]
+size = [3.0, 0.3, 6.0]
+
+# 3 m over 12 m (14 degrees), 2.1 m wide. Pegs at x = +/-0.5, 6 m apart: straight down the middle clips both.
+
+[[ramp]]
+position = [0.0, -3.0, -15.0]
+width = 2.1
+length = 12.0
+rise = 3.0
+thickness = 0.3
+direction = "back"
+
+[[peg]]
+position = [-0.5, -0.8, -6.0]
+height = 0.65
+
+[[peg]]
+position = [0.5, -2.3, -12.0]
+height = 0.65
+
+# Landing, and the braking zone for the bridge.
+
+[[platform]]
+position = [0.0, -3.0, -17.0]
+size = [3.0, 0.3, 4.0]
+
+# ---- 1. The needle ---------------------------------------------------------------------------------------------------
+
+# 1.2 m bridge, 6 m long.
+
+[[platform]]
+position = [0.0, -3.0, -22.0]
+size = [1.2, 0.3, 6.0]
+
+# Sidestep pad, 1.8 m deep: 2.2 m to the right.
+
+[[platform]]
+position = [1.0, -3.0, -25.9]
+size = [3.8, 0.3, 1.8]
+
+# Its banked wall (30 degrees, as in level 4): ride it into the turn instead of stopping.
+
+[[platform]]
+position = [0.2, -2.4, -27.839]
+size = [2.5, 0.3, 2.4]
+bank = -30.0
+
+# 1.1 m bridge, 6 m long: 5 cm a side.
+
+[[platform]]
+position = [2.2, -3.0, -29.8]
+size = [1.1, 0.3, 6.0]
+
+# Boarding pad, with a 1.1 m gate set 0.3 m right of the bridge's line.
+
+[[platform]]
+position = [2.2, -3.0, -34.8]
+size = [3.0, 0.3, 4.0]
+
+[[block]]
+position = [1.325, -3.0, -33.9]
+size = [1.25, 0.8, 0.6]
+
+[[block]]
+position = [3.375, -3.0, -33.9]
+size = [0.65, 0.8, 0.6]
+
+# ---- 2. Twin shuttles ------------------------------------------------------------------------------------------------
+
+# Two 2.8 m wide shuttles in a 5.1 m gap, sliding opposite ways, the second 0.5 s behind, the time it takes to roll from
+# one to the other. The way into the flow: catch these and the rest line up.
+
+[[mover]]
+position = [0.1, -3.0, -38.1]
+size = [2.8, 0.3, 2.4]
+travel = [4.2, 0.0, 0.0]
+period = 4.4
+dwell = 0.3
+phase = 0.93
+
+[[mover]]
+position = [4.3, -3.0, -40.6]
+size = [2.8, 0.3, 2.4]
+travel = [-4.2, 0.0, 0.0]
+period = 4.4
+dwell = 0.3
+phase = 0.42
+
+# Landing, 3.2 m wide, with checkpoint 1.
+
+[[platform]]
+position = [2.2, -3.0, -44.4]
+size = [3.2, 0.3, 5.0]
+
+[[checkpoint]]
+position = [2.2, -3.0, -44.4]
+direction = "forward"
+
+# ---- 3. The fork -----------------------------------------------------------------------------------------------------
+
+# The split: 7 m wide, both routes in view. They drop the same 4 m.
+
+[[platform]]
+position = [2.4, -3.0, -48.4]
+size = [7.0, 0.3, 3.0]
+
+# Left, steel: safer and slower. A 1.8 m wide ramp, 2 m over 6 m (18.4 degrees), with two pegs 3 m apart at +/-0.35; a
+# walled sidestep 2 m to the left; a bare 2.4 m ramp; two more pegs on a flat with low rails along both edges.
+
+[[ramp]]
+position = [0.1, -5.0, -55.9]
+width = 1.8
+length = 6.0
+rise = 2.0
+thickness = 0.3
+direction = "back"
+
+[[peg]]
+position = [-0.25, -3.56, -51.4]
+height = 0.66
+
+[[peg]]
+position = [0.45, -4.56, -54.4]
+height = 0.66
+
+[[platform]]
+position = [-0.9, -5.0, -56.9]
+size = [4.4, 0.3, 2.0]
+
+# The wall that catches you: the lane goes on 2 m to the left.
+
+[[block]]
+position = [0.3, -5.0, -57.75]
+size = [2.0, 0.6, 0.3]
+
+[[ramp]]
+position = [-1.9, -7.0, -63.9]
+width = 2.4
+length = 6.0
+rise = 2.0
+thickness = 0.3
+direction = "back"
+
+[[platform]]
+position = [-1.9, -7.0, -68.7]
+size = [2.4, 0.3, 9.6]
+
+[[rail]]
+position = [-3.05, -7.0, -68.7]
+length = 9.6
+width = 0.1
+
+[[rail]]
+position = [-0.75, -7.0, -68.7]
+length = 9.6
+width = 0.1
+
+[[peg]]
+position = [-2.25, -7.0, -66.5]
+
+[[peg]]
+position = [-1.55, -7.0, -69.5]
+
+# Right, drift: a bare ramp, 4 m over 12 m (18.4 degrees), 2 m wide, with a 1 m foot. Meet the shuttle or brake hard.
+
+[[ramp]]
+position = [4.9, -7.0, -61.9]
+width = 2.0
+length = 12.0
+rise = 4.0
+thickness = 0.3
+direction = "back"
+
+[[platform]]
+position = [4.9, -7.0, -62.4]
+size = [2.0, 0.3, 1.0]
+
+# Two 2.8 m shuttles, the quickest on the course. The second comes from the other side, 1 s behind: held at about
+# 5.5 m/s, both are crossed without braking. The 3 m island between them has room to stop and start again.
+
+[[mover]]
+position = [2.8, -7.0, -64.2]
+size = [2.8, 0.3, 2.4]
+travel = [4.2, 0.0, 0.0]
+period = 4.4
+dwell = 0.55
+phase = 0.94
+
+[[platform]]
+position = [4.9, -7.0, -67.0]
+size = [2.0, 0.3, 3.0]
+
+[[mover]]
+position = [7.0, -7.0, -69.8]
+size = [2.8, 0.3, 2.4]
+travel = [-4.2, 0.0, 0.0]
+period = 4.4
+dwell = 0.55
+phase = -0.10
+
+[[platform]]
+position = [4.9, -7.0, -72.3]
+size = [2.0, 0.3, 2.4]
+
+# The routes meet, and funnel into checkpoint 2.
+
+[[platform]]
+position = [1.4, -7.0, -75.0]
+size = [9.0, 0.3, 3.0]
+
+[[platform]]
+position = [2.4, -7.0, -78.0]
+size = [3.2, 0.3, 3.0]
+
+[[checkpoint]]
+position = [2.4, -7.0, -78.0]
+direction = "forward"
+
+# ---- 4. The long splinter --------------------------------------------------------------------------------------------
+
+# 4.8 m over 16 m (16.7 degrees) in two halves, 2.1 m then 1.9 m wide.
+# The first peg is 0.5 m left of the middle (x = 2.4),
+# the second at 0.4 on the other side.
+
+[[ramp]]
+position = [2.4, -9.4, -87.5]
+width = 2.1
+length = 8.0
+rise = 2.4
+thickness = 0.3
+direction = "back"
+
+[[ramp]]
+position = [2.4, -11.8, -95.5]
+width = 1.9
+length = 8.0
+rise = 2.4
+thickness = 0.3
+direction = "back"
+
+[[peg]]
+position = [1.9, -8.25, -83.5]
+height = 0.65
+
+[[peg]]
+position = [2.8, -10.05, -89.5]
+height = 0.65
+
+# A 1.1 m gate 3 m past the foot, 0.5 m left of the middle, the side the last peg sends you to.
+
+[[platform]]
+position = [2.4, -11.8, -98.5]
+size = [3.2, 0.3, 6.0]
+
+[[block]]
+position = [1.075, -11.8, -98.8]
+size = [0.55, 0.8, 0.6]
+
+[[block]]
+position = [3.225, -11.8, -98.8]
+size = [1.55, 0.8, 0.6]
+
+# ---- 5. Crosscurrent -------------------------------------------------------------------------------------------------
+
+# Three 2.6 m shuttles with 1.5 m islands, each 0.8 s behind the one before: a wave to roll through at about 5 m/s.
+# Stopping on an island is possible, and costs the wave.
+
+[[mover]]
+position = [0.3, -11.8, -102.8]
+size = [2.6, 0.3, 2.4]
+travel = [4.2, 0.0, 0.0]
+period = 4.4
+dwell = 0.3
+phase = -0.57
+
+[[platform]]
+position = [2.4, -11.8, -104.85]
+size = [1.8, 0.3, 1.5]
+
+[[mover]]
+position = [0.3, -11.8, -106.9]
+size = [2.6, 0.3, 2.4]
+travel = [4.2, 0.0, 0.0]
+period = 4.4
+dwell = 0.3
+phase = 0.81
+
+[[platform]]
+position = [2.4, -11.8, -108.95]
+size = [1.8, 0.3, 1.5]
+
+[[mover]]
+position = [0.3, -11.8, -111.0]
+size = [2.6, 0.3, 2.4]
+travel = [4.2, 0.0, 0.0]
+period = 4.4
+dwell = 0.3
+phase = 0.05
+
+# Catch pad, 2.6 m deep, then a 1.6 m lane to the right, 4 m long.
+
+[[platform]]
+position = [2.4, -11.8, -113.6]
+size = [2.0, 0.3, 2.6]
+
+# And a banked wall behind it, to carry speed off the last shuttle into the lane.
+
+[[platform]]
+position = [2.7, -11.2, -115.939]
+size = [2.6, 0.3, 2.4]
+bank = -30.0
+
+[[platform]]
+position = [5.4, -11.8, -113.6]
+size = [4.0, 0.3, 1.6]
+
+# Turning pad, then checkpoint 3 on the way out.
+
+[[platform]]
+position = [8.9, -11.8, -113.6]
+size = [3.0, 0.3, 3.0]
+
+[[platform]]
+position = [8.9, -11.8, -116.6]
+size = [3.0, 0.3, 3.0]
+
+[[checkpoint]]
+position = [8.9, -11.8, -116.6]
+direction = "forward"
+
+# ---- 6. The finale ---------------------------------------------------------------------------------------------------
+
+# 3 m over 12 m (14 degrees), 1.9 m wide and bare, ending at a 1.5 m foot: pace the descent to meet the shuttle.
+
+[[ramp]]
+position = [8.9, -14.8, -130.1]
+width = 1.9
+length = 12.0
+rise = 3.0
+thickness = 0.3
+direction = "back"
+
+[[platform]]
+position = [8.9, -14.8, -130.85]
+size = [2.4, 0.3, 1.5]
+
+[[mover]]
+position = [6.8, -14.8, -132.9]
+size = [2.6, 0.3, 2.4]
+travel = [4.2, 0.0, 0.0]
+period = 4.4
+dwell = 0.3
+phase = -0.65
+
+# Catch pad, a 1.0 m bridge, 8 m long, and the finish.
+
+[[platform]]
+position = [8.9, -14.8, -135.2]
+size = [2.4, 0.3, 2.0]
+
+[[platform]]
+position = [8.9, -14.8, -140.2]
+size = [1.0, 0.3, 8.0]
+
+[[platform]]
+position = [8.9, -14.8, -146.7]
+size = [3.2, 0.3, 5.0]
+
+# ---- Views (taw --screenshots --level game/levels/level6.toml) -------------------------------------------------------
+
+[[view]]
+name = "overview"
+camera = [30.0, 18.0, -30.0]
+target = [3.0, -8.0, -75.0]
+marble = [0.0, 0.0, 1.5]
+
+[[view]]
+name = "splinters"
+camera = [3.5, 3.0, 1.0]
+target = [0.0, -2.0, -10.0]
+marble = [0.0, 0.0, -2.0]
+
+[[view]]
+name = "needle"
+camera = [5.0, 1.0, -17.0]
+target = [1.5, -3.0, -29.0]
+marble = [0.0, -3.0, -20.0]
+
+[[view]]
+name = "twins"
+camera = [6.0, 0.0, -31.0]
+target = [2.2, -3.0, -41.0]
+marble = [2.2, -3.0, -35.5]
+
+[[view]]
+name = "fork"
+camera = [2.4, 2.5, -41.0]
+target = [2.4, -6.0, -60.0]
+marble = [2.4, -3.0, -47.5]
+
+[[view]]
+name = "fork-foot"
+camera = [9.0, -2.5, -57.0]
+target = [2.5, -7.0, -69.0]
+marble = [4.9, -7.0, -62.3]
+
+[[view]]
+name = "long-splinter"
+camera = [6.0, -3.5, -75.0]
+target = [2.4, -10.0, -92.0]
+marble = [2.4, -7.0, -79.0]
+
+[[view]]
+name = "crosscurrent"
+camera = [7.5, -8.0, -97.0]
+target = [3.0, -11.8, -109.0]
+marble = [2.4, -11.8, -100.8]
+
+[[view]]
+name = "finale"
+camera = [13.0, -8.5, -115.0]
+target = [8.9, -14.0, -132.0]
+marble = [8.9, -11.8, -117.6]
