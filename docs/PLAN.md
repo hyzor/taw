@@ -13,7 +13,7 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Now:** Step 15, the course generator, waits for the user's verdict and new medal times; next are 15.2 and 15.3, the mouse camera
-(16.2), the menu and marble collection (18) and pickups (19), both plans to be approved. The jump (17) is parked. Runs on Windows are collected under
+(16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The jump (17) is parked. Runs on Windows are collected under
 [Open checks](#open-checks).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
@@ -239,7 +239,7 @@ generator may place them, only ever for an optional route, so every course can b
 **First step then:** one test course with two or three tokens. If that isn't more fun than the plain game, the jump and `--jump` go. Keeping any
 version with a button changes GAME_DESIGN's first pillar ("There is no jump button").
 
-### Step 18: A proper menu, and the marble collection · ⏳ proposed (2026-12-24), plan to be approved by the user
+### Step 18: A proper menu, and the marble collection · 🚧 in progress (plan approved 2026-12-24)
 Goal: the menu becomes screens and sub-screens that can hold pictures, live 3D previews and animation (user, 2026-12-24), and choosing a
 marble gets a screen of its own. **The course menu comes first** (user): it is what the new menu is built and judged on. Today it is one list of 14 entries in which settings, courses and actions are mixed. One PR per sub-step.
 
@@ -255,8 +255,8 @@ marble gets a screen of its own. **The course menu comes first** (user): it is w
 `Esc` or the right button goes back one screen, and from Main to the game; the controller's Start closes the menu from anywhere. Each screen remembers
 its selection. The keys, stick, D-pad and mouse work on all of them, and the hints at the bottom name the device in use.
 
-- 18.1 **Screens:** the menu as a stack of screens, each a plain struct with its entries, drawn by shared parts (list, toggle, slider, choice,
-  hint bar). Same look as now (A-103). Moves what exists, adds nothing new to it but the grouping.
+- 18.1 🚧 **Screens** (built on Linux, the user's playtest open)**:** the menu as a main screen and screens under it, drawn by shared parts
+  (list, switches, choices, hint bar; sliders come with the first setting that needs one). "Next marble" stays on Main until 18.5. Same look as now (A-103). Moves what exists, adds nothing new to it but the grouping.
 - 18.2 **The Courses screen** (the first big one): a list on the left, and on the right the chosen course large.
   - *Courses:* the picture, name, difficulty dots, best time and medal, the medal times still to beat, and later the collectibles found
     (Step 19). A locked course shows dark, with "Finish <the one before> first". The one being played is marked, and opens selected.
@@ -283,13 +283,14 @@ its selection. The keys, stick, D-pad and mouse work on all of them, and the hin
 **Our own UI, not a library:** Kiln's `ui` already has the look, scales with the window and draws in one call. RmlUi (HTML-like screens) would replace
 all of it and still need our renderer and materials; Dear ImGui stays for debugging. The parts above are few. To reconsider if screens multiply.
 
+**Decided (user, 2026-12-24):** the game still starts straight in the last course; the Courses screen is a list with one large picture, not a
+grid of cards.
+
 **To decide:**
 
 | Question | Proposed |
 |---|---|
-| Start in the menu, or in the last course as now | As now: straight into play (pillar 4); a title screen can come later |
 | Course pictures | Shipped images; live ones would mean loading every course looked at |
-| List with one large picture, or a grid of cards | The list: room for times and medals, and quick with keys; a grid shows more pictures, smaller |
 | Where the live marble turns | Before a plain, softly lit backdrop; a wooden stand if it looks bare |
 | An earned marble when a revised course drops its records | Stays earned, so earned marbles are saved |
 

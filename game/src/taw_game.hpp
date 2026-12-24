@@ -79,12 +79,12 @@ enum class Action {
     ToggleFullscreen, // F11; Alt+Enter is checked as a chord in tick() (the action map binds single keys)
     Screenshot,       // F12: the current frame to screenshots/manual/ (shots.hpp)
     ToggleDebug,      // F1: the debug panel (debug_panel.hpp)
-    Menu,     // Esc, or the controller's Start: the course menu (a view run quits)
+    Menu,     // Esc, or the controller's Start: opens the menu (a view run quits); Start closes it from any screen
     MenuUp,
     MenuDown,
     MenuLeft, // the selected entry's choice (a random course's difficulty)
     MenuRight,
-    MenuBack, // closes the menu
+    MenuBack, // one screen back in the menu, and out of it from the main one
     Confirm,  // the menu's selected entry; after the finish, the next course
     Count,
 };
@@ -349,7 +349,7 @@ private:
     bool hud_visible_ = true; // the debug panel toggles it; off in benchmark and screenshot runs
     // The course menu and switching (PLAN 10.3d): the menu's state, the shipped courses as it lists them, the course
     // being played (none for --playground/--test-scene/benchmark views), and the materials the scenes draw with.
-    CourseMenu menu_;
+    Menu menu_;
     std::vector<std::filesystem::path> saved_courses_; // the files of the menu's saved courses, in its order
     InputHints input_hints_;     // named after the device used last
     bool pad_used_last_ = false; // that device is a controller

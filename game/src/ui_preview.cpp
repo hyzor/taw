@@ -37,13 +37,19 @@ std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept
     if (name == "menu") {
         return UiPreview::Menu;
     }
+    if (name == "menu-courses") {
+        return UiPreview::MenuCourses;
+    }
+    if (name == "menu-settings") {
+        return UiPreview::MenuSettings;
+    }
     return std::nullopt;
 }
 
 void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_name,
                      std::span<const MenuCourse> courses)
 {
-    if (preview == UiPreview::Menu) {
+    if (preview == UiPreview::Menu || preview == UiPreview::MenuCourses || preview == UiPreview::MenuSettings) {
         // All but the last two courses finished, one medal each from the best down, so every row's look shows.
         CourseRevisions revisions{};
         revisions.fill(1U);
@@ -53,7 +59,14 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
             const double seconds = i == 0 ? medals.creator * 0.99 : i == 1 ? medals.gold : medals.silver;
             (void)progress.record_finish(i, seconds, static_cast<std::uint32_t>(i));
         }
-        CourseMenu{}.draw(ui, courses, std::min<std::size_t>(1, courses.size()), progress, true, true);
+        Menu menu;
+        const std::size_t playing = std::min<std::size_t>(1, courses.size());
+        if (preview == UiPreview::MenuCourses) {
+            menu.enter_courses(playing);
+        } else if (preview == UiPreview::MenuSettings) {
+            menu.enter(Menu::Screen::Settings);
+        }
+        menu.draw(ui, courses, playing, progress, true, false, {});
         return;
     }
     Run run;
