@@ -157,6 +157,10 @@ for playtests to correct, not constants:
 | Mover period | 6 s, long dwell | 4 s | 3 s, short dwell | under 2.5 s reads as random, not timing |
 | Course length | 30–40 s | 45–60 s | 60–90 s | over 90 s needs checkpoints |
 
+Speeds with the handling of G-113, from the user's best runs (2026-12-24): 5.5–6.5 m/s on flat sections, 7–9 m/s after the long
+descents. A lane left open along an edge is found and taken at full speed, past every obstacle beside it: close
+obstacles out to the edge (the peg rows of level 5, the block field of level 3).
+
 Slope physics behind the climb numbers: rolling up a slope decelerates at about (5/7)·g·sin θ, which is
 1.7 m/s² at 14°, 2.5 at 21°, 3.1 at 26° — against a 5 m/s² push. At 26° the marble climbs steadily, but
 rolls back if the player lets go; that is the intended tension, and the run-up should let momentum help.
@@ -231,7 +235,7 @@ Status: ✅ exists · 🚧 Step 10 · ⏳ later. Cost is engine work, not level 
 | Ramp ✅ | Climb, descent, speed | Direction is axis-aligned; slope is the commitment lever |
 | Block ✅ | Obstacle, gate, wall | Walnut; square corners catch the marble — that harshness is a design tool |
 | Hole (composed) ✅ | Fall hazard in a platform | Four slabs around a gap; no new code |
-| Speed bump (composed) ✅ | Bounce, slow, unsettle | Low wide block (0.18 m); unsettles a fast line |
+| Speed bump (composed) ✅ | Hop, unsettle | Low wide block, 0.1 m (the lowest a level file allows): lifts a fast marble for a moment. 0.18 m stopped it dead or threw it over the next gate (2026-12-24); never just before a gate |
 | Gap (composed) ✅ | Commitment jump | Needs speed; pair with a side-bridge alternative |
 | Staircase (composed) ✅ | Rhythm, drops, missing step | 0.3 m steps roll; 0.6 m drop is a small fall |
 
@@ -287,7 +291,7 @@ A short, curated set first; quantity after the pieces exist. Each course introdu
 | 2 | Switchbacks ✅ | Gates at speed, hole, gap or side bridge, pads, bumps | ~57 m | 2 easy |
 | 3 | The Gauntlet ✅ | Block field, banked corner walls, U-channel, wall-ride, hole ledge, gap, gated bridge, climb; shortcuts: a 1.0 m lane, a 1.1 m ledge; one checkpoint, halfway | ~85 m | 2 easy |
 | 4 | Full Tilt ✅ | Speed sections (descents, chicane, hole, gap, gated bridge, banked corner, climb) with a shuttle to cross at speed and two fast one-arm spinners woven in; one checkpoint, halfway | ~95 m | 3 intermediate |
-| 5 | Halfpipe ✅ | Descending ramps and long fast sections, steel pegs, two spinners, halfpipes built from opposing ramps (a trough and a dip), and a kicker-ramp jump over a gap in the finale; one checkpoint, mid-course | ~130 m | 3 intermediate |
+| 5 | Halfpipe ✅ | Descending ramps and long fast sections, rows of steel pegs, two spinners, halfpipes built from opposing ramps (a trough and a dip), and a kicker-ramp jump over a gap in the finale; one checkpoint, mid-course | ~130 m | 3 intermediate |
 | 6 | The Funnel (working title) | Banked/channel/funnel ideas, combined | ~70 m | Hard |
 | 7 | Gauntlet II (working title) | Everything, no new ideas, checkpoints | 80–90 s | Expert |
 

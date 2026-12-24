@@ -242,7 +242,9 @@ mattered, no shuttles or lifts, too linear, the camera too close, too many keys 
   forks" (G-099) and the fixed camera's "mostly away" rule (GAME_DESIGN §3, §5), for generated courses, by the user's wish.
 - **Handling and camera, on every level** (user, 2026-12-24; HANDBOOK G-113): a stronger push, drift across it dies out, steering in the air,
   freer rolling after letting go; the camera a little further back and steeper than before (`play_camera.hpp`). The shipped courses'
-  bests, ghosts and medal times are wiped (their revisions raised). Open: new medal times, from the user's new bests.
+  bests, ghosts and medal times are wiped (their revisions raised). The shipped courses are retuned
+  for it (2026-12-24): edge lines closed, wider jumps, lower bumps. Open: the user's playtest of them, their difficulty ratings again, and new
+  medal times from the new bests.
 - **Difficulty sets what a course contains,** then its sizes: 1 static pieces and a fork; 2 gaps, a shuttle, pegs; 3 a lift, a ferry, a
   spinner, pegs on descents; 4 and 5 more of them, tighter and faster. Harder courses are longer, so there is no length option.
 - **Fewer controls:** one menu entry, "Random course", left and right for its difficulty; "Save this course" and "Next marble" entries, and a

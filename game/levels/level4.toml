@@ -6,8 +6,8 @@
 #   0. A descent into the course: a 1.2 m bridge, a hole, a gate, at speed from the first ramp.
 #   1. A moving bridge: a shuttle sliding sideways across a gap, rolled over at speed.
 #   2. One-armed spinner, fast (72 degrees/s), on a 5 x 5 m pad.
-#   3. A 19 degree descent over the checkpoint line, a gate chicane, a hole, and a 1.6 m gap jump.
-#   4. A gated 1.6 m bridge with a bump, then a banked corner turning you right.
+#   3. A 19 degree descent over the checkpoint line, a gate chicane, a hole, and a 2 m gap jump.
+#   4. A gated 1.6 m bridge, then a banked corner turning you right.
 #   5. One-armed spinner, mirrored and quicker (90 degrees/s), crossed eastward.
 #   6. A 23 degree climb to the goal with that speed as the run-up.
 # About 95 m of path. Pegs, rails and a banked turn as a piece of track are course 5.
@@ -27,7 +27,8 @@ name = "Full Tilt"
 # 6: the lift beside the climb removed. 7: the moving bridge slides further,
 # the climb is narrower.
 # 8: the easier handling (G-113): every record and medal time wiped.
-revision = 8
+# 9: a tighter first hole, a wider gap jump, no speed bump on the gated bridge, and the heavier marble (G-113).
+revision = 9
 difficulty = 3 # 1 very easy, 2 easy, 3 intermediate, 4 expert, 5 insane: the user's rating (PLAN 10.10)
 kill_height = -9.0
 camera_yaw = 0.0
@@ -67,15 +68,15 @@ size = [2.6, 0.3, 3.0]
 position = [0.0, -1.5, -12.5]
 size = [1.2, 0.3, 5.0]
 
-# A hole pad: a 1.0 x 2 m hole open to the left edge at z -17..-19. Roll round it on the right
-# (1.6 m lane), or over the middle and dip.
+# A hole pad: a 1.55 x 2 m hole open to the left edge at z -17..-19. Roll round it on the right
+# (1.05 m lane): straight on down the middle drops you.
 [[platform]]
 position = [0.0, -1.5, -16.0]
 size = [2.6, 0.3, 2.0]
 
 [[platform]]
-position = [0.5, -1.5, -18.0]
-size = [1.6, 0.3, 2.0]
+position = [0.775, -1.5, -18.0]
+size = [1.05, 0.3, 2.0]
 
 [[platform]]
 position = [0.0, -1.5, -20.0]
@@ -189,20 +190,20 @@ size = [1.5, 0.3, 2.0]
 position = [0.0, -3.2, -57.0]
 size = [3.4, 0.3, 2.0]
 
-# Run-up to the gap: 1.6 m of void, landing 0.8 m lower. It needs about 4 m/s; the descent and
+# Run-up to the gap: 2 m of void, landing 0.8 m lower. It needs about 4.5 m/s; the descent and
 # the hole straight-line give it, braking for the lane means accelerating on the run-up.
 [[platform]]
 position = [0.0, -3.2, -59.5]
 size = [2.8, 0.3, 3.0]
 
 [[platform]]
-position = [0.0, -4.0, -64.1]
-size = [3.0, 0.3, 3.0]
+position = [0.0, -4.0, -64.3]
+size = [3.0, 0.3, 2.6]
 
 # ---- 4. Gated bridge and banked corner --------------------------------------------------------------------------
 
-# Bridge: 1.6 m wide, z = -65.6..-72.6 at y = -4. Two 1.1 m gates, opposite sides, and a speed
-# bump between them.
+# Bridge: 1.6 m wide, z = -65.6..-72.6 at y = -4. Two 1.1 m gates, opposite sides, taken at speed.
+# (A speed bump between them threw a fast marble over the second.)
 [[platform]]
 position = [0.0, -4.0, -69.1]
 size = [1.6, 0.3, 7.0]
@@ -214,10 +215,6 @@ size = [0.5, 0.8, 0.6]
 [[block]]
 position = [0.55, -4.0, -70.4]
 size = [0.5, 0.8, 0.6]
-
-[[block]]
-position = [0.0, -4.0, -68.9]
-size = [1.6, 0.18, 0.3]
 
 # Corner pad and its banked wall (30 degrees, as in level 3): turn right, east, off the wall.
 # Brake a little for it, or ride it and arrive sideways-fast on the lane beyond.
