@@ -247,10 +247,20 @@ Goal: choose a marble by its picture and name instead of stepping through namele
 - 18.2 **The carousel:** the entry opens it in place of the course list: the current marble large with its name, a smaller neighbour on
   each side; left and right (stick, D-pad, click) move, `Enter` picks, `Esc` goes back unchanged.
 
+- 18.3 **Marbles as rewards** (user, 2026-12-24): most marbles start locked, and are earned with a number of gold medals or a number of
+  collectibles found on the courses (Step 19). A locked one shows in the carousel as a dark silhouette with what it takes ("3 gold medals",
+  "8 of 10 mibs"); the finish card says when one is earned. Both counts only ever grow and nothing is spent, so there is no currency.
+
+**Proposed split of 12,** with today's five courses (at most 5 golds, and 15 collectibles at three a course): 4 free from the start; 4 for 1, 2, 3
+and 5 golds; 4 for 3, 6, 10 and 15 collectibles. The special marble for every hidden medal stays a thirteenth, later.
+**Needs first:** medal times. They were wiped for the new handling (G-113), so no gold can be won until the user sets new ones.
+**To decide:** whether a marble stays earned when a revised course drops its records. Proposed: yes, so earned marbles are saved; working
+them out from the medals each time, as medals are from times (G-110), would take them away again.
+
 **To decide:** pictures. Proposed: small images the game renders of its own marbles, shipped as UI icons: no new rendering code, but
 they don't turn and must be rendered again when the glass changes. Live, turning marbles look better and need a glass pass of their own.
 **Done when:** the user approved the set, the names and the look, and the choice survives a restart.
-**Later:** some marbles earned with medals (GAME_DESIGN, open question 5).
+**Order:** 18.1 and 18.2 with every marble free, then 18.3 with the golds once medal times are set, then the collectibles with Step 19.
 
 ### Step 19: Pickups on the courses · ⏳ idea (user, 2026-12-24), plan to be approved by the user
 Things to roll through on a course. Two kinds, on one shared piece:
@@ -267,7 +277,7 @@ burst when taken. The jump token (Step 17) would be a third kind.
   are (G-099). A trail of coins only marks the line the player rolls anyway.
 - **What they are:** small glass marbles ("mibs", the target marbles in a game of marbles; the taw is the one that hits them). They fit the
   theme and reuse the glass; coins suggest a currency, which GAME_DESIGN rules out, and fruit has no tie to the workshop.
-- **What they give:** the menu shows them per course (●●○). All of a course's, or of every course, unlock a named marble (Step 18).
+- **What they give:** the menu shows them per course (●●○). Their total over all courses unlocks marbles (user, 2026-12-24; 18.3).
 - **Times stay apart:** they never change the clock or the medals, so a fast run and a full one are two goals.
 
 **The key (19.3), proposed:**
@@ -292,7 +302,7 @@ burst when taken. The jump token (Step 17) would be a third kind.
 | Shipped courses | Collectibles fit all five without a new layout; a key only on a new course |
 
 **Order:** 19.1 with 19.2 on one course as a trial, judged by the user; then the other courses and saving; then the key on a new course.
-After Step 18 if collectibles unlock marbles. **Done when:** the user finds that they make a finished course worth another run.
+After 18.2, since collectibles unlock marbles. **Done when:** the user finds that they make a finished course worth another run.
 
 ### Track A: Audio
 A.1 rolling, A.2 impacts and A.3 checkpoint and finish sounds are built and tuned by ear on Linux
