@@ -60,7 +60,7 @@ inline constexpr float kReverseMinSpeed = 0.5f;      // m/s
 // Cornering: a push on the ground also slows motion across it this much (grip-free), so the marble goes where it is
 // steered instead of drifting on. Not real rolling: easy manoeuvres come before realism (user, 2026-12-24; G-113).
 inline constexpr float kCornering = 1.5f; // m/s²
-// The jump (a trial, PLAN 17; off unless --jump or the debug panel turns it on): how high it lifts the marble from flat
+// The jump (a parked trial, PLAN 17; off unless --jump or the debug panel turns it on): how high it lifts the marble from flat
 // ground, and how long a press just before landing still counts.
 inline constexpr float kTrialJumpHeight = 0.5f; // m
 inline constexpr float kJumpBuffer = 0.1f;      // s

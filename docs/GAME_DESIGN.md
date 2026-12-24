@@ -7,7 +7,8 @@
 > playtest wins and this document is updated in the same change.
 
 **Status:** five courses ship, with movers, spinners, pegs, rails, banks, checkpoints, a menu and saved bests
-(PLAN Step 10). Levels 1–5 are playtested and approved, with medal times (PLAN 10.5); the look pass (Step 11) follows. From here
+(PLAN Step 10), and random courses (Step 15). The look pass is done. Levels 1–5 were retuned for the new handling (G-113): their
+playtest, difficulty ratings and new medal times are open. From here
 the work is mostly game design, level design and aesthetics, with engine work in service of those.
 
 ---
@@ -43,7 +44,8 @@ is in the time, kept momentum and tight manoeuvres.
 
 ### What Taw is not
 
-- Not a precision-platformer with a jump: air control is a small assist, jumps are committed (G-014).
+- Not a precision-platformer with a jump: air control is a small assist, jumps are committed (G-014). A free jump was tried
+  and made too much skippable (G-115); a one-time pickup is a parked idea (PLAN Step 17).
 - Not a sandbox or a builder game (a level editor is not planned; levels are hand-editable TOML, G-008).
 - Not a long campaign with story: courses, times, falls, and unlocking the next course.
 - Not realistic: a 1 m glass marble at real gravity with a game brake (G-013). Feel beats simulation
