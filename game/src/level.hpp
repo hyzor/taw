@@ -167,7 +167,7 @@ struct Level {
     // last one reached.
     std::vector<CourseLine> checkpoints;
     std::optional<float> kill_height; // below it the marble has fallen off; default: kKillDepth below the lowest piece
-    float camera_yaw = 0.0f; // radians: the follow camera's fixed heading (0 = looking along -Z, positive turns left)
+    float camera_yaw = 0.0f; // radians: the heading the follow camera starts at (0 = looking along -Z, positive turns left)
     std::vector<Platform> platforms;
     std::vector<Ramp> ramps;
     std::vector<Block> blocks;

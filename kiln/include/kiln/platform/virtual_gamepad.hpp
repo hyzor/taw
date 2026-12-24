@@ -1,6 +1,6 @@
 #pragma once
 
-// A controller that exists only in SDL (test support): self tests press its buttons and tilt its stick, and the events
+// A controller that exists only in SDL (test support): self tests press its buttons and tilt its sticks, and the events
 // take the same way as a real one's. Create it after a Gamepad (which starts SDL's controller support) and destroy it
 // first.
 
@@ -37,6 +37,7 @@ public:
     // Each change is an event of its own, so several between two pumps all count. False if SDL refused.
     bool set_button(PadButton button, bool down) noexcept;
     bool set_stick(const glm::vec2& stick) noexcept; // x right, y up, each -1 to 1
+    bool set_right_stick(const glm::vec2& stick) noexcept;
 
     // The motors as last set, 0 to 1.
     [[nodiscard]] float rumble_low() const noexcept { return rumble_low_; }
@@ -46,6 +47,8 @@ private:
     struct CloseJoystick {
         void operator()(SDL_Joystick* joystick) const noexcept;
     };
+    bool set_axes(int x_axis, int y_axis, const glm::vec2& stick) noexcept;
+
     float rumble_low_ = 0.0f;
     float rumble_high_ = 0.0f;
     std::uint32_t id_ = 0;

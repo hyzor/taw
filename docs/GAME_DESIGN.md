@@ -94,10 +94,10 @@ playtest reason, recorded in HANDBOOK, because every level's difficulty numbers 
 | Release brake | 1.0 m/s² + 0.35/s × v, full up to 4°, fading out by 6° | Letting go stops the marble on the flat and on shallow slopes; steeper than about 6° it rolls freely |
 | Rolling resistance | 0.15 m/s² + 0.04/s × v | Slopes genuinely speed the marble up; downhill is a resource |
 | Simulation | 240 Hz fixed tick, input sampled per tick | Timing pieces must be deterministic in tick time, not frame time |
-| Camera | fixed heading per level (`camera_yaw`), smoothed follow | Courses are designed for one heading; see §5 |
+| Camera | starts at the level's heading (`camera_yaw`), turned only by the player; smoothed follow | Courses are designed for that heading; see §5 |
 
-**Camera rules.** The heading is fixed per level so arrows always push in screen directions (G-014).
-That constrains course layout: the course should mostly travel away from the camera and sideways, not
+**Camera rules.** The camera never turns by itself, so the arrows always push in screen directions; the player may turn
+it (G-114). A course must still be playable from its own heading without turning. That constrains course layout: the course should mostly travel away from the camera and sideways, not
 back towards it, and a turn should be a jog the player can see, not a hairpin that hides the next
 section. A camera that turns with the course is a later option, to be decided only if a course design
 needs it — and then controls, not just rendering, must be re-playtested.
@@ -110,7 +110,8 @@ travels towards the camera is still a design smell.
 **Input.** Keyboard and controller work at the same time, with nothing to switch; only the on-screen hints follow the
 device used last. The left stick gives the push its direction and strength; at full tilt it pushes exactly as hard as an
 arrow key (PLAN 14). The controller rumbles when the marble hits something or lands, never for rolling alone (tried: annoying). The keyboard is the tuning baseline: a course must be beatable, and interesting, on arrows alone.
-Later: a mouse camera.
+The right stick, or `Q` and `E`, turns the camera; `C` or a click of the right stick swings it back to the course's heading (PLAN 16).
+Later: `WASD` to roll and the mouse to turn, beside these.
 
 ---
 
@@ -448,7 +449,7 @@ Decisions for the user, to be recorded in HANDBOOK when made:
    hard optional lines? This sets every number in §4 and whether medals/pars are strict.
 2. **Course length and checkpoints:** are 60–90 s courses with checkpoints the ceiling, or is an
    endurance/seeded mode wanted later?
-3. **Camera:** fixed heading forever (courses designed around it), or turning courses with a following
+3. **Camera:** the player can turn it (G-114). Still open: courses designed around one heading forever, or turning courses with a following
    camera once movers/channel turns exist?
 4. **Theme breadth:** one workshop/dawn identity for all courses, or themed sets (kiln yard, night,
    winter) with palette and lighting changes?

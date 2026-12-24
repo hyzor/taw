@@ -98,15 +98,25 @@ bool VirtualGamepad::set_button(PadButton button, bool down) noexcept
     return set;
 }
 
-bool VirtualGamepad::set_stick(const glm::vec2& stick) noexcept
+bool VirtualGamepad::set_axes(int x_axis, int y_axis, const glm::vec2& stick) noexcept
 {
     const auto axis = [](float value) {
         return static_cast<Sint16>(std::lround(value * static_cast<float>(SDL_JOYSTICK_AXIS_MAX)));
     };
-    const bool set = SDL_SetJoystickVirtualAxis(joystick_.get(), SDL_GAMEPAD_AXIS_LEFTX, axis(stick.x)) &&
-                     SDL_SetJoystickVirtualAxis(joystick_.get(), SDL_GAMEPAD_AXIS_LEFTY, axis(-stick.y));
+    const bool set = SDL_SetJoystickVirtualAxis(joystick_.get(), x_axis, axis(stick.x)) &&
+                     SDL_SetJoystickVirtualAxis(joystick_.get(), y_axis, axis(-stick.y));
     SDL_UpdateJoysticks();
     return set;
+}
+
+bool VirtualGamepad::set_stick(const glm::vec2& stick) noexcept
+{
+    return set_axes(SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, stick);
+}
+
+bool VirtualGamepad::set_right_stick(const glm::vec2& stick) noexcept
+{
+    return set_axes(SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, stick);
 }
 
 } // namespace kiln::testing

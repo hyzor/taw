@@ -39,7 +39,7 @@ constexpr std::uint32_t kRumbleLastMs = 100;
 constexpr std::uint64_t kRumbleGapMs = 16;
 constexpr std::uint64_t kRumbleRenewMs = 50;
 
-// The left stick as SDL has it: x right, y up, each -1 to 1.
+// A stick as SDL has it: x right, y up, each -1 to 1.
 float axis_value(Sint16 value) noexcept
 {
     return std::max(static_cast<float>(value) / static_cast<float>(SDL_JOYSTICK_AXIS_MAX), -1.0f);
@@ -49,6 +49,18 @@ glm::vec2 read_stick(SDL_Gamepad* pad) noexcept
 {
     return {axis_value(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX)),
             -axis_value(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY))};
+}
+
+glm::vec2 read_right_stick(SDL_Gamepad* pad) noexcept
+{
+    return {axis_value(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX)),
+            -axis_value(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY))};
+}
+
+bool is_stick_axis(Uint8 axis) noexcept
+{
+    return axis == SDL_GAMEPAD_AXIS_LEFTX || axis == SDL_GAMEPAD_AXIS_LEFTY || axis == SDL_GAMEPAD_AXIS_RIGHTX ||
+           axis == SDL_GAMEPAD_AXIS_RIGHTY;
 }
 
 } // namespace
@@ -197,6 +209,7 @@ void Gamepad::release_all() noexcept
     pressed_.reset(); // a press just before an unplug or a focus loss doesn't outlive it
     raw_stick_ = glm::vec2{0.0f};
     stick_ = glm::vec2{0.0f};
+    right_stick_ = glm::vec2{0.0f};
 }
 
 void Gamepad::begin_tick() noexcept
@@ -231,7 +244,7 @@ void Gamepad::on_event(const SDL_Event& event) noexcept
         break;
 
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-        if (unfocused_ || (event.gaxis.axis != SDL_GAMEPAD_AXIS_LEFTX && event.gaxis.axis != SDL_GAMEPAD_AXIS_LEFTY)) {
+        if (unfocused_ || !is_stick_axis(event.gaxis.axis)) {
             break;
         }
         if (event.gaxis.which == active_) {
@@ -240,15 +253,18 @@ void Gamepad::on_event(const SDL_Event& event) noexcept
             if (event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX) {
                 raw_stick_.x = axis_value(event.gaxis.value);
                 stick_ = apply_dead_zone(raw_stick_);
-            } else {
+            } else if (event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) {
                 raw_stick_.y = -axis_value(event.gaxis.value);
                 stick_ = apply_dead_zone(raw_stick_);
                 update_stick_buttons();
+            } else {
+                right_stick_ = apply_dead_zone(read_right_stick(find(active_))); // no buttons: its place is enough
             }
-        } else if (held_.none() && stick_ == glm::vec2{0.0f}) {
+        } else if (held_.none() && !sticks_tilted()) {
             // Another controller's stick takes over only from one at rest, so two tilted at once don't take turns.
             SDL_Gamepad* pad = find(event.gaxis.which);
-            if (pad != nullptr && apply_dead_zone(read_stick(pad)) != glm::vec2{0.0f}) {
+            if (pad != nullptr && (apply_dead_zone(read_stick(pad)) != glm::vec2{0.0f} ||
+                                   apply_dead_zone(read_right_stick(pad)) != glm::vec2{0.0f})) {
                 activate(event.gaxis.which);
             }
         }
@@ -277,10 +293,11 @@ void Gamepad::on_event(const SDL_Event& event) noexcept
 
 void Gamepad::end_events() noexcept
 {
-    // The stick's place now, not from its events: one still held when the focus comes back sends none.
+    // The sticks' places now, not from their events: one still held when the focus comes back sends none.
     SDL_Gamepad* pad = unfocused_ ? nullptr : find(active_);
     raw_stick_ = pad != nullptr ? read_stick(pad) : glm::vec2{0.0f};
     stick_ = apply_dead_zone(raw_stick_);
+    right_stick_ = pad != nullptr ? apply_dead_zone(read_right_stick(pad)) : glm::vec2{0.0f};
     update_stick_buttons();
 }
 

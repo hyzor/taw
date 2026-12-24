@@ -149,6 +149,22 @@ bool run_platform_self_test(Window& window)
             "a stick held through a focus loss is held again, not pressed anew");
     tilt(centred);
 
+    // The right stick: its own place, no buttons; let go with the focus, and it alone counts as use.
+    sent = ps5->set_right_stick({1.0f, 0.0f}) && sent;
+    pump();
+    const bool right_only = pad.right_stick().x == 1.0f && pad.stick() == centred && pad.used() &&
+                            !pad.held(PadButton::StickRight);
+    sent = push_focus(window, false) && sent;
+    pump();
+    const bool right_let_go = pad.right_stick() == centred;
+    sent = push_focus(window, true) && sent;
+    pump();
+    const bool right_again = pad.right_stick().x == 1.0f;
+    sent = ps5->set_right_stick(centred) && sent;
+    pump();
+    c.check(sent && right_only && right_let_go && right_again && !pad.used(),
+            "the right stick is read apart from the left one, and let go without the focus");
+
     // Actions take either device; the stick and the keys never mix up which was let go.
     enum class Action { Go, Count };
     ActionMap<Action> actions;
@@ -231,10 +247,17 @@ bool run_platform_self_test(Window& window)
                ps5->set_button(PadButton::South, true) && sent;
         pump();
         const bool button_over = pad.pressed(PadButton::South) && !pad.pressed(PadButton::East);
-        sent = xbox.set_button(PadButton::East, false) && ps5->set_button(PadButton::South, false) &&
+        sent = ps5->set_button(PadButton::South, false) && sent;
+        pump();
+        sent = xbox.set_right_stick({-1.0f, 0.0f}) && sent;
+        pump();
+        const bool right_over = pad.right_stick().x == -1.0f && pad.button_name(PadButton::South) == "A";
+        sent = xbox.set_right_stick(centred) && sent;
+        pump();
+        sent = xbox.set_button(PadButton::East, false) &&
                ps5->set_stick({0.0f, 1.0f}) && sent;
         pump();
-        c.check(sent && stick_over && button_over && pad.stick().y == 1.0f,
+        c.check(sent && stick_over && button_over && right_over && pad.stick().y == 1.0f,
                 "another controller takes over within a tick, without the first one's presses");
     }
     pump();

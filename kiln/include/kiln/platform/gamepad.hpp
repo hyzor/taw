@@ -1,7 +1,7 @@
 #pragma once
 
 // Game controller state per simulation tick, as Keyboard has it: buttons held, pressed this tick and released this
-// tick, and the left stick. Filled by pump_events().
+// tick, and both sticks. Filled by pump_events().
 //
 // Button edges come from events, so a tap that starts and ends between two ticks still counts. Every connected
 // controller is open, and the one used last is the active one: the only one whose state is seen here. Controllers come
@@ -75,9 +75,11 @@ public:
 
     // The left stick after its dead zone: x right, y up (away from the player), length 0 to 1.
     [[nodiscard]] const glm::vec2& stick() const noexcept { return stick_; }
+    // The right stick, likewise.
+    [[nodiscard]] const glm::vec2& right_stick() const noexcept { return right_stick_; }
 
-    // The active controller was used this tick: a button pressed or the stick tilted.
-    [[nodiscard]] bool used() const noexcept { return pressed_.any() || stick_ != glm::vec2{0.0f}; }
+    // The active controller was used this tick: a button pressed or a stick tilted.
+    [[nodiscard]] bool used() const noexcept { return pressed_.any() || sticks_tilted(); }
     // The active controller was unplugged this tick.
     [[nodiscard]] bool disconnected() const noexcept { return disconnected_; }
 
@@ -90,7 +92,7 @@ public:
     // once. Nothing without an active controller, or on one without motors.
     void set_rumble(float low, float high) noexcept;
 
-    // For pump_events(): clears the per-tick edges, takes one OS event, and reads the stick once all are in.
+    // For pump_events(): clears the per-tick edges, takes one OS event, and reads the sticks once all are in.
     void begin_tick() noexcept;
     void on_event(const SDL_Event& event) noexcept;
     void end_events() noexcept;
@@ -112,6 +114,10 @@ private:
         const auto i = static_cast<std::size_t>(button);
         return i < kButtonCount && buttons.test(i);
     }
+    [[nodiscard]] bool sticks_tilted() const noexcept
+    {
+        return stick_ != glm::vec2{0.0f} || right_stick_ != glm::vec2{0.0f};
+    }
     [[nodiscard]] SDL_Gamepad* find(std::uint32_t id) const noexcept;
     void add(std::uint32_t id) noexcept;
     void remove(std::uint32_t id) noexcept;
@@ -129,6 +135,7 @@ private:
     Buttons released_;
     glm::vec2 raw_stick_{0.0f}; // the active controller's, before the dead zone
     glm::vec2 stick_{0.0f};
+    glm::vec2 right_stick_{0.0f};
     std::uint32_t rumble_low_ = 0; // as last sent, in steps (gamepad.cpp)
     std::uint32_t rumble_high_ = 0;
     std::uint64_t rumble_sent_ms_ = 0;
