@@ -267,7 +267,7 @@ Mover design rules:
 | Surface types | Felt slows, polished varnish slides, rough wood grips | Per-shape material; readability of surfaces |
 | Bumper peg | Elastic deflection, pinball energy | Material variant of peg; chaos must stay fair |
 | Door / timed gate | Opens and closes a route | Spinner machinery covers most of this |
-| Seeded generation | Endless / daily courses from pieces | Generator outputs pieces (G-008); needs the piece catalogue first |
+| Seeded generation 🚧 | A new course at a key press, by seed, difficulty and length (PLAN Step 15); endless / daily later | Sections with this document's §4 numbers; a test driver proves each kind can be finished |
 
 ---
 

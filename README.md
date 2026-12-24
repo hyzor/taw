@@ -30,6 +30,7 @@ Xbox One and Xbox Series controllers are supported, and others that SDL knows.
 | | Right button (Circle, B) | Close the menu |
 | `G` | | Race ghost on/off |
 | `N` | | Next marble look |
+| `C` | | A new generated course ([details](docs/USAGE.md#generated-courses)) |
 | `H` | | Hide/show the HUD |
 | `F11` or `Alt+Enter` | | Fullscreen |
 | `F12` | | Screenshot |

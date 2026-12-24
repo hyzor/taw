@@ -230,6 +230,78 @@ course, live plugging in and out, hints that name the device used last, and rumb
 PS4, PS5, Xbox 360, One and Series run virtually in the self test. Open: a run on Windows, and with real controllers other
 than the DualSense.
 
+### Step 15: Course generator · 🚧 in progress (plan approved 2026-12-24)
+Goal: press a key in the game and play a new course, built from a seed, a difficulty and a length, that can always be
+finished. The same seed and settings give the same course on every machine.
+
+**In the game**
+- `C` generates a course with the last settings and a new seed, at once, from play or the finish card. On the finish card of
+  a generated course, Enter does the same (instead of "next course").
+- The menu gets one entry, "Generate...", which opens a page: Difficulty (1-5, the dots of 10.10), Length (short, medium,
+  long), Seed (new each time, or kept to replay), Generate, Back. Left and right change a value; it works on a controller and
+  with the mouse. The settings are kept in `settings.toml`.
+- `R` restarts the same course. The HUD and the finish card show the course as "Random 3 · medium · 48213".
+- `K` keeps the generated course being played, as does "Save course" in the menu; the finish card of a generated course
+  names the key. Saved courses are listed on a menu page, "My courses", to play or delete.
+- `taw --generate <seed> --difficulty <1-5> --length <short|medium|long>` starts on that course, so a screenshot, a bug
+  report or a test can name it. The F12 pose log names the course's file, as for any level.
+
+**The generator** (`game/src/course_generator.{hpp,cpp}`)
+- A pure function, `generate_course(const CourseRecipe&) -> GeneratedCourse`: a `Level`, plus the route a marble can take
+  through it (used by the tests only). The recipe is seed, difficulty, length and `kGeneratorVersion`. It returns pieces, as
+  G-008 foresaw, so building, collision, drawing, checkpoints and the finish line are the existing code.
+- **Sections, not random pieces.** A course is a start pad, a chain of sections and a finish pad. Each section type is one
+  function that appends its pieces at a cursor (position, width, expected arrival speed) and moves the cursor on. They are
+  the moves of courses 1-5, with their numbers from GAME_DESIGN §4 by difficulty and a small random spread:
+  - first set: descent, climb, narrow bridge, gate, slalom of blocks, peg field, hole, gap, bump, sideways jog, rest pad;
+  - later set: spinner pad, shuttle, banked corner, halfpipe, kicker jump.
+- **Rules for the chain:** the course always advances along -Z with sideways jogs, so it never crosses itself and the fixed
+  camera sees ahead (GAME_DESIGN §3, §5); no section type twice in a row; a rest beat after a hard section; the first
+  section is easy; a gap only where the run-up reaches the speed it needs; climbs and descents balanced so the course
+  drops about 10 m at most (as course 5 does), which keeps the default kill height quick to reach.
+- **Difficulty** sets the numbers, which sections are allowed, and how many hard ones there are between rests. 1 is wide with no gaps;
+  5 uses the table's expert column, never its "avoid" values.
+- **Length** is metres of track: short ≈ 50, medium ≈ 90, long ≈ 140 (the range of courses 1-5). Checkpoints: none, one, two.
+- **Same result everywhere:** its own small integer random generator on `hash32()` (the standard library's distributions
+  differ between Linux and Windows), and dimensions rounded to centimetres.
+
+**Always finishable: a test driver.** Hand-made courses are proven by playtests; generated ones need a machine. The self test
+drives a real marble (Jolt, the game's push and brake, no window) along the generated route and must reach the finish
+without falling. It runs a small fixed set of seeds at every difficulty and length in the normal self test, and a large
+sweep (`--generator-sweep <n>`) by hand after generator changes, which prints each failing recipe and the section that
+failed. This proves a course can be finished, not that it is fun: that stays with the user's playtests.
+
+**Files: temporary, then kept** (user direction 2026-12-24)
+- Every generated course is written as a normal level file (TOML, G-008) and loaded from it, so `prepare_course()`, going
+  back after a failed load, `--level` and the pose log work unchanged. This needs a writer, `serialize_level()`, the
+  counterpart of `parse_level()`; its header comment records the recipe and generator version.
+- Temporary: `generated/` in the preference directory, not the system's temp folder, so a restart doesn't lose the last
+  one. The newest 10 stay and older ones are deleted, so a course skipped by mistake can still be found. Without a
+  preference directory the system's temp folder is used, and saving is off.
+- Kept: saving copies the file to `courses/` in the preference directory, which the game never cleans up. The name is the
+  course's ("Random 3 · medium · 48213") and a file never overwrites another. The file holds the whole layout, so a later
+  generator can't change it, and it can be edited by hand like the shipped levels.
+
+**Records:** generated and saved courses save no best, ghost, medal or unlock in this step. Medal times come from playtests
+(GAME_DESIGN §9), which a random course never has. Best times and ghosts for saved courses are the first thing to add after.
+
+**Sub-steps,** one PR each:
+- 15.1 🚧 (built 2026-12-24, awaiting the user's playtest) the generator with the first set of sections, the test driver, `serialize_level()` and the temporary files,
+  `--generate` and the `C` key (medium difficulty and length until 15.2, or as given by the flags). **Done when:** a sweep of
+  1000 recipes has no failure, every one reads back from its file as the same level, screenshots of several seeds are
+  checked, and the user has played a few courses.
+- 15.2 choosing and keeping: the "Generate..." page, saved settings, `K` and "Save course", the "My courses" page, HUD, finish
+  card and Enter for another. **Done when:** every action works on the keyboard, mouse and controller, a saved course is
+  still there and plays after a restart, and 50 generated courses in a row leak nothing under the sanitizers.
+- 15.3 the later set of sections (movers and spinners need the driver to wait for its moment). **Done when:** the sweep is
+  clean again and the user has rated samples of each difficulty, with the numbers corrected from that.
+
+**Files:** `game/src/course_generator.{hpp,cpp}`, `game/src/course_files.{hpp,cpp}` (new), `level.*`, `taw_game.*`, `menu.*`, `hud.*`, `settings.*`, `main.cpp`,
+`self_test.cpp`, `game/CMakeLists.txt`; USAGE, README, GAME_DESIGN (§6, §7, open question 7), HANDBOOK. No new library.
+
+**Later, if wanted:** best times and ghosts for saved courses; renaming them in the game; a daily course; the test driver's time
+as a medal time; endless mode.
+
 ### Track A: Audio · 🚧 in progress
 
 Sound effects, starting with the marble rolling on wood (GAME_DESIGN §audio, open question 6). Prototyped offline
@@ -320,7 +392,7 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
 - Cheaper wood grain (HANDBOOK G-006): the procedural pattern roughly doubles the scene pass at 720p. Options: fewer
   noise octaves where the pattern is faded anyway, a baked 3D grain texture, or deriving the fibres from the rings'
   noise. Measure with a pinned GPU clock first.
-- Seeded level generation (a generator producing level pieces) and level hot reload.
+- Level hot reload. (Seeded level generation is Step 15.)
 - Fullscreen toggle hitch (user report 2026-12-16, both FIFO and mailbox, slightly longer under FIFO): going
   fullscreen rebuilds the swapchain twice within ≈ 150 ms at the same size (`vkDeviceWaitIdle`, all screen-sized
   targets reallocated, TAA history and probe restarted each time). Measure each rebuild and its trigger (resize,

@@ -25,9 +25,11 @@
 #include <cstdint>
 #include <format>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <tuple>
@@ -1179,6 +1181,89 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
                                                   pieces, kMaxLevelPieces)));
     }
     return level;
+}
+
+std::string serialize_level(const Level& level, std::string_view comment)
+{
+    std::string out;
+    const auto add = [&out]<class... Args>(std::format_string<const Args&...> format, const Args&... args) {
+        std::format_to(std::back_inserter(out), format, args...);
+    };
+    // `{}` writes a float's shortest text that reads back as the same float.
+    // Adding 0 turns -0 into 0: TOML reads "-0" as the integer 0, so it wouldn't come back as written.
+    const auto vec3 = [](const glm::vec3& v) {
+        return std::format("[{}, {}, {}]", v.x + 0.0f, v.y + 0.0f, v.z + 0.0f);
+    };
+    const auto line = [&](std::string_view table, const CourseLine& l) {
+        // Which way the course crosses it doesn't matter to a line: only its axis is kept.
+        add("\n{}\nposition = {}\ndirection = \"{}\"\n", table, vec3(l.position),
+            l.across.x != 0.0f ? "forward" : "right");
+    };
+    for (const auto comment_line : std::views::split(comment, '\n')) {
+        if (const std::string_view text{comment_line}; !text.empty()) {
+            add("# {}\n", text);
+        }
+    }
+    std::string name;
+    for (const char c : level.name) {
+        if (c == '"' || c == '\\') {
+            name += '\\';
+        }
+        name += static_cast<unsigned char>(c) < 0x20 ? ' ' : c;
+    }
+    add("name = \"{}\"\nrevision = {}\n", name, level.revision);
+    if (level.difficulty) {
+        add("difficulty = {}\n", *level.difficulty);
+    }
+    if (level.kill_height) {
+        add("kill_height = {}\n", *level.kill_height);
+    }
+    add("camera_yaw = {}\n", glm::degrees(level.camera_yaw));
+    if (level.medals) {
+        add("\n[medals]\ngold = {}\nsilver = {}\nbronze = {}\ncreator = {}\n", level.medals->gold,
+            level.medals->silver, level.medals->bronze, level.medals->creator);
+    }
+    add("\n[start]\nposition = {}\n", vec3(level.start));
+    line("[goal]", level.goal);
+    for (const CourseLine& checkpoint : level.checkpoints) {
+        line("[[checkpoint]]", checkpoint);
+    }
+    for (const Platform& p : level.platforms) {
+        add("\n[[platform]]\nposition = {}\nsize = {}\n", vec3(p.position), vec3(p.size));
+        if (p.bank != 0.0f) {
+            add("bank = {}\n", glm::degrees(p.bank));
+        }
+    }
+    for (const Ramp& r : level.ramps) {
+        constexpr std::array<std::string_view, 4> kNames{"forward", "back", "left", "right"}; // Direction's order
+        add("\n[[ramp]]\nposition = {}\nwidth = {}\nlength = {}\nrise = {}\nthickness = {}\ndirection = \"{}\"\n",
+            vec3(r.position), r.width, r.length, r.rise, r.thickness, kNames[static_cast<std::size_t>(r.direction)]);
+    }
+    for (const Block& b : level.blocks) {
+        add("\n[[block]]\nposition = {}\nsize = {}\n", vec3(b.position), vec3(b.size));
+    }
+    for (const Rail& r : level.rails) {
+        add("\n[[rail]]\nposition = {}\nlength = {}\nheight = {}\nwidth = {}\nyaw = {}\n", vec3(r.position), r.length,
+            r.height, r.width, glm::degrees(r.yaw));
+    }
+    for (const Mover& m : level.movers) {
+        add("\n[[mover]]\nposition = {}\nsize = {}\ntravel = {}\nperiod = {}\ndwell = {}\nphase = {}\n",
+            vec3(m.position), vec3(m.size), vec3(m.travel), m.period, m.dwell, m.phase);
+    }
+    for (const Spinner& s : level.spinners) {
+        add("\n[[spinner]]\nposition = {}\nlength = {}\nwidth = {}\nheight = {}\nspeed = {}\ndirection = \"{}\"\n"
+            "angle = {}\narms = {}\n",
+            vec3(s.position), s.length, s.width, s.height, s.speed, s.clockwise ? "clockwise" : "counterclockwise",
+            s.angle, s.arms);
+    }
+    for (const Peg& p : level.pegs) {
+        add("\n[[peg]]\nposition = {}\nradius = {}\nheight = {}\n", vec3(p.position), p.radius, p.height);
+    }
+    for (const View& v : level.views) {
+        add("\n[[view]]\nname = \"{}\"\ncamera = {}\ntarget = {}\nmarble = {}\n", v.name, vec3(v.camera),
+            vec3(v.target), vec3(v.marble));
+    }
+    return out;
 }
 
 std::expected<Level, std::string> load_level(const std::filesystem::path& path)

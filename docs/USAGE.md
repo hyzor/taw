@@ -8,6 +8,9 @@ Building and the game's controls are in the [README](../README.md).
 | Option | Effect |
 |---|---|
 | `--level <file.toml>` | Load a level file (default: `levels/level1.toml` next to the executable) |
+| `--generate <seed>` | Start on a generated course ([below](#generated-courses)) |
+| `--difficulty <1..5>`, `--length short\|medium\|long` | For generated courses, `C` in play included (default 3, medium) |
+| `--generator-sweep <n>` | Generate `n` courses and drive a marble through each, without a window; exits with 1 if one can't be finished |
 | `--playground` | The physics and handling playground: every piece as a test station |
 | `--test-scene` | The lighting test scene instead of a level |
 | `--marble-seed <n>` | The marble's look, 0 to 16777215 (default 1) |
@@ -71,6 +74,16 @@ Levels are TOML files in `game/levels/`. The format is described by the comments
 - A broken file stops the game with the file, line and key at fault.
 - Raise a course's `revision` when a layout change makes old times incomparable: its saved best and ghost are dropped.
 
+### Generated courses
+
+`C` in play makes a new course from a random seed, at the difficulty and length given on the command line. The same
+seed, difficulty and length give the same course on every machine, as long as the generator's version (in the file's
+first line) is the same.
+
+Each is written as an ordinary level file, `generated/random-<difficulty>-<length>-<seed>.toml` in the folder of
+[saved files](#saved-files). Only the newest 10 are kept: copy a file elsewhere to keep its course, and play it with
+`--level <file>`. Generated courses save no best times or ghosts.
+
 ## Saved files
 
 Kept in `~/.local/share/Taw/` on Linux and `%APPDATA%\Taw\` on Windows:
@@ -80,6 +93,7 @@ Kept in `~/.local/share/Taw/` on Linux and `%APPDATA%\Taw\` on Windows:
 | `progress.toml` | Best times, unlocks, last course. An unparsable file is renamed `progress.toml.bad` and play starts fresh |
 | `ghosts/<course>-r<revision>.ghost` | Each course's best run. Unreadable or outdated ones are ignored |
 | `settings.toml` | The race ghost and controller rumble on/off settings |
+| `generated/` | The newest 10 generated courses |
 | `pipeline_cache.bin` | Vulkan pipeline cache; safe to delete |
 
 ## Windows notes

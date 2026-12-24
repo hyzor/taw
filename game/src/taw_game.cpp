@@ -1,5 +1,7 @@
 #include "taw_game.hpp"
 
+#include "course_files.hpp"
+
 #include "icons.hpp"
 
 #include "hud.hpp"
@@ -201,6 +203,7 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::ToggleDebug, kiln::Key::F1);
     actions_.bind(Action::ToggleHud, kiln::Key::H);
     actions_.bind(Action::ToggleGhost, kiln::Key::G);
+    actions_.bind(Action::Generate, kiln::Key::C);
     actions_.bind(Action::Menu, kiln::Key::Escape);
     actions_.bind(Action::MenuUp, kiln::Key::Up);
     actions_.bind(Action::MenuDown, kiln::Key::Down);
@@ -698,7 +701,13 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
 {
     (void)materials; // build_course_scene reads materials_
     std::filesystem::path path = options_.level_path;
-    if (path.empty()) {
+    if (options_.generate) {
+        auto file = write_generated_course(generated_directory(), options_.recipe);
+        if (!file) {
+            return std::unexpected("generated course: " + file.error());
+        }
+        path = std::move(*file);
+    } else if (path.empty()) {
         auto directory = levels_directory();
         if (!directory) {
             return std::unexpected("levels directory: " + directory.error());
@@ -802,22 +811,30 @@ bool TawGame::change_course(std::size_t index, kiln::LoopControl& control)
         menu_.set_error("levels directory: " + directory.error());
         return false;
     }
+    if (!load_course_file(*directory / kCourses[index].file, control)) {
+        return false;
+    }
+    course_index_ = index;
+    return true;
+}
+
+bool TawGame::load_course_file(const std::filesystem::path& file, kiln::LoopControl& control)
+{
     const std::filesystem::path previous_file = level_file_;
-    auto prepared = prepare_course(*directory / kCourses[index].file);
+    auto prepared = prepare_course(file);
     if (!prepared) {
         // Nothing was torn down: the current course stays exactly as it was.
         menu_.set_error(prepared.error());
-        kiln::log::warn("Course menu: {}", prepared.error());
+        kiln::log::warn("Loading a course: {}", prepared.error());
         return false;
     }
     std::string error;
     if (rebuild_course(*prepared, error)) {
-        course_index_ = index;
         menu_.clear_error();
         kiln::log::info("Course loaded: '{}'", level_name_);
         return true;
     }
-    kiln::log::error("Loading course {} failed: {}", index, error);
+    kiln::log::error("Loading course '{}' failed: {}", kiln::to_utf8(file), error);
     if (!previous_file.empty()) {
         if (auto previous = prepare_course(previous_file); previous) {
             std::string restore_error;
@@ -831,6 +848,36 @@ bool TawGame::change_course(std::size_t index, kiln::LoopControl& control)
     kiln::log::error("No course could be loaded; quitting");
     control.request_quit();
     return false;
+}
+
+std::filesystem::path TawGame::generated_directory() const
+{
+    std::filesystem::path root = options_.progress_dir;
+    if (root.empty()) {
+        if (auto prefs = kiln::pref_path("Taw"); prefs) {
+            root = std::move(*prefs);
+        } else {
+            std::error_code error;
+            root = std::filesystem::temp_directory_path(error) / "Taw";
+        }
+    }
+    return root / "generated";
+}
+
+bool TawGame::generate_new_course(kiln::LoopControl& control)
+{
+    // Any seed will do, as long as it is a new one; six digits are easy to read and pass on.
+    constexpr std::uint32_t kSeeds = 1'000'000;
+    const auto now = static_cast<std::uint64_t>(std::chrono::system_clock::now().time_since_epoch().count());
+    const std::uint32_t seed = hash32(static_cast<std::uint32_t>(now ^ (now >> 32U))) % kSeeds;
+    options_.recipe.seed = seed != options_.recipe.seed ? seed : (seed + 1) % kSeeds;
+    const auto file = write_generated_course(generated_directory(), options_.recipe);
+    if (!file) {
+        menu_.set_error("generated course: " + file.error());
+        kiln::log::warn("Generated course: {}", file.error());
+        return false;
+    }
+    return load_course_file(*file, control);
 }
 
 void TawGame::load_menu_courses()
@@ -1534,6 +1581,12 @@ void TawGame::tick(const kiln::TickContext& ctx)
         return;
     }
     const bool input = !view_run;
+    if (input && !options_.test_scene && actions_.pressed(in, Action::Generate)) {
+        if (!generate_new_course(ctx.control)) {
+            menu_.open_keep_error();
+        }
+        return;
+    }
     if (input && actions_.pressed(in, Action::NextMarble)) {
         marble_seed_ = (marble_seed_ + 1) & kMaxMarbleSeed;
         apply_marble_seed();

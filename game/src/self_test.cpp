@@ -1,7 +1,11 @@
 #include "self_test.hpp"
 
 #include "benchmark.hpp"
+#include "course_driver.hpp"
+#include "course_files.hpp"
+#include "course_generator.hpp"
 #include "ghost.hpp"
+#include "hash.hpp"
 #include "hud.hpp"
 #include "icons.hpp"
 #include "level.hpp"
@@ -745,6 +749,134 @@ void test_level_parsing(Checker& c)
                     "the playground builds one collision shape per piece");
         }
     }
+}
+
+// The level writer: every shipped level and one with every kind of piece read back from their text as the same level.
+void test_level_writing(Checker& c)
+{
+    kiln::log::info("Taw self test: writing level files");
+    auto directory = levels_directory();
+    if (!c.expect(directory, "levels directory found")) {
+        return;
+    }
+    for (const std::string_view file : {"level1.toml", "level2.toml", "level3.toml", "level4.toml", "level5.toml",
+                                        "playground.toml", "benchmark.toml"}) {
+        auto level = load_level(*directory / file);
+        if (!c.expect(level, std::format("{} loads", file))) {
+            continue;
+        }
+        const std::string text = serialize_level(*level, "a comment\nof two lines");
+        auto read = parse_level(text, "written.toml");
+        if (!c.expect(read, std::format("{} reads back", file))) {
+            continue;
+        }
+        const LevelGeometry before = build_level(*level);
+        const LevelGeometry after = build_level(*read);
+        bool same = text.starts_with("# a comment\n# of two lines\nname") && read->name == level->name &&
+                    read->revision == level->revision && read->difficulty == level->difficulty &&
+                    read->medals.has_value() == level->medals.has_value() && close(read->start, level->start, 0.0f) &&
+                    close(read->goal.position, level->goal.position, 0.0f) && read->goal.across == level->goal.across &&
+                    read->checkpoints.size() == level->checkpoints.size() && read->views.size() == level->views.size() &&
+                    read->pegs.size() == level->pegs.size() && read->movers.size() == level->movers.size() &&
+                    read->spinners.size() == level->spinners.size() && before.kill_height == after.kill_height &&
+                    before.shapes.size() == after.shapes.size();
+        for (std::size_t i = 0; same && i < before.shapes.size(); ++i) {
+            // Banks and yaws pass through degrees, so turned pieces may differ in the last digits.
+            same = close(before.piece_bounds[i].min, after.piece_bounds[i].min, 1e-4f) &&
+                   close(before.piece_bounds[i].max, after.piece_bounds[i].max, 1e-4f);
+        }
+        for (std::size_t i = 0; same && i < level->movers.size(); ++i) {
+            const Mover& a = level->movers[i];
+            const Mover& b = read->movers[i];
+            same = a.position == b.position && a.size == b.size && a.travel == b.travel && a.period == b.period &&
+                   a.dwell == b.dwell && a.phase == b.phase;
+        }
+        for (std::size_t i = 0; same && i < level->spinners.size(); ++i) {
+            const Spinner& a = level->spinners[i];
+            const Spinner& b = read->spinners[i];
+            same = a.position == b.position && a.length == b.length && a.width == b.width && a.height == b.height &&
+                   a.speed == b.speed && a.clockwise == b.clockwise && a.angle == b.angle && a.arms == b.arms;
+        }
+        for (std::size_t i = 0; same && i < level->pegs.size(); ++i) {
+            same = level->pegs[i].position == read->pegs[i].position && level->pegs[i].radius == read->pegs[i].radius &&
+                   level->pegs[i].height == read->pegs[i].height;
+        }
+        c.check(same, std::format("{} is the same level after writing and reading it", file));
+    }
+    auto quoted = parse_level(kTestLevel, "test.toml");
+    if (c.expect(quoted, "the test level parses")) {
+        quoted->name = R"(a "quoted" \ name)";
+        auto read = parse_level(serialize_level(*quoted, ""), "quoted.toml");
+        c.check(read && read->name == quoted->name, "a name with quotes and a backslash reads back");
+    }
+}
+
+// Generated courses (PLAN Step 15): the same everywhere, finishable by the test driver, kept as a few temporary files.
+void test_course_generator(Checker& c)
+{
+    kiln::log::info("Taw self test: generated courses");
+    const auto text_of = [](const CourseRecipe& recipe) { return serialize_level(generate_course(recipe).level, ""); };
+    const CourseRecipe recipe{.seed = 48213, .difficulty = 3, .length = CourseLength::Medium};
+    const std::string text = text_of(recipe);
+    c.check(text == text_of(recipe) && text != text_of({.seed = 48214}) &&
+                text != text_of({.seed = 48213, .difficulty = 4}) &&
+                text != text_of({.seed = 48213, .length = CourseLength::Long}),
+            "a recipe always gives the same course; another seed, difficulty or length another");
+    // The course itself, pinned: it fails when Linux and Windows disagree, and when a change to the generator alters
+    // the courses players' seeds name, which must bump kGeneratorVersion (then update the number here).
+    std::uint32_t digest = kGeneratorVersion;
+    for (const char ch : text) {
+        digest = hash32(digest ^ static_cast<unsigned char>(ch));
+    }
+    constexpr std::uint32_t kPinned = 0x6d81717d;
+    c.check(digest == kPinned, std::format("the pinned recipe gives the pinned course (digest {:#010x})", digest));
+    c.check(course_name(recipe) == "Random 3 · medium · 48213" && parse_length("long") == CourseLength::Long &&
+                !parse_length("huge"),
+            "a generated course is named by its recipe");
+
+    // Two of every difficulty and length, on seeds of their own (--generator-sweep runs as many as asked).
+    c.check(sweep_courses(1, 30), "the test driver finishes every generated course, read back from its file");
+    // The driver must be able to fail: without the track after the start pad it falls.
+    GeneratedCourse broken = generate_course(recipe);
+    broken.level.platforms.resize(1);
+    broken.level.ramps.clear();
+    const auto fallen = drive_course(broken);
+    c.check(fallen && !fallen->finished && fallen->seconds < 30.0, "the test driver falls where the track is missing");
+
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() /
+        std::format("taw-generated-test-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+    std::error_code ignored;
+    std::filesystem::create_directories(root, ignored);
+    const std::filesystem::path foreign = root / "random-3-medium-mine.toml";
+    std::ofstream{foreign} << "# the user's\n";
+    std::filesystem::path oldest;
+    std::filesystem::path newest;
+    bool written = true;
+    for (std::uint32_t seed = 0; seed < kGeneratedCoursesKept + 2; ++seed) {
+        auto file = write_generated_course(root, {.seed = seed, .difficulty = 1, .length = CourseLength::Short});
+        written = written && file.has_value();
+        if (!file) {
+            break;
+        }
+        // An hour apart in order, whatever the filesystem's time resolution.
+        std::filesystem::last_write_time(
+            *file, std::filesystem::file_time_type::clock::now() - std::chrono::hours{100 - static_cast<int>(seed)}, ignored);
+        oldest = seed == 0 ? *file : oldest;
+        newest = *file;
+    }
+    std::size_t kept = 0;
+    for (const auto& entry : std::filesystem::directory_iterator{root, ignored}) {
+        kept += is_generated_file_name(kiln::to_utf8(entry.path().filename())) ? 1U : 0U;
+    }
+    c.check(written && kept == kGeneratedCoursesKept && !std::filesystem::exists(oldest) &&
+                std::filesystem::exists(foreign) && load_level(newest).has_value(),
+            "the newest generated courses are kept, older ones deleted, other files left alone");
+    c.check(is_generated_file_name("random-5-long-4294967295.toml") && !is_generated_file_name("random-6-long-1.toml") &&
+                !is_generated_file_name("random-1-long-.toml") && !is_generated_file_name("random-.toml") &&
+                !is_generated_file_name("level1.toml"),
+            "only names the generator writes count as generated files");
+    std::filesystem::remove_all(root, ignored);
 }
 
 void test_level_building(Checker& c)
@@ -3113,6 +3245,8 @@ bool run_game_self_test(const kiln::GpuContext& gpu)
     test_benchmark(checker);
     test_benchmark_capture(checker);
     test_shots(checker);
+    test_level_writing(checker);
+    test_course_generator(checker);
     test_level_building(checker);
     test_rails_and_banks(checker);
     test_level_physics(checker);
@@ -3828,6 +3962,18 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                     stale_ok = stale && unknown_counts && game.change_course(0, control) && !game.layout_changed_;
                 }
                 c.check(stale_ok, "a course file changed since startup saves nothing and shows no old ghost");
+
+                // C (PLAN Step 15): a new course each time, from a file in the game's directory; it saves no records.
+                const std::filesystem::path before_file = game.level_file_;
+                bool generated = game.generate_new_course(control);
+                const std::filesystem::path first_file = game.level_file_;
+                generated = generated && game.generate_new_course(control) && first_file != before_file &&
+                            game.level_file_ != first_file && std::filesystem::exists(first_file) &&
+                            game.level_file_.parent_path() == switch_root / "generated" &&
+                            !game.course_index_.has_value() && !game.ghost_path().has_value() &&
+                            game.physics().active(game.marble_body_) && !control.quit_requested();
+                c.check(generated && game.change_course(0, control),
+                        "generated courses load one after another, and a shipped one after them");
 
                 check_controller(c, game, window, control);
             }

@@ -3,6 +3,7 @@
 // Taw's game state and per-tick logic. Driven by kiln::run_game_loop().
 
 #include "benchmark.hpp"
+#include "course_generator.hpp"
 #include "courses.hpp"
 #include "debug_panel.hpp"
 #include "ghost.hpp"
@@ -75,6 +76,7 @@ enum class Action {
     Screenshot,       // F12: the current frame to screenshots/manual/ (shots.hpp)
     ToggleDebug,      // F1: the debug panel (debug_panel.hpp)
     ToggleHud,        // H: hide/show the HUD (clean F12 shots)
+    Generate,         // C: a new generated course (PLAN Step 15)
     ToggleGhost,      // G: the race ghost on/off (PLAN 10.7; the menu toggles it too)
     Menu,     // Esc, or the controller's Start: the course menu (a view run quits)
     MenuUp,
@@ -96,6 +98,8 @@ struct GameOptions {
     std::uint32_t marble_seed = 1;     // the marble's look (marble_look.hpp); N steps to the next seed
     std::filesystem::path level_path;  // the level file to load; empty = `shipped_level` from the levels directory
     std::string shipped_level = "level1.toml"; // a file in the levels directory (level_path empty)
+    CourseRecipe recipe;               // --difficulty and --length for generated courses; with `generate`, the seed too
+    bool generate = false;             // --generate: start on `recipe`'s course instead of a level file
     bool test_scene = false;           // the lighting test scene instead of a level (tests and debugging)
     bool fullscreen = false;           // start fullscreen (--fullscreen); F11 / Alt+Enter toggles at runtime
     bool ambient_occlusion = true;     // --no-occlusion turns it off, to compare looks and cost (PLAN 12.2)
@@ -162,6 +166,13 @@ private:
     // Loads course `index` (kCourses) in-process through prepare_course + rebuild_course. A prepare failure shows
     // in the menu and keeps the current course untouched. Returns true on success.
     bool change_course(std::size_t index, kiln::LoopControl& control);
+    // Loads the level file `file` in place of the current course, as change_course() does.
+    bool load_course_file(const std::filesystem::path& file, kiln::LoopControl& control);
+    // Generates the course of options_.recipe with a new seed and loads it (C).
+    bool generate_new_course(kiln::LoopControl& control);
+    // Where generated courses are written: `generated` in the preference directory, or in the system's temporary one
+    // when there is none.
+    [[nodiscard]] std::filesystem::path generated_directory() const;
     // After a finish: there is a next course and it is unlocked (a tuned finish unlocks nothing, G-108).
     [[nodiscard]] bool next_course_open() const noexcept;
     // The course names for the menu (from the level files; the stem when one can't be read).
