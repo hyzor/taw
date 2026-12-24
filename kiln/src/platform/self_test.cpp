@@ -96,7 +96,7 @@ bool run_platform_self_test(Window& window)
                 pad.button_name(PadButton::Start) == "Options",
             "a PS5 controller's buttons have their own names");
 
-    // One tilt is one press, a wobble round the threshold and a longer hold included; sideways presses neither.
+    // One tilt is one press, a wobble round the threshold and a longer hold included; sideways doesn't press up or down.
     int presses = 0;
     const auto tilt = [&](const glm::vec2& stick) {
         sent = ps5->set_stick(stick) && sent;
@@ -117,6 +117,20 @@ bool run_platform_self_test(Window& window)
     tilt({0.0f, -1.0f});
     c.check(sent && one && two && sideways && pad.pressed(PadButton::StickDown),
             "the stick as a button: one press for each tilt up or down, none for one sideways");
+    tilt(centred);
+
+    tilt({-1.0f, 0.0f});
+    const bool left = pad.pressed(PadButton::StickLeft) && !pad.pressed(PadButton::StickRight);
+    tilt({-1.0f, 0.0f});
+    const bool left_once = pad.held(PadButton::StickLeft) && !pad.pressed(PadButton::StickLeft);
+    tilt(centred);
+    const bool left_let_go = !pad.held(PadButton::StickLeft);
+    tilt({0.9f, 0.4f});
+    const bool right = pad.pressed(PadButton::StickRight) && !pad.pressed(PadButton::StickLeft);
+    tilt(centred);
+    tilt({0.4f, 0.9f});
+    c.check(sent && left && left_once && left_let_go && right && !pad.pressed(PadButton::StickRight),
+            "the stick as a button sideways: one press for each tilt left or right, none for one mostly up");
     tilt(centred);
 
     sent = ps5->set_stick({0.0f, 1.0f}) && ps5->set_stick(centred) && sent;

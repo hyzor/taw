@@ -286,17 +286,17 @@ void Gamepad::end_events() noexcept
 
 void Gamepad::update_stick_buttons() noexcept
 {
-    const auto tilt = [this](PadButton button, float towards) {
+    const auto tilt = [this](PadButton button, float towards, float across) {
         const auto index = static_cast<std::size_t>(button);
-        // Pressed only by a mostly vertical tilt; held until it comes back.
+        // Pressed only by a tilt mostly that way; held until it comes back.
         const bool down = held_.test(index) ? towards > kStickRelease
-                                            : towards >= kStickPress && towards > std::abs(stick_.x);
+                                            : towards >= kStickPress && towards > std::abs(across);
         set_button(index, down);
     };
-    tilt(PadButton::StickUp, stick_.y);
-    tilt(PadButton::StickDown, -stick_.y);
-    tilt(PadButton::StickLeft, -stick_.x);
-    tilt(PadButton::StickRight, stick_.x);
+    tilt(PadButton::StickUp, stick_.y, stick_.x);
+    tilt(PadButton::StickDown, -stick_.y, stick_.x);
+    tilt(PadButton::StickLeft, -stick_.x, stick_.y);
+    tilt(PadButton::StickRight, stick_.x, stick_.y);
 }
 
 std::string_view Gamepad::button_name(PadButton button) const noexcept
