@@ -81,17 +81,18 @@ finish → time + falls → next course, or retry for a cleaner run
 
 ## 3. Controls and feel
 
-Current feel, tuned over four playtests (G-010 to G-014), is the baseline. Change it only with a
+Current feel (G-010 to G-014, made easier in G-113: easy manoeuvres before exact realism) is the baseline. Change it only with a
 playtest reason, recorded in HANDBOOK, because every level's difficulty numbers assume it:
 
 | Quantity | Value | Design consequence |
 |---|---|---|
 | Marble radius | 0.5 m (1 m across) | A 1.2 m bridge leaves 10 cm a side; 1.0 m is zero margin; 0.9 m is expert |
-| Push | 4 m/s², fading to nothing at 7 m/s along the push | Top speed from a flat run-up is about 6 m/s, so a gap needing more is impossible from the flat; a downhill run-up can exceed it, gravity is not capped |
-| Assist | 0.75 m/s² of the push acts in the air | A jump can be corrected a little; it stays committed |
-| Reverse brake | up to +2 m/s² against the motion | Stopping and turning are quick; downhill gates are about braking points |
-| Release brake | 1.0 m/s² + 0.4/s × v, full up to 4°, fading out by 6° | Letting go stops the marble on the flat and on shallow slopes; steeper than about 6° it rolls freely |
-| Rolling resistance | 0.2 m/s² + 0.05/s × v | Slopes genuinely speed the marble up; downhill is a resource |
+| Push | 5 m/s², fading to nothing at 8 m/s along the push | Top speed on the flat is about 7.3 m/s, so a gap needing more is impossible from the flat; a downhill run-up can exceed it, gravity is not capped |
+| Assist | 1.75 m/s² of the push acts in the air | A jump can be steered, though not turned back |
+| Cornering | a push slows motion across it by 1.5 m/s² | The marble goes where it is steered instead of drifting on |
+| Reverse brake | up to +3 m/s² against the motion | Stopping and turning are quick; downhill gates are about braking points |
+| Release brake | 1.0 m/s² + 0.35/s × v, full up to 4°, fading out by 6° | Letting go stops the marble on the flat and on shallow slopes; steeper than about 6° it rolls freely |
+| Rolling resistance | 0.15 m/s² + 0.04/s × v | Slopes genuinely speed the marble up; downhill is a resource |
 | Simulation | 240 Hz fixed tick, input sampled per tick | Timing pieces must be deterministic in tick time, not frame time |
 | Camera | fixed heading per level (`camera_yaw`), smoothed follow | Courses are designed for one heading; see §5 |
 
@@ -156,8 +157,12 @@ for playtests to correct, not constants:
 | Mover period | 6 s, long dwell | 4 s | 3 s, short dwell | under 2.5 s reads as random, not timing |
 | Course length | 30–40 s | 45–60 s | 60–90 s | over 90 s needs checkpoints |
 
+Speeds with the handling of G-113, from the user's best runs (2026-12-24): 5.5–6.5 m/s on flat sections, 7–9 m/s after the long
+descents. A lane left open along an edge is found and taken at full speed, past every obstacle beside it: close
+obstacles out to the edge (the peg rows of level 5, the block field of level 3).
+
 Slope physics behind the climb numbers: rolling up a slope decelerates at about (5/7)·g·sin θ, which is
-1.7 m/s² at 14°, 2.5 at 21°, 3.1 at 26° — against a 4 m/s² push. At 26° the marble climbs slowly and
+1.7 m/s² at 14°, 2.5 at 21°, 3.1 at 26° — against a 5 m/s² push. At 26° the marble climbs steadily, but
 rolls back if the player lets go; that is the intended tension, and the run-up should let momentum help.
 
 ### Fair failure
@@ -230,7 +235,7 @@ Status: ✅ exists · 🚧 Step 10 · ⏳ later. Cost is engine work, not level 
 | Ramp ✅ | Climb, descent, speed | Direction is axis-aligned; slope is the commitment lever |
 | Block ✅ | Obstacle, gate, wall | Walnut; square corners catch the marble — that harshness is a design tool |
 | Hole (composed) ✅ | Fall hazard in a platform | Four slabs around a gap; no new code |
-| Speed bump (composed) ✅ | Bounce, slow, unsettle | Low wide block (0.18 m); unsettles a fast line |
+| Speed bump (composed) ✅ | Hop, unsettle | Low wide block, 0.1 m (the lowest a level file allows): lifts a fast marble for a moment. 0.18 m stopped it dead or threw it over the next gate (2026-12-24); never just before a gate |
 | Gap (composed) ✅ | Commitment jump | Needs speed; pair with a side-bridge alternative |
 | Staircase (composed) ✅ | Rhythm, drops, missing step | 0.3 m steps roll; 0.6 m drop is a small fall |
 
@@ -267,7 +272,7 @@ Mover design rules:
 | Surface types | Felt slows, polished varnish slides, rough wood grips | Per-shape material; readability of surfaces |
 | Bumper peg | Elastic deflection, pinball energy | Material variant of peg; chaos must stay fair |
 | Door / timed gate | Opens and closes a route | Spinner machinery covers most of this |
-| Seeded generation | Endless / daily courses from pieces | Generator outputs pieces (G-008); needs the piece catalogue first |
+| Seeded generation 🚧 | A new course from the menu, by difficulty and seed (PLAN Step 15); endless / daily later | Turns, doubles back and stacks in layers; forks with a hole to a lower path; difficulty decides which pieces a course has; a test driver proves both ways can be finished |
 
 ---
 
@@ -286,7 +291,7 @@ A short, curated set first; quantity after the pieces exist. Each course introdu
 | 2 | Switchbacks ✅ | Gates at speed, hole, gap or side bridge, pads, bumps | ~57 m | 2 easy |
 | 3 | The Gauntlet ✅ | Block field, banked corner walls, U-channel, wall-ride, hole ledge, gap, gated bridge, climb; shortcuts: a 1.0 m lane, a 1.1 m ledge; one checkpoint, halfway | ~85 m | 2 easy |
 | 4 | Full Tilt ✅ | Speed sections (descents, chicane, hole, gap, gated bridge, banked corner, climb) with a shuttle to cross at speed and two fast one-arm spinners woven in; one checkpoint, halfway | ~95 m | 3 intermediate |
-| 5 | Halfpipe ✅ | Descending ramps and long fast sections, steel pegs, two spinners, halfpipes built from opposing ramps (a trough and a dip), and a kicker-ramp jump over a gap in the finale; one checkpoint, mid-course | ~130 m | 3 intermediate |
+| 5 | Halfpipe ✅ | Descending ramps and long fast sections, rows of steel pegs, two spinners, halfpipes built from opposing ramps (a trough and a dip), and a kicker-ramp jump over a gap in the finale; one checkpoint, mid-course | ~130 m | 3 intermediate |
 | 6 | The Funnel (working title) | Banked/channel/funnel ideas, combined | ~70 m | Hard |
 | 7 | Gauntlet II (working title) | Everything, no new ideas, checkpoints | 80–90 s | Expert |
 
@@ -359,13 +364,13 @@ with wood texture applied.
 - **Score is time, then falls.** Falls break ties but are shown nowhere in the
   UI (user, 2026-12-22). Best per course stored locally. Par times and medals (bronze/silver/
   gold) are set from playtest times once a course is stable, never guessed in advance.
-- **Medals** (G-099, PLAN 10.5): every course has a gold, silver and bronze time. **Gold** is hard: reached
+- **Medals** (G-099, PLAN 10.5): every course gets a gold, silver and bronze time (none now: wiped for the new handling, G-113). **Gold** is hard: reached
   by taking the shortcuts, or by a near-perfect run without them. It rewards kept momentum and tight
   manoeuvres, and is never expected on a first try (user direction 2026-12-21). **Silver** is a fast, clean run.
   **Bronze** is what most players reach on a first finish or two, without the shortcuts, a fall included: its time allows
   one early fall and the slower, safer path, plus a small buffer (user direction 2026-12-21).
 - **Race ghost** (G-107, PLAN 10.7): the best run replays as a faded copy of the player's marble on the run
-  clock, so a retry races a line, not a number. Best runs only; `G` and the menu toggle it.
+  clock, so a retry races a line, not a number. Best runs only; the menu toggles it.
 - **Splits** (PLAN 10.8b, 11.1): the HUD lists the checkpoints and the finish for the whole run (up to six rows,
   moving along with the run; a row without a best or a time yet is left out), a red flag beside each
   checkpoint's and a checkered one beside the finish's (user, 2026-12-22), so the player

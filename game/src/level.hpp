@@ -182,6 +182,10 @@ struct Level {
 // missing keys, wrong types and out-of-range values are errors, so a typo never silently does nothing.
 [[nodiscard]] std::expected<Level, std::string> parse_level(std::string_view text, std::string_view source);
 
+// The level as TOML text parse_level() reads back as the same level (a line's direction comes back as its axis), with
+// `comment`'s lines at its top: generated courses are written as ordinary level files (PLAN Step 15).
+[[nodiscard]] std::string serialize_level(const Level& level, std::string_view comment);
+
 // A `difficulty` rating's name: "very easy", "easy", "intermediate", "expert" or "insane"; empty outside 1..5.
 [[nodiscard]] std::string_view difficulty_name(std::uint8_t difficulty) noexcept;
 

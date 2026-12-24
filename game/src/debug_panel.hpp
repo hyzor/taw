@@ -43,6 +43,7 @@ struct DebugTunables {
     kiln::FollowSettings* camera = nullptr;
     kiln::FollowSettings camera_defaults;
     bool* ambient_occlusion = nullptr;
+    bool* hud = nullptr; // hidden for clean F12 shots
 };
 
 // Builds the panel's window: call between kiln::DebugUi::begin_frame() and end_frame().

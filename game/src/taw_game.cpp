@@ -1,11 +1,14 @@
 #include "taw_game.hpp"
 
+#include "course_files.hpp"
+
 #include "icons.hpp"
 
 #include "hud.hpp"
 #include "level.hpp"
 #include "marble.hpp"
 #include "marble_look.hpp"
+#include "play_camera.hpp"
 #include "shots.hpp"
 #include "sounds.hpp"
 #include "wood.hpp"
@@ -46,12 +49,9 @@ namespace taw {
 namespace {
 
 // The follow camera (HANDBOOK A-050): a fixed heading (the level's camera_yaw), behind and above the marble. The
-// offset is in camera space (rotated by the camera's orientation): the marble sits 9° below the view centre, well
-// inside the 60° view, and in world space the camera is ~4.2 m up, ~5.9 m behind. The focus trails the marble by
+// place is in play_camera.hpp: ~6.0 m up, ~7.2 m behind in world space. The focus trails the marble by
 // 2 v / stiffness: 1.4 m at 7 m/s horizontally; vertically it follows slopes and hops more slowly, so they don't bob
 // the view.
-constexpr float kCameraPitch = -0.47f;               // radians, looking down
-constexpr glm::vec3 kCameraOffset{0.0f, 1.1f, 7.2f}; // from the marble, in camera space (the camera looks along -Z)
 constexpr float kCameraHorizontalStiffness = 10.0f;  // 1/s
 constexpr float kCameraVerticalStiffness = 4.0f;     // 1/s
 // Framing from the marble's velocity (HANDBOOK A-052, G-024, G-025): while it rolls towards the camera, the view looks
@@ -63,8 +63,6 @@ constexpr float kCameraLeadTime = 0.15f;                    // s
 constexpr float kCameraMaxLead = 1.0f;                      // m
 constexpr float kCameraVelocitySmoothing = 4.0f;            // 1/s
 constexpr float kCameraBackSpeed = 1.5f;                    // m/s towards the camera for the full backing-up framing
-constexpr float kCameraBackPitch = -0.63f;                  // radians (36° down, from 27°)
-constexpr glm::vec3 kCameraBackOffset{0.0f, 1.1f, 9.1f};    // camera space: 1.9 m further back than kCameraOffset
 constexpr float kCameraBackStiffness = 2.0f;                // 1/s
 // Fixed in the world: high, behind the camera and to its right, so the faces turning towards the camera are lit.
 // Color = irradiance on a surface facing the sun.
@@ -186,7 +184,6 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::RollLeft, kiln::Key::Left);
     actions_.bind(Action::RollRight, kiln::Key::Right);
     actions_.bind(Action::Reset, kiln::Key::R);
-    actions_.bind(Action::NextMarble, kiln::Key::N);
     actions_.bind(Action::ToggleFly, kiln::Key::F);
     actions_.bind(Action::FlyForward, kiln::Key::W);
     actions_.bind(Action::FlyBack, kiln::Key::S);
@@ -199,11 +196,11 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::ToggleFullscreen, kiln::Key::F11);
     actions_.bind(Action::Screenshot, kiln::Key::F12);
     actions_.bind(Action::ToggleDebug, kiln::Key::F1);
-    actions_.bind(Action::ToggleHud, kiln::Key::H);
-    actions_.bind(Action::ToggleGhost, kiln::Key::G);
     actions_.bind(Action::Menu, kiln::Key::Escape);
     actions_.bind(Action::MenuUp, kiln::Key::Up);
     actions_.bind(Action::MenuDown, kiln::Key::Down);
+    actions_.bind(Action::MenuLeft, kiln::Key::Left);
+    actions_.bind(Action::MenuRight, kiln::Key::Right);
     actions_.bind(Action::Confirm, kiln::Key::Return);
     // The controller (PLAN 14): the stick rolls too, read in tick().
     actions_.bind(Action::RollForward, kiln::PadButton::DpadUp);
@@ -216,6 +213,10 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::MenuUp, kiln::PadButton::StickUp);
     actions_.bind(Action::MenuDown, kiln::PadButton::DpadDown);
     actions_.bind(Action::MenuDown, kiln::PadButton::StickDown);
+    actions_.bind(Action::MenuLeft, kiln::PadButton::DpadLeft);
+    actions_.bind(Action::MenuLeft, kiln::PadButton::StickLeft);
+    actions_.bind(Action::MenuRight, kiln::PadButton::DpadRight);
+    actions_.bind(Action::MenuRight, kiln::PadButton::StickRight);
     actions_.bind(Action::MenuBack, kiln::PadButton::East);
     actions_.bind(Action::Confirm, kiln::PadButton::South);
 
@@ -698,7 +699,14 @@ std::expected<void, std::string> TawGame::load_level_scene(kiln::UploadBatch& up
 {
     (void)materials; // build_course_scene reads materials_
     std::filesystem::path path = options_.level_path;
-    if (path.empty()) {
+    if (options_.generate) {
+        menu_.generated().difficulty = options_.recipe.difficulty;
+        auto file = write_generated_course(generated_directory(), options_.recipe);
+        if (!file) {
+            return std::unexpected("generated course: " + file.error());
+        }
+        path = std::move(*file);
+    } else if (path.empty()) {
         auto directory = levels_directory();
         if (!directory) {
             return std::unexpected("levels directory: " + directory.error());
@@ -802,22 +810,31 @@ bool TawGame::change_course(std::size_t index, kiln::LoopControl& control)
         menu_.set_error("levels directory: " + directory.error());
         return false;
     }
+    if (!load_course_file(*directory / kCourses[index].file, control)) {
+        return false;
+    }
+    course_index_ = index;
+    return true;
+}
+
+bool TawGame::load_course_file(const std::filesystem::path& file, kiln::LoopControl& control)
+{
+    control.mark_one_off(); // reading, building and uploading a course allocates
     const std::filesystem::path previous_file = level_file_;
-    auto prepared = prepare_course(*directory / kCourses[index].file);
+    auto prepared = prepare_course(file);
     if (!prepared) {
         // Nothing was torn down: the current course stays exactly as it was.
         menu_.set_error(prepared.error());
-        kiln::log::warn("Course menu: {}", prepared.error());
+        kiln::log::warn("Loading a course: {}", prepared.error());
         return false;
     }
     std::string error;
     if (rebuild_course(*prepared, error)) {
-        course_index_ = index;
         menu_.clear_error();
         kiln::log::info("Course loaded: '{}'", level_name_);
         return true;
     }
-    kiln::log::error("Loading course {} failed: {}", index, error);
+    kiln::log::error("Loading course '{}' failed: {}", kiln::to_utf8(file), error);
     if (!previous_file.empty()) {
         if (auto previous = prepare_course(previous_file); previous) {
             std::string restore_error;
@@ -831,6 +848,115 @@ bool TawGame::change_course(std::size_t index, kiln::LoopControl& control)
     kiln::log::error("No course could be loaded; quitting");
     control.request_quit();
     return false;
+}
+
+std::filesystem::path TawGame::generated_directory() const
+{
+    std::filesystem::path root = options_.progress_dir;
+    if (root.empty()) {
+        if (auto prefs = kiln::pref_path("Taw"); prefs) {
+            root = std::move(*prefs);
+        } else {
+            std::error_code error;
+            root = std::filesystem::temp_directory_path(error);
+            if (error) {
+                return {}; // never a path relative to wherever the game was started
+            }
+            root /= "Taw";
+        }
+    }
+    return root / "generated";
+}
+
+std::filesystem::path TawGame::saved_directory() const
+{
+    const std::filesystem::path generated = generated_directory();
+    return generated.empty() ? generated : generated.parent_path() / "courses";
+}
+
+bool TawGame::generate_new_course(kiln::LoopControl& control)
+{
+    control.mark_one_off(); // writing the file allocates, even when it then fails
+    // Any seed will do, as long as it is a new one; six digits are easy to read and pass on.
+    constexpr std::uint32_t kSeeds = 1'000'000;
+    const auto now = static_cast<std::uint64_t>(std::chrono::system_clock::now().time_since_epoch().count());
+    const std::uint32_t seed = hash32(static_cast<std::uint32_t>(now ^ (now >> 32U))) % kSeeds;
+    options_.recipe = {.difficulty = menu_.generated().difficulty,
+                       .seed = seed != options_.recipe.seed ? seed : (seed + 1) % kSeeds};
+    const auto file = write_generated_course(generated_directory(), options_.recipe);
+    if (!file) {
+        menu_.set_error("generated course: " + file.error());
+        kiln::log::warn("Generated course: {}", file.error());
+        return false;
+    }
+    return load_course_file(*file, control);
+}
+
+bool TawGame::on_generated_course() const
+{
+    return !course_index_.has_value() && is_generated_file_name(kiln::to_utf8(level_file_.filename()));
+}
+
+void TawGame::refresh_menu(kiln::LoopControl& control)
+{
+    control.mark_one_off(); // reads a directory
+    MenuGenerated& generated = menu_.generated();
+    const std::filesystem::path chosen =
+        generated.saved_index < saved_courses_.size() ? saved_courses_[generated.saved_index] : level_file_;
+    saved_courses_.clear();
+    generated.saved.clear();
+    generated.saved_index = 0;
+    const std::filesystem::path directory = saved_directory();
+    std::error_code error; // no directory yet: nothing saved
+    for (std::filesystem::directory_iterator it{directory, error}; !error && it != std::filesystem::directory_iterator{};
+         it.increment(error)) {
+        if (it->path().extension() == ".toml") {
+            saved_courses_.push_back(it->path());
+        }
+    }
+    std::ranges::sort(saved_courses_);
+    for (std::size_t i = 0; i < saved_courses_.size(); ++i) {
+        // A generated course by its name in the game; one the user renamed by its file's.
+        const std::string stem = kiln::to_utf8(saved_courses_[i].stem());
+        constexpr std::string_view kPrefix = "random-";
+        const auto recipe = stem.starts_with(kPrefix) ? parse_recipe(std::string_view{stem}.substr(kPrefix.size())) : std::nullopt;
+        generated.saved.push_back(recipe ? course_name(*recipe) : stem);
+        if (saved_courses_[i] == chosen) {
+            generated.saved_index = i;
+        }
+    }
+    const bool saved = std::ranges::any_of(saved_courses_, [&](const std::filesystem::path& file) {
+        return file.filename() == level_file_.filename();
+    });
+    generated.save = !on_generated_course() ? MenuGenerated::Save::Nothing
+                     : saved                ? MenuGenerated::Save::Done
+                                            : MenuGenerated::Save::Possible;
+}
+
+void TawGame::save_course(kiln::LoopControl& control)
+{
+    control.mark_one_off();
+    const auto kept = keep_course(level_file_, saved_directory());
+    if (!kept) {
+        menu_.set_error(kept.error());
+        kiln::log::warn("Saving the course: {}", kept.error());
+        return;
+    }
+    kiln::log::info("Course saved: '{}'", kiln::to_utf8(*kept));
+    refresh_menu(control);
+    const auto at = std::ranges::find(saved_courses_, *kept);
+    if (at != saved_courses_.end()) {
+        menu_.generated().saved_index = static_cast<std::size_t>(at - saved_courses_.begin());
+    }
+    menu_.move(-1, kCourses.size(), progress_); // its entry can't be chosen again: on to the saved courses
+}
+
+void TawGame::next_marble()
+{
+    marble_seed_ = (marble_seed_ + 1) & kMaxMarbleSeed;
+    apply_marble_seed();
+    probe_force_capture_ = true; // the marble in the probe is the old look until recaptured
+    taa_reset_ = true;
 }
 
 void TawGame::load_menu_courses()
@@ -1452,6 +1578,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     if (pad_used_last_ && in.gamepad != nullptr && in.gamepad->disconnected() && run_.state() == RunState::Running &&
         !menu_.open()) {
         menu_.open_menu();
+        refresh_menu(ctx.control);
         rumble_.stop(); // not on to another controller
     }
     update_input_hints(in);
@@ -1462,6 +1589,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
             return;
         }
         menu_.toggle();
+        if (menu_.open()) {
+            refresh_menu(ctx.control);
+        }
         rumble_.stop(); // a hit just before the pause doesn't shake on in the menu
     } else if (menu_.open() && actions_.pressed(in, Action::MenuBack)) {
         menu_.close();
@@ -1485,6 +1615,12 @@ void TawGame::tick(const kiln::TickContext& ctx)
         if (actions_.pressed(in, Action::MenuDown)) {
             menu_.move(1, kCourses.size(), progress_);
         }
+        if (actions_.pressed(in, Action::MenuLeft)) {
+            menu_.adjust(-1, kCourses.size());
+        }
+        if (actions_.pressed(in, Action::MenuRight)) {
+            menu_.adjust(1, kCourses.size());
+        }
         // The mouse selects only when it moves, so one lying still doesn't undo the arrow keys.
         const kiln::Pointer& pointer = window_.pointer();
         const bool on_entry =
@@ -1505,6 +1641,24 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 break;
             case CourseMenu::Kind::Rumble:
                 toggle_rumble(); // likewise
+                break;
+            case CourseMenu::Kind::Marble:
+                next_marble(); // likewise: the marble shows beside the panel
+                break;
+            case CourseMenu::Kind::Random:
+                if (generate_new_course(ctx.control)) {
+                    menu_.close();
+                }
+                break;
+            case CourseMenu::Kind::Saved: {
+                const std::size_t index = menu_.generated().saved_index;
+                if (index < saved_courses_.size() && load_course_file(saved_courses_[index], ctx.control)) {
+                    menu_.close();
+                }
+                break;
+            }
+            case CourseMenu::Kind::Save:
+                save_course(ctx.control);
                 break;
             case CourseMenu::Kind::Quit:
                 ctx.control.request_quit();
@@ -1530,16 +1684,20 @@ void TawGame::tick(const kiln::TickContext& ctx)
         !ctx.keyboard.alt_enter_pressed() && course_index_.has_value() && next_course_open()) {
         if (!change_course(*course_index_ + 1, ctx.control)) {
             menu_.open_keep_error();
+            refresh_menu(ctx.control);
+        }
+        return;
+    }
+    // After a generated course, another one.
+    if (!view_run && run_.state() == RunState::Finished && actions_.pressed(in, Action::Confirm) &&
+        !ctx.keyboard.alt_enter_pressed() && on_generated_course()) {
+        if (!generate_new_course(ctx.control)) {
+            menu_.open_keep_error();
+            refresh_menu(ctx.control);
         }
         return;
     }
     const bool input = !view_run;
-    if (input && actions_.pressed(in, Action::NextMarble)) {
-        marble_seed_ = (marble_seed_ + 1) & kMaxMarbleSeed;
-        apply_marble_seed();
-        probe_force_capture_ = true; // the marble in the probe is the old look until recaptured
-        taa_reset_ = true;
-    }
     if (input && actions_.pressed(in, Action::ToggleFly)) {
         flying_ = !flying_;
         if (flying_) {
@@ -1570,12 +1728,6 @@ void TawGame::tick(const kiln::TickContext& ctx)
     }
     if (input && debug_ui_ && actions_.pressed(in, Action::ToggleDebug)) {
         debug_ui_->set_open(!debug_ui_->open());
-    }
-    if (input && actions_.pressed(in, Action::ToggleHud)) {
-        hud_visible_ = !hud_visible_;
-    }
-    if (input && actions_.pressed(in, Action::ToggleGhost)) {
-        toggle_ghost();
     }
     if (input && actions_.pressed(in, Action::Screenshot)) {
         manual_shot_wanted_ = true; // the next rendered frame is captured (render())
@@ -1919,7 +2071,7 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
         const bool card_under_menu = menu_.open() && run_.state() == RunState::Finished;
         if (hud_visible_ && !card_under_menu) {
             const HudFinish finish{
-                .enter_next = next_course_open(),
+                .enter_next = next_course_open() || on_generated_course(),
                 .previous_best = previous_best_,
                 .new_best = new_best_,
                 .tuned = run_tuned_,
@@ -1979,7 +2131,8 @@ std::span<const kiln::OverlayDraw> TawGame::build_debug_panel(const kiln::FrameC
                                             .rumble = &rumble_tuning_,
                                             .camera = &follow_camera_.settings(),
                                             .camera_defaults = camera_defaults_,
-                                            .ambient_occlusion = &options_.ambient_occlusion});
+                                            .ambient_occlusion = &options_.ambient_occlusion,
+                                            .hud = &hud_visible_});
     debug_ui_->end_frame();
     overlays_[0] = debug_ui_->overlay();
     return overlays_;

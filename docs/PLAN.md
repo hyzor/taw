@@ -13,7 +13,7 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Current step:** Step 10. All five courses are playtested and approved (2026-12-21); medal times (10.5) and
-difficulty ratings (10.10) are done. The ghost of
+difficulty ratings (10.10) are done; the times were wiped on 2026-12-24 for the new handling (G-113) and need setting again. The ghost of
 the best run (10.7, #115), the checkpoint and finish lines (10.8a, #116) and splits (10.8b, #117) are done. Still
 open from done work: the Windows real-GPU runs of 10.2g, 10.2k, 10.3b–d, 10.7, 10.8a and 10.8b. Track A (audio): A.1 and A.2 in progress.
 
@@ -230,6 +230,54 @@ course, live plugging in and out, hints that name the device used last, and rumb
 PS4, PS5, Xbox 360, One and Series run virtually in the self test. Open: a run on Windows, and with real controllers other
 than the DualSense.
 
+### Step 15: Course generator · 🚧 in progress (plan approved 2026-12-24, revised the same day after the first playtest)
+Goal: pick a difficulty and play a new course, built from a seed, that is fun, always finishable, and not a straight line.
+The same difficulty and seed give the same course on every machine.
+
+**First playtest (user, 2026-12-24)** of a generator that chained static sections along -Z: too easy, the difficulty hardly
+mattered, no shuttles or lifts, too linear, the camera too close, too many keys and options. The revision:
+
+- **Layout:** courses turn sideways, come back towards the camera and stack in layers. A **fork** has a hole: drop through it onto a
+  short, narrow path below, or stay up and go the longer way round; both meet again. This departs from "shortcuts, not
+  forks" (G-099) and the fixed camera's "mostly away" rule (GAME_DESIGN §3, §5), for generated courses, by the user's wish.
+- **Handling and camera, on every level** (user, 2026-12-24; HANDBOOK G-113): a stronger push, drift across it dies out, steering in the air,
+  freer rolling after letting go; the camera a little further back and steeper than before (`play_camera.hpp`). The shipped courses'
+  bests, ghosts and medal times are wiped (their revisions raised). The shipped courses are retuned
+  for it (2026-12-24): edge lines closed, wider jumps, lower bumps. Open: the user's playtest of them, their difficulty ratings again, and new
+  medal times from the new bests.
+- **Difficulty sets what a course contains,** then its sizes: 1 static pieces and a fork; 2 gaps, a shuttle, pegs; 3 a lift, a ferry, a
+  spinner, pegs on descents; 4 and 5 more of them, tighter and faster. Harder courses are longer, so there is no length option.
+- **Fewer controls:** one menu entry, "Random course", left and right for its difficulty; "Save this course" and "Next marble" entries, and a
+  row for the saved courses. `C`, `G`, `N` and `H` go (the HUD switch moves to the F1 panel). `--generate <difficulty>-<seed>`
+  replaces three options.
+
+**The generator** (`game/src/course_generator.{hpp,cpp}`): a pure function from difficulty and seed to a `Level` (G-008) and two
+routes, the safe one and the bold one (through every hole). Each section is laid from a cursor with a heading, then checked: it
+may not come near older track unless it is well above or below, and no piece may stand between the camera and the
+marble. A section that fails is tried another way; a layout that gets stuck starts over. Its own integer random generator and
+whole centimetres keep it the same on Linux and Windows.
+
+**Always finishable: a test driver** (`course_driver.*`) rolls a real marble (Jolt, the game's push) along both routes, waiting for
+shuttles, lifts and spinners. The self test drives a few courses, `--generator-sweep <n>` many. It proves that a course can be
+finished, not that it is fun: that stays with the user's playtests.
+
+**Files: temporary, then kept** (user direction 2026-12-24): a course is written as a normal level file into `generated/` beside
+the saved progress (the newest 10 stay) and loaded from it. "Save this course" copies it to `courses/`, which is never cleaned up.
+**Records:** none for generated or saved courses; medal times need playtests. Best times and ghosts for saved ones come first after this step.
+
+**Sub-steps:**
+- 15.1 🚧 all of the above (#148). **Done when:** a sweep of 1000 courses has no failure on either route, and the user finds them fun.
+- 15.2 ⏳ a trial: **the track falls away behind the marble**, so nothing can be crawled. Pieces shake, then drop, sooner at higher
+  difficulties; corners and checkpoints stay solid; a respawn puts the track ahead back. Needs the pieces as bodies of their own. The user judges a
+  rough version first.
+
+- 15.3 ⏳ **curved track** (user, 2026-12-24): curved paths, spirals, and a steel rail that guides the marble along, as in a pinball
+  machine. New level pieces first (a swept mesh with matching collision, smooth to roll on), for hand-made courses too, then sections of the
+  generator. Needs a plan of its own: the generator checks space in upright boxes, so a curve is laid as several.
+
+**Later, if wanted:** best times and ghosts for saved courses; banked corners, halfpipes and kicker jumps as sections; a daily
+course; endless mode.
+
 ### Track A: Audio · 🚧 in progress
 
 Sound effects, starting with the marble rolling on wood (GAME_DESIGN §audio, open question 6). Prototyped offline
@@ -320,7 +368,7 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
 - Cheaper wood grain (HANDBOOK G-006): the procedural pattern roughly doubles the scene pass at 720p. Options: fewer
   noise octaves where the pattern is faded anyway, a baked 3D grain texture, or deriving the fibres from the rings'
   noise. Measure with a pinned GPU clock first.
-- Seeded level generation (a generator producing level pieces) and level hot reload.
+- Level hot reload. (Seeded level generation is Step 15.)
 - Fullscreen toggle hitch (user report 2026-12-16, both FIFO and mailbox, slightly longer under FIFO): going
   fullscreen rebuilds the swapchain twice within ≈ 150 ms at the same size (`vkDeviceWaitIdle`, all screen-sized
   targets reallocated, TAA history and probe restarted each time). Measure each rebuild and its trigger (resize,

@@ -10,18 +10,14 @@
 name = "Switchbacks"
 # The layout's revision: bump it when a change makes old times incomparable (the saved best and ghost
 # are dropped; PLAN 10.9). 2: every record wiped (G-108). 3: the finish became a line (PLAN 10.8a).
-revision = 3
+# 4: the easier handling (G-113): every record and medal time wiped.
+# 5: a wider gap, lower speed bumps, and the heavier marble (G-113).
+revision = 5
 difficulty = 2 # 1 very easy, 2 easy, 3 intermediate, 4 expert, 5 insane: the user's rating (PLAN 10.10)
 kill_height = -6.0
 camera_yaw = 0.0
 
-# Seconds (PLAN 10.5). creator: the user's best of 2026-12-21, cut to the millisecond; beat it for the hidden medal.
-# A layout change that bumps the revision needs new times.
-[medals]
-gold = 15.5
-silver = 17.0
-bronze = 25.0
-creator = 14.649
+# No [medals] yet: new times come from the user's bests with the new handling (PLAN Step 15).
 
 [start]
 position = [0.0, 2.0, 0.0]
@@ -97,18 +93,18 @@ size = [0.8, 0.8, 0.8]
 position = [0.0, 0.5, -27.0]
 size = [2.0, 0.3, 3.0]
 
-# Right: the slow way round, a 1 m side bridge at x = 2, z = -25.5..-30.3,
+# Right: the slow way round, a 1 m side bridge at x = 2, z = -25.5..-30.5,
 # with a 0.5 m slot between it and the run-up. It drops onto the landing.
 [[platform]]
-position = [2.0, 0.5, -27.9]
-size = [1.0, 0.3, 4.8]
+position = [2.0, 0.5, -28.0]
+size = [1.0, 0.3, 5.0]
 
-# The gap: z = -28.5 to -30.3 (1.8 m), landing 0.8 m lower.
-# At about 4.5 m/s you cross it; hesitate and you fall.
-# Landing: top at y = -0.3, z = -30.3 to -34.3.
+# The gap: z = -28.5 to -30.5 (2 m), landing 0.8 m lower.
+# Carry your speed out of the hole platform; hesitate and you fall.
+# Landing: top at y = -0.3, z = -30.5 to -34.3.
 [[platform]]
-position = [0.8, -0.3, -32.3]
-size = [4.4, 0.3, 4.0]
+position = [0.8, -0.3, -32.4]
+size = [4.4, 0.3, 3.8]
 
 # A 1 m bridge at x = -1, z = -34.3..-38.3, off the landing's left side.
 [[platform]]
@@ -121,22 +117,23 @@ size = [1.0, 0.3, 4.0]
 position = [0.5, -0.3, -39.2]
 size = [1.8, 0.3, 1.8]
 
-# Bridge with speed bumps: 1.6 m wide at x = 1.2, z = -40.1..-46.1.
+# Bridge with speed bumps: 1.6 m wide at x = 1.2, z = -40.1..-46.1. Each is 10 cm: it lifts a fast marble
+# off the bridge for a moment, so straighten up first (18 cm stopped it dead).
 [[platform]]
 position = [1.2, -0.3, -43.1]
 size = [1.6, 0.3, 6.0]
 
 [[block]]
 position = [1.2, -0.3, -41.7]
-size = [1.6, 0.18, 0.3]
+size = [1.6, 0.1, 0.3]
 
 [[block]]
 position = [1.2, -0.3, -43.7]
-size = [1.6, 0.18, 0.3]
+size = [1.6, 0.1, 0.3]
 
 [[block]]
 position = [1.2, -0.3, -45.2]
-size = [1.6, 0.18, 0.3]
+size = [1.6, 0.1, 0.3]
 
 # Landing before the climb: top at y = -0.3, z = -46.1..-48.1.
 [[platform]]

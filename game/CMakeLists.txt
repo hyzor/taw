@@ -1,5 +1,8 @@
 add_executable(taw
     src/benchmark.cpp
+    src/course_driver.cpp
+    src/course_files.cpp
+    src/course_generator.cpp
     src/course_line.cpp
     src/courses.cpp
     src/debug_panel.cpp

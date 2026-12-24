@@ -3,6 +3,7 @@
 // Taw's game state and per-tick logic. Driven by kiln::run_game_loop().
 
 #include "benchmark.hpp"
+#include "course_generator.hpp"
 #include "courses.hpp"
 #include "debug_panel.hpp"
 #include "ghost.hpp"
@@ -61,7 +62,6 @@ enum class Action {
     RollLeft,
     RollRight,
     Reset,
-    NextMarble,
     // Fly camera (debug aid, `F` toggles): WASD moves, Q/E down/up, arrows turn, Shift is faster.
     ToggleFly,
     FlyForward,
@@ -74,11 +74,11 @@ enum class Action {
     ToggleFullscreen, // F11; Alt+Enter is checked as a chord in tick() (the action map binds single keys)
     Screenshot,       // F12: the current frame to screenshots/manual/ (shots.hpp)
     ToggleDebug,      // F1: the debug panel (debug_panel.hpp)
-    ToggleHud,        // H: hide/show the HUD (clean F12 shots)
-    ToggleGhost,      // G: the race ghost on/off (PLAN 10.7; the menu toggles it too)
     Menu,     // Esc, or the controller's Start: the course menu (a view run quits)
     MenuUp,
     MenuDown,
+    MenuLeft, // the selected entry's choice (a random course's difficulty)
+    MenuRight,
     MenuBack, // closes the menu
     Confirm,  // the menu's selected entry; after the finish, the next course
     Count,
@@ -93,9 +93,11 @@ struct ShotRequest {
 };
 
 struct GameOptions {
-    std::uint32_t marble_seed = 1;     // the marble's look (marble_look.hpp); N steps to the next seed
+    std::uint32_t marble_seed = 1;     // the marble's look (marble_look.hpp); the menu steps to the next seed
     std::filesystem::path level_path;  // the level file to load; empty = `shipped_level` from the levels directory
     std::string shipped_level = "level1.toml"; // a file in the levels directory (level_path empty)
+    CourseRecipe recipe;               // --generate's, then the last random course's
+    bool generate = false;             // --generate: start on `recipe`'s course instead of a level file
     bool test_scene = false;           // the lighting test scene instead of a level (tests and debugging)
     bool fullscreen = false;           // start fullscreen (--fullscreen); F11 / Alt+Enter toggles at runtime
     bool ambient_occlusion = true;     // --no-occlusion turns it off, to compare looks and cost (PLAN 12.2)
@@ -162,6 +164,20 @@ private:
     // Loads course `index` (kCourses) in-process through prepare_course + rebuild_course. A prepare failure shows
     // in the menu and keeps the current course untouched. Returns true on success.
     bool change_course(std::size_t index, kiln::LoopControl& control);
+    // Loads the level file `file` in place of the current course, as change_course() does.
+    bool load_course_file(const std::filesystem::path& file, kiln::LoopControl& control);
+    // Generates a course of the menu's difficulty with a new seed and loads it ("Random course", Enter after its finish).
+    bool generate_new_course(kiln::LoopControl& control);
+    // Whether the course being played is a generated one, saved or not.
+    [[nodiscard]] bool on_generated_course() const;
+    // Lists the saved courses for the menu, and whether the one being played can be saved. Call as the menu opens.
+    void refresh_menu(kiln::LoopControl& control);
+    void save_course(kiln::LoopControl& control); // "Save this course"
+    void next_marble();
+    // Where generated courses are written: `generated` in the preference directory, or in the system's temporary one
+    // when there is none; empty without either (write_generated_course() then fails).
+    [[nodiscard]] std::filesystem::path generated_directory() const;
+    [[nodiscard]] std::filesystem::path saved_directory() const; // `courses` beside it
     // After a finish: there is a next course and it is unlocked (a tuned finish unlocks nothing, G-108).
     [[nodiscard]] bool next_course_open() const noexcept;
     // The course names for the menu (from the level files; the stem when one can't be read).
@@ -173,7 +189,7 @@ private:
     void load_progress();
     // Saves progress (merged with the file) and takes the merged result as progress_; false when nothing was saved.
     bool save_progress_now();
-    // The race ghost (PLAN 10.7): the setting flipped and saved (G, the menu); the course's ghost loaded on entry; the
+    // The race ghost (PLAN 10.7): the setting flipped and saved; the course's ghost loaded on entry; the
     // finished run saved as the ghost when it set the best; the ghost's pose for this tick.
     void toggle_ghost();
     void toggle_rumble(); // turning it on gives a thump
@@ -324,10 +340,11 @@ private:
     // The game's own UI (PLAN 10.3c): the HUD overlay, created at load from the shipped font.
     [[nodiscard]] std::expected<void, std::string> load_ui();
     std::unique_ptr<kiln::Ui> ui_;
-    bool hud_visible_ = true; // H toggles; off in benchmark and screenshot runs
+    bool hud_visible_ = true; // the debug panel toggles it; off in benchmark and screenshot runs
     // The course menu and switching (PLAN 10.3d): the menu's state, the shipped courses as it lists them, the course
     // being played (none for --playground/--test-scene/benchmark views), and the materials the scenes draw with.
     CourseMenu menu_;
+    std::vector<std::filesystem::path> saved_courses_; // the files of the menu's saved courses, in its order
     InputHints input_hints_;     // named after the device used last
     bool pad_used_last_ = false; // that device is a controller
     std::vector<MenuCourse> menu_courses_;

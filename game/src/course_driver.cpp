@@ -1,0 +1,338 @@
+#include "course_driver.hpp"
+
+#include "marble.hpp"
+
+#include <kiln/core/log.hpp>
+#include <kiln/physics/physics.hpp>
+
+#include <glm/geometric.hpp>
+#include <glm/vec2.hpp>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstddef>
+#include <format>
+#include <span>
+#include <thread>
+#include <vector>
+
+namespace taw {
+namespace {
+
+constexpr float kDt = 1.0f / 240.0f; // the game's tick
+constexpr double kTimeLimit = 240.0;
+// How hard the driver counts on braking (m/s^2): well below what the marble can do, on a descent too.
+constexpr float kBraking = 2.0f;
+constexpr float kSteering = 2.5f; // push per m/s of wrong velocity
+constexpr float kSetOff = 4.0f;   // m/s^2 it counts on from rest (kPushAcceleration is 5), when timing a crossing
+
+glm::vec2 ground_plane(const glm::vec3& v) noexcept
+{
+    return {v.x, v.z};
+}
+
+// The route as the driver follows it: which leg it is on, where to go and how fast from there, and when to wait.
+class Follower {
+public:
+    Follower(const Level& level, std::span<const RoutePoint> route) : level_{level}, route_{route} {}
+
+    // The velocity to have at `position`, moving at `speed`, at `now` seconds of run time.
+    [[nodiscard]] glm::vec2 wanted(const glm::vec2& position, float speed, double now)
+    {
+        now_ = now;
+        // On to the next leg once this one's end is passed, unless there is something to wait for there.
+        while (leg_ + 2 < route_.size() && !waiting_at(leg_ + 1) && along(position) >= leg_length(leg_)) {
+            ++leg_;
+        }
+        if (waiting_at(leg_ + 1)) {
+            const glm::vec2 way = place(leg_ + 1) - position;
+            const float distance = glm::length(way);
+            if (distance < 0.35f && speed < 0.6f && clear_from(leg_ + 1)) {
+                released_ = ++leg_;
+            } else {
+                const float target =
+                    std::min({route_[leg_ + 1].speed, std::sqrt(2.0f * kBraking * distance), 3.0f * distance});
+                return distance > 1e-3f ? way * (target / distance) : glm::vec2{0.0f};
+            }
+        }
+        const float here = std::clamp(along(position), 0.0f, leg_length(leg_));
+        // As fast as the leg allows, and slow enough to brake for every point ahead.
+        float target = route_[leg_ + 1].speed;
+        float distance = leg_length(leg_) - here;
+        for (std::size_t i = leg_ + 1; i < route_.size(); ++i) {
+            const float limit = waiting_at(i) ? 0.0f : route_[i].speed;
+            target = std::min(target, std::max(std::sqrt((limit * limit) + (2.0f * kBraking * distance)), 0.3f));
+            distance += i + 1 < route_.size() ? leg_length(i) : 0.0f;
+        }
+        // Steer for a point on the route a little ahead, further at speed, but never past a place to wait.
+        float ahead = here + 0.35f + (0.2f * speed);
+        std::size_t leg = leg_;
+        while (leg + 2 < route_.size() && ahead > leg_length(leg) && !waiting_at(leg + 1)) {
+            ahead -= leg_length(leg);
+            ++leg;
+        }
+        const glm::vec2 way = place(leg) + (direction(leg) * ahead) - position;
+        const float length = glm::length(way);
+        return length > 1e-3f ? way * (target / length) : glm::vec2{0.0f};
+    }
+
+    [[nodiscard]] SectionKind section() const noexcept { return route_[leg_ + 1].section; }
+
+private:
+    [[nodiscard]] bool waiting_at(std::size_t i) const noexcept { return route_[i].wait != Wait::None && i > released_; }
+
+    // A point on a ride moves with it.
+    [[nodiscard]] glm::vec2 place(std::size_t i) const
+    {
+        const RoutePoint& point = route_[i];
+        const glm::vec3 moved = point.wait == Wait::Leave ? mover_offset(level_.movers[point.piece], now_) : glm::vec3{0.0f};
+        return ground_plane(point.position + moved);
+    }
+    [[nodiscard]] float leg_length(std::size_t leg) const { return glm::distance(place(leg), place(leg + 1)); }
+    [[nodiscard]] glm::vec2 direction(std::size_t leg) const
+    {
+        const glm::vec2 way = place(leg + 1) - place(leg);
+        const float length = glm::length(way);
+        return length > 1e-4f ? way / length : glm::vec2{0.0f};
+    }
+    [[nodiscard]] float along(const glm::vec2& position) const
+    {
+        return glm::dot(position - place(leg_), direction(leg_));
+    }
+
+    // Whether setting off now from the wait at route point `i` gets past what is waited for.
+    [[nodiscard]] bool clear_from(std::size_t i) const
+    {
+        const RoutePoint& point = route_[i];
+        const auto parked = [&](const glm::vec3& offset, float seconds) {
+            const Mover& mover = level_.movers[point.piece];
+            return glm::distance(mover_offset(mover, now_), offset) < 0.02f &&
+                   glm::distance(mover_offset(mover, now_ + static_cast<double>(seconds)), offset) < 0.02f;
+        };
+        switch (point.wait) {
+        case Wait::None:
+            return true;
+        case Wait::Board:
+            return parked(glm::vec3{0.0f}, 0.95f);
+        case Wait::Leave:
+            return parked(level_.movers[point.piece].travel, 0.9f);
+        case Wait::Cross:
+            break;
+        }
+        // Along the next points as the marble will roll there, checked every few ticks.
+        glm::vec2 position = ground_plane(point.position);
+        float speed = 0.0f;
+        double seconds = 0.0;
+        for (std::size_t next = i + 1; next < route_.size() && route_[next].section == point.section;) {
+            constexpr float kStep = 0.02f;
+            const glm::vec2 way = ground_plane(route_[next].position) - position;
+            const float distance = glm::length(way);
+            speed = std::min(speed + (kSetOff * kStep), route_[next].speed);
+            if (distance <= speed * kStep) {
+                ++next;
+                continue;
+            }
+            position += way * (speed * kStep / distance);
+            seconds += static_cast<double>(kStep);
+            if (blocked(point, position, now_ + seconds)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    [[nodiscard]] bool blocked(const RoutePoint& point, const glm::vec2& position, double seconds) const
+    {
+        if (point.section == SectionKind::Spinner) {
+            const Spinner& spinner = level_.spinners[point.piece];
+            const glm::vec2 arm =
+                ground_plane(spinner_rotation(spinner, seconds) * glm::vec3{1.0f, 0.0f, 0.0f});
+            const glm::vec2 from_hub = position - ground_plane(spinner.position);
+            const float reach = std::clamp(glm::dot(from_hub, arm), spinner.arms == 2 ? -spinner.length : 0.0f, spinner.length);
+            return glm::distance(from_hub, arm * reach) < kMarbleRadius + (spinner.width * 0.5f) + 0.2f;
+        }
+        // A shuttle: over the gap, the marble's middle must be well inside its deck.
+        const Mover& mover = level_.movers[point.piece];
+        const glm::vec2 from_rest = glm::abs(position - ground_plane(mover.position));
+        const glm::vec2 half = ground_plane(mover.size) * 0.5f;
+        const glm::vec2 travel = glm::abs(ground_plane(mover.travel));
+        const bool over_gap = travel.x > travel.y ? from_rest.y < half.y + 0.1f : from_rest.x < half.x + 0.1f;
+        const float inside = (travel.x > travel.y ? half.x : half.y) - 0.25f;
+        return over_gap && glm::length(mover_offset(mover, seconds)) > inside;
+    }
+
+    const Level& level_;
+    std::span<const RoutePoint> route_;
+    std::size_t leg_ = 0;      // from point leg_ to the next
+    std::size_t released_ = 0; // waits up to this point are over
+    double now_ = 0.0;
+};
+
+// One recipe's outcome: empty when the course was driven to its finish and its file reads back unchanged.
+std::string check_course(const CourseRecipe& recipe, double& seconds, std::uint32_t& layouts, std::uint32_t& dropped)
+{
+    const GeneratedCourse course = generate_course(recipe);
+    layouts = course.layouts;
+    dropped = course.dropped;
+    const std::string text = serialize_level(course.level, "");
+    auto read = parse_level(text, "generated");
+    if (!read) {
+        return "its file doesn't load: " + read.error();
+    }
+    if (serialize_level(*read, "") != text) {
+        return "its file reads back as another level";
+    }
+    // The course as the game plays it: read from its file. Both ways through, the safe one timed.
+    for (const bool bold : {true, false}) {
+        auto driven = drive_course(*read, bold ? course.bold_route : course.safe_route);
+        if (!driven) {
+            return driven.error();
+        }
+        seconds = driven->seconds;
+        if (!driven->finished) {
+            return std::format("{} route not finished: {} at ({:.2f}, {:.2f}, {:.2f}) after {:.1f} s",
+                               bold ? "bold" : "safe", section_name(driven->section), driven->position.x,
+                               driven->position.y, driven->position.z, driven->seconds);
+        }
+    }
+    return {};
+}
+
+} // namespace
+
+std::expected<DriveResult, std::string> drive_course(const Level& level, std::span<const RoutePoint> route)
+{
+    const LevelGeometry geometry = build_level(level);
+    auto world = kiln::physics::World::create();
+    if (!world) {
+        return std::unexpected("physics: " + world.error());
+    }
+    if (auto body = add_level_body(*world, geometry); !body) {
+        return std::unexpected("level collision: " + body.error());
+    }
+    if (auto pegs = add_peg_body(*world, geometry); !pegs) {
+        return std::unexpected("peg collision: " + pegs.error());
+    }
+    std::vector<kiln::physics::BodyId> movers;
+    for (std::size_t i = 0; i < level.movers.size(); ++i) {
+        auto body = add_mover_body(*world, level.movers[i], geometry.movers[i]);
+        if (!body) {
+            return std::unexpected("mover: " + body.error());
+        }
+        movers.push_back(*body);
+    }
+    std::vector<kiln::physics::BodyId> spinners;
+    for (std::size_t i = 0; i < level.spinners.size(); ++i) {
+        auto body = add_spinner_body(*world, level.spinners[i], geometry.spinners[i]);
+        if (!body) {
+            return std::unexpected("spinner: " + body.error());
+        }
+        spinners.push_back(*body);
+    }
+    glm::vec3 last = level.start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
+    auto marble = add_marble(*world, last);
+    if (!marble) {
+        return std::unexpected("marble: " + marble.error());
+    }
+    const float mass = world->mass(*marble);
+    Follower follower{level, route};
+    DriveResult result;
+    for (std::uint64_t tick = 1; result.seconds < kTimeLimit; ++tick) {
+        const std::optional<Ground> ground = ground_contact(*world, *marble);
+        const glm::vec3 velocity = relative_velocity(*world, *marble, ground);
+        const glm::vec2 moving = ground_plane(world->linear_velocity(*marble));
+        glm::vec2 input = (follower.wanted(ground_plane(last), glm::length(ground_plane(velocity)), result.seconds) -
+                           moving) * kSteering;
+        if (const float length = glm::length(input); length > 1.0f) {
+            input /= length; // no harder than a player can push
+        }
+        const Push p = push(input, mass, velocity, ground.has_value());
+        world->add_force(*marble, p.force);
+        world->add_torque(*marble, p.torque);
+        apply_rolling_resistance(*world, *marble, mass, kDt, glm::length(input) < 0.05f);
+        // As TawGame::move_movers(): to where each is at the end of this tick.
+        const double end_time = static_cast<double>(tick) * static_cast<double>(kDt);
+        for (std::size_t i = 0; i < movers.size(); ++i) {
+            const Mover& mover = level.movers[i];
+            world->move_kinematic(movers[i], mover.position + mover_offset(mover, end_time), {1.0f, 0.0f, 0.0f, 0.0f}, kDt);
+        }
+        for (std::size_t i = 0; i < spinners.size(); ++i) {
+            const Spinner& spinner = level.spinners[i];
+            world->move_kinematic(spinners[i], spinner.position, spinner_rotation(spinner, end_time), kDt);
+        }
+        world->step(kDt);
+        const glm::vec3 position = world->position(*marble);
+        result.seconds = end_time;
+        result.section = follower.section();
+        result.position = position;
+        if (crosses_line(level.goal, last, position, kMarbleRadius)) {
+            result.finished = true;
+            break;
+        }
+        if (position.y < geometry.kill_height) {
+            break;
+        }
+        last = position;
+    }
+    return result;
+}
+
+bool sweep_courses(std::uint32_t first_seed, std::uint32_t count)
+{
+    struct Outcome {
+        CourseRecipe recipe;
+        std::string failure;
+        double seconds = 0.0;
+        std::uint32_t layouts = 0;
+        std::uint32_t dropped = 0;
+    };
+    std::vector<Outcome> outcomes(count);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        outcomes[i].recipe = {.difficulty = static_cast<std::uint8_t>((i % kMaxCourseDifficulty) + 1),
+                              .seed = first_seed + i};
+    }
+    std::atomic<std::size_t> next{0};
+    const auto work = [&] {
+        for (std::size_t i = next++; i < outcomes.size(); i = next++) {
+            outcomes[i].failure = check_course(outcomes[i].recipe, outcomes[i].seconds, outcomes[i].layouts, outcomes[i].dropped);
+        }
+    };
+    {
+        std::vector<std::jthread> threads;
+        for (unsigned i = 1; i < std::min<unsigned>(count, std::thread::hardware_concurrency()); ++i) {
+            threads.emplace_back(work);
+        }
+        work();
+    }
+    std::size_t failures = 0;
+    double total = 0.0;
+    for (const Outcome& outcome : outcomes) {
+        total += outcome.seconds;
+        if (!outcome.failure.empty()) {
+            ++failures;
+            kiln::log::error("Generated course --generate {}: {}", recipe_text(outcome.recipe), outcome.failure);
+        }
+    }
+    for (std::uint8_t difficulty = 1; difficulty <= kMaxCourseDifficulty; ++difficulty) {
+        std::uint32_t courses = 0;
+        std::uint32_t most = 0;
+        std::uint32_t shortened = 0;
+        double seconds = 0.0;
+        for (const Outcome& outcome : outcomes) {
+            if (outcome.recipe.difficulty == difficulty) {
+                ++courses;
+                most = std::max(most, outcome.layouts);
+                shortened += outcome.dropped > 0 ? 1U : 0U;
+                seconds += outcome.seconds;
+            }
+        }
+        kiln::log::info("  difficulty {}: {:.1f} s on average, at most {} layouts tried, {} of {} courses shortened",
+                        difficulty, seconds / std::max(static_cast<double>(courses), 1.0), most, shortened, courses);
+    }
+    kiln::log::info("Generator sweep: {} courses, {} failed; {:.1f} s of course time on average", count, failures,
+                    total / std::max(static_cast<double>(count), 1.0));
+    return failures == 0;
+}
+
+} // namespace taw

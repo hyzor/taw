@@ -1,3 +1,4 @@
+#include "course_driver.hpp"
 #include "marble_look.hpp"
 #include "self_test.hpp"
 #include "level.hpp"
@@ -42,6 +43,7 @@ struct Options {
     // --present-mode; unset: FIFO (vsync, even frame pacing; HANDBOOK A-089), mailbox for --benchmark (uncapped).
     std::optional<kiln::PresentMode> present_mode;
     bool self_test = false; // run GPU self tests and exit
+    std::optional<std::uint32_t> generator_sweep; // --generator-sweep: drive this many generated courses and exit
     // --probe-size / --probe-interval (PLAN 10.2i): compared without a rebuild. Every 3rd frame by default: the
     // benchmark puts it at 0.43-0.50 ms against 1.28-1.46 ms every frame, with no visible lag (PLAN 10.2g, F-052).
     kiln::ReflectionProbeDesc probe{.capture_interval_frames = 3};
@@ -102,6 +104,7 @@ std::optional<Options> parse_options(std::span<char*> args)
         "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--fullscreen] [--debug-menu] [--self-test] "
         "[--benchmark] [--probe-size <64..512, power of two>] [--probe-interval <frames>] [--samples <1..16>] [--no-occlusion] "
         "[--screenshots] [--view <name>] [--screenshot --camera <x,y,z> --target <x,y,z> [--marble <x,y,z>] [--at <seconds>]] "
+        "[--generate <difficulty 1..5>-<seed>] [--generator-sweep <n>] "
         "[--ui hud|finish|finish-creator|finish-slow|finish-pad|menu] [--shots <directory>] [--size <width>x<height>]";
     Options options;
     // --screenshot's pose, checked once all arguments are read.
@@ -144,6 +147,20 @@ std::optional<Options> parse_options(std::span<char*> args)
             options.game.marble_seed = *seed;
         } else if (arg == "--level" && has_value) {
             options.game.level_path = args[next++];
+        } else if (arg == "--generate" && has_value) {
+            const auto recipe = taw::parse_recipe(args[next++]);
+            if (!recipe) {
+                kiln::log::error("Invalid --generate value (<difficulty 1..5>-<seed>, as 4-48213). {}", kUsage);
+                return std::nullopt;
+            }
+            options.game.recipe = *recipe;
+            options.game.generate = true;
+        } else if (arg == "--generator-sweep" && has_value) {
+            options.generator_sweep = parse_number<std::uint32_t>(args[next++]);
+            if (!options.generator_sweep || *options.generator_sweep < 1 || *options.generator_sweep > 1'000'000) {
+                kiln::log::error("Invalid --generator-sweep value (1 to 1000000 courses). {}", kUsage);
+                return std::nullopt;
+            }
         } else if (arg == "--playground") {
             options.game.shipped_level = "playground.toml";
         } else if (arg == "--test-scene") {
@@ -252,6 +269,16 @@ std::optional<Options> parse_options(std::span<char*> args)
         kiln::log::error("--camera, --target, --marble and --at go with --screenshot. {}", kUsage);
         return std::nullopt;
     }
+    if (options.game.generate && (!options.game.level_path.empty() || options.game.test_scene ||
+                                  options.game.shipped_level != taw::GameOptions{}.shipped_level)) {
+        kiln::log::error("--generate makes the level; it doesn't go with --level, --playground or --test-scene. {}",
+                         kUsage);
+        return std::nullopt;
+    }
+    if (options.generator_sweep && options.self_test) {
+        kiln::log::error("--generator-sweep and --self-test are separate runs. {}", kUsage);
+        return std::nullopt;
+    }
     if (options.game.ui_preview && !options.game.screenshots && !options.game.benchmark) {
         kiln::log::error("--ui goes with --screenshot, --screenshots or --benchmark. {}", kUsage);
         return std::nullopt;
@@ -290,6 +317,9 @@ int main(int argc, char** argv) try
 
     // Jolt's process-wide setup, before anything that simulates (and destroyed after it).
     const kiln::physics::Runtime physics_runtime;
+    if (options->generator_sweep) {
+        return taw::sweep_courses(1, *options->generator_sweep) ? 0 : 1; // needs no window or GPU
+    }
 
     auto platform = kiln::Platform::init({.name = "Taw", .version = TAW_VERSION, .identifier = "io.github.hyzor.taw"});
     if (!platform) {

@@ -45,6 +45,8 @@ enum class PadButton : std::uint8_t {
     // one tilt is one press.
     StickUp = 32,
     StickDown,
+    StickLeft,
+    StickRight,
     None = 0xFF,
 };
 
@@ -56,7 +58,7 @@ inline constexpr float kStickFull = 0.95f;
 
 class Gamepad {
 public:
-    static constexpr std::size_t kButtonCount = 34;
+    static constexpr std::size_t kButtonCount = 36;
     static constexpr std::size_t kMaxPads = 8; // open at once; more are ignored
 
     // Starts SDL's controller support, stopped again by the destructor: destroy it before the Platform. Controllers
