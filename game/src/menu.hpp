@@ -6,7 +6,7 @@
 //   Courses, Random and Saved: three tabs of one wide screen, a list on the left and the chosen course large on the right.
 //   Random (PLAN Step 15) lists the difficulties to play a new course of, and saving the one being played.
 //   Settings: the ghost's and the rumble's switches.
-// Every screen has a way back to click (user, 2026-12-24), so the mouse alone is enough.
+// The screens under the main one have an arrow back at their top left (user, 2026-12-24): the mouse alone is enough.
 // Drawn with Kiln's own UI, the game dimmed behind it. Falls aren't shown here (user, 2026-12-22).
 
 #include "medals.hpp"
@@ -49,7 +49,7 @@ public:
         Course,                                           // Courses: one for each shipped course
         Random, Save,                                     // Random: `Random` once for each difficulty
         Saved, Delete,                                    // Saved: one for each; Delete once it has been asked for
-        Ghost, Rumble, Back,                              // Settings
+        Ghost, Rumble,                                    // Settings
         None,                                             // nothing to do: a locked course, or nothing listed
     };
     struct Choice {
@@ -63,6 +63,7 @@ public:
     {
         open_ = true;
         selected_[index(Screen::Main)] = 0;
+        forget_pointer(); // it opens on the first entry, wherever the mouse lies
         enter(Screen::Main);
     }
     void close() noexcept { open_ = false; }
@@ -99,6 +100,11 @@ public:
     // Asks whether to delete the selected saved course: activate() then gives Delete, and back() or moving on drops it.
     void ask_delete() noexcept;
     [[nodiscard]] bool asking() const noexcept { return asking_; }
+
+    // Where the mouse is, in window pixels: what lies under it lights up, and a screen that opens under it selects the
+    // entry there. Forgotten when the keys or the controller take over, so a mouse lying still doesn't get in their way.
+    void point(float x, float y) noexcept { pointer_ = Point{.x = x, .y = y}; }
+    void forget_pointer() noexcept { pointer_.reset(); }
 
     // The mouse at the window pixel (x, y), over the screen as last drawn since it was shown. select_at() selects the entry
     // there; false, leaving the selection, when there is none or it can't be chosen. click_at() presses a tab or a button:
@@ -145,6 +151,7 @@ private:
     {
         screen_ = screen;
         asking_ = false;
+        fresh_ = true;
         forget_areas(); // the mouse finds nothing until this screen is drawn
     }
     void forget_areas() noexcept
@@ -162,7 +169,12 @@ private:
     void draw_courses(kiln::Ui& ui, const View& view); // the three tabs
     void draw_shipped(kiln::Ui& ui, const View& view, float x, float y, float width) const;
     // A labelled button from `x` on; returns where it is.
-    [[nodiscard]] static Area draw_button(kiln::Ui& ui, float x, float y, std::string_view label, const glm::vec4& color);
+    [[nodiscard]] Area draw_button(kiln::Ui& ui, float x, float y, std::string_view label, const glm::vec4& color) const;
+    void draw_back(kiln::Ui& ui, float x, float y); // the arrow, in a square as tall as a tab
+    [[nodiscard]] bool pointed_at(const Area& area) const noexcept
+    {
+        return pointer_ && area.holds(pointer_->x, pointer_->y);
+    }
     void draw_saved(kiln::Ui& ui, float x, float y, float width);
     void draw_hints(kiln::Ui& ui, const View& view) const;
 
@@ -172,13 +184,19 @@ private:
     std::array<std::size_t, static_cast<std::size_t>(Screen::Count)> selected_{}; // each screen keeps its own
     bool asking_ = false; // whether to delete the selected saved course
     std::size_t first_row_ = 0; // the first entry drawn, for a list that scrolls
+    struct Point {
+        float x = 0.0f;
+        float y = 0.0f;
+    };
+    std::optional<Point> pointer_;
+    bool fresh_ = true; // not drawn since it was shown
     // Where draw() put things, for the mouse.
     std::array<Area, kMaxRows> row_areas_{};
     std::size_t rows_drawn_ = 0;
     std::array<Area, 3> tab_areas_{};
     Area delete_area_; // the button asking, or the one that says yes
     Area keep_area_;   // the one that says no
-    Area back_area_;   // the tabs' way back to the main screen
+    Area back_area_;   // the arrow back to the main screen
     std::string error_;
 };
 

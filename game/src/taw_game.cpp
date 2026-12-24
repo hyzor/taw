@@ -1666,8 +1666,16 @@ void TawGame::tick(const kiln::TickContext& ctx)
         if (actions_.pressed(in, Action::MenuDelete)) {
             menu_.ask_delete();
         }
-        // The mouse selects only when it moves, so one lying still doesn't undo the arrow keys.
+        // The mouse selects only when it moves (or a screen opens under it), so one lying still doesn't undo the keys.
+        constexpr std::array kMenuActions{Action::MenuUp,      Action::MenuDown,   Action::MenuPreviousTab,
+                                          Action::MenuNextTab, Action::MenuDelete, Action::Confirm};
+        if (std::ranges::any_of(kMenuActions, [&](Action action) { return actions_.pressed(in, action); })) {
+            menu_.forget_pointer();
+        }
         const kiln::Pointer& pointer = window_.pointer();
+        if (pointer.moved || pointer.clicked) {
+            menu_.point(pointer.x, pointer.y);
+        }
         const bool on_entry =
             (pointer.moved || pointer.clicked) && menu_.select_at(pointer.x, pointer.y, kCourses.size());
         const bool confirmed =
@@ -1711,9 +1719,6 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 break;
             case Menu::Kind::Delete:
                 delete_saved_course(choice.index, ctx.control);
-                break;
-            case Menu::Kind::Back:
-                menu_.back();
                 break;
             case Menu::Kind::None: // a locked course: only looked at
                 break;

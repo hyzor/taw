@@ -48,6 +48,7 @@ constexpr float kListGap = 50.0f;     // between the list and the course
 constexpr float kLeastDetail = 200.0f; // a window too narrow for this shows the list alone
 constexpr float kTabGap = 46.0f;
 constexpr float kTabPad = 18.0f;
+constexpr float kBackGap = 14.0f; // between the back arrow and the first tab
 constexpr float kPictureRadius = 10.0f;
 constexpr float kPictureAspect = 16.0f / 9.0f;
 constexpr float kDetailGap = 18.0f;
@@ -78,6 +79,8 @@ constexpr glm::vec4 kTextColor{0.72f, 0.71f, 0.67f, 1.0f};
 constexpr glm::vec4 kSelectedColor{0.95f, 0.93f, 0.88f, 1.0f};
 constexpr kiln::UiPlateStyle kSelectedStyle{
     .slate = {0.62f, 0.36f, 0.11f, 0.38f}, .radius = 7.0f, .frame = 0.0f, .shadow = 0.0f}; // brass over the slate
+constexpr kiln::UiPlateStyle kHoverStyle{
+    .slate = {0.62f, 0.36f, 0.11f, 0.10f}, .radius = 7.0f, .frame = 0.0f, .shadow = 0.0f}; // fainter: under the mouse
 constexpr kiln::UiPlateStyle kHintStyle{.radius = 9.0f, .frame = 0.0f, .shadow = 0.0f};
 constexpr glm::vec4 kPlayingColor{0.95f, 0.66f, 0.26f, 1.0f}; // the course being played, headings and keys: amber
 constexpr glm::vec4 kDotColor{0.80f, 0.58f, 0.28f, 1.0f};
@@ -214,7 +217,7 @@ std::size_t Menu::entry_count(std::size_t courses) const noexcept
     case Screen::Saved:
         return generated_.saved.size();
     case Screen::Settings:
-        return 3;
+        return 2;
     default:
         return 6;
     }
@@ -234,7 +237,7 @@ Menu::Kind Menu::kind_of(std::size_t entry, std::size_t courses) const noexcept
     case Screen::Saved:
         return Kind::Saved;
     case Screen::Settings:
-        return entry == 0 ? Kind::Ghost : entry == 1 ? Kind::Rumble : Kind::Back;
+        return entry == 0 ? Kind::Ghost : Kind::Rumble;
     default:
         return kMain[entry];
     }
@@ -359,9 +362,7 @@ Menu::Row Menu::make_row(std::size_t entry, const View& view) const
     case Kind::Ghost:
         return {.label = "Ghost", .value = view.ghost ? "on" : "off"};
     case Kind::Rumble:
-        return {.label = "Rumble", .value = view.rumble ? "on" : "off", .group_end = true};
-    case Kind::Back:
-        return {.label = "Back"};
+        return {.label = "Rumble", .value = view.rumble ? "on" : "off"};
     case Kind::Delete:
     case Kind::None:
         break;
@@ -449,6 +450,7 @@ void Menu::draw_small(kiln::Ui& ui, const View& view)
         ui.carved_text(x + (width * 0.5f), y + kPadY - (title_line * kTitleRise), kTitle, kTitleWood,
                        kiln::Ui::Align::Center);
     } else {
+        draw_back(ui, x + (kPadX * 0.5f), y + kPadY - 4.0f);
         ui.text(x + (width * 0.5f), y + kPadY, kHeading, kPlayingColor, kiln::Ui::Align::Center, TextSize::Medium);
     }
     const float end =
@@ -472,24 +474,28 @@ void Menu::draw_courses(kiln::Ui& ui, const View& view)
     ui.plate(x, y, width, height, kPanelStyle);
 
     const float pixels = 1.0f / ui.pixel();
-    float tab_x = x + kPadX;
+    draw_back(ui, x + (kPadX * 0.5f), y + kPadY - 4.0f);
+    float tab_x = x + (kPadX * 0.5f) + medium + 8.0f + kTabPad + kBackGap;
     for (std::size_t i = 0; i < kTabs.size(); ++i) {
         const float tab_width = ui.text_width(kTabNames[i], TextSize::Medium);
         const bool shown = kTabs[i] == screen_;
         if (shown) {
             ui.plate(tab_x - kTabPad, y + kPadY - 4.0f, tab_width + (2.0f * kTabPad), medium + 8.0f, kSelectedStyle);
         }
-        ui.text(tab_x, y + kPadY, kTabNames[i], shown ? kPlayingColor : kTextColor, kiln::Ui::Align::Left, TextSize::Medium);
         tab_areas_[i] = {.left = (tab_x - kTabPad) * pixels,
                          .top = (y + kPadY - 4.0f) * pixels,
                          .right = (tab_x + tab_width + kTabPad) * pixels,
                          .bottom = (y + kPadY + medium + 4.0f) * pixels};
+        if (!shown && pointed_at(tab_areas_[i])) {
+            ui.plate(tab_x - kTabPad, y + kPadY - 4.0f, tab_width + (2.0f * kTabPad), medium + 8.0f, kHoverStyle);
+        }
+        ui.text(tab_x, y + kPadY, kTabNames[i],
+                shown                         ? kPlayingColor
+                : pointed_at(tab_areas_[i]) ? kSelectedColor
+                                              : kTextColor,
+                kiln::Ui::Align::Left, TextSize::Medium);
         tab_x += tab_width + kTabGap;
     }
-
-    constexpr std::string_view kBack = "Back";
-    back_area_ = draw_button(ui, x + width - kPadX - ui.text_width(kBack) - (2.0f * kButtonPad),
-                             y + kPadY + ((medium - line) * 0.5f) - kButtonPadY, kBack, kTextColor);
 
     const float top = y + kPadY + medium + kTitleGap;
     const float left = x + kPadX;
@@ -609,14 +615,30 @@ void Menu::draw_shipped(kiln::Ui& ui, const View& view, float x, float y, float 
     }
 }
 
-Menu::Area Menu::draw_button(kiln::Ui& ui, float x, float y, std::string_view label, const glm::vec4& color)
+Menu::Area Menu::draw_button(kiln::Ui& ui, float x, float y, std::string_view label, const glm::vec4& color) const
 {
     const float width = ui.text_width(label) + (2.0f * kButtonPad);
     const float height = ui.line_height() + (2.0f * kButtonPadY);
     const float pixels = 1.0f / ui.pixel();
+    const Area area{.left = x * pixels, .top = y * pixels, .right = (x + width) * pixels, .bottom = (y + height) * pixels};
     ui.plate(x, y, width, height, kButtonStyle);
+    if (pointed_at(area)) {
+        ui.plate(x, y, width, height, kHoverStyle);
+    }
     ui.text(x + kButtonPad, y + kButtonPadY, label, color);
-    return {.left = x * pixels, .top = y * pixels, .right = (x + width) * pixels, .bottom = (y + height) * pixels};
+    return area;
+}
+
+void Menu::draw_back(kiln::Ui& ui, float x, float y)
+{
+    const float size = ui.line_height(kiln::Ui::TextSize::Medium) + 8.0f;
+    const float pixels = 1.0f / ui.pixel();
+    back_area_ = {.left = x * pixels, .top = y * pixels, .right = (x + size) * pixels, .bottom = (y + size) * pixels};
+    if (pointed_at(back_area_)) {
+        ui.plate(x, y, size, size, kHoverStyle);
+    }
+    const float inset = size * 0.2f;
+    ui.icon(x + inset, y + inset, size - (2.0f * inset), kBackIcon);
 }
 
 void Menu::draw_saved(kiln::Ui& ui, float x, float y, float width)
@@ -704,6 +726,9 @@ void Menu::draw(kiln::Ui& ui, const View& view)
         draw_courses(ui, view);
     } else {
         draw_small(ui, view);
+    }
+    if (std::exchange(fresh_, false) && pointer_) {
+        (void)select_at(pointer_->x, pointer_->y, view.courses.size()); // the entry it opened under: lit from the next frame
     }
     draw_hints(ui, view);
 }

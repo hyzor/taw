@@ -3305,7 +3305,7 @@ void test_ghost(Checker& c)
     const bool main_list = kinds(menu) == std::vector{Kind::Resume, Kind::Restart, Kind::Courses, Kind::Marble,
                                                       Kind::Settings, Kind::Quit};
     menu.enter(Screen::Settings);
-    const bool settings_list = kinds(menu) == std::vector{Kind::Ghost, Kind::Rumble, Kind::Back};
+    const bool settings_list = kinds(menu) == std::vector{Kind::Ghost, Kind::Rumble};
     menu.enter_courses(0);
     const bool courses_list = kinds(menu) == std::vector<Kind>(courses, Kind::Course);
     menu.enter(Screen::Random);
@@ -3873,7 +3873,7 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
     // Its tabs and buttons: found by clicking every few pixels, as their places follow the font.
     const auto click_until = [&](int top, const auto& done) {
         for (int y = top; y < 720; y += 4) {
-            for (int x = 0; x < 1280; x += 4) {
+            for (int x = 190; x < 1280; x += 4) { // right of the arrow back
                 const Menu::Kind kind = mouse_menu.click_at(static_cast<float>(x), static_cast<float>(y));
                 if (done(kind)) {
                     return true;
@@ -3902,21 +3902,38 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
     c.check(tab_clicked && asks && waits && keeps && still_asking && row_keeps,
             "clicks change tabs and ask before deleting, and a click on the list keeps the course");
 
-    // Back to the main screen by mouse, from each of the tabs.
+    // The arrow back to the main screen, on every screen under it: the leftmost thing to click.
     bool all_back = true;
-    for (const Menu::Screen screen : {Menu::Screen::Courses, Menu::Screen::Random, Menu::Screen::Saved}) {
+    for (const Menu::Screen screen :
+         {Menu::Screen::Courses, Menu::Screen::Random, Menu::Screen::Saved, Menu::Screen::Settings}) {
         mouse_menu.enter(screen);
         (void)draw_menu();
-        bool back = false;
-        for (int x = 1279; x > 640 && !back; x -= 4) { // the tabs' row, from the right
-            for (int y = 0; y < kBelowTabs && !back; y += 4) {
+        for (int x = 0; x < 1280 && mouse_menu.screen() == screen; x += 4) {
+            for (int y = 0; y < 720 && mouse_menu.screen() == screen; y += 4) {
                 (void)mouse_menu.click_at(static_cast<float>(x), static_cast<float>(y));
-                back = mouse_menu.screen() == Menu::Screen::Main;
             }
         }
-        all_back = all_back && back;
+        all_back = all_back && mouse_menu.screen() == Menu::Screen::Main;
     }
-    c.check(all_back, "each of the courses' tabs has a Back button to click");
+    c.check(all_back, "every screen under the main one has an arrow back to click");
+
+    // A screen that opens under a resting mouse selects the entry there, unless the keys were used since.
+    const auto opens_on = [&](bool keys) {
+        mouse_menu.enter(Menu::Screen::Courses);
+        mouse_menu.select(3);
+        (void)draw_menu();
+        (void)mouse_menu.select_at(200.0f, 170.0f, kCourses.size());
+        const std::size_t under = mouse_menu.selected();
+        mouse_menu.select(3);
+        mouse_menu.point(200.0f, 170.0f);
+        if (keys) {
+            mouse_menu.forget_pointer();
+        }
+        mouse_menu.enter(Menu::Screen::Courses);
+        (void)draw_menu();
+        return under != 3 && mouse_menu.selected() == (keys ? 3 : under);
+    };
+    c.check(opens_on(false) && opens_on(true), "a screen opening under the mouse selects what lies there, not after the keys");
     mouse_menu.enter(Menu::Screen::Saved);
 
     // A long list scrolls: going down it, the selected entry is always among those drawn.

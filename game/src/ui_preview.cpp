@@ -86,6 +86,7 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
         } else if (preview == UiPreview::MenuRandom) {
             menu.enter(Menu::Screen::Random);
             menu.select(2);
+            menu.point(300.0f / ui.pixel(), 185.0f / ui.pixel()); // on the first tab
         } else if (preview == UiPreview::MenuSaved) {
             for (std::uint8_t i = 0; i < 30; ++i) { // enough to scroll
                 const CourseRecipe recipe{.difficulty = static_cast<std::uint8_t>(1 + (i % 5)), .seed = 48213U + (i * 977U)};
@@ -96,6 +97,7 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
             menu.ask_delete();
         } else if (preview == UiPreview::MenuSettings) {
             menu.enter(Menu::Screen::Settings);
+            menu.point(790.0f / ui.pixel(), 477.0f / ui.pixel()); // on the arrow back
         }
         menu.draw(ui, {.courses = sample, .current = playing, .progress = progress, .rumble = false, .keys = {}});
         return;

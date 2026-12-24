@@ -68,6 +68,13 @@ cut(${timer} timer.png
         -draw "circle 688,414.5 688,195" ")"
     -alpha off -compose CopyOpacity -composite -compose Over -crop 446x549+465+88 +repage)
 
+# The menu's back arrow, drawn here in the menu's text colour.
+execute_process(
+    COMMAND ${MAGICK} -size 256x256 xc:none -fill none -stroke "#dddcd6" -strokewidth 26
+            -draw "stroke-linecap round stroke-linejoin round path 'M 214,128 L 46,128 M 116,54 L 42,128 L 116,202'"
+            -strip -depth 8 PNG32:${icons}/arrow_back.png
+    COMMAND_ERROR_IS_FATAL ANY)
+
 # The split table's flags, a JPEG with a painted checkerboard and drop shadows: cut out by their outlines. Their poles are
 # cut shorter than drawn, so the flags are larger at a text row's height, and both crops start at the pole, so the flags
 # line up below each other.
