@@ -46,20 +46,20 @@ inline constexpr float kSpinDeceleration = 3.0f; // rad/s²
 // at kPushTopSpeed along the push (with rolling resistance it levels off near 7 m/s). Pushing against the motion always
 // gets the full push. Mostly a rolling torque, which needs grip: below friction's limit of μ g ≈ 4.9 m/s², beyond which
 // it would skid.
-inline constexpr float kPushAcceleration = 6.0f; // m/s²
+inline constexpr float kPushAcceleration = 5.0f; // m/s²
 inline constexpr float kPushTopSpeed = 8.0f;      // m/s
 // The assist: this much of the push is a force at the centre, spinning the marble only as much as rolling needs, so it
 // uses no grip. On the ground it changes nothing (the total stays kPushAcceleration); in the air it is all the
 // steering there is, while the torque part only spins the marble.
-inline constexpr float kAssistAcceleration = 2.5f; // m/s²
+inline constexpr float kAssistAcceleration = 1.75f; // m/s²
 // Pushing against the motion on the ground brakes this much harder (grip-free, like the assist), so turning and
-// stopping are quicker without a higher top speed: from 6 m/s, ~7.0 m/s² instead of ~4.8. Faded in over the first
+// stopping are quicker without a higher top speed: from 6 m/s, ~8.4 m/s² instead of ~5.4. Faded in over the first
 // kReverseMinSpeed, so a marble at rest gets the plain push whichever way it is pushed.
-inline constexpr float kReverseAcceleration = 4.0f; // m/s²
+inline constexpr float kReverseAcceleration = 3.0f; // m/s²
 inline constexpr float kReverseMinSpeed = 0.5f;      // m/s
 // Cornering: a push on the ground also slows motion across it this much (grip-free), so the marble goes where it is
 // steered instead of drifting on. Not real rolling: easy manoeuvres come before realism (user, 2026-12-24; G-113).
-inline constexpr float kCornering = 2.5f; // m/s²
+inline constexpr float kCornering = 1.5f; // m/s²
 
 // The numbers above that the debug panel (F1, PLAN 10.3b) tunes while playing, as values: the defaults are the
 // constants, and nothing saves a change (a value worth keeping goes into its constant by hand).

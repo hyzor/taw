@@ -87,10 +87,10 @@ playtest reason, recorded in HANDBOOK, because every level's difficulty numbers 
 | Quantity | Value | Design consequence |
 |---|---|---|
 | Marble radius | 0.5 m (1 m across) | A 1.2 m bridge leaves 10 cm a side; 1.0 m is zero margin; 0.9 m is expert |
-| Push | 6 m/s², fading to nothing at 8 m/s along the push | Top speed on the flat is about 7.4 m/s, so a gap needing more is impossible from the flat; a downhill run-up can exceed it, gravity is not capped |
-| Assist | 2.5 m/s² of the push acts in the air | A jump can be steered, though not turned back |
-| Cornering | a push slows motion across it by 2.5 m/s² | The marble goes where it is steered instead of drifting on |
-| Reverse brake | up to +4 m/s² against the motion | Stopping and turning are quick; downhill gates are about braking points |
+| Push | 5 m/s², fading to nothing at 8 m/s along the push | Top speed on the flat is about 7.3 m/s, so a gap needing more is impossible from the flat; a downhill run-up can exceed it, gravity is not capped |
+| Assist | 1.75 m/s² of the push acts in the air | A jump can be steered, though not turned back |
+| Cornering | a push slows motion across it by 1.5 m/s² | The marble goes where it is steered instead of drifting on |
+| Reverse brake | up to +3 m/s² against the motion | Stopping and turning are quick; downhill gates are about braking points |
 | Release brake | 1.0 m/s² + 0.35/s × v, full up to 4°, fading out by 6° | Letting go stops the marble on the flat and on shallow slopes; steeper than about 6° it rolls freely |
 | Rolling resistance | 0.15 m/s² + 0.04/s × v | Slopes genuinely speed the marble up; downhill is a resource |
 | Simulation | 240 Hz fixed tick, input sampled per tick | Timing pieces must be deterministic in tick time, not frame time |
@@ -158,7 +158,7 @@ for playtests to correct, not constants:
 | Course length | 30–40 s | 45–60 s | 60–90 s | over 90 s needs checkpoints |
 
 Slope physics behind the climb numbers: rolling up a slope decelerates at about (5/7)·g·sin θ, which is
-1.7 m/s² at 14°, 2.5 at 21°, 3.1 at 26° — against a 6 m/s² push. At 26° the marble climbs steadily, but
+1.7 m/s² at 14°, 2.5 at 21°, 3.1 at 26° — against a 5 m/s² push. At 26° the marble climbs steadily, but
 rolls back if the player lets go; that is the intended tension, and the run-up should let momentum help.
 
 ### Fair failure

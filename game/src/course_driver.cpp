@@ -25,7 +25,7 @@ constexpr double kTimeLimit = 240.0;
 // How hard the driver counts on braking (m/s^2): well below what the marble can do, on a descent too.
 constexpr float kBraking = 2.0f;
 constexpr float kSteering = 2.5f; // push per m/s of wrong velocity
-constexpr float kSetOff = 4.5f;   // m/s^2 it counts on from rest (kPushAcceleration is 6), when timing a crossing
+constexpr float kSetOff = 4.0f;   // m/s^2 it counts on from rest (kPushAcceleration is 5), when timing a crossing
 
 glm::vec2 ground_plane(const glm::vec3& v) noexcept
 {

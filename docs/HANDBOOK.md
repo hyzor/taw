@@ -253,7 +253,7 @@ marble. The rings also tilt the normal, which keeps the grain visible in the sun
 **Filtering:** rings are averaged over the footprint once; a second fade on top smudged fine grain on the ramps.
 
 ### G-113 · 2026-12-24 · Easy handling before exact realism, and one handling and camera for every level
-**Decision (user, playtests of the generated courses):** striving for exact realism kills the fun. A stronger push (6 m/s²), drift
+**Decision (user, playtests of the generated courses):** striving for exact realism kills the fun. A stronger push (5 m/s²; 6 lost the feel of a heavy marble), drift
 across the push dies out (`kCornering`), real steering in the air, less resistance and a softer release brake (a firmer one felt
 sticky). Gravity and the top speed stay. Supersedes G-013's and G-014's numbers. Tried on generated courses alone first; the user
 wants no difference between them and the hand-made ones, in handling or camera (`play_camera.hpp`), so neither is a level key.
