@@ -1783,14 +1783,20 @@ void TawGame::tick(const kiln::TickContext& ctx)
             physics().add_force(marble_body_, p.force);
             physics().add_torque(marble_body_, p.torque);
         }
-        jump_wanted_ = actions_.pressed(in, Action::Jump) ? kJumpBuffer
-                                                          : std::max(jump_wanted_ - static_cast<float>(ctx.dt), 0.0f);
-        if (jump_wanted_ > 0.0f && marble_tuning_.jump_height > 0.0f) {
-            if (const std::optional<Ground> ground = ground_contact(physics(), marble_body_)) {
-                run_.pushed();
-                jump(physics(), marble_body_, *ground, marble_tuning_.jump_height);
-                jump_wanted_ = 0.0f;
-            }
+    }
+    // A press waits only while jumping is possible: flying, or with the jump off, drops it.
+    if (flying_ || !input || finished || marble_tuning_.jump_height <= 0.0f) {
+        jump_wanted_ = 0.0f;
+    } else if (actions_.pressed(in, Action::Jump)) {
+        jump_wanted_ = kJumpBuffer;
+    } else {
+        jump_wanted_ = std::max(jump_wanted_ - static_cast<float>(ctx.dt), 0.0f);
+    }
+    if (jump_wanted_ > 0.0f) {
+        if (const std::optional<Ground> ground = ground_contact(physics(), marble_body_)) {
+            run_.pushed();
+            jump(physics(), marble_body_, *ground, marble_tuning_.jump_height);
+            jump_wanted_ = 0.0f;
         }
     }
 
