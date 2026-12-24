@@ -1,10 +1,13 @@
 #include "settings.hpp"
 
+#include "marble_look.hpp"
+
 #include <kiln/core/file.hpp>
 #include <kiln/platform/platform.hpp>
 
 #include <toml++/toml.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <format>
 #include <system_error>
@@ -18,7 +21,8 @@ inline constexpr std::size_t kMaxSettingsBytes = std::size_t{64} * 1024;
 
 std::string serialize_settings(const Settings& settings)
 {
-    return std::format("ghost = {}\nrumble = {}\n", settings.ghost, settings.rumble);
+    return std::format("ghost = {}\nrumble = {}\nmarble = \"{}\"\n", settings.ghost, settings.rumble,
+                       kNamedMarbles[std::min(settings.marble, kNamedMarbles.size() - 1)].name);
 }
 
 std::expected<Settings, std::string> parse_settings(std::string_view text)
@@ -41,6 +45,15 @@ std::expected<Settings, std::string> parse_settings(std::string_view text)
             }
             entry.value = *value;
         }
+    }
+    if (const toml::node* node = parsed["marble"].node()) {
+        const auto name = node->value_exact<std::string_view>();
+        if (!name) {
+            return std::unexpected(std::string{"'marble' must be a string"});
+        }
+        // A name this build doesn't have (a newer build's, a typo) is the first marble, not an error.
+        const auto at = std::ranges::find(kNamedMarbles, *name, &NamedMarble::name);
+        settings.marble = at != kNamedMarbles.end() ? static_cast<std::size_t>(at - kNamedMarbles.begin()) : 0;
     }
     return settings;
 }

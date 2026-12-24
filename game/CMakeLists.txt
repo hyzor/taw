@@ -108,7 +108,9 @@ set(TAW_ICON_SOURCES assets/icons/medal_bronze.png assets/icons/medal_silver.png
     assets/icons/medal_creator.png assets/icons/disc_bronze.png assets/icons/disc_silver.png assets/icons/disc_gold.png
     assets/icons/disc_creator.png assets/icons/timer.png
     assets/icons/flag_checkpoint.png assets/icons/flag_finish.png
-    assets/icons/arrow_back.png)
+    assets/icons/arrow_back.png assets/icons/lock.png
+    assets/icons/marble_1.png assets/icons/marble_2.png assets/icons/marble_3.png assets/icons/marble_4.png
+    assets/icons/marble_5.png assets/icons/marble_6.png assets/icons/marble_7.png assets/icons/marble_8.png)
 set(TAW_ICON_OUTPUTS)
 foreach(asset ${TAW_ICON_SOURCES})
     get_filename_component(name ${asset} NAME)

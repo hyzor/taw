@@ -12,7 +12,7 @@ Building and the game's controls are in the [README](../README.md).
 | `--generator-sweep <n>` | Generate `n` courses and drive a marble through each, both ways round its forks, without a window; exits with 1 if one can't be finished |
 | `--playground` | The physics and handling playground: every piece as a test station |
 | `--test-scene` | The lighting test scene instead of a level |
-| `--marble-seed <n>` | The marble's look, 0 to 16777215 (default 1) |
+| `--marble-seed <n>` | A marble's look instead of the one picked in the menu, 0 to 16777215. 16777152 to 16777159 are the designed ones, any other is random. Benchmark and screenshot runs use 1 by default |
 | `--fullscreen` | Start fullscreen |
 | `--size <width>x<height>` | Window size (default 1280x720) |
 | `--present-mode mailbox\|fifo\|immediate` | Default `fifo` (vsync); `mailbox` for `--benchmark` |
@@ -27,7 +27,7 @@ Building and the game's controls are in the [README](../README.md).
 | `--self-test` | Run Kiln's and Taw's GPU self tests; exits with 0 on success |
 | `--benchmark` | See [Benchmark](#benchmark) |
 | `--screenshots`, `--screenshot` | See [Screenshots](#screenshots) |
-| `--ui hud\|finish\|finish-creator\|finish-slow\|finish-pad\|menu\|menu-courses\|menu-locked\|menu-random\|menu-saved\|menu-settings` | Draw that piece of UI with sample data over a benchmark or screenshot run |
+| `--ui hud\|finish\|finish-creator\|finish-slow\|finish-pad\|menu\|menu-courses\|menu-locked\|menu-random\|menu-saved\|menu-marbles\|menu-marbles-locked\|menu-settings` | Draw that piece of UI with sample data over a benchmark or screenshot run |
 
 ## Debug keys
 
@@ -87,6 +87,12 @@ Each is written as an ordinary level file, `generated/random-<difficulty>-<seed>
 `courses/`, and the "Saved" tab lists those, to play or delete (it asks first). Generated
 courses save no best times or ghosts.
 
+## Marbles
+
+"Marbles" in the menu shows the eight designed marbles; the one picked is kept for the next start. After changing a
+marble's look (`game/src/marble_look.hpp` and `game/shaders/marble_look.glsl`, kept in step), take the pictures again:
+`cmake -D TAW=build/release/taw -P tools/marble_pictures.cmake` (needs ImageMagick 7), then build.
+
 ## Saved files
 
 Kept in `~/.local/share/Taw/` on Linux and `%APPDATA%\Taw\` on Windows:
@@ -95,7 +101,7 @@ Kept in `~/.local/share/Taw/` on Linux and `%APPDATA%\Taw\` on Windows:
 |---|---|
 | `progress.toml` | Best times, unlocks, last course. An unparsable file is renamed `progress.toml.bad` and play starts fresh |
 | `ghosts/<course>-r<revision>.ghost` | Each course's best run. Unreadable or outdated ones are ignored |
-| `settings.toml` | The race ghost and controller rumble on/off settings |
+| `settings.toml` | The race ghost and controller rumble on/off settings, and the marble picked |
 | `generated/` | The newest 10 generated courses |
 | `courses/` | The generated courses you saved |
 | `pipeline_cache.bin` | Vulkan pipeline cache; safe to delete |

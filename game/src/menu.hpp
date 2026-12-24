@@ -2,13 +2,15 @@
 
 // The menu over the paused game (PLAN 10.3d, 18.1, 18.2): a main screen and the screens under it, driven by the keys, a
 // controller or the mouse (11.3).
-//   Main: Resume, Restart, Courses, the marble's look, Settings, Quit.
+//   Main: Resume, Restart, Courses, Marbles, Settings, Quit.
+//   Marbles (18.5): the designed marbles in a grid, the one in play marked, locked ones under a padlock.
 //   Courses, Random and Saved: three tabs of one wide screen, a list on the left and the chosen course large on the right.
 //   Random (PLAN Step 15) lists the difficulties to play a new course of, and saving the one being played.
 //   Settings: the ghost's and the rumble's switches.
 // The screens under the main one have an arrow back at their top left (user, 2026-12-24): the mouse alone is enough.
 // Drawn with Kiln's own UI, the game dimmed behind it. Falls aren't shown here (user, 2026-12-22).
 
+#include "marble_look.hpp"
 #include "medals.hpp"
 #include "progress.hpp"
 #include "run.hpp"
@@ -41,20 +43,28 @@ struct MenuGenerated {
     enum class Save : std::uint8_t { Nothing, Possible, Done } save = Save::Nothing; // of the course being played
 };
 
+// Whether a marble can be picked, and what it takes if not ("3 gold medals"). All can, until there is something to earn
+// them with (PLAN 18.6).
+struct MenuMarble {
+    bool unlocked = true;
+    std::string_view needs;
+};
+
 class Menu {
 public:
-    enum class Screen : std::uint8_t { Main, Courses, Random, Saved, Settings, Count };
+    enum class Screen : std::uint8_t { Main, Courses, Random, Saved, Marbles, Settings, Count };
     enum class Kind : std::uint8_t {
-        Resume, Restart, Courses, Marble, Settings, Quit, // Main
+        Resume, Restart, Courses, Marbles, Settings, Quit, // Main
         Course,                                           // Courses: one for each shipped course
         Random, Save,                                     // Random: `Random` once for each difficulty
         Saved, Delete,                                    // Saved: one for each; Delete once it has been asked for
+        Marble,                                           // Marbles: one for each
         Ghost, Rumble,                                    // Settings
-        None,                                             // nothing to do: a locked course, or nothing listed
+        None,                                             // nothing to do: a locked course or marble, or nothing listed
     };
     struct Choice {
         Kind kind = Kind::None;
-        std::size_t index = 0; // the shipped or saved course, or the difficulty less one
+        std::size_t index = 0; // the shipped or saved course, the marble, or the difficulty less one
     };
 
     [[nodiscard]] bool open() const noexcept { return open_; }
@@ -93,9 +103,12 @@ public:
     [[nodiscard]] std::size_t selected() const noexcept { return selected_[index(screen_)]; }
     void select(std::size_t entry) noexcept { selected_[index(screen_)] = entry; }
     [[nodiscard]] MenuGenerated& generated() noexcept { return generated_; }
+    [[nodiscard]] std::array<MenuMarble, kNamedMarbles.size()>& marbles() noexcept { return marbles_; }
 
-    // Moves the selection by `delta` entries (wrapping), skipping saving while there is nothing to save.
+    // Moves the selection up (-1) or down (1), wrapping, skipping saving while there is nothing to save.
     void move(int delta, std::size_t courses) noexcept;
+    // Left (-1) or right (1): the marbles' grid, else the tabs.
+    void move_sideways(int delta) noexcept;
 
     // Asks whether to delete the selected saved course: activate() then gives Delete, and back() or moving on drops it.
     void ask_delete() noexcept;
@@ -128,6 +141,7 @@ public:
         const Progress& progress;
         bool ghost = true;
         bool rumble = true;
+        std::optional<std::size_t> marble; // in play, if it is one of kNamedMarbles
         InputHints keys;
     };
     void draw(kiln::Ui& ui, const View& view);
@@ -167,6 +181,7 @@ private:
     float draw_rows(kiln::Ui& ui, std::span<const Row> rows, std::size_t first, float left, float right, float y);
     void draw_small(kiln::Ui& ui, const View& view);  // Main, Settings: a centred panel
     void draw_courses(kiln::Ui& ui, const View& view); // the three tabs
+    void draw_marbles(kiln::Ui& ui, const View& view);
     void draw_shipped(kiln::Ui& ui, const View& view, float x, float y, float width) const;
     // A labelled button from `x` on; returns where it is.
     [[nodiscard]] Area draw_button(kiln::Ui& ui, float x, float y, std::string_view label, const glm::vec4& color) const;
@@ -179,6 +194,7 @@ private:
     void draw_hints(kiln::Ui& ui, const View& view) const;
 
     MenuGenerated generated_;
+    std::array<MenuMarble, kNamedMarbles.size()> marbles_{};
     bool open_ = false;
     Screen screen_ = Screen::Main;
     std::array<std::size_t, static_cast<std::size_t>(Screen::Count)> selected_{}; // each screen keeps its own

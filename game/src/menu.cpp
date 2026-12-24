@@ -56,6 +56,23 @@ constexpr float kButtonPad = 20.0f;
 constexpr float kButtonPadY = 8.0f;
 constexpr kiln::UiPlateStyle kButtonStyle{
     .slate = {0.05f, 0.055f, 0.06f, 1.0f}, .radius = 9.0f, .frame = 2.0f, .shadow = 0.0f};
+// The marbles' grid.
+constexpr std::size_t kMarbleColumns = 4;
+constexpr float kCellWidth = 240.0f;
+constexpr float kLeastCellWidth = 80.0f;
+constexpr float kCellGap = 16.0f;
+constexpr float kCellPad = 16.0f;
+constexpr float kMarbleSize = 190.0f;
+constexpr float kLockSize = 72.0f;
+constexpr kiln::UiPlateStyle kCellStyle{
+    .slate = {0.035f, 0.040f, 0.046f, 0.85f}, .radius = 12.0f, .frame = 0.0f, .shadow = 0.0f};
+constexpr kiln::UiPlateStyle kCellChosenStyle{
+    .slate = {0.62f, 0.36f, 0.11f, 0.38f}, .radius = 12.0f, .frame = 0.0f, .shadow = 0.0f};
+constexpr kiln::UiPlateStyle kCellInPlayStyle{.slate = {0.0f, 0.0f, 0.0f, 0.0f},
+                                              .wood = {0.95f, 0.55f, 0.16f, 1.0f},
+                                              .radius = 12.0f,
+                                              .frame = 4.0f,
+                                              .shadow = 0.0f};
 constexpr glm::vec4 kLockedTint{0.10f, 0.11f, 0.13f, 1.0f};
 constexpr std::array kTabs{Menu::Screen::Courses, Menu::Screen::Random, Menu::Screen::Saved};
 constexpr std::array<std::string_view, kDots> kDifficultyLabels{"Very easy", "Easy", "Intermediate", "Expert", "Insane"};
@@ -216,6 +233,8 @@ std::size_t Menu::entry_count(std::size_t courses) const noexcept
         return std::size_t{kDots} + 1;
     case Screen::Saved:
         return generated_.saved.size();
+    case Screen::Marbles:
+        return marbles_.size();
     case Screen::Settings:
         return 2;
     default:
@@ -225,7 +244,7 @@ std::size_t Menu::entry_count(std::size_t courses) const noexcept
 
 Menu::Kind Menu::kind_of(std::size_t entry, std::size_t courses) const noexcept
 {
-    static constexpr std::array kMain{Kind::Resume, Kind::Restart, Kind::Courses, Kind::Marble, Kind::Settings, Kind::Quit};
+    static constexpr std::array kMain{Kind::Resume, Kind::Restart, Kind::Courses, Kind::Marbles, Kind::Settings, Kind::Quit};
     if (entry >= entry_count(courses)) {
         return Kind::None;
     }
@@ -236,6 +255,8 @@ Menu::Kind Menu::kind_of(std::size_t entry, std::size_t courses) const noexcept
         return entry < std::size_t{kDots} ? Kind::Random : Kind::Save;
     case Screen::Saved:
         return Kind::Saved;
+    case Screen::Marbles:
+        return Kind::Marble;
     case Screen::Settings:
         return entry == 0 ? Kind::Ghost : Kind::Rumble;
     default:
@@ -252,6 +273,11 @@ bool Menu::selectable(std::size_t entry, std::size_t courses) const noexcept
 void Menu::move(int delta, std::size_t courses) noexcept
 {
     asking_ = false;
+    if (screen_ == Screen::Marbles) {
+        select((selected() + marbles_.size() + (delta > 0 ? kMarbleColumns : 0) - (delta > 0 ? 0 : kMarbleColumns)) %
+               marbles_.size());
+        return;
+    }
     const int count = static_cast<int>(entry_count(courses));
     int next = static_cast<int>(selected());
     for (int step = 0; step < count; ++step) {
@@ -263,6 +289,15 @@ void Menu::move(int delta, std::size_t courses) noexcept
             select(static_cast<std::size_t>(next));
             return;
         }
+    }
+}
+
+void Menu::move_sideways(int delta) noexcept
+{
+    if (screen_ == Screen::Marbles) {
+        select((selected() + (delta > 0 ? 1 : marbles_.size() - 1)) % marbles_.size());
+    } else {
+        change_tab(delta);
     }
 }
 
@@ -320,7 +355,8 @@ Menu::Choice Menu::activate(std::size_t courses, const Progress& progress) const
 {
     const std::size_t entry = selected();
     const Kind kind = kind_of(entry, courses);
-    if (!selectable(entry, courses) || (kind == Kind::Course && !progress.unlocked(entry))) {
+    if (!selectable(entry, courses) || (kind == Kind::Course && !progress.unlocked(entry)) ||
+        (kind == Kind::Marble && !marbles_[entry].unlocked)) {
         return {};
     }
     return {.kind = asking_ ? Kind::Delete : kind, .index = entry};
@@ -335,8 +371,8 @@ Menu::Row Menu::make_row(std::size_t entry, const View& view) const
         return {.label = "Restart", .group_end = true};
     case Kind::Courses:
         return {.label = "Courses"};
-    case Kind::Marble:
-        return {.label = "Next marble"};
+    case Kind::Marbles:
+        return {.label = "Marbles"};
     case Kind::Settings:
         return {.label = "Settings", .group_end = true};
     case Kind::Quit:
@@ -364,6 +400,7 @@ Menu::Row Menu::make_row(std::size_t entry, const View& view) const
         return {.label = "Ghost", .value = view.ghost ? "on" : "off"};
     case Kind::Rumble:
         return {.label = "Rumble", .value = view.rumble ? "on" : "off"};
+    case Kind::Marble: // drawn as a grid (draw_marbles())
     case Kind::Delete:
     case Kind::None:
         break;
@@ -457,6 +494,77 @@ void Menu::draw_small(kiln::Ui& ui, const View& view)
     const float end =
         draw_rows(ui, rows, 0, x + kPadX, x + width - kPadX, y + kPadY + title_height + kTitleGap);
     ui.text(x + kPadX, end - kRowGap + kErrorGap, error_, kErrorColor);
+}
+
+void Menu::draw_marbles(kiln::Ui& ui, const View& view)
+{
+    using TextSize = kiln::Ui::TextSize;
+    const float line = ui.line_height();
+    const float medium = ui.line_height(TextSize::Medium);
+    const std::size_t row_count = (marbles_.size() + kMarbleColumns - 1) / kMarbleColumns;
+    const auto rows = static_cast<float>(row_count);
+    constexpr auto kColumns = static_cast<float>(kMarbleColumns);
+    // Smaller cells in a window too narrow for the whole grid.
+    const float room = ui.width_units() - (2.0f * (kWideMargin + kPadX)) - ((kColumns - 1.0f) * kCellGap);
+    const float cell_width = std::clamp(room / kColumns, kLeastCellWidth, kCellWidth);
+    const float ball = kMarbleSize * (cell_width / kCellWidth);
+    const float lock = kLockSize * (cell_width / kCellWidth);
+    const float cell_height = (2.0f * kCellPad) + ball + kRowGap + line;
+    const float width = (kColumns * cell_width) + ((kColumns - 1.0f) * kCellGap) + (2.0f * kPadX);
+    const float height =
+        (2.0f * kPadY) + medium + kTitleGap + (rows * cell_height) + ((rows - 1.0f) * kCellGap);
+    const float x = (ui.width_units() - width) * 0.5f;
+    const float y = ((kiln::Ui::kHeightUnits - height) * 0.5f) - kWideRise;
+    ui.plate(x, y, width, height, kPanelStyle);
+    draw_back(ui, x + (kPadX * 0.5f), y + kPadY - 4.0f);
+    ui.text(x + (width * 0.5f), y + kPadY, "Marbles", kPlayingColor, kiln::Ui::Align::Center, TextSize::Medium);
+
+    const float pixels = 1.0f / ui.pixel();
+    first_row_ = 0;
+    rows_drawn_ = marbles_.size();
+    for (std::size_t i = 0; i < marbles_.size(); ++i) {
+        const float cell_x = x + kPadX + (static_cast<float>(i % kMarbleColumns) * (cell_width + kCellGap));
+        const std::size_t row = i / kMarbleColumns;
+        const float cell_y = y + kPadY + medium + kTitleGap + (static_cast<float>(row) * (cell_height + kCellGap));
+        const float centre = cell_x + (cell_width * 0.5f);
+        const float ball_y = cell_y + kCellPad;
+        const bool chosen = i == selected();
+        const bool in_play = view.marble == i;
+        const bool locked = !marbles_[i].unlocked;
+        row_areas_[i] = {.left = cell_x * pixels,
+                         .top = cell_y * pixels,
+                         .right = (cell_x + cell_width) * pixels,
+                         .bottom = (cell_y + cell_height) * pixels};
+        ui.plate(cell_x, cell_y, cell_width, cell_height, kCellStyle);
+        if (chosen) {
+            ui.plate(cell_x, cell_y, cell_width, cell_height, kCellChosenStyle);
+        }
+        if (in_play) {
+            ui.plate(cell_x, cell_y, cell_width, cell_height, kCellInPlayStyle);
+        }
+        ui.icon(centre - (ball * 0.5f), ball_y, ball, kFirstMarbleIcon + static_cast<std::uint32_t>(i),
+                locked ? 0.22f : 1.0f);
+        ui.text(centre, ball_y + ball + kRowGap, kNamedMarbles[i].name,
+                in_play  ? kPlayingColor
+                : locked ? (chosen ? kTextColor : kLockedColor)
+                : chosen ? kSelectedColor
+                         : kTextColor,
+                kiln::Ui::Align::Center);
+        const auto badge = [&](std::string_view text, const glm::vec4& color) { // over the ball's lower edge
+            const float badge_width = ui.text_width(text) + (2.0f * kMedalGap);
+            const float badge_y = ball_y + ball - line - 10.0f;
+            ui.plate(centre - (badge_width * 0.5f), badge_y - 4.0f, badge_width, line + 8.0f, kHintStyle);
+            ui.text(centre, badge_y, text, color, kiln::Ui::Align::Center);
+        };
+        if (locked) {
+            ui.icon(centre - (lock * 0.5f), ball_y + ((ball - lock) * 0.38f), lock, kLockIcon);
+            if (!marbles_[i].needs.empty()) {
+                badge(marbles_[i].needs, kTextColor);
+            }
+        } else if (in_play) {
+            badge("Selected", kPlayingColor);
+        }
+    }
 }
 
 void Menu::draw_courses(kiln::Ui& ui, const View& view)
@@ -725,6 +833,8 @@ void Menu::draw(kiln::Ui& ui, const View& view)
     ui.panel(0.0f, 0.0f, ui.width_units(), kiln::Ui::kHeightUnits, kDimColor); // the paused game, set back
     if (tab_of(screen_)) {
         draw_courses(ui, view);
+    } else if (screen_ == Screen::Marbles) {
+        draw_marbles(ui, view);
     } else {
         draw_small(ui, view);
     }

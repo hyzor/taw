@@ -49,10 +49,69 @@ inline constexpr std::array<MarbleTint, 4> kMarbleTints{{
 inline constexpr std::array<std::string_view, 3> kMarbleCores{"net", "striped", "rod"};
 inline constexpr std::uint32_t kMarbleCoreRod = 2;
 
+// The designed marbles, from plain to elaborate (user, 2026-12-24; PLAN 18.5): same order and values as named_look() in
+// marble_look.glsl, which also has their folds and patterns. Each has a seed of its own, so a look is still one number.
+struct NamedMarble {
+    std::string_view name;
+    std::array<glm::vec3, 3> colors; // linear
+    glm::vec3 tint;                  // light left after one diameter
+    std::uint32_t ribbons;
+    float twist;
+    float thickness;
+    float reach;
+    float angle;
+    std::uint32_t core;
+    float core_radius;
+    std::uint32_t threads;
+};
+inline constexpr std::array<NamedMarble, 8> kNamedMarbles{{
+    {.name = "Cat's Eye",
+     .colors = {{{0.1f, 0.55f, 0.08f}, {0.45f, 0.8f, 0.06f}, {0.1f, 0.55f, 0.08f}}},
+     .tint = {0.97f, 0.98f, 0.97f},
+     .ribbons = 3, .twist = 1.2f, .thickness = 0.07f, .reach = 0.6f, .angle = 0.4f, .core = 2, .core_radius = 0.03f, .threads = 0},
+    {.name = "Bluebell",
+     .colors = {{{0.02f, 0.12f, 0.7f}, {0.9f, 0.93f, 0.96f}, {0.02f, 0.12f, 0.7f}}},
+     .tint = {0.97f, 0.98f, 0.97f},
+     .ribbons = 4, .twist = 1.9f, .thickness = 0.065f, .reach = 0.62f, .angle = 1.1f, .core = 2, .core_radius = 0.04f, .threads = 0},
+    {.name = "Ember",
+     .colors = {{{0.8f, 0.04f, 0.02f}, {0.95f, 0.35f, 0.02f}, {0.95f, 0.72f, 0.08f}}},
+     .tint = {0.97f, 0.98f, 0.97f},
+     .ribbons = 3, .twist = -2.4f, .thickness = 0.065f, .reach = 0.66f, .angle = 2.0f, .core = 2, .core_radius = 0.05f, .threads = 0},
+    {.name = "Toffee",
+     .colors = {{{0.38f, 0.13f, 0.03f}, {0.95f, 0.88f, 0.7f}, {0.85f, 0.45f, 0.06f}}},
+     .tint = {0.95f, 0.62f, 0.24f},
+     .ribbons = 4, .twist = 2.6f, .thickness = 0.06f, .reach = 0.68f, .angle = 0.7f, .core = 2, .core_radius = 0.07f, .threads = 0},
+    {.name = "Sea Glass",
+     .colors = {{{0.02f, 0.38f, 0.36f}, {0.9f, 0.96f, 0.92f}, {0.1f, 0.75f, 0.5f}}},
+     .tint = {0.22f, 0.8f, 0.55f},
+     .ribbons = 5, .twist = -2.8f, .thickness = 0.055f, .reach = 0.7f, .angle = 1.6f, .core = 1, .core_radius = 0.16f, .threads = 2},
+    {.name = "Rose Window",
+     .colors = {{{0.75f, 0.03f, 0.16f}, {0.98f, 0.75f, 0.8f}, {0.95f, 0.62f, 0.12f}}},
+     .tint = {0.92f, 0.27f, 0.38f},
+     .ribbons = 6, .twist = 3.1f, .thickness = 0.05f, .reach = 0.72f, .angle = 0.2f, .core = 0, .core_radius = 0.2f, .threads = 3},
+    {.name = "Deep Current",
+     .colors = {{{0.03f, 0.55f, 0.85f}, {0.92f, 0.97f, 1.0f}, {0.02f, 0.8f, 0.6f}}},
+     .tint = {0.1f, 0.32f, 0.9f},
+     .ribbons = 6, .twist = -3.5f, .thickness = 0.055f, .reach = 0.74f, .angle = 2.6f, .core = 0, .core_radius = 0.24f, .threads = 4},
+    {.name = "Nebula",
+     .colors = {{{0.8f, 0.1f, 0.75f}, {0.98f, 0.72f, 0.16f}, {0.15f, 0.55f, 0.98f}}},
+     .tint = {0.4f, 0.14f, 0.82f},
+     .ribbons = 8, .twist = 4.2f, .thickness = 0.05f, .reach = 0.76f, .angle = 0.9f, .core = 1, .core_radius = 0.22f, .threads = 4},
+}};
+inline constexpr std::uint32_t kNamedMarbleFirst = (1U << 24U) - 64U; // kNamedFirst in marble_look.glsl
+
+// The designed marble a seed stands for, if any.
+[[nodiscard]] constexpr const NamedMarble* named_marble(std::uint32_t seed) noexcept
+{
+    return seed >= kNamedMarbleFirst && seed - kNamedMarbleFirst < kNamedMarbles.size()
+               ? &kNamedMarbles[seed - kNamedMarbleFirst]
+               : nullptr;
+}
+
 struct MarbleLook {
     std::uint32_t seed = 0;
     std::uint32_t ribbons = 3;  // 3..6
-    std::uint32_t palette = 0;  // index into kMarblePalettes
+    std::uint32_t palette = 0;  // index into kMarblePalettes; past them, a designed marble's
     float twist = 0.0f;         // radians per unit of height (object space, radius 1), 1.2..3.8 either way
     float thickness = 0.05f;    // ribbon thickness, object units: sets its opacity
     float reach = 0.6f;         // the widest ribbon's radius (object units): clear glass shows outside it
@@ -65,6 +124,18 @@ struct MarbleLook {
 
 [[nodiscard]] constexpr MarbleLook marble_look(std::uint32_t seed) noexcept
 {
+    if (const NamedMarble* named = named_marble(seed)) {
+        return MarbleLook{.seed = seed,
+                          .ribbons = named->ribbons,
+                          .palette = static_cast<std::uint32_t>(kMarblePalettes.size()) + (seed - kNamedMarbleFirst),
+                          .twist = named->twist,
+                          .thickness = named->thickness,
+                          .reach = named->reach,
+                          .angle = named->angle,
+                          .core = named->core,
+                          .core_radius = named->core_radius,
+                          .threads = named->threads};
+    }
     const auto index = [](float h, std::uint32_t count) {
         const auto i = static_cast<std::uint32_t>(h * static_cast<float>(count));
         return i < count ? i : count - 1;
@@ -86,12 +157,20 @@ struct MarbleLook {
     };
 }
 
+// The light left after one diameter of the look's glass.
+[[nodiscard]] constexpr glm::vec3 marble_tint(const MarbleLook& look) noexcept
+{
+    const NamedMarble* named = named_marble(look.seed);
+    return named != nullptr ? named->tint : kMarbleTints[look.tint].transmittance;
+}
+
 // The average colour of a look's swirl ribbons, weighted towards the first two (the third is usually pale):
 // what tints the ambient light through the ball (SunOccluder::contents), so it reads as this
 // marble rather than clear glass. No orientation: the proxy can't show the ribbons themselves.
 [[nodiscard]] constexpr glm::vec3 marble_contents(const MarbleLook& look) noexcept
 {
-    const std::array<glm::vec3, 3>& colors = kMarblePalettes[look.palette].colors;
+    const NamedMarble* named = named_marble(look.seed);
+    const std::array<glm::vec3, 3>& colors = named != nullptr ? named->colors : kMarblePalettes[look.palette].colors;
     return (0.5f * colors[0]) + (0.35f * colors[1]) + (0.15f * colors[2]);
 }
 

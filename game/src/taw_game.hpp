@@ -84,6 +84,8 @@ enum class Action {
     MenuDown,
     MenuPreviousTab,
     MenuNextTab,
+    MenuLeft, // the marbles' grid, from the stick (the keys and the D-pad change tabs there too)
+    MenuRight,
     MenuDelete, // asks whether to delete the selected saved course
     MenuBack, // one screen back in the menu, and out of it from the main one
     Confirm,  // the menu's selected entry; after the finish, the next course
@@ -99,7 +101,7 @@ struct ShotRequest {
 };
 
 struct GameOptions {
-    std::uint32_t marble_seed = 1;     // the marble's look (marble_look.hpp); the menu steps to the next seed
+    std::optional<std::uint32_t> marble_seed; // --marble-seed: a look (marble_look.hpp) instead of the marble picked
     std::filesystem::path level_path;  // the level file to load; empty = `shipped_level` from the levels directory
     std::string shipped_level = "level1.toml"; // a file in the levels directory (level_path empty)
     CourseRecipe recipe;               // --generate's, then the last random course's
@@ -181,7 +183,7 @@ private:
     void refresh_menu(kiln::LoopControl& control);
     void save_course(kiln::LoopControl& control); // "Save this course"
     void delete_saved_course(std::size_t index, kiln::LoopControl& control); // of saved_courses_
-    void next_marble();
+    void pick_marble(std::size_t index); // of kNamedMarbles; saved
     // Where generated courses are written: `generated` in the preference directory, or in the system's temporary one
     // when there is none; empty without either (write_generated_course() then fails).
     [[nodiscard]] std::filesystem::path generated_directory() const;

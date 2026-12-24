@@ -28,8 +28,18 @@ const uint kCoreNet = 0u;    // latticinio: two sets of pale threads wound again
 const uint kCoreStriped = 1u; // solid, striped lengthwise
 const uint kCoreRod = 2u;    // a thin solid rod
 
+const uint kStyleMixed = 0u; // each ribbon its own
+const uint kStylePlain = 1u; // one color
+const uint kStyleSplit = 2u; // two colors with a bright line between
+const uint kStylePinstripe = 3u;
+const uint kStyleFiligree = 4u;
+
+// The designed marbles (kNamedMarbles in marble_look.hpp) are the seeds from here on; every other seed is a random look.
+const uint kNamedFirst = 16777152u; // 2^24 - 64
+const uint kNamedCount = 8u;
+
 struct MarbleLook {
-    uint ribbons;      // 3..6 folded ribbons around the core
+    uint ribbons;      // 3..6 (8 in a designed marble) folded ribbons around the core
     uint palette;      // index into kPalettes
     float twist;       // radians per unit of height (object space, radius 1), either way
     float thickness;   // ribbon thickness, object units: sets its opacity
@@ -47,8 +57,161 @@ struct MarbleLook {
     float curl;        // radians a ribbon bends about the axis per unit of radius
     float ruffle;      // amplitude of the ribbons' folds, radians per unit of radius
     float ruffle_rate; // folds, radians per unit of height
+    uint style;        // kStyle*: every ribbon's pattern
     vec2 uneven;       // cosine and sine of the phase of the ribbons' uneven spacing
 };
+
+// Written out rather than looked up in tables, which are copied to scratch memory (see `color0`).
+void named_look(uint index, inout MarbleLook look)
+{
+    look.palette = kPaletteCount + index;
+    switch (index) {
+    case 0u: // Cat's Eye
+        look.ribbons = 3u;
+        look.twist = 1.2;
+        look.thickness = 0.07;
+        look.reach = 0.6;
+        look.angle = 0.4;
+        look.tint = vec3(0.97, 0.98, 0.97);
+        look.core = 2u;
+        look.core_radius = 0.03;
+        look.threads = 0u;
+        look.color0 = vec3(0.1, 0.55, 0.08);
+        look.color1 = vec3(0.45, 0.8, 0.06);
+        look.color2 = vec3(0.1, 0.55, 0.08);
+        look.curl = 0.0;
+        look.ruffle = 0.05;
+        look.ruffle_rate = 4.0;
+        look.style = 1u;
+        break;
+    case 1u: // Bluebell
+        look.ribbons = 4u;
+        look.twist = 1.9;
+        look.thickness = 0.065;
+        look.reach = 0.62;
+        look.angle = 1.1;
+        look.tint = vec3(0.97, 0.98, 0.97);
+        look.core = 2u;
+        look.core_radius = 0.04;
+        look.threads = 0u;
+        look.color0 = vec3(0.02, 0.12, 0.7);
+        look.color1 = vec3(0.9, 0.93, 0.96);
+        look.color2 = vec3(0.02, 0.12, 0.7);
+        look.curl = 0.4;
+        look.ruffle = 0.08;
+        look.ruffle_rate = 4.0;
+        look.style = 1u;
+        break;
+    case 2u: // Ember
+        look.ribbons = 3u;
+        look.twist = -2.4;
+        look.thickness = 0.065;
+        look.reach = 0.66;
+        look.angle = 2.0;
+        look.tint = vec3(0.97, 0.98, 0.97);
+        look.core = 2u;
+        look.core_radius = 0.05;
+        look.threads = 0u;
+        look.color0 = vec3(0.8, 0.04, 0.02);
+        look.color1 = vec3(0.95, 0.35, 0.02);
+        look.color2 = vec3(0.95, 0.72, 0.08);
+        look.curl = -0.6;
+        look.ruffle = 0.12;
+        look.ruffle_rate = 4.5;
+        look.style = 1u;
+        break;
+    case 3u: // Toffee
+        look.ribbons = 4u;
+        look.twist = 2.6;
+        look.thickness = 0.06;
+        look.reach = 0.68;
+        look.angle = 0.7;
+        look.tint = vec3(0.95, 0.62, 0.24);
+        look.core = 2u;
+        look.core_radius = 0.07;
+        look.threads = 0u;
+        look.color0 = vec3(0.38, 0.13, 0.03);
+        look.color1 = vec3(0.95, 0.88, 0.7);
+        look.color2 = vec3(0.85, 0.45, 0.06);
+        look.curl = 0.7;
+        look.ruffle = 0.2;
+        look.ruffle_rate = 5.0;
+        look.style = 2u;
+        break;
+    case 4u: // Sea Glass
+        look.ribbons = 5u;
+        look.twist = -2.8;
+        look.thickness = 0.055;
+        look.reach = 0.7;
+        look.angle = 1.6;
+        look.tint = vec3(0.22, 0.8, 0.55);
+        look.core = 1u;
+        look.core_radius = 0.16;
+        look.threads = 2u;
+        look.color0 = vec3(0.02, 0.38, 0.36);
+        look.color1 = vec3(0.9, 0.96, 0.92);
+        look.color2 = vec3(0.1, 0.75, 0.5);
+        look.curl = -0.8;
+        look.ruffle = 0.3;
+        look.ruffle_rate = 5.5;
+        look.style = 3u;
+        break;
+    case 5u: // Rose Window
+        look.ribbons = 6u;
+        look.twist = 3.1;
+        look.thickness = 0.05;
+        look.reach = 0.72;
+        look.angle = 0.2;
+        look.tint = vec3(0.92, 0.27, 0.38);
+        look.core = 0u;
+        look.core_radius = 0.2;
+        look.threads = 3u;
+        look.color0 = vec3(0.75, 0.03, 0.16);
+        look.color1 = vec3(0.98, 0.75, 0.8);
+        look.color2 = vec3(0.95, 0.62, 0.12);
+        look.curl = 1.0;
+        look.ruffle = 0.38;
+        look.ruffle_rate = 6.0;
+        look.style = 2u;
+        break;
+    case 6u: // Deep Current
+        look.ribbons = 6u;
+        look.twist = -3.5;
+        look.thickness = 0.055;
+        look.reach = 0.74;
+        look.angle = 2.6;
+        look.tint = vec3(0.1, 0.32, 0.9);
+        look.core = 0u;
+        look.core_radius = 0.24;
+        look.threads = 4u;
+        look.color0 = vec3(0.03, 0.55, 0.85);
+        look.color1 = vec3(0.92, 0.97, 1.0);
+        look.color2 = vec3(0.02, 0.8, 0.6);
+        look.curl = -1.1;
+        look.ruffle = 0.48;
+        look.ruffle_rate = 6.5;
+        look.style = 4u;
+        break;
+    case 7u: // Nebula
+        look.ribbons = 8u;
+        look.twist = 4.2;
+        look.thickness = 0.05;
+        look.reach = 0.76;
+        look.angle = 0.9;
+        look.tint = vec3(0.4, 0.14, 0.82);
+        look.core = 1u;
+        look.core_radius = 0.22;
+        look.threads = 4u;
+        look.color0 = vec3(0.8, 0.1, 0.75);
+        look.color1 = vec3(0.98, 0.72, 0.16);
+        look.color2 = vec3(0.15, 0.55, 0.98);
+        look.curl = 1.3;
+        look.ruffle = 0.55;
+        look.ruffle_rate = 7.5;
+        look.style = 0u;
+        break;
+    }
+}
 
 MarbleLook marble_look(uint seed)
 {
@@ -71,6 +234,10 @@ MarbleLook marble_look(uint seed)
     look.curl = mix(-1.4, 1.4, hash01(seed, 11u));
     look.ruffle = mix(0.1, 0.6, hash01(seed, 12u));
     look.ruffle_rate = mix(4.0, 8.0, hash01(seed, 13u));
+    look.style = kStyleMixed;
+    if (seed >= kNamedFirst && seed < kNamedFirst + kNamedCount) {
+        named_look(seed - kNamedFirst, look);
+    }
     look.uneven = vec2(cos(2.0 * look.angle), sin(2.0 * look.angle));
     return look;
 }
@@ -219,10 +386,17 @@ float hit_ribbon(MarbleLook look, vec3 start, vec3 dir, float t, uint ribbon, fl
     const vec3 second = ribbon_color(look, ribbon + 1u);
     const vec3 accent = ribbon_color(look, ribbon + 2u);
     const float x = across + 0.025 * sin(9.0 * q.y + float(ribbon) * 2.4); // hand-drawn: lanes wander a little
-    const float style = hash01(look.seed, stream + 1u);
+    // Within a third of the way: split, pinstripe, filigree. Plain matches none.
+    const float style = look.style == kStyleMixed       ? hash01(look.seed, stream + 1u)
+                        : look.style == kStylePlain     ? -1.0
+                        : look.style == kStyleSplit     ? 0.0
+                        : look.style == kStylePinstripe ? 0.5
+                                                        : 1.0;
     const float split = mix(0.4, 0.65, hash01(look.seed, stream + 2u));
     vec3 color = base;
-    if (style < 0.35) { // two colors with a bright line between
+    if (style < 0.0) {
+        color = base;
+    } else if (style < 0.35) { // two colors with a bright line between
         color = mix(base, second, clamp((x - split) / fp + 0.5, 0.0, 1.0));
         color = mix(color, accent, stripe(0.035 - abs(x - split), 0.07, fp));
     } else if (style < 0.7) { // one color, edged with a double pinstripe

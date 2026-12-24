@@ -105,7 +105,7 @@ std::optional<Options> parse_options(std::span<char*> args)
         "[--benchmark] [--probe-size <64..512, power of two>] [--probe-interval <frames>] [--samples <1..16>] [--no-occlusion] "
         "[--screenshots] [--view <name>] [--screenshot --camera <x,y,z> --target <x,y,z> [--marble <x,y,z>] [--at <seconds>]] "
         "[--generate <difficulty 1..5>-<seed>] [--generator-sweep <n>] "
-        "[--ui hud|finish|finish-creator|finish-slow|finish-pad|menu|menu-courses|menu-locked|menu-random|menu-saved|menu-settings] [--shots <directory>] [--size <width>x<height>]";
+        "[--ui hud|finish|finish-creator|finish-slow|finish-pad|menu|menu-courses|menu-locked|menu-random|menu-saved|menu-marbles|menu-marbles-locked|menu-settings] [--shots <directory>] [--size <width>x<height>]";
     Options options;
     // --screenshot's pose, checked once all arguments are read.
     std::optional<glm::vec3> camera;
@@ -144,7 +144,7 @@ std::optional<Options> parse_options(std::span<char*> args)
                 kiln::log::error("Invalid --marble-seed value (0 to {}). {}", taw::kMaxMarbleSeed, kUsage);
                 return std::nullopt;
             }
-            options.game.marble_seed = *seed;
+            options.game.marble_seed = seed;
         } else if (arg == "--level" && has_value) {
             options.game.level_path = args[next++];
         } else if (arg == "--generate" && has_value) {
