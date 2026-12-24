@@ -3725,9 +3725,19 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
     sent = press(PadButton::Start) && sent;
     c.check(sent && off && off_felt == 0.0f && silent && sample,
             "the menu turns rumble off and on, saved; turning it on gives a thump");
-    game.pick_marble(4);
+    // The Marbles screen, from Main: it opens on the marble in play, and the bottom button picks the one moved to.
+    sent = press(PadButton::Start);
+    while (game.menu_.activate(kCourses.size(), game.progress_).kind != Menu::Kind::Marbles) {
+        game.menu_.move(1, kCourses.size());
+    }
+    sent = press(PadButton::South) && sent;
+    const bool on_current = game.menu_.screen() == Menu::Screen::Marbles && game.menu_.selected() == game.settings_.marble;
+    game.menu_.select(4);
+    sent = press(PadButton::South) && sent;
+    const bool stays = game.menu_.open() && game.menu_.screen() == Menu::Screen::Marbles;
+    sent = press(PadButton::Start) && sent;
     const auto saved_marble = load_settings_file(game.settings_path_.value_or(std::filesystem::path{}));
-    c.check(saved_marble && saved_marble->marble == 4 && game.marble_seed_ == kNamedMarbleFirst + 4U &&
+    c.check(sent && on_current && stays && saved_marble && saved_marble->marble == 4 && game.marble_seed_ == kNamedMarbleFirst + 4U &&
                 game.marble_tint_ == kNamedMarbles[4].tint,
             "a marble picked in the menu is in play at once, and saved");
 

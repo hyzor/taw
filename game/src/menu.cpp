@@ -59,6 +59,7 @@ constexpr kiln::UiPlateStyle kButtonStyle{
 // The marbles' grid.
 constexpr std::size_t kMarbleColumns = 4;
 constexpr float kCellWidth = 240.0f;
+constexpr float kLeastCellWidth = 80.0f;
 constexpr float kCellGap = 16.0f;
 constexpr float kCellPad = 16.0f;
 constexpr float kMarbleSize = 190.0f;
@@ -503,8 +504,13 @@ void Menu::draw_marbles(kiln::Ui& ui, const View& view)
     const std::size_t row_count = (marbles_.size() + kMarbleColumns - 1) / kMarbleColumns;
     const auto rows = static_cast<float>(row_count);
     constexpr auto kColumns = static_cast<float>(kMarbleColumns);
-    const float cell_height = (2.0f * kCellPad) + kMarbleSize + kRowGap + line;
-    const float width = (kColumns * kCellWidth) + ((kColumns - 1.0f) * kCellGap) + (2.0f * kPadX);
+    // Smaller cells in a window too narrow for the whole grid.
+    const float room = ui.width_units() - (2.0f * (kWideMargin + kPadX)) - ((kColumns - 1.0f) * kCellGap);
+    const float cell_width = std::clamp(room / kColumns, kLeastCellWidth, kCellWidth);
+    const float ball = kMarbleSize * (cell_width / kCellWidth);
+    const float lock = kLockSize * (cell_width / kCellWidth);
+    const float cell_height = (2.0f * kCellPad) + ball + kRowGap + line;
+    const float width = (kColumns * cell_width) + ((kColumns - 1.0f) * kCellGap) + (2.0f * kPadX);
     const float height =
         (2.0f * kPadY) + medium + kTitleGap + (rows * cell_height) + ((rows - 1.0f) * kCellGap);
     const float x = (ui.width_units() - width) * 0.5f;
@@ -517,28 +523,28 @@ void Menu::draw_marbles(kiln::Ui& ui, const View& view)
     first_row_ = 0;
     rows_drawn_ = marbles_.size();
     for (std::size_t i = 0; i < marbles_.size(); ++i) {
-        const float cell_x = x + kPadX + (static_cast<float>(i % kMarbleColumns) * (kCellWidth + kCellGap));
+        const float cell_x = x + kPadX + (static_cast<float>(i % kMarbleColumns) * (cell_width + kCellGap));
         const std::size_t row = i / kMarbleColumns;
         const float cell_y = y + kPadY + medium + kTitleGap + (static_cast<float>(row) * (cell_height + kCellGap));
-        const float centre = cell_x + (kCellWidth * 0.5f);
+        const float centre = cell_x + (cell_width * 0.5f);
         const float ball_y = cell_y + kCellPad;
         const bool chosen = i == selected();
         const bool in_play = view.marble == i;
         const bool locked = !marbles_[i].unlocked;
         row_areas_[i] = {.left = cell_x * pixels,
                          .top = cell_y * pixels,
-                         .right = (cell_x + kCellWidth) * pixels,
+                         .right = (cell_x + cell_width) * pixels,
                          .bottom = (cell_y + cell_height) * pixels};
-        ui.plate(cell_x, cell_y, kCellWidth, cell_height, kCellStyle);
+        ui.plate(cell_x, cell_y, cell_width, cell_height, kCellStyle);
         if (chosen) {
-            ui.plate(cell_x, cell_y, kCellWidth, cell_height, kCellChosenStyle);
+            ui.plate(cell_x, cell_y, cell_width, cell_height, kCellChosenStyle);
         }
         if (in_play) {
-            ui.plate(cell_x, cell_y, kCellWidth, cell_height, kCellInPlayStyle);
+            ui.plate(cell_x, cell_y, cell_width, cell_height, kCellInPlayStyle);
         }
-        ui.icon(centre - (kMarbleSize * 0.5f), ball_y, kMarbleSize, kFirstMarbleIcon + static_cast<std::uint32_t>(i),
+        ui.icon(centre - (ball * 0.5f), ball_y, ball, kFirstMarbleIcon + static_cast<std::uint32_t>(i),
                 locked ? 0.22f : 1.0f);
-        ui.text(centre, ball_y + kMarbleSize + kRowGap, kNamedMarbles[i].name,
+        ui.text(centre, ball_y + ball + kRowGap, kNamedMarbles[i].name,
                 in_play  ? kPlayingColor
                 : locked ? (chosen ? kTextColor : kLockedColor)
                 : chosen ? kSelectedColor
@@ -546,12 +552,12 @@ void Menu::draw_marbles(kiln::Ui& ui, const View& view)
                 kiln::Ui::Align::Center);
         const auto badge = [&](std::string_view text, const glm::vec4& color) { // over the ball's lower edge
             const float badge_width = ui.text_width(text) + (2.0f * kMedalGap);
-            const float badge_y = ball_y + kMarbleSize - line - 10.0f;
+            const float badge_y = ball_y + ball - line - 10.0f;
             ui.plate(centre - (badge_width * 0.5f), badge_y - 4.0f, badge_width, line + 8.0f, kHintStyle);
             ui.text(centre, badge_y, text, color, kiln::Ui::Align::Center);
         };
         if (locked) {
-            ui.icon(centre - (kLockSize * 0.5f), ball_y + ((kMarbleSize - kLockSize) * 0.38f), kLockSize, kLockIcon);
+            ui.icon(centre - (lock * 0.5f), ball_y + ((ball - lock) * 0.38f), lock, kLockIcon);
             if (!marbles_[i].needs.empty()) {
                 badge(marbles_[i].needs, kTextColor);
             }
