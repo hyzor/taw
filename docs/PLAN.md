@@ -12,10 +12,9 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Current step:** Step 10. All five courses are playtested and approved (2026-12-21); medal times (10.5) and
-difficulty ratings (10.10) are done; the times were wiped on 2026-12-24 for the new handling (G-113) and need setting again. The ghost of
-the best run (10.7, #115), the checkpoint and finish lines (10.8a, #116) and splits (10.8b, #117) are done. Still
-open from done work: the Windows real-GPU runs of 10.2g, 10.2k, 10.3b–d, 10.7, 10.8a and 10.8b. Track A (audio): A.1 and A.2 in progress.
+**Now:** Step 15, the course generator, waits for the user's verdict and new medal times; next are 15.2 and 15.3, the mouse camera
+(16.2), the menu and marble collection (18) and pickups (19), both plans to be approved. The jump (17) is parked. Runs on Windows are collected under
+[Open checks](#open-checks).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
 A glass marble is mostly reflection and refraction, so lighting is a core engine feature, not polish.
@@ -65,9 +64,9 @@ A glass marble is mostly reflection and refraction, so lighting is a core engine
 - **PBR** shading (metallic/roughness, GGX) for the wood; the glass uses its own shader with the same lights.
 - **Image-based lighting:** a procedural environment (sky gradient, sun, soft "workshop" shapes) rendered once into a cubemap,
   then prefiltered (specular mip chain + irradiance) and a BRDF lookup table, all generated on the GPU at startup.
-- **Directional sun + shadow map** (single cascade to start; the level is small), with PCF soft filtering.
+- **Directional sun + shadow map** over the whole level, plus a sharper near one round the marble (A-108), with PCF soft filtering.
   The glass marble casts a lighter, tinted shadow.
-- Ambient occlusion: Step 12. Later: bloom on bright highlights.
+- Screen-space ambient occlusion (A-107). Later: bloom on bright highlights.
 - Later: dither before 8-bit output in `tonemap.frag` (the smooth sky gradient shows 1-level banding, F-045);
   re-look at the environment cube's dark ground now that the visible world below is a cloud deck (G-042).
 
@@ -113,122 +112,49 @@ taw/
     include/kiln/     # public headers, mirroring src/
     src/
       platform/       # SDL3 window, keyboard and controller input, timing
-      core/           # app loop, logging, allocators, scene, transforms
-      render/         # Vulkan context, swapchain, pipelines, meshes, lighting, IBL, shadows, post
+      core/           # logging, allocators, frame stats, files
+      scene/          # entities and transforms
+      render/         # Vulkan context, swapchain, pipelines, meshes, lighting, IBL, shadows, post, cameras
       physics/        # thin wrapper over Jolt
       procgen/        # mesh generators (icosphere, bevelled box, ramp), noise
+      audio/          # device, looping and one-shot voices
+      ui/             # the game's UI drawing
+      debug_ui/       # Dear ImGui for the debug panel
     shaders/          # engine shaders (post, IBL, shadows)
   game/               # Taw (executable)
-    src/
-      main.cpp
-      marble/         # marble parameters + controller
-      level/          # level description, generator, goal/reset logic
+    src/              # the game, levels, generator, marble, menu and HUD, saved files
     shaders/          # game shaders (glass marble, wood)
+    levels/           # course files (TOML)
+    assets/           # sounds, fonts, icons
 ```
 
 ## Steps
 
 Each step builds, runs and has a clear visible result before the next one starts.
-Completed steps and tracks (Steps 0–9, the done parts of Step 10, Tracks C, C.5–C.7 and X) are archived
-verbatim in [plan-history.md](plan-history.md); this file keeps the decisions, strategy and
-architecture above and the work still open below.
+Completed steps and tracks are archived verbatim in [plan-history.md](plan-history.md); this file keeps the decisions,
+strategy and architecture above and the work still open below.
 
-### Step 10: More levels and new pieces · 🚧 in progress
-Goal: a small set of courses worth replaying for a time, with the pieces a wooden marble track wants: rails,
-round pegs, checkpoints and banked surfaces. Split into sub-steps, **one PR each**, levels first so difficulty
-is tuned by playtest before new code depends on it.
+| Done | What | Merged by |
+|---|---|---|
+| Steps 0–9 | Engine, lighting, materials, levels from files, physics, gameplay | 2026-12-11 |
+| Step 10 | Five courses, movers, spinners, pegs, rails, checkpoints, menu, saved bests, ghost, splits, medals | 2026-12-21 |
+| Step 11 | Look pass: UI, flags and lines, sky, wood, marble | 2026-12-22 |
+| Step 12 | Depth: plank joints, ambient occlusion, grain relief, near sun shadows | 2026-12-23 |
+| Step 13 | The old metal and screen-space reflections removed | 2026-12-23 |
+| Step 14 | Controller support with rumble | 2026-12-23 |
+| 16.1 | The player turns the camera | 2026-12-24 |
+| Tracks C, X | CI; Linux and Windows development | 2026-12-18 |
+| Track A | Rolling, impact, checkpoint and finish sounds | 2026-12-23 |
 
-**Done** (full specs archived verbatim in [plan-history.md](plan-history.md#step-10-more-levels-and-new-pieces-completed-sub-steps)):
-- 10.1 levels 2 and 3 (#44) · 10.1b camera framing from velocity (#52).
-- 10.2 moving platforms and obstacles (✅ 2026-12-18): playground (#50), kinematic bodies (a), shuttle and lift (b),
-  spinner (c), steel pegs and metal (d), rails and banked platforms (e, #97), SSR (f), reflection probe (g), sky and
-  clouds (h), `--benchmark` (i), grazing-angle filtering (j), TAA (k), FIFO without blocking input (l).
-- 10.3 checkpoints, game UI and progression (plan #100): checkpoint pads (a), saved progress (e), finish card
-  (f, #107) and course revisions (g, #110) are done. Debug menu (b), HUD and Kiln `ui` (c), and course menu and
-  in-process switching (d) are built and playtested on Linux (2026-12-19), not done until their Windows runs.
-- 10.7 ghost of the best run (✅ 2026-12-20, #115; G-107, G-108): the best run replays as a faded, blue-tinted
-  marble on the run clock; `G` and the menu toggle it; tuned runs save nothing; every record was wiped.
-- 10.8a checkpoint and finish lines (✅ 2026-12-20, #116; G-109): checkpoints and the finish are lines across their
-  platform's full width, crossed by a swept test, drawn as a band with a flag at each end (restyled in 11.4); every
-  course's records were wiped again. Open: its Windows real-GPU run.
-- 10.8b splits (✅ 2026-12-20, #117): crossing a checkpoint the ghost took shows the split to its time there under
-  the HUD clock for 4 s (green ahead, red behind, grey even); the finish card shows the split against the previous
-  best unless the finish is a record. Open: its Windows real-GPU run.
-- 10.9 course revisions in the level files (✅ 2026-12-21, #121; A-102): each course's `revision` key, read at
-  startup, judges its saved best and ghost, so a redesign is level-only (A-101's skips); ghosts are named by revision.
-- 10.1c level 3 rework (#109), 10.4 level 4 "Full Tilt" and 10.6 level 5 "Halfpipe" (#113) (✅ 2026-12-21): all five
-  courses are playtested and approved by the user. Later, if playtests want them: curved channel turns, a
-  funnel/bowl, a seesaw, and surface types (felt, polished varnish).
-- 10.5 medal times, 10.10 difficulty rating (✅ 2026-12-21; G-110): gold, silver and bronze per course and a hidden
-  medal for beating the creator's time, from each level file's `[medals]`; the user's 1-5 `difficulty` in the course
-  menu. Later: a special marble for all hidden medals. Open: their Windows run.
+### Open checks
+Left over from done steps; none blocks other work.
 
-**Still open from the done work:** runs on the Windows machine's real GPU of 10.2g (reflection probe), 10.2k (TAA), 10.3b (debug menu),
-10.3c (game UI), 10.3d (course switching), 10.7 (the ghost's transparent draw) and 10.8a (the line bands and rods), before 10.3 is called ✅. Unmeasured costs: 10.2f's SSR march and
-second capture on their own (the same view with them off), and 10.2k's TAA cost with the marble rolling in play. Deferred from 10.3: the UI's final look
-(Step 11), a settings menu, gamepad navigation, checkpoints in levels 1–2, saving the marble seed or settings.
-
-### Step 11: Look pass · 🚧 built and approved on Linux (2026-12-22), Windows runs open (plan approved 2026-12-21)
-Goal: the game UI looks as crafted as the courses (GAME_DESIGN §8, the logo): **slate panels in a thin wood frame**
-(user's choice over full wooden boards: text reads better on slate), brass for selection and key hints. Panels are
-drawn procedurally by Kiln's UI shader, icons come from small PNGs: no new library, still one draw call. One PR per sub-step, each
-look approved by the user in the game.
-
-- 11.1 materials, HUD, medals and menu look (✅ 2026-12-22; A-103; [archived](plan-history.md#step-11-look-pass-completed-sub-steps)):
-  slate plates in walnut frames, Fira Sans SemiBold headings, medal icons, a short finish card ("Course complete!"), the
-  menu under a carved "taw", and splits listed for the whole run. Falls are shown nowhere in the UI. Open: its Windows
-  real-GPU run.
-- 11.2 finish moment (✅ 2026-12-22; [archived](plan-history.md#step-11-look-pass-completed-sub-steps)): the finish card
-  fades in and rises, then the medal drops onto it, 0.75 s in all; the keys work from the first frame. Open: its Windows
-  real-GPU run.
-- 11.3 menu mouse (✅ 2026-12-22; [archived](plan-history.md#step-11-look-pass-completed-sub-steps)): moving the mouse
-  selects the menu entry under it, a left click activates it. Open: its run on Windows.
-- 11.4 flags and lines (✅ 2026-12-22; A-104; [archived](plan-history.md#step-11-look-pass-completed-sub-steps)): the
-  courses' flags look like the HUD's icons, on capped wooden poles, and their cloth ripples in the wind; the finish line
-  is checkered, a checkpoint's a thin plain line. Open: its Windows real-GPU run.
-- 11.5 vibrant sky and wood (✅ 2026-12-22; A-105, F-054; [archived](plan-history.md#step-11-look-pass-completed-sub-steps)):
-  a deeper blue sky, clouds with volume, richer wood whose grain shows under direct sun, a mild contrast and saturation
-  look, and finish and checkpoint lines that don't blink at a low angle. Open: its Windows real-GPU run.
-- 11.6 marble, glass and steel (✅ 2026-12-22; G-055, F-055; [archived](plan-history.md#step-11-look-pass-completed-sub-steps)):
-  sharp, folded ribbons with stripes, filigree, cores and outer threads; an inner reflection, dispersion and focused
-  sunlight in the glass; a 25% stronger sun; turned steel pegs that don't mirror a distant marble. Open: its Windows
-  real-GPU run.
-
-Not in this step: a settings menu, gamepad navigation.
-**Done when:** the user approved each look in the game; screenshots at 720p, 1080p and 4K hold up; the UI's GPU cost is
-measured before and after; `tools/verify.sh` and CI are green.
-
-### Step 12: Depth · ✅ done (2026-12-23; plan approved 2026-12-22); open: Windows real-GPU runs
-Goal: the courses look deep and solid: dark joints between planks, and pieces that sit on the floor instead of floating
-over it. The materials are already physically based; what was missing is light being *blocked*. No texture files and no
-new library. One PR per sub-step, each look approved by the user in the game; collision, and so times and ghosts, don't
-change.
-
-- 12.1 joints, distant planks and marble contact (✅ 2026-12-22; A-106;
-  [archived](plan-history.md#step-12-depth-completed-sub-steps)): dark joints between planks that hold up at a distance,
-  more grain on distant planks, a contact shadow under the marble. Open: its Windows real-GPU run.
-- 12.2 screen-space ambient occlusion (✅ 2026-12-22; A-107;
-  [archived](plan-history.md#step-12-depth-completed-sub-steps)): soft shade where blocks, pegs, ramps and spinners meet
-  the floor. Open: its Windows real-GPU run.
-- 12.3 grain relief (✅ 2026-12-23; G-112;
-  [archived](plan-history.md#step-12-depth-completed-sub-steps)): the grain tilts the normal, and every board has its own
-  arches, ovals and uneven rings. Open: its Windows real-GPU run.
-- 12.4 sharper sun shadows near the marble (✅ 2026-12-22; A-108;
-  [archived](plan-history.md#step-12-depth-completed-sub-steps)): a second, near view of the sun, so shadows start at
-  their casters' feet and the marble's ribbons show in its shadow, on every course. Open: its Windows real-GPU run.
-
-**Done when:** the user approved each look in the game; GPU cost is measured before and after each sub-step (PERF.md);
-nothing shimmers in motion; `tools/verify.sh` and CI are green.
-
-### Step 13: Remove the old metal · ✅ done (2026-12-23, #138; [history](plan-history.md))
-`metal.frag`, screen-space reflections, the reflective pass and the probe's rough lookups are gone; the probe itself stays
-for the marble's glass (A-109). Open: a run on a real Windows GPU.
-
-### Step 14: Controller support · ✅ done (2026-12-23; [history](plan-history.md)); open: Windows and other real controllers
-The whole game plays on a controller, beside the keyboard and with nothing to switch: stick and D-pad, menus, restart, next
-course, live plugging in and out, hints that name the device used last, and rumble on hits and landings (menu toggle).
-PS4, PS5, Xbox 360, One and Series run virtually in the self test. Open: a run on Windows, and with real controllers other
-than the DualSense.
+- **On the Windows machine's real GPU:** the reflection probe (10.2g), TAA (10.2k), debug menu, game UI and course switching
+  (10.3b–d), the ghost (10.7), lines and splits (10.8a, 10.8b), medals and difficulty in the menu (10.5, 10.10), all of
+  Steps 11 and 12, the metal's removal (13), and the turned camera (16.1).
+- **On Windows with real devices:** a controller (14), and audio output (A.1–A.3).
+- **Controllers** other than the DualSense, on either system (the self test runs virtual ones).
+- **Not measured:** TAA's cost with the marble rolling in play (10.2k).
 
 ### Step 15: Course generator · 🚧 in progress (plan approved 2026-12-24, revised the same day after the first playtest)
 Goal: pick a difficulty and play a new course, built from a seed, that is fun, always finishable, and not a straight line.
@@ -266,11 +192,10 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
 **Records:** none for generated or saved courses; medal times need playtests. Best times and ghosts for saved ones come first after this step.
 
 **Sub-steps:**
-- 15.1 🚧 all of the above (#148). **Done when:** a sweep of 1000 courses has no failure on either route, and the user finds them fun.
+- 15.1 🚧 all of the above, merged (#148, 2026-12-24); the user's verdict is open. **Done when:** a sweep of 1000 courses has no failure on either route, and the user finds them fun.
 - 15.2 ⏳ a trial: **the track falls away behind the marble**, so nothing can be crawled. Pieces shake, then drop, sooner at higher
   difficulties; corners and checkpoints stay solid; a respawn puts the track ahead back. Needs the pieces as bodies of their own. The user judges a
   rough version first.
-
 - 15.3 ⏳ **curved track** (user, 2026-12-24): curved paths, spirals, and a steel rail that guides the marble along, as in a pinball
   machine. New level pieces first (a swept mesh with matching collision, smooth to roll on), for hand-made courses too, then sections of the
   generator. Needs a plan of its own: the generator checks space in upright boxes, so a curve is laid as several.
@@ -281,96 +206,142 @@ course; endless mode.
 ### Step 16: A camera the player turns · 🚧 in progress (plan approved 2026-12-24)
 Goal: look round the marble at any time, on a controller or the keyboard (HANDBOOK G-114).
 
-- 16.1 🚧 built, playtested and approved on Linux (2026-12-24), Windows run open: **right stick and `Q`/`E`:** left and right only; the pitch stays automatic. The push follows the heading the player set.
-  A course starts at its `camera_yaw`; `R` goes back to it, a fall keeps the player's heading, and `C` or a click of the right stick swings
-  back. The debug fly camera keeps `Q`/`E` while it is on. Files: `game/src/camera_turn.hpp` (new), `taw_game.*`, `probe_anchor.hpp`,
-  Kiln's `gamepad`, `virtual_gamepad` and `follow_camera`, their self tests. **Done when:** checks are green, and the user has
-  played it on both devices and likes the turning speed.
+- 16.1 ✅ right stick and `Q`/`E` (2026-12-24, #149; [archived](plan-history.md#step-16-a-camera-the-player-turns-completed-sub-steps)).
 - 16.2 ⏳ **`WASD` and mouse:** `WASD` rolls beside the arrows, the mouse turns the camera beside `Q`/`E`. Needs the pointer captured in
   play and freed in the menu, and a sensitivity setting.
 
 **Risk:** courses are laid out, and the generator checks them, for one heading: from another a block or an upper layer can hide the
 marble. Playtest first; if it annoys, move the camera closer when something is in the way.
 
-### Track A: Audio · 🚧 in progress
+### Step 17: A jump · ⏸ parked (2026-12-24)
+Tried by the user as a free jump, any time the marble is on the ground (0.5 m): fun, but shuttles, some gaps and the walnut blocks
+became almost skippable (HANDBOOK G-115). It stays in the code behind `--jump`, off by default; those runs aren't saved.
 
-Sound effects, starting with the marble rolling on wood (GAME_DESIGN §audio, open question 6). Prototyped offline
-on 2026-12-14 and judged by ear by the user (HANDBOOK G-047): physical modal synthesis sounded
-metallic ("laser"), a noise-and-grain model fitted to a reference recording sounded like a firecracker even with
-its spectrum within 2 dB, and a loop with pitch, brightness and random read-head jumps sounded worse than the plain
-clip. The chosen design is the simplest one: **a recorded/generated clip as a seamless loop, its volume and
-playback rate following the marble's speed** (rate added after the first in-game playtest, G-048). Later sounds (peg and block impacts, checkpoint and finish cues, mover creaks) follow the same
-pattern: a clip with minimal live manipulation, compared as 2–3 rendered variants by ear before coding.
+**What the trial showed:** a lower jump doesn't solve it. At full speed (7.3 m/s) on the flat, 0.5 m of height carries the marble about
+4.7 m, 0.2 m about 2.9 m and 0.1 m about 2.1 m, and the widest gaps are around 2.2 m. The jump has to be limited in *where* or
+*how often*, not only in height.
 
-#### A.1 Audio module and the rolling sound · 🚧 in progress (plan approved 2026-12-14; A-078)
-- **Goal:** the marble makes the chosen rolling sound in the game, on Linux and Windows, with no allocation or
-  lock on the audio thread and no effect on the frame loop.
-- **Engine, `kiln/audio` (new module; SDL3 only, no new dependency):**
-  - `kiln::AudioDevice`: RAII owner of an SDL3 audio stream (`SDL_OpenAudioDeviceStream`, 48 kHz float, with a
-    callback). `SDL_INIT_AUDIO` is initialised separately from video, so a missing device doesn't stop the game.
-  - `kiln::Sound`: a mono float clip, loaded with `SDL_LoadWAV` and converted with `SDL_ConvertAudioSamples`;
-    loading returns `std::expected`.
-  - `kiln::LoopVoice`: plays a `Sound` as a seamless loop. At load the clip's last 200 ms is blended (equal power)
-    into its start; samples beyond a limit (5× the clip's RMS by default; the game's clip uses 12×, G-048) are
-    soft-clipped. Its gain and playback rate targets are `std::atomic<float>`s the game writes once per tick; the
-    callback smooths them per sample (≈ 8 ms), so 240 Hz updates don't zipper.
-- **Fails soft:** with no audio device (CI, headless) the game logs one line and runs silent. The self test forces
-  SDL's `dummy` backend with an override hint, so the device and the mixing callback run under sanitizers and on
-  Windows CI without any CI change (amended in implementation: no `SDL_AUDIO_DRIVER` env var needed).
-- **Game:** gain = 0.3 × (speed / 7 m/s)^1.6 and rate from 0.70× at rest to 1.10× at 7 m/s (since the 2026-12-17
-  take, G-054: the volume rose too late to feel in sync, so it ramps earlier, at a lower maximum). Earlier values and why
-  they changed: G-049, G-054. The gain is multiplied by a fade to silence below 0.3 m/s; 0 while airborne
-  (`ground_contact()`), speed relative to the surface under the marble (a mover it rides doesn't count) and the
-  faster of its travel across the surface and its rotation's surface speed (`rolling_speed`, G-052), so sliding
-  follows the travel and turning in place the rotation. Muted while the
-  menu pauses the game (10.3d). The clip is `game/assets/audio/rolling.wav` (48 kHz mono 16-bit,
-  9.455 s, ≈ 0.9 MB; take of 2026-12-17), copied next to the executable by CMake the way level files are.
-- **Source:** the clip is generated by us (project audio), so no third-party licence or credit applies.
-- **Tests:** self tests for the loop seam (no discontinuity across the wrap), the gain mapping (still, rolling,
-  airborne) and the no-device path, none needing a device.
-- **Files:** `kiln/include/kiln/audio/{audio,self_test}.hpp`, `kiln/src/audio/{audio,self_test}.cpp`, Kiln's CMake,
-  `game/src/{sounds.hpp,taw_game.*,main.cpp,self_test.cpp}`, `game/CMakeLists.txt`, `game/assets/audio/rolling.wav`,
-  `.gitattributes`, README.md, HANDBOOK.md, GAME_DESIGN.md (open question 6).
-- **Done when:** `tools/verify.sh` and CI are green; the user hears the rolling sound in the game on Linux; it runs on
-  the Windows machine with real audio output; no sanitizer, leak or validation reports.
+**Options if it is picked up again:**
 
-#### A.2 Impact sounds · 🚧 in progress (plan approved 2026-12-14; A-079; per-surface takes and pitch by size, G-054)
-- **Goal:** a knock when the marble hits something hard enough: a block, a peg, a spinner, or the floor after a
-  jump. Above a minimum impact speed it plays, louder for harder impacts. Three takes per surface, generated by us
-  (2026-12-17, replacing the first single wood and steel clips; source takes and retired clips are kept locally in
-  the gitignored `game/assets/audio/sources/`): walnut (blocks and spinner hubs, 0.3 s), steel pegs (0.8 s) and
-  floor planks (platforms, ramps, movers, spinner arms; 0.6 s), pitched by size (below). Converted to 48 kHz mono,
-  trimmed, leveled to the same peak so the impact speed alone sets the volume, and picked per knock without repeating
-  the last take. Steel and walnut are damped at load (`kiln::damp()`: τ 0.3 s and 0.1 s) so they ring shorter.
-- **Detecting impacts in the game, from the marble's velocity** (no Kiln physics change): each tick, the change of
-  the marble's velocity over the step, less what gravity and the player's push account for. Rolling, flying and
-  riding a mover change it by a few cm/s per tick; an impact changes it at once by (1 + restitution) × the closing
-  speed (a 2 m/s bump into a block ≈ 2.6 m/s, landing from a 0.3 m drop ≈ 3 m/s). Above a per-surface threshold
-  (wood 2.5 m/s at 0.8× volume, steel 1.2 m/s at 0.5×, raised in a 2026-12-17 playtest, G-054; G-049: at a shared
-  0.8 the wood knock fired on plain rolling over ramp feet and bump crests, whose direction change alone reaches
-  that) it triggers, at most once per ≈ 80 ms (Jolt may spread one impact over two steps). It covers every surface
-  and moving pieces alike. **Which surface:** at the impact the game checks whether the marble is against a peg
-  (within 5 cm of touching it), else against a walnut box (a block, or a spinner's hub posed by its body that tick;
-  its cherry arm knocks as plain wood), *and* whether the impact's push points away from that piece within 32°
-  (G-054: a marble falling off a block lands on the floor right beside it, pushed up, and must knock as floor).
-  Steel or walnut if both hold, else floor. The physics' deepest contact would often be the floor the marble rolls on
-  as it hits a peg, so geometry decides; a contact listener in Kiln (material per contact) waits until more
-  materials need it. Rolling fast over a ramp's edge also changes the velocity at once; if that knocks too often,
-  the threshold or a check against the ground normal handles it.
-- **Volume** rises with the impact speed from the threshold to a maximum at a hard hit (≈ 6 m/s); the pitch doesn't
-  follow the speed (pitch sweeps sounded synthetic, G-049). It follows the size of what was hit instead, fixed per
-  knock (`knock_rate()`, `AudioDevice::play(sound, gain, rate)`; 2026-12-18 playtest, G-054): pegs by radius (the 0.15 m peg
-  as recorded, never higher, down to −7 semitones for the 0.5 m one), walnut by thickness (0.4 m as recorded,
-  ±4 semitones); the floor plays as recorded.
-- **Engine:** `AudioDevice::add_sound()` registers a clip before start(); `play(id, gain)` from the game thread
-  pushes a trigger into a fixed-size lock-free single-producer queue the callback drains into a small pool of
-  one-shot voices (4; the oldest is cut short, with a 5 ms fade, when all are busy). No locks or allocations on
-  either side.
-- **Tests:** the queue (order, full queue drops), a one-shot plays once and goes silent, the pool's voice stealing,
-  and the game's impact detection on synthetic velocities (rolling, flying, a bump, a landing, a double step).
+| Option | For | Against |
+|---|---|---|
+| **One-time pickup** (preferred): a token on the track gives one jump, used whenever the player likes | Only courses with tokens change; a choice of where to spend it; keeps the timing in the player's hand | A new piece, a marker for a held jump, rules for falls |
+| Launch pad: a piece that throws the marble up | The course decides where; no button, so pillar 1 stands | The player times nothing; close to a kicker ramp |
+| One jump per checkpoint leg | No new piece | Every leg's hardest part can be skipped once |
+| Jump on a cooldown | Simple | Still skips anything; waiting is dull |
+| Free jump, courses rebuilt for it | The most freedom | Wider gaps and taller blocks everywhere, all times and the generator again; a different game |
 
-- A.3 checkpoint and finish sounds (✅ 2026-12-23; [archived](plan-history.md#track-a-audio-completed-sub-steps)): a chime when
-  a checkpoint's flags turn green, a piano flourish on the finish line. Open: a run on Windows with real audio output.
+**To decide for the pickup:** how many can be held (one is simplest); whether a fall gives back tokens taken since the last checkpoint (it should, or
+a fall could make a route impossible); whether a token comes back while the run goes on; its height; how a held jump shows (on the marble itself
+rather than the HUD); whether ghosts and medals treat such courses like any other (they can: tokens reset with the run); whether the
+generator may place them, only ever for an optional route, so every course can be finished without one.
+
+**First step then:** one test course with two or three tokens. If that isn't more fun than the plain game, the jump and `--jump` go. Keeping any
+version with a button changes GAME_DESIGN's first pillar ("There is no jump button").
+
+### Step 18: A proper menu, and the marble collection · ⏳ proposed (2026-12-24), plan to be approved by the user
+Goal: the menu becomes screens and sub-screens that can hold pictures, live 3D previews and animation (user, 2026-12-24), and choosing a
+marble gets a screen of its own. **The course menu comes first** (user): it is what the new menu is built and judged on. Today it is one list of 14 entries in which settings, courses and actions are mixed. One PR per sub-step.
+
+**The screens:**
+
+| Screen | Holds |
+|---|---|
+| Main | Resume, Restart, Courses, Marbles, Settings, Quit |
+| Courses | Three tabs: the game's courses, random ones, saved ones (18.2) |
+| Marbles | The carousel: the chosen marble large and turning, its name, a neighbour on each side |
+| Settings | Ghost, rumble; later camera speed, mouse sensitivity (16.2), volume, fullscreen |
+
+`Esc` or the right button goes back one screen, and from Main to the game; the controller's Start closes the menu from anywhere. Each screen remembers
+its selection. The keys, stick, D-pad and mouse work on all of them, and the hints at the bottom name the device in use.
+
+- 18.1 **Screens:** the menu as a stack of screens, each a plain struct with its entries, drawn by shared parts (list, toggle, slider, choice,
+  hint bar). Same look as now (A-103). Moves what exists, adds nothing new to it but the grouping.
+- 18.2 **The Courses screen** (the first big one): a list on the left, and on the right the chosen course large.
+  - *Courses:* the picture, name, difficulty dots, best time and medal, the medal times still to beat, and later the collectibles found
+    (Step 19). A locked course shows dark, with "Finish <the one before> first". The one being played is marked, and opens selected.
+  - *Random:* the difficulty with what it brings (gaps, lifts, spinners), Play, and "Save this course" for the one being played.
+  - *Saved:* the saved courses with a picture and difficulty, Play, and Delete, which asks first.
+  - The shoulder buttons, or `Tab`, switch tabs. The list scrolls, so more courses fit later.
+  - *Pictures:* `Ui::image()` in Kiln, 16:9, loaded when the screen opens. The game's courses ship one each, taken with `--screenshots` from a `[[view]]`
+    named `menu`; a layout change needs a new one. A saved course gets one from its start as it is saved.
+- 18.3 **Motion:** screens slide and fade over about 0.15 s, the selection glides between entries. Driven by the frame's time, never delaying a
+  press: input acts at once on the new screen. A "reduced motion" setting turns it off (GAME_DESIGN's accessibility rule).
+- 18.4 **Live previews in Kiln's UI:** `Ui::image()` also shows the output of a small off-screen scene: some meshes, a camera
+  and the sky's light, drawn with the game's own materials into a texture, as the reflection probe already does for its cube. Only drawn while a
+  screen shows it; the size is fixed, so the cost is bounded. Needs care: glass refracts a copy of the scene, so the preview needs its own.
+- 18.5 **The Marbles screen:** about 12 named looks (seeds), at least one from each of the 8 palettes, picked by the user from a rendered sheet of about
+  30. Left and right turn the carousel, `Enter` picks, going back changes nothing. The choice is saved in `settings.toml`; `--marble-seed` still
+  shows any look. All marbles free at first.
+- 18.6 **Marbles as rewards** (user, 2026-12-24): most marbles start locked, and are earned with a number of gold medals or a number of
+  collectibles found on the courses (Step 19). A locked one shows as a dark silhouette with what it takes ("3 gold medals"); the finish card says
+  when one is earned. Both counts only ever grow and nothing is spent, so there is no currency.
+  Proposed split, with today's five courses (at most 5 golds, and 15 collectibles at three a course): 4 free; 4 for 1, 2, 3 and 5 golds; 4 for 3,
+  6, 10 and 15 collectibles. The special marble for every hidden medal stays a thirteenth, later.
+  **Needs first:** medal times, wiped for the new handling (G-113): no gold can be won until the user sets new ones.
+
+**Our own UI, not a library:** Kiln's `ui` already has the look, scales with the window and draws in one call. RmlUi (HTML-like screens) would replace
+all of it and still need our renderer and materials; Dear ImGui stays for debugging. The parts above are few. To reconsider if screens multiply.
+
+**To decide:**
+
+| Question | Proposed |
+|---|---|
+| Start in the menu, or in the last course as now | As now: straight into play (pillar 4); a title screen can come later |
+| Course pictures | Shipped images; live ones would mean loading every course looked at |
+| List with one large picture, or a grid of cards | The list: room for times and medals, and quick with keys; a grid shows more pictures, smaller |
+| Where the live marble turns | Before a plain, softly lit backdrop; a wooden stand if it looks bare |
+| An earned marble when a revised course drops its records | Stays earned, so earned marbles are saved |
+
+**Done when:** everything the old list did is reachable in at most three presses beyond moving, on keyboard, controller and mouse; the user approved the look
+and the motion; no allocation in a steady menu frame; the preview's GPU cost is measured (PERF.md); the marble choice survives a restart.
+
+### Step 19: Pickups on the courses · ⏳ idea (user, 2026-12-24), plan to be approved by the user
+Things to roll through on a course. Two kinds, on one shared piece:
+
+- **Collectibles, optional:** an incentive for completionists, beside the times.
+- **A key, mandatory:** the course can't be finished without it.
+
+**The shared piece (19.1):** a `[[pickup]]` in the level file with a position and a `kind`. Taken by touch, with the path swept between ticks as the
+lines are, so no speed skips one; no collision, so it never disturbs the marble. A slow turn and a glow to be seen from far, a sound and a small
+burst when taken. The jump token (Step 17) would be a third kind.
+
+**Collectibles (19.2), proposed:**
+- **Few and placed, not a trail:** three per course, each on a small risk of its own (a ledge, a tight lane, the far side of a spinner), as shortcuts
+  are (G-099). A trail of coins only marks the line the player rolls anyway.
+- **What they are:** small glass marbles ("mibs", the target marbles in a game of marbles; the taw is the one that hits them). They fit the
+  theme and reuse the glass; coins suggest a currency, which GAME_DESIGN rules out, and fruit has no tie to the workshop.
+- **What they give:** the menu shows them per course (●●○). Their total over all courses unlocks marbles (user, 2026-12-24; 18.6).
+- **Times stay apart:** they never change the clock or the medals, so a fast run and a full one are two goals.
+
+**The key (19.3), proposed:**
+- The finish is visibly closed (a bar across it) until the key is taken; it opens with a sound. The HUD shows the key as missing, then held.
+- It gives a course a second goal besides the line: a detour, or a way back over the same track. It also stops a shortcut from skipping the course's
+  main idea.
+- Used on a few courses built for it, not on all: on a straight course a key on the line is no decision at all.
+- The key must be seen before the finish is (pillar 3), and there must be a way back to it: reaching a closed finish without one, then
+  having to restart, would only annoy.
+
+**To decide:**
+
+| Question | Proposed |
+|---|---|
+| A fall after taking one | A key stays taken; a collectible counts from the next checkpoint or the finish, so falling off with it loses it |
+| All collectibles in one run, or over several | Over several; "all in one run" could be a badge of its own later |
+| Collected ones on a later run | Shown faded, still there to take |
+| Restart (`R`) | Everything is back, as with checkpoints |
+| Saved where | `progress.toml`, per course and dropped with its revision, as bests are |
+| The ghost and the splits | The ghost ignores pickups; the key gets a split like a checkpoint |
+| Random courses | Collectibles later, on the bold route; a key only once the test driver can fetch it |
+| Shipped courses | Collectibles fit all five without a new layout; a key only on a new course |
+
+**Order:** 19.1 with 19.2 on one course as a trial, judged by the user; then the other courses and saving; then the key on a new course.
+After 18.5, since collectibles unlock marbles. **Done when:** the user finds that they make a finished course worth another run.
+
+### Track A: Audio
+A.1 rolling, A.2 impacts and A.3 checkpoint and finish sounds are built and tuned by ear on Linux
+([archived](plan-history.md#track-a-audio-completed-sub-steps)); open: Windows with real audio output. Later sounds (mover creaks) follow the
+same pattern: a recorded or generated clip with minimal live changes, two or three variants compared by ear before coding.
 
 ### Later (not in the first pass)
 - Brushed brass edge strip on the movers (split from 10.2e, user decision 2026-12-18): `brushed_steel.frag` with a
@@ -382,7 +353,9 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
 - Cheaper wood grain (HANDBOOK G-006): the procedural pattern roughly doubles the scene pass at 720p. Options: fewer
   noise octaves where the pattern is faded anyway, a baked 3D grain texture, or deriving the fibres from the rings'
   noise. Measure with a pinned GPU clock first.
-- Level hot reload. (Seeded level generation is Step 15.)
+- Level hot reload.
+- From Step 10, if playtests want them: checkpoints in levels 1–2, a funnel or bowl, a seesaw, surface types (felt,
+  polished varnish), a special marble for all hidden medals.
 - Fullscreen toggle hitch (user report 2026-12-16, both FIFO and mailbox, slightly longer under FIFO): going
   fullscreen rebuilds the swapchain twice within ≈ 150 ms at the same size (`vkDeviceWaitIdle`, all screen-sized
   targets reallocated, TAA history and probe restarted each time). Measure each rebuild and its trigger (resize,
@@ -397,9 +370,9 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   first. Not checked on other machines.
 - Render thread and `VK_KHR_present_wait` frame pacing (10.2l, plan-history): only once a measurement
   asks for them.
-- Controller extras (light bar, tilt steering; after Step 14); a follow camera that turns with the course
-  (auto-yaw, Step 9 keeps the yaw fixed per level).
-- macOS via MoltenVK (Windows is Track X).
+- Controller extras (light bar, tilt steering).
+- A follow camera that turns with the course by itself: against G-114 as it stands.
+- macOS via MoltenVK.
 - Exclusive (mode-setting) fullscreen: only if tearing or presentation ever demands it over SDL borderless
   (A-069); `SDL_SetWindowFullscreenMode` is the place.
 

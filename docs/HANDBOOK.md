@@ -265,6 +265,12 @@ removed) until new times are set.
 fixed heading; G-014's objection stands for a camera that turns with the motion, which would rotate the controls mid-roll.
 `Q`/`E` rather than `A`/`D`: that leaves `WASD` free to roll beside a mouse camera, with nothing to switch.
 
+### G-115 · 2026-12-24 · No free jump; the trial is parked behind `--jump`
+**Finding (user playtest):** jumping 0.5 m whenever the marble is on the ground is fun, but makes shuttles, some gaps and the walnut blocks
+almost skippable. Lowering it doesn't help enough: at full speed even 0.2 m carries the marble past the widest gaps.
+**Decision:** no jump in the normal game (pillar 1 stands). If it comes back it is limited in where or how often, a one-time pickup first
+(options in PLAN Step 17).
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform

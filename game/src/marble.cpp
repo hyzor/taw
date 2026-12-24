@@ -110,6 +110,14 @@ void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId
     }
 }
 
+void jump(kiln::physics::World& world, kiln::physics::BodyId marble, const Ground& ground, float height)
+{
+    glm::vec3 velocity = world.linear_velocity(marble);
+    const float gravity = -kiln::physics::WorldConfig{}.gravity.y;
+    velocity.y = std::max({velocity.y, ground.velocity.y, 0.0f}) + std::sqrt(2.0f * gravity * height);
+    world.set_linear_velocity(marble, velocity);
+}
+
 glm::vec2 camera_relative(const glm::vec2& input, float yaw)
 {
     // The camera's right and forward, flattened: at yaw 0 they are +X and -Z.

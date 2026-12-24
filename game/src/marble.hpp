@@ -60,6 +60,10 @@ inline constexpr float kReverseMinSpeed = 0.5f;      // m/s
 // Cornering: a push on the ground also slows motion across it this much (grip-free), so the marble goes where it is
 // steered instead of drifting on. Not real rolling: easy manoeuvres come before realism (user, 2026-12-24; G-113).
 inline constexpr float kCornering = 1.5f; // m/s²
+// The jump (a parked trial, PLAN 17; off unless --jump or the debug panel turns it on): how high it lifts the marble from flat
+// ground, and how long a press just before landing still counts.
+inline constexpr float kTrialJumpHeight = 0.5f; // m
+inline constexpr float kJumpBuffer = 0.1f;      // s
 
 // The numbers above that the debug panel (F1, PLAN 10.3b) tunes while playing, as values: the defaults are the
 // constants, and nothing saves a change (a value worth keeping goes into its constant by hand).
@@ -73,6 +77,7 @@ struct MarbleTuning {
     float assist_acceleration = kAssistAcceleration;
     float reverse_acceleration = kReverseAcceleration;
     float cornering = kCornering;
+    float jump_height = 0.0f; // 0: no jump
 
     // A run with any value off its shipped default doesn't count (G-108): TawGame compares against MarbleTuning{}.
     [[nodiscard]] bool operator==(const MarbleTuning&) const = default;
@@ -106,6 +111,10 @@ struct Ground {
 // top speed and the reverse brake are relative to a mover the marble rides.
 [[nodiscard]] glm::vec3 relative_velocity(const kiln::physics::World& world, kiln::physics::BodyId marble,
                                           const std::optional<Ground>& ground);
+
+// Throws the marble up off `ground`, `height` above where flat ground lets it go; what it moves at across stays. Off a
+// rising ramp or lift it keeps that upward speed too; on a falling one the jump is as strong as on the flat.
+void jump(kiln::physics::World& world, kiln::physics::BodyId marble, const Ground& ground, float height);
 
 // The push's direction in the level, (x, z), from arrow-key input (x right, y forward, each -1 to 1) seen by a camera
 // with heading `yaw` (kiln::yaw_pitch_orientation's convention). Diagonals are no stronger than straight pushes.

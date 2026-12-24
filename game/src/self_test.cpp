@@ -3466,6 +3466,58 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
                         "keeps the heading, a click and a restart don't",
                         by_right_stick, by_e));
 
+    // The jump (a trial): off by default; on, it lifts the marble by its height from the ground, and not again in the air.
+    const auto highest = [&](float height, bool twice) {
+        game.marble_tuning_.jump_height = height;
+        game.restart_run();
+        steps(60);
+        const float from = game.physics().position(game.marble_body_).y;
+        sent = press(PadButton::South) && sent;
+        float most = 0.0f;
+        for (int i = 0; i < 100; ++i) {
+            if (twice && i == 40) {
+                sent = press(PadButton::South) && sent;
+            }
+            step();
+            most = std::max(most, game.physics().position(game.marble_body_).y - from);
+        }
+        return most;
+    };
+    sent = true;
+    const bool off_by_default = game.marble_tuning_.jump_height == 0.0f;
+    const float no_jump = highest(0.0f, false);
+    const bool untouched = game.run_.state() == RunState::Ready && !game.run_tuned_;
+    // Pressed while off, or in the air before flying: forgotten, not kept for later.
+    sent = press(PadButton::South) && sent;
+    game.marble_tuning_.jump_height = kTrialJumpHeight;
+    step();
+    const bool forgotten = game.run_.state() == RunState::Ready;
+    game.restart_run();
+    game.respawn(game.spawn_position_ + glm::vec3{0.0f, 0.3f, 0.0f});
+    sent = press(PadButton::South) && sent;
+    const bool waiting = game.jump_wanted_ > 0.0f;
+    game.flying_ = true;
+    step();
+    const bool dropped = waiting && game.jump_wanted_ == 0.0f;
+    game.flying_ = false;
+    const float once = highest(kTrialJumpHeight, false);
+    const bool marked = game.run_.state() == RunState::Running && game.run_tuned_;
+    const float again = highest(kTrialJumpHeight, true);
+    // Pressed just before it lands: it jumps again on touching down.
+    game.restart_run();
+    game.respawn(game.spawn_position_ + glm::vec3{0.0f, 0.3f, 0.0f}); // 0.25 s of falling
+    steps(48);
+    sent = press(PadButton::South) && sent;
+    steps(24);
+    const float buffered = game.physics().linear_velocity(game.marble_body_).y;
+    game.marble_tuning_ = MarbleTuning{};
+    game.restart_run();
+    c.check(sent && off_by_default && no_jump < 0.01f && untouched && forgotten && dropped && std::abs(once - kTrialJumpHeight) < 0.03f && marked &&
+                std::abs(again - once) < 0.01f && buffered > 1.5f,
+            std::format("the jump lifts the marble {:.2f} m, no more when pressed in the air ({:.2f} m), and again if "
+                        "pressed just before landing ({:.2f} m/s); off, nothing ({:.2f} m)",
+                        once, again, buffered, no_jump));
+
     // The first push started the clock and the hints; restart, then the menu.
     sent = tilt({0.0f, 1.0f}, 5);
     const bool started = game.run_.state() == RunState::Running && game.input_hints_.next == "Cross" &&

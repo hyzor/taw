@@ -74,6 +74,7 @@ void marble_tuning(MarbleTuning& m)
     tune("assist (m/s^2)", m.assist_acceleration, d.assist_acceleration, 0.0f, 4.0f, "%.2f");
     tune("reverse brake (m/s^2)", m.reverse_acceleration, d.reverse_acceleration, 0.0f, 8.0f, "%.2f");
     tune("cornering (m/s^2)", m.cornering, d.cornering, 0.0f, 12.0f, "%.2f");
+    tune("jump height (m, 0 = off)", m.jump_height, d.jump_height, 0.0f, 1.0f, "%.2f");
     tune("rolling resistance (m/s^2)", m.rolling_resistance, d.rolling_resistance, 0.0f, 2.0f, "%.3f");
     tune("rolling drag (1/s)", m.rolling_drag, d.rolling_drag, 0.0f, 1.0f, "%.3f");
     tune("release brake (m/s^2)", m.brake_resistance, d.brake_resistance, 0.0f, 4.0f, "%.2f");

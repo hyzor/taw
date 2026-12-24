@@ -7,7 +7,8 @@
 > playtest wins and this document is updated in the same change.
 
 **Status:** five courses ship, with movers, spinners, pegs, rails, banks, checkpoints, a menu and saved bests
-(PLAN Step 10). Levels 1–5 are playtested and approved, with medal times (PLAN 10.5); the look pass (Step 11) follows. From here
+(PLAN Step 10), and random courses (Step 15). The look pass is done. Levels 1–5 were retuned for the new handling (G-113): their
+playtest, difficulty ratings and new medal times are open. From here
 the work is mostly game design, level design and aesthetics, with engine work in service of those.
 
 ---
@@ -43,7 +44,8 @@ is in the time, kept momentum and tight manoeuvres.
 
 ### What Taw is not
 
-- Not a precision-platformer with a jump: air control is a small assist, jumps are committed (G-014).
+- Not a precision-platformer with a jump: air control is a small assist, jumps are committed (G-014). A free jump was tried
+  and made too much skippable (G-115); a one-time pickup is a parked idea (PLAN Step 17).
 - Not a sandbox or a builder game (a level editor is not planned; levels are hand-editable TOML, G-008).
 - Not a long campaign with story: courses, times, falls, and unlocking the next course.
 - Not realistic: a 1 m glass marble at real gravity with a game brake (G-013). Feel beats simulation
@@ -273,6 +275,7 @@ Mover design rules:
 | Surface types | Felt slows, polished varnish slides, rough wood grips | Per-shape material; readability of surfaces |
 | Bumper peg | Elastic deflection, pinball energy | Material variant of peg; chaos must stay fair |
 | Door / timed gate | Opens and closes a route | Spinner machinery covers most of this |
+| Pickups | Optional collectibles for completionists; a key that opens the finish | Ideas (user, 2026-12-24), PLAN Step 19 |
 | Seeded generation 🚧 | A new course from the menu, by difficulty and seed (PLAN Step 15); endless / daily later | Turns, doubles back and stacks in layers; forks with a hole to a lower path; difficulty decides which pieces a course has; a test driver proves both ways can be finished |
 
 ---
@@ -297,8 +300,8 @@ A short, curated set first; quantity after the pieces exist. Each course introdu
 | 7 | Gauntlet II (working title) | Everything, no new ideas, checkpoints | 80–90 s | Expert |
 
 Progression: finish a course to unlock the next; all finished courses stay replayable for time/falls.
-No grinding, no currency. Marble looks (seeds/palettes) are the cosmetic reward space if one is wanted:
-finishing a course could unlock a palette, which costs no gameplay balance.
+No grinding, no currency. Marbles are the reward: named looks, unlocked by gold medals and by collectibles found on the
+courses (user, 2026-12-24; PLAN 18.6). They change nothing in play.
 
 Difficulty curve across the set: each course's hardest move is a little harder than the previous
 course's, and each new piece is taught safely in its first course before it is combined. A player who
@@ -453,8 +456,8 @@ Decisions for the user, to be recorded in HANDBOOK when made:
    camera once movers/channel turns exist?
 4. **Theme breadth:** one workshop/dawn identity for all courses, or themed sets (kiln yard, night,
    winter) with palette and lighting changes?
-5. **Rewards:** medals ✅ decided 2026-12-19 (gold/silver/bronze times, G-099, §9); marble palettes/seeds as
-   unlocks still open. A hidden reward for beating the creator's time on a course (user idea
+5. **Rewards:** medals ✅ decided 2026-12-19 (gold/silver/bronze times, G-099, §9); marbles as
+   unlocks ✅ decided 2026-12-24 (user): earned with a number of gold medals or of collectibles; which and how many is open (PLAN 18.6). A hidden reward for beating the creator's time on a course (user idea
    2026-12-21): a secret medal per course (PLAN 10.5), a green marble
    under a crown, in the user's own image (2026-12-22); a special marble for all of them is a later idea.
 6. **Audio priority:** ✅ decided 2026-12-14: the rolling sound now (PLAN A.1), impacts next (A.2); goal and
@@ -463,3 +466,5 @@ Decisions for the user, to be recorded in HANDBOOK when made:
 7. **Seeded generation:** a daily/endless mode from the piece catalogue, or hand-made courses only?
 8. **Difficulty rating:** ✅ decided 2026-12-21, a 1-5 rating per course (§7, PLAN 10.10). Whether the unlock
    order follows it is still open.
+9. **Pickups** (user ideas 2026-12-24, PLAN Step 19): optional collectibles beside the times, and a key some courses can't be
+   finished without. Open: what they look like, and what a fall does to them. They count towards new marbles. No currency (§7) stands.
