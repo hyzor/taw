@@ -275,6 +275,7 @@ Mover design rules:
 | Surface types | Felt slows, polished varnish slides, rough wood grips | Per-shape material; readability of surfaces |
 | Bumper peg | Elastic deflection, pinball energy | Material variant of peg; chaos must stay fair |
 | Door / timed gate | Opens and closes a route | Spinner machinery covers most of this |
+| Pickups | Optional collectibles for completionists; a key that opens the finish | Ideas (user, 2026-12-24), PLAN Step 19 |
 | Seeded generation 🚧 | A new course from the menu, by difficulty and seed (PLAN Step 15); endless / daily later | Turns, doubles back and stacks in layers; forks with a hole to a lower path; difficulty decides which pieces a course has; a test driver proves both ways can be finished |
 
 ---
@@ -465,3 +466,5 @@ Decisions for the user, to be recorded in HANDBOOK when made:
 7. **Seeded generation:** a daily/endless mode from the piece catalogue, or hand-made courses only?
 8. **Difficulty rating:** ✅ decided 2026-12-21, a 1-5 rating per course (§7, PLAN 10.10). Whether the unlock
    order follows it is still open.
+9. **Pickups** (user ideas 2026-12-24, PLAN Step 19): optional collectibles beside the times, and a key some courses can't be
+   finished without. Open: what they look like, what they give, and what a fall does to them. No currency (§7) stands.

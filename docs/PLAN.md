@@ -13,7 +13,7 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Now:** Step 15, the course generator, waits for the user's verdict and new medal times; next are 15.2 and 15.3, the mouse camera
-(16.2) and the marble carousel (18, plan to be approved). The jump (17) is parked. Runs on Windows are collected under
+(16.2), the marble carousel (18) and pickups (19), both plans to be approved. The jump (17) is parked. Runs on Windows are collected under
 [Open checks](#open-checks).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
@@ -251,6 +251,48 @@ Goal: choose a marble by its picture and name instead of stepping through namele
 they don't turn and must be rendered again when the glass changes. Live, turning marbles look better and need a glass pass of their own.
 **Done when:** the user approved the set, the names and the look, and the choice survives a restart.
 **Later:** some marbles earned with medals (GAME_DESIGN, open question 5).
+
+### Step 19: Pickups on the courses · ⏳ idea (user, 2026-12-24), plan to be approved by the user
+Things to roll through on a course. Two kinds, on one shared piece:
+
+- **Collectibles, optional:** an incentive for completionists, beside the times.
+- **A key, mandatory:** the course can't be finished without it.
+
+**The shared piece (19.1):** a `[[pickup]]` in the level file with a position and a `kind`. Taken by touch, with the path swept between ticks as the
+lines are, so no speed skips one; no collision, so it never disturbs the marble. A slow turn and a glow to be seen from far, a sound and a small
+burst when taken. The jump token (Step 17) would be a third kind.
+
+**Collectibles (19.2), proposed:**
+- **Few and placed, not a trail:** three per course, each on a small risk of its own (a ledge, a tight lane, the far side of a spinner), as shortcuts
+  are (G-099). A trail of coins only marks the line the player rolls anyway.
+- **What they are:** small glass marbles ("mibs", the target marbles in a game of marbles; the taw is the one that hits them). They fit the
+  theme and reuse the glass; coins suggest a currency, which GAME_DESIGN rules out, and fruit has no tie to the workshop.
+- **What they give:** the menu shows them per course (●●○). All of a course's, or of every course, unlock a named marble (Step 18).
+- **Times stay apart:** they never change the clock or the medals, so a fast run and a full one are two goals.
+
+**The key (19.3), proposed:**
+- The finish is visibly closed (a bar across it) until the key is taken; it opens with a sound. The HUD shows the key as missing, then held.
+- It gives a course a second goal besides the line: a detour, or a way back over the same track. It also stops a shortcut from skipping the course's
+  main idea.
+- Used on a few courses built for it, not on all: on a straight course a key on the line is no decision at all.
+- The key must be seen before the finish is (pillar 3), and there must be a way back to it: reaching a closed finish without one, then
+  having to restart, would only annoy.
+
+**To decide:**
+
+| Question | Proposed |
+|---|---|
+| A fall after taking one | A key stays taken; a collectible counts from the next checkpoint or the finish, so falling off with it loses it |
+| All collectibles in one run, or over several | Over several; "all in one run" could be a badge of its own later |
+| Collected ones on a later run | Shown faded, still there to take |
+| Restart (`R`) | Everything is back, as with checkpoints |
+| Saved where | `progress.toml`, per course and dropped with its revision, as bests are |
+| The ghost and the splits | The ghost ignores pickups; the key gets a split like a checkpoint |
+| Random courses | Collectibles later, on the bold route; a key only once the test driver can fetch it |
+| Shipped courses | Collectibles fit all five without a new layout; a key only on a new course |
+
+**Order:** 19.1 with 19.2 on one course as a trial, judged by the user; then the other courses and saving; then the key on a new course.
+After Step 18 if collectibles unlock marbles. **Done when:** the user finds that they make a finished course worth another run.
 
 ### Track A: Audio
 A.1 rolling, A.2 impacts and A.3 checkpoint and finish sounds are built and tuned by ear on Linux
