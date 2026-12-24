@@ -105,6 +105,11 @@ public:
     // colours multiplied by `tint` (linear; alpha fades it).
     void image(float x, float y, float width, float height, std::uint32_t index, float radius = 0.0f,
                const glm::vec4& tint = glm::vec4{1.0f}) noexcept;
+    // One more picture, of any size create() would take, that can be replaced while running: image() draws it as index
+    // kExtraPicture (nothing until it is set). Not between begin_frame() and Renderer::end_frame(); waits for the GPU, so
+    // for occasional changes. On failure the previous one stays.
+    static constexpr std::uint32_t kExtraPicture = ~0U;
+    [[nodiscard]] std::expected<void, std::string> set_extra_picture(const LoadedImage& picture);
     // One line of text: x is the anchor (left, centre or right edge) and y the top of the line box; the baseline
     // sits `ascent` below it. Supports UTF-8; codepoints outside the packed Latin-1 range draw as '?'.
     enum class Align : std::uint8_t { Left, Center, Right };

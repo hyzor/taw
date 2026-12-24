@@ -1,6 +1,7 @@
 #include "kiln/platform/image.hpp"
 
 #include "kiln/core/file.hpp"
+#include "kiln/core/srgb.hpp"
 #include "kiln/platform/platform.hpp"
 
 #include <SDL3/SDL_error.h>
@@ -8,6 +9,8 @@
 #include <SDL3/SDL_properties.h>
 #include <SDL3/SDL_surface.h>
 
+#include <algorithm>
+#include <array>
 #include <cstring>
 #include <format>
 #include <memory>
@@ -93,6 +96,49 @@ std::expected<LoadedImage, std::string> load_png(const std::filesystem::path& pa
         std::memcpy(image.rgba.data() + y * row_bytes, source + y * static_cast<std::size_t>(rgba->pitch), row_bytes);
     }
     return image;
+}
+
+LoadedImage scaled_to_cover(const PixelsView& image, std::uint32_t width, std::uint32_t height)
+{
+    if (width == 0 || height == 0 || image.width == 0 || image.height == 0 ||
+        image.pixels.size() != std::size_t{image.width} * image.height * 4) {
+        return {};
+    }
+    std::array<float, 256> linear{};
+    for (std::size_t i = 0; i < linear.size(); ++i) {
+        linear[i] = srgb_to_linear(static_cast<float>(i) / 255.0f);
+    }
+    // The part shown: all of one side, the middle of the other.
+    const std::uint64_t wide = std::uint64_t{image.width} * height;
+    const std::uint64_t tall = std::uint64_t{image.height} * width;
+    const std::uint64_t part_w = wide > tall ? std::max<std::uint64_t>(tall / height, 1) : image.width;
+    const std::uint64_t part_h = wide > tall ? image.height : std::max<std::uint64_t>(wide / width, 1);
+    const std::uint64_t left = (image.width - part_w) / 2;
+    const std::uint64_t top = (image.height - part_h) / 2;
+    LoadedImage scaled{.width = width, .height = height};
+    scaled.rgba.reserve(std::size_t{width} * height * 4);
+    const std::array<std::size_t, 3> channels = image.bgra ? std::array<std::size_t, 3>{2, 1, 0} : std::array<std::size_t, 3>{0, 1, 2};
+    for (std::uint32_t y = 0; y < height; ++y) {
+        const std::uint64_t y0 = top + (y * part_h / height);
+        const std::uint64_t y1 = std::max(top + ((y + std::uint64_t{1}) * part_h / height), y0 + 1);
+        for (std::uint32_t x = 0; x < width; ++x) {
+            const std::uint64_t x0 = left + (x * part_w / width);
+            const std::uint64_t x1 = std::max(left + ((x + std::uint64_t{1}) * part_w / width), x0 + 1);
+            std::array<float, 3> sum{};
+            for (std::uint64_t from_y = y0; from_y < y1; ++from_y) {
+                for (std::uint64_t from_x = x0; from_x < x1; ++from_x) {
+                    const std::size_t at = ((from_y * image.width) + from_x) * 4;
+                    for (std::size_t c = 0; c < channels.size(); ++c) {
+                        sum[c] += linear[std::to_integer<std::size_t>(image.pixels[at + channels[c]])];
+                    }
+                }
+            }
+            const float share = 1.0f / static_cast<float>((y1 - y0) * (x1 - x0));
+            scaled.rgba.insert(scaled.rgba.end(), {linear_to_srgb8(sum[0] * share), linear_to_srgb8(sum[1] * share),
+                                                   linear_to_srgb8(sum[2] * share), std::byte{255}});
+        }
+    }
+    return scaled;
 }
 
 } // namespace kiln

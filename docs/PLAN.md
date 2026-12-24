@@ -257,8 +257,8 @@ its selection. The keys, stick, D-pad and mouse work on all of them, and the hin
 
 - 18.1 ✅ **Screens** (2026-12-24, PR #151)**:** the menu as a main screen and screens under it, drawn by shared parts
   (list, switches, choices, hint bar; sliders come with the first setting that needs one). "Next marble" stays on Main until 18.5. Same look as now (A-103). Moves what exists, adds nothing new to it but the grouping.
-- 18.2 🚧 **The Courses screen** (look approved by the user, 2026-12-24; still to do: saved courses' own pictures, which need a
-  capture without the menu over it): a list on the left, and on the right the chosen course large. As built, Random lists the five
+- 18.2 🚧 **The Courses screen** (look approved by the user, 2026-12-24; saved courses' own pictures are built, the user's
+  playtest of them open): a list on the left, and on the right the chosen course large. As built, Random lists the five
   difficulties instead of a Play entry with a choice, so the mouse can pick one; a locked course can be looked at, not played.
   Every screen under Main has an arrow back at its top left, and what the mouse is over lights up (user).
   - *Courses:* the picture, name, difficulty dots, best time and medal, the medal times still to beat, and later the collectibles found
@@ -267,7 +267,8 @@ its selection. The keys, stick, D-pad and mouse work on all of them, and the hin
   - *Saved:* the saved courses with a picture and difficulty, Play, and Delete, which asks first.
   - The shoulder buttons, or `Tab`, switch tabs. The list scrolls, so more courses fit later.
   - *Pictures:* `Ui::image()` in Kiln, 16:9, loaded when the screen opens. The game's courses ship one each, taken with `--screenshots` from a `[[view]]`
-    named `menu`; a layout change needs a new one. A saved course gets one from its start as it is saved.
+    named `menu`; a layout change needs a new one. A saved course gets one from its start: the
+    scene without the UI is captured soon after loading, and saved with the course; one saved before this gets it when next played.
 - 18.3 **Motion:** screens slide and fade over about 0.15 s, the selection glides between entries. Driven by the frame's time, never delaying a
   press: input acts at once on the new screen. A "reduced motion" setting turns it off (GAME_DESIGN's accessibility rule).
 - 18.4 **Live previews in Kiln's UI:** `Ui::image()` also shows the output of a small off-screen scene: some meshes, a camera

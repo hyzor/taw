@@ -12,6 +12,7 @@
 layout(set = 0, binding = 0) uniform sampler2D atlas;
 layout(set = 0, binding = 1) uniform sampler2DArray icons; // premultiplied, one icon a layer
 layout(set = 0, binding = 2) uniform sampler2DArray pictures; // likewise
+layout(set = 0, binding = 3) uniform sampler2DArray extra_picture; // a single one, replaced while running
 
 layout(location = 0) in vec2 in_uv;                // glyphs: atlas coordinates; plates: units from the plate's centre
 layout(location = 1) in vec4 in_color;             // plates: the slate
@@ -25,6 +26,7 @@ const float kKindSolid = 1.0;
 const float kKindPlate = 2.0;
 const float kKindIcon = 3.0;
 const float kKindImage = 5.0;
+const float kKindExtraImage = 6.0;
 
 const vec2 kLight = vec2(-0.45, -0.89); // towards the light, y down: from above, a little left, like the sun's key
 
@@ -157,12 +159,14 @@ void main()
     } else if (in_kind.x == kKindIcon) {
         // Three quarters of the true footprint: a touch sharper than plain trilinear, without shimmer on a still UI.
         out_color = textureGrad(icons, vec3(in_uv, in_kind.y), dx * 0.75, dy * 0.75) * in_color.a;
-    } else if (in_kind.x == kKindImage) {
+    } else if (in_kind.x == kKindImage || in_kind.x == kKindExtraImage) {
         const vec2 size = in_shape.xy * 2.0;
         const vec2 units = (abs(dx) + abs(dy)) * size; // a pixel's, for the soft edge
         const float d = rounded_box((in_uv - 0.5) * size, in_shape.xy, in_shape.z);
         const float inside = clamp(0.5 - (d / max(max(units.x, units.y), 1e-4)), 0.0, 1.0);
-        const vec4 texel = textureGrad(pictures, vec3(in_uv, in_kind.y), dx * 0.75, dy * 0.75);
+        const vec3 at = vec3(in_uv, in_kind.y);
+        const vec4 texel = in_kind.x == kKindImage ? textureGrad(pictures, at, dx * 0.75, dy * 0.75)
+                                                   : textureGrad(extra_picture, at, dx * 0.75, dy * 0.75);
         out_color = vec4(texel.rgb * in_color.rgb, texel.a) * (in_color.a * inside);
     } else {
         out_color = carved(in_uv);

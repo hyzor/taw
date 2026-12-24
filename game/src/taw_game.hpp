@@ -182,6 +182,10 @@ private:
     // Lists the saved courses for the menu, and whether the one being played can be saved. Call as the menu opens.
     void refresh_menu(kiln::LoopControl& control);
     void save_course(kiln::LoopControl& control); // "Save this course"
+    // A saved course's picture (PLAN 18.2) is the scene soon after the course was loaded: write_course_picture() saves it
+    // beside the file `course` if that has none, load_saved_picture() gives the menu the selected course's.
+    void write_course_picture(const std::filesystem::path& course) const;
+    void load_saved_picture(kiln::LoopControl& control);
     void delete_saved_course(std::size_t index, kiln::LoopControl& control); // of saved_courses_
     void pick_marble(std::size_t index); // of kNamedMarbles; saved
     // Where generated courses are written: `generated` in the preference directory, or in the system's temporary one
@@ -445,10 +449,13 @@ private:
     std::uint32_t last_width_ = 0;       // the last frame's size, for the benchmark's report
     std::uint32_t last_height_ = 0;
     // Screenshots (shots.hpp): what the capture in flight is for, and how many frames it has been awaited.
-    enum class CaptureFor : std::uint8_t { None, View, Manual };
+    enum class CaptureFor : std::uint8_t { None, View, Manual, Course };
     CaptureFor capture_for_ = CaptureFor::None;
     std::uint32_t capture_wait_frames_ = 0;
     std::uint64_t capture_tag_ = 0; // the frame tag a view capture was requested with (CapturedImage::tag)
+    std::uint32_t course_shot_wait_ = 0; // frames until the course just loaded is captured; 0: not due
+    std::optional<kiln::CapturedImage> course_shot_; // that capture, full size: shrinking it waits for the menu
+    std::filesystem::path pictured_course_;          // the saved course load_saved_picture() last looked at
     bool manual_shot_wanted_ = false;       // F12 pressed: ask for a capture in the next frame
     std::filesystem::path level_file_;      // the level file loaded (empty in the test scene), for the pose log
     std::string level_id_;                  // the shots directory name: shot_directory_name(level stem), or "test-scene"

@@ -579,46 +579,40 @@ void Renderer::read_capture(FrameSlot& slot)
                              .pixels = {mapped.begin(), mapped.end()}};
 }
 
-bool Renderer::request_capture() noexcept
+bool Renderer::request_capture(CaptureStage stage) noexcept
 {
     if (!swapchain_.readable()) {
         return false;
     }
     capture_requested_ = true;
+    capture_stage_ = stage;
     return true;
 }
 
-void Renderer::record_present_transition(const Frame& frame, FrameSlot& slot)
+bool Renderer::create_capture_buffer(const Frame& frame, FrameSlot& slot)
+{
+    if (!std::exchange(capture_requested_, false) || !swapchain_.readable()) {
+        return false;
+    }
+    capture_work_ = true; // creating the readback buffer allocates
+    const VkDeviceSize size = VkDeviceSize{frame.extent.width} * frame.extent.height * 4;
+    auto buffer = Buffer::create(gpu_, {.size = size,
+                                        .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                        .memory = MemoryUsage::Readback,
+                                        .debug_name = "screenshot readback"});
+    if (!buffer) {
+        log::warn("Screenshot: {}", buffer.error());
+        return false;
+    }
+    slot.capture = std::move(*buffer);
+    slot.capture_extent = frame.extent;
+    slot.capture_bgra = swapchain_.format() == VK_FORMAT_B8G8R8A8_SRGB;
+    return true;
+}
+
+void Renderer::record_capture(const Frame& frame, const FrameSlot& slot, CaptureStage stage) noexcept
 {
     const VkImage image = swapchain_.images()[frame.image_index];
-    const bool capture = std::exchange(capture_requested_, false) && swapchain_.readable();
-    if (capture) {
-        capture_work_ = true; // creating the readback buffer allocates
-        const VkDeviceSize size = VkDeviceSize{frame.extent.width} * frame.extent.height * 4;
-        if (auto buffer = Buffer::create(gpu_, {.size = size,
-                                                .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                                .memory = MemoryUsage::Readback,
-                                                .debug_name = "screenshot readback"});
-            buffer) {
-            slot.capture = std::move(*buffer);
-            slot.capture_extent = frame.extent;
-            slot.capture_bgra = swapchain_.format() == VK_FORMAT_B8G8R8A8_SRGB;
-        } else {
-            log::warn("Screenshot: {}", buffer.error());
-        }
-    }
-    if (!slot.capture) {
-        transition_images(frame.cmd, std::array{
-            Transition{.image = image,
-                       .from = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                       .to = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-                       .src_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                       .src_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                       .dst_stage = VK_PIPELINE_STAGE_2_NONE,
-                       .dst_access = VK_ACCESS_2_NONE},
-        });
-        return;
-    }
     transition_images(frame.cmd, std::array{
         Transition{.image = image,
                    .from = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -633,14 +627,18 @@ void Renderer::record_present_transition(const Frame& frame, FrameSlot& slot)
         .imageExtent = {.width = frame.extent.width, .height = frame.extent.height, .depth = 1},
     };
     vkCmdCopyImageToBuffer(frame.cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, slot.capture.handle(), 1, &region);
-    // The image goes on to presentation; the copy's writes are made visible to the host for read_capture().
-    const VkImageMemoryBarrier2 to_present = to_barrier(Transition{.image = image,
-                                                                   .from = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                                                                   .to = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-                                                                   .src_stage = VK_PIPELINE_STAGE_2_COPY_BIT,
-                                                                   .src_access = VK_ACCESS_2_NONE,
-                                                                   .dst_stage = VK_PIPELINE_STAGE_2_NONE,
-                                                                   .dst_access = VK_ACCESS_2_NONE});
+    // The image goes on to the overlays or to presentation; the copy's writes are made visible to the host for
+    // read_capture().
+    const bool overlays_next = stage == CaptureStage::BeforeOverlays;
+    const VkImageMemoryBarrier2 onwards = to_barrier(Transition{
+        .image = image,
+        .from = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        .to = overlays_next ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+        .src_stage = VK_PIPELINE_STAGE_2_COPY_BIT,
+        .src_access = VK_ACCESS_2_NONE,
+        .dst_stage = overlays_next ? VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT : VK_PIPELINE_STAGE_2_NONE,
+        .dst_access = overlays_next ? VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT
+                                    : VK_ACCESS_2_NONE});
     const VkMemoryBarrier2 to_host{
         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
         .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
@@ -653,7 +651,7 @@ void Renderer::record_present_transition(const Frame& frame, FrameSlot& slot)
         .memoryBarrierCount = 1,
         .pMemoryBarriers = &to_host,
         .imageMemoryBarrierCount = 1,
-        .pImageMemoryBarriers = &to_present,
+        .pImageMemoryBarriers = &onwards,
     };
     vkCmdPipelineBarrier2(frame.cmd, &dependency);
 }
@@ -1111,8 +1109,24 @@ void Renderer::end_frame(const Frame& frame, std::span<const OverlayDraw> overla
     } else {
         record_tonemap(frame, hdr_);
     }
+    const bool capture = create_capture_buffer(frame, slot);
+    if (capture && capture_stage_ == CaptureStage::BeforeOverlays) {
+        record_capture(frame, slot, CaptureStage::BeforeOverlays);
+    }
     record_overlays(frame, overlays);
-    record_present_transition(frame, slot);
+    if (capture && capture_stage_ == CaptureStage::Final) {
+        record_capture(frame, slot, CaptureStage::Final);
+    } else {
+        transition_images(frame.cmd, std::array{
+            Transition{.image = swapchain_.images()[frame.image_index],
+                       .from = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                       .to = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                       .src_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                       .src_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                       .dst_stage = VK_PIPELINE_STAGE_2_NONE,
+                       .dst_access = VK_ACCESS_2_NONE},
+        });
+    }
     vkEndCommandBuffer(frame.cmd);
 
     const VkSemaphore render_finished = render_finished_[frame.image_index];

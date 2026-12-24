@@ -40,6 +40,7 @@ struct MenuGenerated {
     std::uint8_t difficulty = 2;        // of the last random course, or the next
     std::vector<MenuCourse> saved;      // the saved courses
     std::optional<std::size_t> playing; // the saved one being played, if it is one
+    std::optional<std::size_t> picture; // the saved one whose picture is the Ui's extra one
     enum class Save : std::uint8_t { Nothing, Possible, Done } save = Save::Nothing; // of the course being played
 };
 
@@ -190,7 +191,7 @@ private:
     {
         return pointer_ && area.holds(pointer_->x, pointer_->y);
     }
-    void draw_saved(kiln::Ui& ui, float x, float y, float width);
+    void draw_saved(kiln::Ui& ui, float x, float y, float width); // laid out like draw_shipped()
     void draw_hints(kiln::Ui& ui, const View& view) const;
 
     MenuGenerated generated_;
