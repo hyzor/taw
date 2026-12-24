@@ -4402,7 +4402,11 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                             game.physics().active(game.marble_body_) && !control.quit_requested();
                 game.refresh_menu(control);
                 const bool can_save = game.menu_.generated().save == MenuGenerated::Save::Possible;
-                // Its picture is a frame of the game soon after loading (sooner here).
+                // Its picture is a frame of the game soon after loading (sooner here), and may come after the course is saved.
+                game.save_course(control);
+                const std::filesystem::path picture_file =
+                    std::filesystem::path{switch_root / "courses" / game.level_file_.filename()}.replace_extension(".png");
+                const bool none_yet = !std::filesystem::exists(picture_file);
                 const bool shot_later = game.course_shot_wait_ > 3;
                 game.course_shot_wait_ = 3;
                 kiln::FrameStats frame_stats;
@@ -4422,16 +4426,16 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                 if (!game.course_shot_) {
                     game.course_shot_ = kiln::CapturedImage{
                         .width = 64, .height = 64, .pixels = std::vector<std::byte>(std::size_t{64} * 64 * 4, std::byte{200})};
+                    game.course_shot_new_ = true;
                 }
-                game.save_course(control);
-                const std::filesystem::path picture_file =
-                    std::filesystem::path{switch_root / "courses" / game.level_file_.filename()}.replace_extension(".png");
-                const auto picture = kiln::load_png(picture_file);
+                game.menu_.open_menu();
                 game.menu_.enter(Menu::Screen::Saved);
-                game.load_saved_picture(control);
-                c.check(picture && picture->width == 1024 && picture->height == 576 &&
+                game.tick(kiln::TickContext{.keyboard = paused_keyboard, .dt = 1.0 / 240.0, .tick = 0, .control = control});
+                const auto picture = kiln::load_png(picture_file);
+                c.check(none_yet && picture && picture->width == 1024 && picture->height == 576 &&
                             (!game.ui_ || game.menu_.generated().picture == 0),
-                        "a saved course gets a picture, and the menu shows it");
+                        "a saved course gets a picture, even one saved too soon, and the open menu shows it");
+                game.menu_.close();
                 c.check(generated && can_save && game.menu_.generated().save == MenuGenerated::Save::Done &&
                             game.saved_courses_.size() == 1 && game.saved_courses_[0].parent_path() == switch_root / "courses" &&
                             game.load_course_file(game.saved_courses_[0], control) && game.on_generated_course(),

@@ -455,6 +455,7 @@ private:
     std::uint64_t capture_tag_ = 0; // the frame tag a view capture was requested with (CapturedImage::tag)
     std::uint32_t course_shot_wait_ = 0; // frames until the course just loaded is captured; 0: not due
     std::optional<kiln::CapturedImage> course_shot_; // that capture, full size: shrinking it waits for the menu
+    bool course_shot_new_ = false;                   // since the menu last looked: opened too soon, it looks again
     std::filesystem::path pictured_course_;          // the saved course load_saved_picture() last looked at
     bool manual_shot_wanted_ = false;       // F12 pressed: ask for a capture in the next frame
     std::filesystem::path level_file_;      // the level file loaded (empty in the test scene), for the pose log

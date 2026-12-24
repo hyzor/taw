@@ -939,6 +939,7 @@ bool TawGame::on_generated_course() const
 void TawGame::refresh_menu(kiln::LoopControl& control)
 {
     control.mark_one_off(); // reads a directory
+    course_shot_new_ = false;
     MenuGenerated& generated = menu_.generated();
     saved_courses_.clear();
     generated.saved.clear();
@@ -1839,6 +1840,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
             }
         }
         if (menu_.open()) {
+            if (course_shot_new_) {
+                refresh_menu(ctx.control);
+            }
             load_saved_picture(ctx.control);
         }
         if (rolling_sound_ != nullptr) {
@@ -2418,6 +2422,7 @@ bool TawGame::handle_captures(const kiln::Camera& camera, glm::vec3 marble_centr
     }
     if (capture_for_ == CaptureFor::Course && (image || gave_up)) {
         capture_for_ = CaptureFor::None;
+        course_shot_new_ = image.has_value();
         course_shot_ = std::move(image); // kept whole: shrinking it now would be felt in play
         return true;
     }

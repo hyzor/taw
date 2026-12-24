@@ -126,6 +126,19 @@ void test_png(Checker& c)
                                           std::byte{0},   std::byte{0},   std::byte{255}, std::byte{255},
                                           std::byte{0},   std::byte{0},   std::byte{255}, std::byte{255}};
     const LoadedImage larger = scaled_to_cover(view, 32, 18);
+    // Three columns, the middle one white, over two: each new pixel has half of it, a third of what it covers.
+    std::vector<std::byte> middle(std::size_t{3} * 3 * 4, std::byte{0});
+    for (std::size_t y = 0; y < 3; ++y) {
+        std::fill_n(middle.begin() + static_cast<std::ptrdiff_t>((y * 12) + 4), 4, std::byte{255});
+    }
+    const LoadedImage shared = scaled_to_cover({.width = 3, .height = 3, .pixels = middle}, 2, 2);
+    bool even = shared.rgba.size() == 16;
+    for (std::size_t i = 0; even && i < shared.rgba.size(); ++i) {
+        even = shared.rgba[i] == (i % 4 == 3 ? std::byte{255} : std::byte{156});
+    }
+    constexpr std::uint32_t kHuge = 1U << 31U; // whose bytes wrap round to 0
+    c.check(even && scaled_to_cover({.width = kHuge, .height = kHuge}, 2, 2).rgba.empty(),
+            "a pixel between two new ones is shared by them; a size that doesn't match the pixels gives nothing");
     c.check(half.width == 2 && half.height == 2 && half.rgba == expected && larger.rgba.size() == std::size_t{32} * 18 * 4 &&
                 scaled_to_cover(view, 0, 2).rgba.empty(),
             "an image scales to its middle in the new shape, averaged in linear light");

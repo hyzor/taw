@@ -765,7 +765,9 @@ void Menu::draw_saved(kiln::Ui& ui, float x, float y, float width)
         ui.image(x, y, width, height, kiln::Ui::kExtraPicture, kPictureRadius);
     } else { // saved before it had been seen, or by an older build
         ui.plate(x, y, width, height, kCellStyle);
-        ui.text(x + (width * 0.5f), y + ((height - line) * 0.5f), "It gets a picture when you play it", kLockedColor,
+        constexpr std::string_view kWhen = "It gets a picture when you play it";
+        const std::string_view words = ui.text_width(kWhen) <= width ? kWhen : "No picture yet"; // in a narrow window
+        ui.text(x + (width * 0.5f), y + ((height - line) * 0.5f), words, kLockedColor,
                 kiln::Ui::Align::Center);
     }
     y += height + kDetailGap;
@@ -783,8 +785,12 @@ void Menu::draw_saved(kiln::Ui& ui, float x, float y, float width)
     keep_area_ = draw_button(ui, x, button_y, "Keep", kSelectedColor);
     const float next = x + ((keep_area_.right - keep_area_.left) * ui.pixel()) + kMedalGap;
     delete_area_ = draw_button(ui, next, button_y, "Delete", kErrorColor);
-    ui.text(next + ((delete_area_.right - delete_area_.left) * ui.pixel()) + kDetailGap, y, "Delete this course for good?",
-            kSelectedColor);
+    // Left out where it doesn't fit: the buttons and the hints below ask the same.
+    constexpr std::string_view kQuestion = "Delete this course for good?";
+    const float question_x = next + ((delete_area_.right - delete_area_.left) * ui.pixel()) + kDetailGap;
+    if (question_x + ui.text_width(kQuestion) <= x + width) {
+        ui.text(question_x, y, kQuestion, kSelectedColor);
+    }
 }
 
 void Menu::draw_hints(kiln::Ui& ui, const View& view) const
