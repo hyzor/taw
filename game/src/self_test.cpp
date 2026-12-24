@@ -829,31 +829,30 @@ void test_course_generator(Checker& c)
 {
     kiln::log::info("Taw self test: generated courses");
     const auto text_of = [](const CourseRecipe& recipe) { return serialize_level(generate_course(recipe).level, ""); };
-    const CourseRecipe recipe{.seed = 48213, .difficulty = 3, .length = CourseLength::Medium};
+    const CourseRecipe recipe{.difficulty = 3, .seed = 48213};
     const std::string text = text_of(recipe);
-    c.check(text == text_of(recipe) && text != text_of({.seed = 48214}) &&
-                text != text_of({.seed = 48213, .difficulty = 4}) &&
-                text != text_of({.seed = 48213, .length = CourseLength::Long}),
-            "a recipe always gives the same course; another seed, difficulty or length another");
+    c.check(text == text_of(recipe) && text != text_of({.difficulty = 3, .seed = 48214}) &&
+                text != text_of({.difficulty = 4, .seed = 48213}),
+            "a recipe always gives the same course; another seed or difficulty another");
     // The course itself, pinned: it fails when Linux and Windows disagree, and when a change to the generator alters
     // the courses players' seeds name, which must bump kGeneratorVersion (then update the number here).
     std::uint32_t digest = kGeneratorVersion;
     for (const char ch : text) {
         digest = hash32(digest ^ static_cast<unsigned char>(ch));
     }
-    constexpr std::uint32_t kPinned = 0x6d81717d;
+    constexpr std::uint32_t kPinned = 0xee6744a2;
     c.check(digest == kPinned, std::format("the pinned recipe gives the pinned course (digest {:#010x})", digest));
-    c.check(course_name(recipe) == "Random 3 · medium · 48213" && parse_length("long") == CourseLength::Long &&
-                !parse_length("huge"),
+    c.check(course_name(recipe) == "Random 3 · 48213" && recipe_text(recipe) == "3-48213" &&
+                parse_recipe("3-48213").has_value() && !parse_recipe("6-1") && !parse_recipe("3-") && !parse_recipe("3-01"),
             "a generated course is named by its recipe");
 
-    // Two of every difficulty and length, on seeds of their own (--generator-sweep runs as many as asked).
-    c.check(sweep_courses(1, 30), "the test driver finishes every generated course, read back from its file");
+    // Two of every difficulty, both ways through, on seeds of their own (--generator-sweep runs as many as asked).
+    c.check(sweep_courses(1, 10), "the test driver finishes every generated course, read back from its file");
     // The driver must be able to fail: without the track after the start pad it falls.
     GeneratedCourse broken = generate_course(recipe);
     broken.level.platforms.resize(1);
     broken.level.ramps.clear();
-    const auto fallen = drive_course(broken);
+    const auto fallen = drive_course(broken.level, broken.safe_route);
     c.check(fallen && !fallen->finished && fallen->seconds < 30.0, "the test driver falls where the track is missing");
 
     const std::filesystem::path root =
@@ -861,13 +860,13 @@ void test_course_generator(Checker& c)
         std::format("taw-generated-test-{}", std::chrono::steady_clock::now().time_since_epoch().count());
     std::error_code ignored;
     std::filesystem::create_directories(root, ignored);
-    const std::filesystem::path foreign = root / "random-3-medium-mine.toml";
+    const std::filesystem::path foreign = root / "random-3-mine.toml";
     std::ofstream{foreign} << "# the user's\n";
     std::filesystem::path oldest;
     std::filesystem::path newest;
     bool written = true;
     for (std::uint32_t seed = 0; seed < kGeneratedCoursesKept + 2; ++seed) {
-        auto file = write_generated_course(root, {.seed = seed, .difficulty = 1, .length = CourseLength::Short});
+        auto file = write_generated_course(root, {.difficulty = 1, .seed = seed});
         written = written && file.has_value();
         if (!file) {
             break;
@@ -885,11 +884,20 @@ void test_course_generator(Checker& c)
     c.check(written && kept == kGeneratedCoursesKept && !std::filesystem::exists(oldest) &&
                 std::filesystem::exists(foreign) && load_level(newest).has_value(),
             "the newest generated courses are kept, older ones deleted, other files left alone");
-    c.check(is_generated_file_name("random-5-long-4294967295.toml") && !is_generated_file_name("random-6-long-1.toml") &&
-                !is_generated_file_name("random-1-long-.toml") && !is_generated_file_name("random-1-long-4294967296.toml") &&
-                !is_generated_file_name("random-1-long-007.toml") && !is_generated_file_name("random-.toml") &&
+    c.check(is_generated_file_name("random-5-4294967295.toml") && !is_generated_file_name("random-6-1.toml") &&
+                !is_generated_file_name("random-1-.toml") && !is_generated_file_name("random-1-4294967296.toml") &&
+                !is_generated_file_name("random-1-007.toml") && !is_generated_file_name("random-.toml") &&
                 !is_generated_file_name("level1.toml"),
             "only names the generator writes count as generated files");
+    // Saving: a copy in a directory of its own, never written over.
+    const auto kept_file = written ? keep_course(newest, root / "courses") : std::unexpected(std::string{});
+    bool saved = kept_file && load_level(*kept_file).has_value();
+    if (saved) {
+        std::ofstream{*kept_file} << "# edited\n";
+        const auto size = std::filesystem::file_size(*kept_file, ignored);
+        saved = keep_course(newest, root / "courses").has_value() && std::filesystem::file_size(*kept_file, ignored) == size;
+    }
+    c.check(saved, "saving a course copies it, and never over one already there");
     std::filesystem::remove_all(root, ignored);
 }
 
@@ -3231,11 +3239,34 @@ void test_ghost(Checker& c)
     for (std::size_t i = 0; i < courses; ++i) {
         (void)all.record_finish(i, 10.0, 0);
     }
-    for (std::size_t step = 0; step < courses + 2; ++step) {
+    for (std::size_t step = 0; step < courses + 1; ++step) {
         menu.move(1, courses, all);
     }
-    c.check(CourseMenu::entry_count(courses) == courses + 5 && menu.activate(courses).kind == CourseMenu::Kind::Ghost,
-            "the menu lists a Ghost toggle after Restart course");
+    const bool random_entry = menu.activate(courses).kind == CourseMenu::Kind::Random;
+    for (int i = 0; i < 9; ++i) {
+        menu.adjust(1, courses);
+    }
+    const bool hardest = menu.generated().difficulty == kMaxCourseDifficulty;
+    menu.adjust(-1, courses);
+    c.check(random_entry && hardest && menu.generated().difficulty == kMaxCourseDifficulty - 1,
+            "the menu lists a random course after the shipped ones, left and right choosing its difficulty");
+    menu.move(1, courses, all);
+    const bool skipped = menu.activate(courses).kind == CourseMenu::Kind::Restart; // nothing saved, nothing to save
+    menu.generated().saved = {"a", "b"};
+    menu.generated().save = MenuGenerated::Save::Possible;
+    menu.move(-1, courses, all);
+    const bool save_entry = menu.activate(courses).kind == CourseMenu::Kind::Save;
+    menu.move(-1, courses, all);
+    menu.adjust(-1, courses);
+    c.check(skipped && save_entry && menu.activate(courses).kind == CourseMenu::Kind::Saved && menu.generated().saved_index == 1,
+            "then the saved courses and saving, skipped while there is nothing to load or save");
+    for (int i = 0; i < 3; ++i) {
+        menu.move(1, courses, all);
+    }
+    const bool marble_entry = menu.activate(courses).kind == CourseMenu::Kind::Marble;
+    menu.move(1, courses, all);
+    c.check(marble_entry && menu.activate(courses).kind == CourseMenu::Kind::Ghost,
+            "the menu lists the marble's look and a Ghost toggle after Restart course");
     menu.move(1, courses, all);
     const bool rumble_entry = menu.activate(courses).kind == CourseMenu::Kind::Rumble;
     menu.move(1, courses, all);
@@ -3434,7 +3465,7 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
 
     // Unplugged while the keyboard is in use: play goes on. While it is itself in use: the menu pauses the run.
     sent = tilt({0.0f, 1.0f}, 2) && tilt({0.0f, 0.0f}, 1);
-    keyboard.set_key(static_cast<std::uint16_t>(kiln::Key::H), true); // begin_tick() clears the press: tick directly
+    keyboard.set_key(static_cast<std::uint16_t>(kiln::Key::W), true); // a key with nothing to do here; begin_tick() clears the press: tick directly
     game.tick(kiln::TickContext{
         .keyboard = keyboard, .dt = 1.0 / 240.0, .tick = tick++, .control = control, .gamepad = &pad});
     keyboard.release_all();
@@ -3564,6 +3595,8 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
     const bool card_drawn = !ui.empty() && ui.dropped_quads() == 0;
     (void)ui.begin_frame({.width = 1280, .height = 720});
     CourseMenu mouse_menu;
+    mouse_menu.generated().saved = {"Random 5 · 4294967295"};
+    mouse_menu.generated().save = MenuGenerated::Save::Possible;
     mouse_menu.open_menu();
     const bool undrawn = mouse_menu.select_at(640.0f, 360.0f, kCourses.size(), medal_progress);
     mouse_menu.draw(ui, medal_courses, 0, medal_progress, true, true);
@@ -3977,7 +4010,7 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                 }
                 c.check(stale_ok, "a course file changed since startup saves nothing and shows no old ghost");
 
-                // C (PLAN Step 15): a new course each time, from a file in the game's directory; it saves no records.
+                // "Random course" (PLAN Step 15): a new one each time, from a file in the game's directory; it saves no records.
                 const std::filesystem::path before_file = game.level_file_;
                 bool generated = game.generate_new_course(control);
                 const std::filesystem::path first_file = game.level_file_;
@@ -3985,9 +4018,17 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                             game.level_file_ != first_file && std::filesystem::exists(first_file) &&
                             game.level_file_.parent_path() == switch_root / "generated" &&
                             !game.course_index_.has_value() && !game.ghost_path().has_value() &&
-                            game.physics().active(game.marble_body_) && !control.quit_requested();
-                c.check(generated && game.change_course(0, control),
-                        "generated courses load one after another, and a shipped one after them");
+                            game.physics().active(game.marble_body_) && !control.quit_requested() &&
+                            game.marble_tuning_ == kEasyHandling;
+                game.refresh_menu(control);
+                const bool can_save = game.menu_.generated().save == MenuGenerated::Save::Possible;
+                game.save_course(control);
+                c.check(generated && can_save && game.menu_.generated().save == MenuGenerated::Save::Done &&
+                            game.saved_courses_.size() == 1 && game.saved_courses_[0].parent_path() == switch_root / "courses" &&
+                            game.load_course_file(game.saved_courses_[0], control) && game.on_generated_course(),
+                        "a generated course is saved from the menu and loads from there");
+                c.check(generated && game.change_course(0, control) && game.marble_tuning_ == MarbleTuning{},
+                        "generated courses load one after another, and a shipped one after them, each with its handling");
 
                 check_controller(c, game, window, control);
             }

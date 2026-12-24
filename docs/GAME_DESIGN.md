@@ -267,7 +267,7 @@ Mover design rules:
 | Surface types | Felt slows, polished varnish slides, rough wood grips | Per-shape material; readability of surfaces |
 | Bumper peg | Elastic deflection, pinball energy | Material variant of peg; chaos must stay fair |
 | Door / timed gate | Opens and closes a route | Spinner machinery covers most of this |
-| Seeded generation 🚧 | A new course at a key press, by seed, difficulty and length (PLAN Step 15); endless / daily later | Sections with this document's §4 numbers; a test driver proves each kind can be finished |
+| Seeded generation 🚧 | A new course from the menu, by difficulty and seed (PLAN Step 15); endless / daily later | Turns, doubles back and stacks in layers; forks with a hole to a lower path; difficulty decides which pieces a course has; a test driver proves both ways can be finished |
 
 ---
 
@@ -365,7 +365,7 @@ with wood texture applied.
   **Bronze** is what most players reach on a first finish or two, without the shortcuts, a fall included: its time allows
   one early fall and the slower, safer path, plus a small buffer (user direction 2026-12-21).
 - **Race ghost** (G-107, PLAN 10.7): the best run replays as a faded copy of the player's marble on the run
-  clock, so a retry races a line, not a number. Best runs only; `G` and the menu toggle it.
+  clock, so a retry races a line, not a number. Best runs only; the menu toggles it.
 - **Splits** (PLAN 10.8b, 11.1): the HUD lists the checkpoints and the finish for the whole run (up to six rows,
   moving along with the run; a row without a best or a time yet is left out), a red flag beside each
   checkpoint's and a checkered one beside the finish's (user, 2026-12-22), so the player

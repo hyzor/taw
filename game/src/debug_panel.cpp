@@ -58,7 +58,7 @@ void marble_section(const DebugReadout& r)
     ImGui::Text("Position (%7.2f, %7.2f, %7.2f)", f64(p.x), f64(p.y), f64(p.z));
     ImGui::Text("Speed %6.2f m/s (%6.2f across, %6.2f up)   %s", f64(glm::length(v)),
                 f64(glm::length(glm::vec2{v.x, v.z})), f64(v.y), r.grounded ? "on the ground" : "in the air");
-    ImGui::Text("Seed %8u (N: next)", r.marble_seed);
+    ImGui::Text("Seed %8u", r.marble_seed);
     if (r.checkpoint) {
         ImGui::Text("Run %7.2f s, %3u fall(s), checkpoint %3u", r.run_seconds, r.falls, *r.checkpoint + 1);
     } else {
@@ -66,13 +66,13 @@ void marble_section(const DebugReadout& r)
     }
 }
 
-void marble_tuning(MarbleTuning& m)
+void marble_tuning(MarbleTuning& m, const MarbleTuning& d)
 {
-    const MarbleTuning d;
     tune("push (m/s^2)", m.push_acceleration, d.push_acceleration, 0.5f, 10.0f, "%.2f");
     tune("push top speed (m/s)", m.push_top_speed, d.push_top_speed, 1.0f, 20.0f, "%.1f");
     tune("assist (m/s^2)", m.assist_acceleration, d.assist_acceleration, 0.0f, 4.0f, "%.2f");
     tune("reverse brake (m/s^2)", m.reverse_acceleration, d.reverse_acceleration, 0.0f, 8.0f, "%.2f");
+    tune("cornering (m/s^2)", m.cornering, d.cornering, 0.0f, 12.0f, "%.2f");
     tune("rolling resistance (m/s^2)", m.rolling_resistance, d.rolling_resistance, 0.0f, 2.0f, "%.3f");
     tune("rolling drag (1/s)", m.rolling_drag, d.rolling_drag, 0.0f, 1.0f, "%.3f");
     tune("release brake (m/s^2)", m.brake_resistance, d.brake_resistance, 0.0f, 4.0f, "%.2f");
@@ -139,13 +139,16 @@ void draw_debug_panel(const DebugReadout& readout, const DebugTunables& tunables
     }
     ImGui::SeparatorText("Tuning (not saved)");
     if (tunables.marble != nullptr && ImGui::CollapsingHeader("Push and rolling")) {
-        marble_tuning(*tunables.marble);
+        marble_tuning(*tunables.marble, tunables.marble_defaults);
     }
     if (tunables.camera != nullptr && ImGui::CollapsingHeader("Camera")) {
         camera_tuning(*tunables.camera, tunables.camera_defaults);
     }
     if (tunables.ambient_occlusion != nullptr) {
         ImGui::Checkbox("ambient occlusion", tunables.ambient_occlusion);
+    }
+    if (tunables.hud != nullptr) {
+        ImGui::Checkbox("HUD", tunables.hud);
     }
     if (tunables.sound != nullptr && ImGui::CollapsingHeader("Sound")) {
         sound_tuning(*tunables.sound);

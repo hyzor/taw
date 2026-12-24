@@ -230,77 +230,53 @@ course, live plugging in and out, hints that name the device used last, and rumb
 PS4, PS5, Xbox 360, One and Series run virtually in the self test. Open: a run on Windows, and with real controllers other
 than the DualSense.
 
-### Step 15: Course generator · 🚧 in progress (plan approved 2026-12-24)
-Goal: press a key in the game and play a new course, built from a seed, a difficulty and a length, that can always be
-finished. The same seed and settings give the same course on every machine.
+### Step 15: Course generator · 🚧 in progress (plan approved 2026-12-24, revised the same day after the first playtest)
+Goal: pick a difficulty and play a new course, built from a seed, that is fun, always finishable, and not a straight line.
+The same difficulty and seed give the same course on every machine.
 
-**In the game**
-- `C` generates a course with the last settings and a new seed, at once, from play or the finish card. On the finish card of
-  a generated course, Enter does the same (instead of "next course").
-- The menu gets one entry, "Generate...", which opens a page: Difficulty (1-5, the dots of 10.10), Length (short, medium,
-  long), Seed (new each time, or kept to replay), Generate, Back. Left and right change a value; it works on a controller and
-  with the mouse. The settings are kept in `settings.toml`.
-- `R` restarts the same course. The HUD and the finish card show the course as "Random 3 · medium · 48213".
-- `K` keeps the generated course being played, as does "Save course" in the menu; the finish card of a generated course
-  names the key. Saved courses are listed on a menu page, "My courses", to play or delete.
-- `taw --generate <seed> --difficulty <1-5> --length <short|medium|long>` starts on that course, so a screenshot, a bug
-  report or a test can name it. The F12 pose log names the course's file, as for any level.
+**First playtest (user, 2026-12-24)** of a generator that chained static sections along -Z: too easy, the difficulty hardly
+mattered, no shuttles or lifts, too linear, the camera too close, too many keys and options. The revision:
 
-**The generator** (`game/src/course_generator.{hpp,cpp}`)
-- A pure function, `generate_course(const CourseRecipe&) -> GeneratedCourse`: a `Level`, plus the route a marble can take
-  through it (used by the tests only). The recipe is seed, difficulty, length and `kGeneratorVersion`. It returns pieces, as
-  G-008 foresaw, so building, collision, drawing, checkpoints and the finish line are the existing code.
-- **Sections, not random pieces.** A course is a start pad, a chain of sections and a finish pad. Each section type is one
-  function that appends its pieces at a cursor (position, width, expected arrival speed) and moves the cursor on. They are
-  the moves of courses 1-5, with their numbers from GAME_DESIGN §4 by difficulty and a small random spread:
-  - first set: descent, climb, narrow bridge, gate, slalom of blocks, peg field, hole, gap, bump, sideways jog, rest pad;
-  - later set: spinner pad, shuttle, banked corner, halfpipe, kicker jump.
-- **Rules for the chain:** the course always advances along -Z with sideways jogs, so it never crosses itself and the fixed
-  camera sees ahead (GAME_DESIGN §3, §5); no section type twice in a row; a rest beat after a hard section; the first
-  section is easy; a gap only where the run-up reaches the speed it needs; climbs and descents balanced so the course
-  drops about 10 m at most (as course 5 does), which keeps the default kill height quick to reach.
-- **Difficulty** sets the numbers, which sections are allowed, and how many hard ones there are between rests. 1 is wide with no gaps;
-  5 uses the table's expert column, never its "avoid" values.
-- **Length** is metres of track: short ≈ 50, medium ≈ 90, long ≈ 140 (the range of courses 1-5). Checkpoints: none, one, two.
-- **Same result everywhere:** its own small integer random generator on `hash32()` (the standard library's distributions
-  differ between Linux and Windows), and dimensions rounded to centimetres.
+- **Layout:** courses turn sideways, come back towards the camera and stack in layers. A **fork** has a hole: drop through it onto a
+  short, narrow path below, or stay up and go the longer way round; both meet again. This departs from "shortcuts, not
+  forks" (G-099) and the fixed camera's "mostly away" rule (GAME_DESIGN §3, §5), for generated courses, by the user's wish.
+- **Handling** (user, 2026-12-24: easier manoeuvres, striving for exact realism kills the fun): a stronger push, drift across it dies
+  out, steering in the air and firmer brakes (`easy_handling`, `kEasyHandling`); gravity and the top speed stay. On generated
+  courses only while it is a trial, so the shipped courses' bests, ghosts and medal times keep their meaning.
+- **Camera:** further back and steeper on generated courses, by new level keys `camera_distance` and `camera_pitch`; the
+  shipped courses keep theirs.
+- **Difficulty sets what a course contains,** then its sizes: 1 static pieces and a fork; 2 gaps, a shuttle, pegs; 3 a lift, a ferry, a
+  spinner, pegs on descents; 4 and 5 more of them, tighter and faster. Harder courses are longer, so there is no length option.
+- **Fewer controls:** one menu entry, "Random course", left and right for its difficulty; "Save this course" and "Next marble" entries, and a
+  row for the saved courses. `C`, `G`, `N` and `H` go (the HUD switch moves to the F1 panel). `--generate <difficulty>-<seed>`
+  replaces three options.
 
-**Always finishable: a test driver.** Hand-made courses are proven by playtests; generated ones need a machine. The self test
-drives a real marble (Jolt, the game's push and brake, no window) along the generated route and must reach the finish
-without falling. It runs a small fixed set of seeds at every difficulty and length in the normal self test, and a large
-sweep (`--generator-sweep <n>`) by hand after generator changes, which prints each failing recipe and the section that
-failed. This proves a course can be finished, not that it is fun: that stays with the user's playtests.
+**The generator** (`game/src/course_generator.{hpp,cpp}`): a pure function from difficulty and seed to a `Level` (G-008) and two
+routes, the safe one and the bold one (through every hole). Each section is laid from a cursor with a heading, then checked: it
+may not come near older track unless it is well above or below, and no piece may stand between the camera and the
+marble. A section that fails is tried another way; a layout that gets stuck starts over. Its own integer random generator and
+whole centimetres keep it the same on Linux and Windows.
 
-**Files: temporary, then kept** (user direction 2026-12-24)
-- Every generated course is written as a normal level file (TOML, G-008) and loaded from it, so `prepare_course()`, going
-  back after a failed load, `--level` and the pose log work unchanged. This needs a writer, `serialize_level()`, the
-  counterpart of `parse_level()`; its header comment records the recipe and generator version.
-- Temporary: `generated/` in the preference directory, not the system's temp folder, so a restart doesn't lose the last
-  one. The newest 10 stay and older ones are deleted, so a course skipped by mistake can still be found. Without a
-  preference directory the system's temp folder is used, and saving is off.
-- Kept: saving copies the file to `courses/` in the preference directory, which the game never cleans up. The name is the
-  course's ("Random 3 · medium · 48213") and a file never overwrites another. The file holds the whole layout, so a later
-  generator can't change it, and it can be edited by hand like the shipped levels.
+**Always finishable: a test driver** (`course_driver.*`) rolls a real marble (Jolt, the game's push) along both routes, waiting for
+shuttles, lifts and spinners. The self test drives a few courses, `--generator-sweep <n>` many. It proves that a course can be
+finished, not that it is fun: that stays with the user's playtests.
 
-**Records:** generated and saved courses save no best, ghost, medal or unlock in this step. Medal times come from playtests
-(GAME_DESIGN §9), which a random course never has. Best times and ghosts for saved courses are the first thing to add after.
+**Files: temporary, then kept** (user direction 2026-12-24): a course is written as a normal level file into `generated/` beside
+the saved progress (the newest 10 stay) and loaded from it. "Save this course" copies it to `courses/`, which is never cleaned up.
+**Records:** none for generated or saved courses; medal times need playtests. Best times and ghosts for saved ones come first after this step.
 
-**Sub-steps,** one PR each:
-- 15.1 🚧 (built 2026-12-24, awaiting the user's playtest) the generator with the first set of sections, the test driver, `serialize_level()` and the temporary files,
-  `--generate` and the `C` key (medium difficulty and length until 15.2, or as given by the flags). **Done when:** a sweep of
-  1000 recipes has no failure, every one reads back from its file as the same level, screenshots of several seeds are
-  checked, and the user has played a few courses.
-- 15.2 choosing and keeping: the "Generate..." page, saved settings, `K` and "Save course", the "My courses" page, HUD, finish
-  card and Enter for another. **Done when:** every action works on the keyboard, mouse and controller, a saved course is
-  still there and plays after a restart, and 50 generated courses in a row leak nothing under the sanitizers.
-- 15.3 the later set of sections (movers and spinners need the driver to wait for its moment). **Done when:** the sweep is
-  clean again and the user has rated samples of each difficulty, with the numbers corrected from that.
+**Sub-steps:**
+- 15.1 🚧 all of the above (#148). **Done when:** a sweep of 1000 courses has no failure on either route, and the user finds them fun.
+- 15.2 ⏳ a trial: **the track falls away behind the marble**, so nothing can be crawled. Pieces shake, then drop, sooner at higher
+  difficulties; corners and checkpoints stay solid; a respawn puts the track ahead back. Needs the pieces as bodies of their own. The user judges a
+  rough version first.
 
-**Files:** `game/src/course_generator.{hpp,cpp}`, `game/src/course_files.{hpp,cpp}` (new), `level.*`, `taw_game.*`, `menu.*`, `hud.*`, `settings.*`, `main.cpp`,
-`self_test.cpp`, `game/CMakeLists.txt`; USAGE, README, GAME_DESIGN (§6, §7, open question 7), HANDBOOK. No new library.
+- 15.3 ⏳ **curved track** (user, 2026-12-24): curved paths, spirals, and a steel rail that guides the marble along, as in a pinball
+  machine. New level pieces first (a swept mesh with matching collision, smooth to roll on), for hand-made courses too, then sections of the
+  generator. Needs a plan of its own: the generator checks space in upright boxes, so a curve is laid as several.
 
-**Later, if wanted:** best times and ghosts for saved courses; renaming them in the game; a daily course; the test driver's time
-as a medal time; endless mode.
+**Later, if wanted:** best times and ghosts for saved courses; banked corners, halfpipes and kicker jumps as sections; a daily
+course; endless mode.
 
 ### Track A: Audio · 🚧 in progress
 

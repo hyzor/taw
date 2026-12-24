@@ -69,10 +69,21 @@ struct MarbleTuning {
     float push_top_speed = kPushTopSpeed;
     float assist_acceleration = kAssistAcceleration;
     float reverse_acceleration = kReverseAcceleration;
+    float cornering = 0.0f; // m/s²: how hard a push on the ground also stops motion across it (none: real rolling)
 
     // A run with any value off its shipped default doesn't count (G-108): TawGame compares against MarbleTuning{}.
     [[nodiscard]] bool operator==(const MarbleTuning&) const = default;
 };
+
+// Easier than real, for generated courses (user, 2026-12-24: exact realism kills the fun; a trial, PLAN Step 15): a
+// stronger push, drift across the push dies out so the marble goes where it is steered, steering in the air, and firmer
+// brakes. Gravity and the top speed stay. The torque's share of the push stays within friction's grip.
+inline constexpr MarbleTuning kEasyHandling{.brake_resistance = 2.2f,
+                                            .brake_drag = 0.8f,
+                                            .push_acceleration = 6.0f,
+                                            .assist_acceleration = 2.5f,
+                                            .reverse_acceleration = 4.0f,
+                                            .cornering = 4.0f};
 
 // Adds the marble at rest with its centre at `centre`.
 [[nodiscard]] std::expected<kiln::physics::BodyId, std::string> add_marble(kiln::physics::World& world,

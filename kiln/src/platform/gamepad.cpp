@@ -24,7 +24,7 @@ static_assert(static_cast<int>(PadButton::Start) == SDL_GAMEPAD_BUTTON_START);
 static_assert(static_cast<int>(PadButton::DpadUp) == SDL_GAMEPAD_BUTTON_DPAD_UP);
 static_assert(static_cast<int>(PadButton::DpadRight) == SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
 static_assert(static_cast<int>(PadButton::StickUp) >= SDL_GAMEPAD_BUTTON_COUNT);
-static_assert(static_cast<std::size_t>(PadButton::StickDown) + 1 == Gamepad::kButtonCount);
+static_assert(static_cast<std::size_t>(PadButton::StickRight) + 1 == Gamepad::kButtonCount);
 
 // The stick as a button (PadButton::StickUp): how far it is tilted to press it, and back to release it. The gap between
 // them keeps a stick held near the edge from pressing twice.
@@ -295,6 +295,8 @@ void Gamepad::update_stick_buttons() noexcept
     };
     tilt(PadButton::StickUp, stick_.y);
     tilt(PadButton::StickDown, -stick_.y);
+    tilt(PadButton::StickLeft, -stick_.x);
+    tilt(PadButton::StickRight, stick_.x);
 }
 
 std::string_view Gamepad::button_name(PadButton button) const noexcept

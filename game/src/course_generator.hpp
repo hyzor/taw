@@ -1,9 +1,9 @@
 #pragma once
 
-// The course generator (PLAN Step 15): a course built from a seed, a difficulty and a length, as a Level like any level
-// file's (HANDBOOK G-008). A pure function: the same recipe gives the same course on every machine. A course is a start
-// pad, a chain of sections (each one move from the hand-made courses, sized by GAME_DESIGN §4's difficulty table) and a
-// finish pad. The route through it comes along for the test driver (course_driver.hpp), which proves it can be finished.
+// The course generator (PLAN Step 15): a course built from a difficulty and a seed, as a Level like any level file's
+// (HANDBOOK G-008). A pure function: the same recipe gives the same course on every machine. Sections (each one move from
+// the hand-made courses) are laid one after another, turning between them, over and under each other; a fork's hole
+// drops onto a shorter path below. The routes through it come along for the test driver (course_driver.hpp).
 
 #include "level.hpp"
 
@@ -20,30 +20,39 @@ namespace taw {
 // Bump it when a change makes the same recipe give another course.
 inline constexpr std::uint32_t kGeneratorVersion = 1;
 
-enum class CourseLength : std::uint8_t { Short, Medium, Long }; // about 50, 90 and 140 m of track
-
 inline constexpr std::uint8_t kMaxCourseDifficulty = 5; // 1 to 5, as difficulty_name()
 
 struct CourseRecipe {
+    std::uint8_t difficulty = 2;
     std::uint32_t seed = 0;
-    std::uint8_t difficulty = 3;
-    CourseLength length = CourseLength::Medium;
 };
 
 enum class SectionKind : std::uint8_t {
     Start,
-    Rest,
+    Corner,
+    Checkpoint,
     Descent,
-    Climb,
+    PegDescent,
     Bridge,
     Gate,
     Slalom,
     Pegs,
-    Hole,
     Gap,
     Bump,
-    Jog,
+    Fork,    // a hole to a path below, or the long way round
+    Shuttle, // slides aside over a gap: cross while it is in line
+    Ferry,   // rides sideways
+    Lift,    // rides up
+    Spinner,
     Finish,
+};
+
+// What to wait for at a route point before going on; `piece` is the mover's or spinner's index in the level.
+enum class Wait : std::uint8_t {
+    None,
+    Cross, // the shuttle stays under, or the spinner's arm clear of, the way to the next point
+    Board, // the ride is at its start and stays a moment
+    Leave, // the ride is at its end and stays a moment
 };
 
 // A point of the way through a course, on the surface, and the speed to pass it at.
@@ -51,21 +60,26 @@ struct RoutePoint {
     glm::vec3 position{0.0f};
     float speed = 0.0f; // m/s
     SectionKind section = SectionKind::Start;
+    Wait wait = Wait::None;
+    std::uint32_t piece = 0;
 };
 
 struct GeneratedCourse {
     Level level;
-    std::vector<RoutePoint> route; // from the start to past the finish line
+    std::vector<RoutePoint> safe_route; // from the start to past the finish line, the long way round at every fork
+    std::vector<RoutePoint> bold_route; // the same, through every hole
+    std::uint32_t layouts = 1;          // how many were tried until one fitted
+    std::uint32_t dropped = 0;          // sections left out to make it fit
 };
 
 [[nodiscard]] GeneratedCourse generate_course(const CourseRecipe& recipe);
 
-// "short", "medium" or "long", and back.
-[[nodiscard]] std::string_view length_name(CourseLength length) noexcept;
-[[nodiscard]] std::optional<CourseLength> parse_length(std::string_view text) noexcept;
+// "<difficulty>-<seed>", as `--generate` takes it, and back.
+[[nodiscard]] std::string recipe_text(const CourseRecipe& recipe);
+[[nodiscard]] std::optional<CourseRecipe> parse_recipe(std::string_view text);
 [[nodiscard]] std::string_view section_name(SectionKind section) noexcept;
 
-// The course's name in the game: "Random 3 · medium · 48213".
+// The course's name in the game: "Random 4 · 48213".
 [[nodiscard]] std::string course_name(const CourseRecipe& recipe);
 
 } // namespace taw

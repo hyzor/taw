@@ -23,15 +23,11 @@ Xbox One and Xbox Series controllers are supported, and others that SDL knows.
 
 | Key | Controller | Action |
 |---|---|---|
-| Arrow keys | Left stick, D-pad | Roll the marble; move in the menu |
+| Arrow keys | Left stick, D-pad | Roll the marble; move and choose in the menu |
 | `R` | Top button (Triangle, Y) | Restart the run |
 | `Enter` | Bottom button (Cross, A) | Next course, after finishing; select in the menu |
-| `Esc` | Options, Menu or Start | Course menu (pauses the game) |
+| `Esc` | Options, Menu or Start | Menu (pauses the game): courses, [random courses](docs/USAGE.md#generated-courses), marble look, ghost |
 | | Right button (Circle, B) | Close the menu |
-| `G` | | Race ghost on/off |
-| `N` | | Next marble look |
-| `C` | | A new generated course ([details](docs/USAGE.md#generated-courses)) |
-| `H` | | Hide/show the HUD |
 | `F11` or `Alt+Enter` | | Fullscreen |
 | `F12` | | Screenshot |
 

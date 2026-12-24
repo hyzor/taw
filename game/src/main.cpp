@@ -104,7 +104,7 @@ std::optional<Options> parse_options(std::span<char*> args)
         "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--fullscreen] [--debug-menu] [--self-test] "
         "[--benchmark] [--probe-size <64..512, power of two>] [--probe-interval <frames>] [--samples <1..16>] [--no-occlusion] "
         "[--screenshots] [--view <name>] [--screenshot --camera <x,y,z> --target <x,y,z> [--marble <x,y,z>] [--at <seconds>]] "
-        "[--generate <seed>] [--difficulty <1..5>] [--length short|medium|long] [--generator-sweep <n>] "
+        "[--generate <difficulty 1..5>-<seed>] [--generator-sweep <n>] "
         "[--ui hud|finish|finish-creator|finish-slow|finish-pad|menu] [--shots <directory>] [--size <width>x<height>]";
     Options options;
     // --screenshot's pose, checked once all arguments are read.
@@ -148,27 +148,13 @@ std::optional<Options> parse_options(std::span<char*> args)
         } else if (arg == "--level" && has_value) {
             options.game.level_path = args[next++];
         } else if (arg == "--generate" && has_value) {
-            const auto seed = parse_number<std::uint32_t>(args[next++]);
-            if (!seed) {
-                kiln::log::error("Invalid --generate value (a seed, 0 to 4294967295). {}", kUsage);
+            const auto recipe = taw::parse_recipe(args[next++]);
+            if (!recipe) {
+                kiln::log::error("Invalid --generate value (<difficulty 1..5>-<seed>, as 4-48213). {}", kUsage);
                 return std::nullopt;
             }
-            options.game.recipe.seed = *seed;
+            options.game.recipe = *recipe;
             options.game.generate = true;
-        } else if (arg == "--difficulty" && has_value) {
-            const auto difficulty = parse_number<std::uint8_t>(args[next++]);
-            if (!difficulty || *difficulty < 1 || *difficulty > taw::kMaxCourseDifficulty) {
-                kiln::log::error("Invalid --difficulty value (1 to {}). {}", taw::kMaxCourseDifficulty, kUsage);
-                return std::nullopt;
-            }
-            options.game.recipe.difficulty = *difficulty;
-        } else if (arg == "--length" && has_value) {
-            const auto length = taw::parse_length(args[next++]);
-            if (!length) {
-                kiln::log::error("Invalid --length value. {}", kUsage);
-                return std::nullopt;
-            }
-            options.game.recipe.length = *length;
         } else if (arg == "--generator-sweep" && has_value) {
             options.generator_sweep = parse_number<std::uint32_t>(args[next++]);
             if (!options.generator_sweep || *options.generator_sweep < 1 || *options.generator_sweep > 1'000'000) {

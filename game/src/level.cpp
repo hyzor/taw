@@ -978,7 +978,8 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     }
     const toml::table& root = parsed.table();
     if (auto ok = p.check_keys(root,
-                               {"name", "revision", "difficulty", "medals", "kill_height", "camera_yaw", "start", "goal", "checkpoint",
+                               {"name", "revision", "difficulty", "medals", "kill_height", "camera_yaw",
+                                "camera_distance", "camera_pitch", "easy_handling", "start", "goal", "checkpoint",
                                 "platform", "ramp", "block", "rail", "mover", "spinner", "peg", "view"},
                                "the level");
         !ok) {
@@ -1029,6 +1030,27 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
             return std::unexpected(std::move(value.error()));
         }
         level.camera_yaw = glm::radians(*value);
+    }
+    if (const toml::node* distance = root.get("camera_distance"); distance != nullptr) {
+        auto value = p.number(*distance, "camera_distance", 3.0, 40.0);
+        if (!value) {
+            return std::unexpected(std::move(value.error()));
+        }
+        level.camera_distance = *value;
+    }
+    if (const toml::node* pitch = root.get("camera_pitch"); pitch != nullptr) {
+        auto value = p.number(*pitch, "camera_pitch", 5.0, 80.0); // degrees down
+        if (!value) {
+            return std::unexpected(std::move(value.error()));
+        }
+        level.camera_pitch = glm::radians(*value);
+    }
+    if (const toml::node* easy = root.get("easy_handling"); easy != nullptr) {
+        const std::optional<bool> value = easy->value_exact<bool>();
+        if (!value) {
+            return std::unexpected(p.error_at(easy->source(), "'easy_handling' must be true or false"));
+        }
+        level.easy_handling = *value;
     }
     auto start = parse_point(p, root, "start");
     if (!start) {
@@ -1223,6 +1245,15 @@ std::string serialize_level(const Level& level, std::string_view comment)
         add("kill_height = {}\n", *level.kill_height);
     }
     add("camera_yaw = {}\n", glm::degrees(level.camera_yaw));
+    if (level.camera_distance) {
+        add("camera_distance = {}\n", *level.camera_distance);
+    }
+    if (level.camera_pitch) {
+        add("camera_pitch = {}\n", glm::degrees(*level.camera_pitch));
+    }
+    if (level.easy_handling) {
+        add("easy_handling = true\n");
+    }
     if (level.medals) {
         add("\n[medals]\ngold = {}\nsilver = {}\nbronze = {}\ncreator = {}\n", level.medals->gold,
             level.medals->silver, level.medals->bronze, level.medals->creator);

@@ -8,9 +8,8 @@ Building and the game's controls are in the [README](../README.md).
 | Option | Effect |
 |---|---|
 | `--level <file.toml>` | Load a level file (default: `levels/level1.toml` next to the executable) |
-| `--generate <seed>` | Start on a generated course ([below](#generated-courses)) |
-| `--difficulty <1..5>`, `--length short\|medium\|long` | For generated courses, `C` in play included (default 3, medium) |
-| `--generator-sweep <n>` | Generate `n` courses and drive a marble through each, without a window; exits with 1 if one can't be finished |
+| `--generate <difficulty>-<seed>` | Start on a generated course, as `4-48213` ([below](#generated-courses)) |
+| `--generator-sweep <n>` | Generate `n` courses and drive a marble through each, both ways round its forks, without a window; exits with 1 if one can't be finished |
 | `--playground` | The physics and handling playground: every piece as a test station |
 | `--test-scene` | The lighting test scene instead of a level |
 | `--marble-seed <n>` | The marble's look, 0 to 16777215 (default 1) |
@@ -76,13 +75,17 @@ Levels are TOML files in `game/levels/`. The format is described by the comments
 
 ### Generated courses
 
-`C` in play makes a new course from a random seed, at the difficulty and length given on the command line. The same
-seed, difficulty and length give the same course on every machine, as long as the generator's version (in the file's
-first line) is the same.
+"Random course" in the menu makes a new one; left and right choose its difficulty, 1 to 5. After its finish, `Enter` (the
+bottom button) makes another. The same difficulty and seed, shown as its name, give the same course on every machine, as
+long as the generator's version (in the file's first line) is the same.
 
-Each is written as an ordinary level file, `generated/random-<difficulty>-<length>-<seed>.toml` in the folder of
-[saved files](#saved-files). Only the newest 10 are kept: copy a file elsewhere to keep its course, and play it with
-`--level <file>`. Generated courses save no best times or ghosts.
+Each is written as an ordinary level file, `generated/random-<difficulty>-<seed>.toml` in the folder of
+[saved files](#saved-files). Only the newest 10 are kept: "Save this course" in the menu copies the one being played to
+`courses/`, for good, and "Saved" lists those (left and right choose one). Delete a file there to remove it. Generated
+courses save no best times or ghosts.
+
+Their camera is further away than the hand-made courses' (`camera_distance`, metres, and `camera_pitch`, degrees down, in a
+level file), and the marble is easier to steer (`easy_handling = true`).
 
 ## Saved files
 
@@ -94,6 +97,7 @@ Kept in `~/.local/share/Taw/` on Linux and `%APPDATA%\Taw\` on Windows:
 | `ghosts/<course>-r<revision>.ghost` | Each course's best run. Unreadable or outdated ones are ignored |
 | `settings.toml` | The race ghost and controller rumble on/off settings |
 | `generated/` | The newest 10 generated courses |
+| `courses/` | The generated courses you saved |
 | `pipeline_cache.bin` | Vulkan pipeline cache; safe to delete |
 
 ## Windows notes
