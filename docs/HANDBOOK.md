@@ -763,6 +763,12 @@ the user's plan limits.
 
 ---
 
+### A-111 · 2026-12-24 · Files CI doesn't read skip its build jobs
+User decision, extending A-060 and A-101: PR #146 ran every build for a change to `claude-review.yml`. All workflows
+except `ci.yml`, `.github/codeql/`, `.editorconfig` and `.gitignore` now count as docs in the `changes` job. `ci.yml` and
+`.github/scripts/` still run everything, as the jobs use them, and so does `.gitattributes` (line endings at checkout).
+**Cost:** nothing in CI checks the skipped workflows, so they are linted locally (AGENTS.md, Verification).
+
 ## Findings
 
 ### F-003 · 2026-12-10 · Dependency build quirks: Jolt and SDL

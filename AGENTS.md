@@ -282,8 +282,9 @@ PowerShell 7, which the documented setup doesn't require).
   `// NOLINT(check-name)` or `// NOLINTNEXTLINE(check-name)` and a reason on the line above. Disabling a check in
   `.clang-tidy` needs a one-line reason in that file.
 - **CI** runs on every PR: builds (clang Debug/Release, GCC Release, Windows), clang-tidy and runtime checks
-  (lavapipe). Docs-only PRs (only `*.md`/`docs/`, plus `cubic.yaml` and course layouts `game/levels/*.toml`,
-  A-101) skip the
+  (lavapipe). Docs-only PRs (only `*.md`/`docs/`, course layouts `game/levels/*.toml`, A-101, and
+  files CI doesn't read: `cubic.yaml`, `.github/workflows/` except `ci.yml`, `.github/codeql/`, `.editorconfig` and
+  `.gitignore`, A-111) skip the
   build/tidy/runtime jobs (A-060; skipped required
   checks pass), and so does a docs-only push that fast-forwards a head whose run succeeded (A-087); a
   force-push, or a docs push on a failed or cancelled run, runs everything. All must be green before asking the
@@ -292,6 +293,9 @@ PowerShell 7, which the documented setup doesn't require).
   `runtime (windows, lavapipe)` (also builds Windows Debug with warnings as errors); the reviews aren't required.
   Required checks match by job name: a PR that renames, removes or adds a CI job must say so and ask the user to
   update the ruleset, or merges block on a check that never reports.
+- **Workflow changes** (`.github/workflows/`): nothing in CI checks these files, so before pushing run
+  `docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint` and `uvx zizmor .github/workflows/<file>`,
+  and add no findings to those `main` already has.
 - **CodeQL** doesn't run on PRs (HANDBOOK A-093): it runs on pushes to `main` that change code, weekly, and by hand
   (`gh workflow run codeql.yml`). It analyzes all of Kiln and Taw, as compiled by the Debug preset without
   sanitizers or profiling: code only built in Release, with `KILN_SANITIZE` or with `KILN_PROFILE` isn't analyzed
