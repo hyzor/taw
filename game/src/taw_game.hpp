@@ -206,6 +206,7 @@ private:
     // The race ghost (PLAN 10.7): the setting flipped and saved; the course's ghost loaded on entry; the
     // finished run saved as the ghost when it set the best; the ghost's pose for this tick.
     void toggle_ghost();
+    void toggle_animations();
     void toggle_rumble(); // turning it on gives a thump
     void save_settings();
     void load_ghost();

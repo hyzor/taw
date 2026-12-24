@@ -1122,6 +1122,13 @@ void TawGame::toggle_ghost()
     kiln::log::info("Ghost {}", settings_.ghost ? "on" : "off");
 }
 
+void TawGame::toggle_animations()
+{
+    settings_.animations = !settings_.animations;
+    save_settings();
+    kiln::log::info("Animations {}", settings_.animations ? "on" : "off");
+}
+
 void TawGame::toggle_rumble()
 {
     settings_.rumble = !settings_.rumble;
@@ -1796,6 +1803,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
             case Menu::Kind::Ghost:
                 toggle_ghost(); // the menu stays open on the flipped entry
                 break;
+            case Menu::Kind::Animations:
+                toggle_animations();
+                break;
             case Menu::Kind::Rumble:
                 toggle_rumble(); // likewise
                 break;
@@ -2280,7 +2290,7 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
                 .medals = course_index_ && *course_index_ < menu_courses_.size() && !run_tuned_ && !layout_changed_
                               ? menu_courses_[*course_index_].medals
                               : std::nullopt,
-                .seconds = finish_seconds_,
+                .seconds = settings_.animations ? finish_seconds_ : kFinishMotionSeconds,
                 .keys = input_hints_,
             };
             std::array<HudSplit, kGhostMaxCheckpoints + 1> splits{};
@@ -2292,6 +2302,8 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
                               .progress = progress_,
                               .ghost = settings_.ghost,
                               .rumble = settings_.rumble,
+                              .animations = settings_.animations,
+                              .dt = settings_.animations ? std::optional{static_cast<float>(ctx.frame_dt)} : std::nullopt,
                               .marble = named_marble(marble_seed_) != nullptr
                                             ? std::optional<std::size_t>{marble_seed_ - kNamedMarbleFirst}
                                             : std::nullopt,

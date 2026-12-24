@@ -269,8 +269,12 @@ its selection. The keys, stick, D-pad and mouse work on all of them, and the hin
   - *Pictures:* `Ui::image()` in Kiln, 16:9, loaded when the screen opens. The game's courses ship one each, taken with `--screenshots` from a `[[view]]`
     named `menu`; a layout change needs a new one. A saved course gets one from its start: the
     scene without the UI is captured soon after loading, and saved with the course; one saved before this gets it when next played.
-- 18.3 **Motion:** screens slide and fade over about 0.15 s, the selection glides between entries. Driven by the frame's time, never delaying a
-  press: input acts at once on the new screen. A "reduced motion" setting turns it off (GAME_DESIGN's accessibility rule).
+- 18.3 ✅ done (2026-12-24) **Motion** (approved by the user)**:** a screen fades in and slides 40 units into place over 0.15 s, from the
+  right going deeper, from the left going back; between tabs only what is under them moves. The highlight glides to the selected entry, in
+  the lists and the marbles' grid. With the mouse in use it jumps instead (user: trailing the pointer felt sluggish; with keys and
+  controller it is right, and the screens' motion is with either). Driven by the frame's time, never delaying a press: the layout and the mouse's areas are where things
+  end up, only the drawing lags. The setting "Animations" turns it off, and the finish card's motion with it (GAME_DESIGN's accessibility
+  rule).
 - 18.4 **Live previews in Kiln's UI:** `Ui::image()` also shows the output of a small off-screen scene: some meshes, a camera
   and the sky's light, drawn with the game's own materials into a texture, as the reflection probe already does for its cube. Only drawn while a
   screen shows it; the size is fixed, so the cost is bounded. Needs care: glass refracts a copy of the scene, so the preview needs its own.

@@ -3282,6 +3282,9 @@ void test_ghost(Checker& c)
     c.check(rumble_off && !rumble_off->rumble && rumble_off->ghost && !parse_settings("rumble = \"no\"\n") &&
                 parse_settings("ghost = false\n")->rumble,
             "so does the rumble setting; a file from before it leaves rumble on");
+    const auto still = parse_settings(serialize_settings({.animations = false}));
+    c.check(still && !still->animations && still->rumble && parse_settings("rumble = true\n")->animations,
+            "so does the animations setting, on by default");
     bool marbles_kept = true;
     for (std::size_t i = 0; i < kNamedMarbles.size(); ++i) {
         const auto picked = parse_settings(serialize_settings({.marble = i}));
@@ -3315,7 +3318,7 @@ void test_ghost(Checker& c)
     const bool main_list = kinds(menu) == std::vector{Kind::Resume, Kind::Restart, Kind::Courses, Kind::Marbles,
                                                       Kind::Settings, Kind::Quit};
     menu.enter(Screen::Settings);
-    const bool settings_list = kinds(menu) == std::vector{Kind::Ghost, Kind::Rumble};
+    const bool settings_list = kinds(menu) == std::vector{Kind::Ghost, Kind::Rumble, Kind::Animations};
     menu.enter_courses(0);
     const bool courses_list = kinds(menu) == std::vector<Kind>(courses, Kind::Course);
     menu.enter(Screen::Random);
@@ -3877,6 +3880,48 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
     for (std::size_t i = 0; i < kCourses.size(); ++i) {
         (void)medal_progress.record_finish(i, 8.0 + static_cast<double>(i), 0);
         medal_courses.push_back({.name = "A course name", .difficulty = std::uint8_t{3}, .medals = medal_times});
+    }
+    // The menu's motion: a screen slides in and the highlight glides, over in a moment; input doesn't wait for either.
+    {
+        Menu moving_menu;
+        const auto draw_after = [&](std::optional<float> dt) {
+            (void)ui.begin_frame({.width = 1280, .height = 720});
+            moving_menu.draw(ui, {.courses = medal_courses, .progress = medal_progress, .dt = dt, .keys = {}});
+            return moving_menu.moving();
+        };
+        const auto settles = [&] { // within a quarter of a second at 100 fps
+            int frames = 0;
+            while (draw_after(0.01f) && frames < 100) {
+                ++frames;
+            }
+            return frames > 3 && frames <= 25;
+        };
+        moving_menu.open_menu();
+        const bool opens = settles();
+        moving_menu.move(1, kCourses.size());
+        const bool glides = settles();
+        moving_menu.point(0.0f, 0.0f);
+        moving_menu.move(1, kCourses.size());
+        c.check(!draw_after(0.01f), "with the mouse in use the highlight is there at once");
+        moving_menu.forget_pointer();
+        moving_menu.enter(Menu::Screen::Courses);
+        const bool goes = settles();
+        moving_menu.change_tab(1);
+        const bool tab_moves = draw_after(0.01f);
+        // The arrow back is where it ends up, though the screen has only begun to move.
+        bool pressed = false;
+        for (int y = 0; y < 720 && !pressed; y += 8) {
+            for (int x = 0; x < 190 && !pressed; x += 8) {
+                (void)moving_menu.click_at(static_cast<float>(x), static_cast<float>(y));
+                pressed = moving_menu.screen() == Menu::Screen::Main;
+            }
+        }
+        const bool still_menu = !draw_after(std::nullopt);
+        moving_menu.move(1, kCourses.size());
+        c.check(opens && glides && goes && tab_moves && pressed, "the menu's screens slide in and its highlight glides, "
+                                                                 "and a click needn't wait for them");
+        c.check(still_menu && !draw_after(std::nullopt), "without animations the menu is always where it ends up");
+        (void)ui.begin_frame({.width = 1280, .height = 720});
     }
     draw_hud(ui, "First steps", medal_run, {.previous_best = 9.4, .medals = medal_times});
     const bool card_drawn = !ui.empty() && ui.dropped_quads() == 0;

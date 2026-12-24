@@ -60,7 +60,7 @@ public:
         Random, Save,                                     // Random: `Random` once for each difficulty
         Saved, Delete,                                    // Saved: one for each; Delete once it has been asked for
         Marble,                                           // Marbles: one for each
-        Ghost, Rumble,                                    // Settings
+        Ghost, Rumble, Animations,                        // Settings
         None,                                             // nothing to do: a locked course or marble, or nothing listed
     };
     struct Choice {
@@ -72,18 +72,18 @@ public:
     // Opens on the main screen's first entry.
     void open_menu() noexcept
     {
-        open_ = true;
         selected_[index(Screen::Main)] = 0;
         forget_pointer(); // it opens on the first entry, wherever the mouse lies
         enter(Screen::Main);
+        open_ = true;
     }
     void close() noexcept { open_ = false; }
     // Opens on `screen` without clearing a stored error (a failed load that started outside the menu, e.g. Enter on
     // finish).
     void open_keep_error(Screen screen) noexcept
     {
-        open_ = true;
         show(screen);
+        open_ = true;
     }
 
     [[nodiscard]] Screen screen() const noexcept { return screen_; }
@@ -142,10 +142,14 @@ public:
         const Progress& progress;
         bool ghost = true;
         bool rumble = true;
+        bool animations = true;
+        std::optional<float> dt; // seconds since the last frame, for the motion (18.3); none: everything is where it ends up
         std::optional<std::size_t> marble; // in play, if it is one of kNamedMarbles
         InputHints keys;
     };
     void draw(kiln::Ui& ui, const View& view);
+    // Whether the last draw() left something on its way. Only the drawing lags: input acts on where things end up.
+    [[nodiscard]] bool moving() const noexcept { return slide_.moving() || glide_.moving; }
 
 private:
     static constexpr std::size_t kMaxRows = 24; // drawn at once: a longer list scrolls
@@ -162,13 +166,7 @@ private:
     };
 
     [[nodiscard]] static constexpr std::size_t index(Screen screen) noexcept { return static_cast<std::size_t>(screen); }
-    void show(Screen screen) noexcept
-    {
-        screen_ = screen;
-        asking_ = false;
-        fresh_ = true;
-        forget_areas(); // the mouse finds nothing until this screen is drawn
-    }
+    void show(Screen screen) noexcept; // before open_ is set, so it knows an opening menu
     void forget_areas() noexcept
     {
         rows_drawn_ = 0;
@@ -179,7 +177,8 @@ private:
     [[nodiscard]] bool selectable(std::size_t entry, std::size_t courses) const noexcept;
     [[nodiscard]] Row make_row(std::size_t entry, const View& view) const;
     // The entries from `first` on, `rows` of them, between `left` and `right`; returns the y below the last.
-    float draw_rows(kiln::Ui& ui, std::span<const Row> rows, std::size_t first, float left, float right, float y);
+    float draw_rows(kiln::Ui& ui, std::span<const Row> rows, std::size_t first, float left, float right, float y,
+                    const View& view);
     void draw_small(kiln::Ui& ui, const View& view);  // Main, Settings: a centred panel
     void draw_courses(kiln::Ui& ui, const View& view); // the three tabs
     void draw_marbles(kiln::Ui& ui, const View& view);
@@ -207,6 +206,30 @@ private:
     };
     std::optional<Point> pointer_;
     bool fresh_ = true; // not drawn since it was shown
+    // A shown screen fades in from a little off its place: from below as the menu opens, from the right going deeper or to
+    // a later tab, else from the left. Between tabs only what is under them moves.
+    struct Slide {
+        static constexpr float kSeconds = 0.15f;
+        float elapsed = kSeconds;
+        float x = 0.0f; // where from, in units
+        float y = 0.0f;
+        bool under_tabs = false;
+        [[nodiscard]] bool moving() const noexcept { return elapsed < kSeconds; }
+        void apply(kiln::Ui& ui) const noexcept;
+    };
+    Slide slide_;
+    // The highlight, on its way to the selected entry. Placed at once on a screen just shown.
+    struct Glide {
+        float x = 0.0f;
+        float y = 0.0f;
+        float width = 0.0f;
+        float height = 0.0f;
+        bool placed = false;
+        bool moving = false;
+    };
+    Glide glide_;
+    // Moves the highlight on towards this place and draws it.
+    void draw_highlight(kiln::Ui& ui, const View& view, const Glide& place, const kiln::UiPlateStyle& style);
     // Where draw() put things, for the mouse.
     std::array<Area, kMaxRows> row_areas_{};
     std::size_t rows_drawn_ = 0;
