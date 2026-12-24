@@ -26,18 +26,13 @@ name = "Full Tilt"
 # 5: no forced mover rides, one-armed spinner two, shorter.
 # 6: the lift beside the climb removed. 7: the moving bridge slides further,
 # the climb is narrower.
-revision = 7
+# 8: the easier handling (G-113): every record and medal time wiped.
+revision = 8
 difficulty = 3 # 1 very easy, 2 easy, 3 intermediate, 4 expert, 5 insane: the user's rating (PLAN 10.10)
 kill_height = -9.0
 camera_yaw = 0.0
 
-# Seconds (PLAN 10.5). creator: the user's best of 2026-12-21, cut to the millisecond; beat it for the hidden medal.
-# A layout change that bumps the revision needs new times.
-[medals]
-gold = 20.5
-silver = 22.5
-bronze = 30.5
-creator = 19.229
+# No [medals] yet: new times come from the user's bests with the new handling (PLAN Step 15).
 
 [start]
 position = [0.0, 0.0, 1.5]

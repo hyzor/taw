@@ -449,7 +449,6 @@ private:
     std::unique_ptr<kiln::DebugUi> debug_ui_;
     std::array<kiln::OverlayDraw, 1> overlays_{};
     MarbleTuning marble_tuning_;
-    MarbleTuning course_tuning_; // the course's own handling (Level::easy_handling)
     SoundTuning sound_tuning_;
     RumbleTuning rumble_tuning_;
     MarbleRumble rumble_;

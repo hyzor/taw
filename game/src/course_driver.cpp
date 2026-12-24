@@ -25,7 +25,7 @@ constexpr double kTimeLimit = 240.0;
 // How hard the driver counts on braking (m/s^2): well below what the marble can do, on a descent too.
 constexpr float kBraking = 2.0f;
 constexpr float kSteering = 2.5f; // push per m/s of wrong velocity
-constexpr float kSetOff = 4.5f;   // m/s^2 it counts on from rest (kEasyHandling gives up to 6), when timing a crossing
+constexpr float kSetOff = 4.5f;   // m/s^2 it counts on from rest (kPushAcceleration is 6), when timing a crossing
 
 glm::vec2 ground_plane(const glm::vec3& v) noexcept
 {
@@ -230,7 +230,6 @@ std::expected<DriveResult, std::string> drive_course(const Level& level, std::sp
         }
         spinners.push_back(*body);
     }
-    const MarbleTuning tuning = level.easy_handling ? kEasyHandling : MarbleTuning{};
     glm::vec3 last = level.start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
     auto marble = add_marble(*world, last);
     if (!marble) {
@@ -248,10 +247,10 @@ std::expected<DriveResult, std::string> drive_course(const Level& level, std::sp
         if (const float length = glm::length(input); length > 1.0f) {
             input /= length; // no harder than a player can push
         }
-        const Push p = push(input, mass, velocity, ground.has_value(), tuning);
+        const Push p = push(input, mass, velocity, ground.has_value());
         world->add_force(*marble, p.force);
         world->add_torque(*marble, p.torque);
-        apply_rolling_resistance(*world, *marble, mass, kDt, glm::length(input) < 0.05f, tuning);
+        apply_rolling_resistance(*world, *marble, mass, kDt, glm::length(input) < 0.05f);
         // As TawGame::move_movers(): to where each is at the end of this tick.
         const double end_time = static_cast<double>(tick) * static_cast<double>(kDt);
         for (std::size_t i = 0; i < movers.size(); ++i) {

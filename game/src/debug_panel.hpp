@@ -38,7 +38,6 @@ struct DebugReadout {
 // What the panel tunes, changed in place; `camera_defaults` is what its reset button puts back.
 struct DebugTunables {
     MarbleTuning* marble = nullptr;
-    MarbleTuning marble_defaults; // the course's own handling
     SoundTuning* sound = nullptr;
     RumbleTuning* rumble = nullptr;
     kiln::FollowSettings* camera = nullptr;

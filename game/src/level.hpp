@@ -168,10 +168,6 @@ struct Level {
     std::vector<CourseLine> checkpoints;
     std::optional<float> kill_height; // below it the marble has fallen off; default: kKillDepth below the lowest piece
     float camera_yaw = 0.0f; // radians: the follow camera's fixed heading (0 = looking along -Z, positive turns left)
-    // The follow camera's distance from the marble (metres) and its angle down (radians); none: the game's own.
-    std::optional<float> camera_distance;
-    std::optional<float> camera_pitch;
-    bool easy_handling = false; // the marble steers by kEasyHandling (marble.hpp) instead of the realistic defaults
     std::vector<Platform> platforms;
     std::vector<Ramp> ramps;
     std::vector<Block> blocks;

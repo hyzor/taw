@@ -2,6 +2,7 @@
 
 #include "hash.hpp"
 #include "marble.hpp"
+#include "play_camera.hpp"
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -118,10 +119,6 @@ constexpr float kGapDrop = 0.8f;     // from a gap's edge to its landing
 constexpr float kForkDrop = 2.6f;    // from a fork's hole to the path below
 constexpr float kMostSideways = 16.0f; // a course stays this near its start line sideways, so it folds instead of leaving
 
-// The camera on generated courses (Level::camera_distance and camera_pitch), and where that puts it from the marble.
-constexpr float kCameraDistance = 12.0f;
-constexpr float kCameraPitch = 38.0f; // degrees down
-constexpr glm::vec3 kToCamera{0.0f, 8.2f, 8.8f};
 
 // New track keeps this far from older track beside it, or this far above or below it.
 constexpr float kBeside = 0.9f;
@@ -206,9 +203,6 @@ public:
     Builder(const CourseRecipe& recipe, std::uint32_t seed, std::size_t dropped)
         : random_{seed}, difficulty_{recipe.difficulty}, sizes_{kSizes[recipe.difficulty - 1U]}, dropped_{dropped}
     {
-        s_.course.level.camera_distance = kCameraDistance;
-        s_.course.level.camera_pitch = glm::radians(kCameraPitch);
-        s_.course.level.easy_handling = true;
     }
 
     // None when the layout ran into itself with no way on.
@@ -312,16 +306,23 @@ private:
     // Whether a piece stands between the camera and a marble on the surface at `place`.
     [[nodiscard]] static bool hidden(const glm::vec3& place, std::span<const Space> spaces) noexcept
     {
+        return hidden_from(mm(to_camera(kCameraPitch, kCameraOffset)), place, spaces) ||
+               hidden_from(mm(to_camera(kCameraBackPitch, kCameraBackOffset)), place, spaces);
+    }
+
+    [[nodiscard]] static bool hidden_from(const glm::vec3& to_eye, const glm::vec3& place,
+                                          std::span<const Space> spaces) noexcept
+    {
         constexpr int kSteps = 48;
         const glm::vec3 marble = place + glm::vec3{0.0f, kMarbleRadius, 0.0f};
         for (const Space& space : spaces) {
             // Only pieces the line can meet: it goes up and towards +Z.
-            if (space.moving || space.high.y < marble.y || space.high.z < marble.z || space.low.z > marble.z + kToCamera.z ||
+            if (space.moving || space.high.y < marble.y || space.high.z < marble.z || space.low.z > marble.z + to_eye.z ||
                 space.low.x > marble.x || space.high.x < marble.x) {
                 continue;
             }
             for (int step = 2; step < kSteps; ++step) {
-                const glm::vec3 p = marble + (kToCamera * (static_cast<float>(step) / static_cast<float>(kSteps)));
+                const glm::vec3 p = marble + (to_eye * (static_cast<float>(step) / static_cast<float>(kSteps)));
                 if (p.z >= space.low.z && p.z <= space.high.z && p.y >= space.low.y && p.y <= space.top_at(p.x, p.z)) {
                     return true;
                 }
@@ -390,7 +391,7 @@ private:
             std::vector<View>& views = s_.course.level.views;
             const glm::vec3 near = mm(s_.cursor - (0.6f * ahead_axis()));
             views.push_back({.name = std::format("{:02}-{}", views.size(), section_name(kind)),
-                             .camera = near + kToCamera + glm::vec3{0.0f, kMarbleRadius, 0.0f},
+                             .camera = near + mm(to_camera(kCameraPitch, kCameraOffset)) + glm::vec3{0.0f, kMarbleRadius, 0.0f},
                              .target = near + glm::vec3{0.0f, 1.2f, 0.0f},
                              .marble = near});
         }

@@ -8,6 +8,7 @@
 #include "level.hpp"
 #include "marble.hpp"
 #include "marble_look.hpp"
+#include "play_camera.hpp"
 #include "shots.hpp"
 #include "sounds.hpp"
 #include "wood.hpp"
@@ -48,12 +49,9 @@ namespace taw {
 namespace {
 
 // The follow camera (HANDBOOK A-050): a fixed heading (the level's camera_yaw), behind and above the marble. The
-// offset is in camera space (rotated by the camera's orientation): the marble sits 9° below the view centre, well
-// inside the 60° view, and in world space the camera is ~4.2 m up, ~5.9 m behind. The focus trails the marble by
+// place is in play_camera.hpp: ~6.0 m up, ~7.2 m behind in world space. The focus trails the marble by
 // 2 v / stiffness: 1.4 m at 7 m/s horizontally; vertically it follows slopes and hops more slowly, so they don't bob
 // the view.
-constexpr float kCameraPitch = -0.47f;               // radians, looking down
-constexpr glm::vec3 kCameraOffset{0.0f, 1.1f, 7.2f}; // from the marble, in camera space (the camera looks along -Z)
 constexpr float kCameraHorizontalStiffness = 10.0f;  // 1/s
 constexpr float kCameraVerticalStiffness = 4.0f;     // 1/s
 // Framing from the marble's velocity (HANDBOOK A-052, G-024, G-025): while it rolls towards the camera, the view looks
@@ -65,8 +63,6 @@ constexpr float kCameraLeadTime = 0.15f;                    // s
 constexpr float kCameraMaxLead = 1.0f;                      // m
 constexpr float kCameraVelocitySmoothing = 4.0f;            // 1/s
 constexpr float kCameraBackSpeed = 1.5f;                    // m/s towards the camera for the full backing-up framing
-constexpr float kCameraBackPitch = -0.63f;                  // radians (36° down, from 27°)
-constexpr glm::vec3 kCameraBackOffset{0.0f, 1.1f, 9.1f};    // camera space: 1.9 m further back than kCameraOffset
 constexpr float kCameraBackStiffness = 2.0f;                // 1/s
 // Fixed in the world: high, behind the camera and to its right, so the faces turning towards the camera are lit.
 // Color = irradiance on a surface facing the sun.
@@ -677,16 +673,6 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
     kill_height_ = geometry.kill_height;
     // The marble's centre on the level's lowest surface would be about here (the bounds include the pieces' depth).
     follow_camera_ = follow_camera(level->camera_yaw, geometry.bounds.min.y + kMarbleRadius);
-    if (level->camera_distance || level->camera_pitch) {
-        // A course framed its own way is seen like that whichever way the marble rolls: no backing-up framing.
-        kiln::FollowSettings& framing = follow_camera_.settings();
-        framing.offset.z = level->camera_distance.value_or(framing.offset.z);
-        framing.pitch = level->camera_pitch ? -*level->camera_pitch : framing.pitch;
-        framing.back_speed = 0.0f;
-    }
-    if (const MarbleTuning tuning = level->easy_handling ? kEasyHandling : MarbleTuning{}; tuning != course_tuning_) {
-        course_tuning_ = marble_tuning_ = tuning; // values tried in the debug panel stay between courses that handle alike
-    }
     const glm::vec3 size = geometry.bounds.max - geometry.bounds.min;
     shadow_bounds_ = {.centre = (geometry.bounds.min + geometry.bounds.max) * 0.5f,
                       .radius = glm::length((size * 0.5f) + glm::vec3{kShadowMargin})};
@@ -1751,7 +1737,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     }
     // After a restart, before the step: every tick that steps with tuned dynamics marks the run, a value tuned while
     // the menu was open included (G-108).
-    if (marble_tuning_ != course_tuning_ && run_.state() != RunState::Finished) {
+    if (marble_tuning_ != MarbleTuning{} && run_.state() != RunState::Finished) {
         run_tuned_ = true;
     }
 
@@ -2141,7 +2127,6 @@ std::span<const kiln::OverlayDraw> TawGame::build_debug_panel(const kiln::FrameC
                                .checkpoint = run_.checkpoint(),
                                .flying = flying_};
     draw_debug_panel(readout, DebugTunables{.marble = &marble_tuning_,
-                                            .marble_defaults = course_tuning_,
                                             .sound = &sound_tuning_,
                                             .rumble = &rumble_tuning_,
                                             .camera = &follow_camera_.settings(),

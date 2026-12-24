@@ -13,7 +13,7 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Current step:** Step 10. All five courses are playtested and approved (2026-12-21); medal times (10.5) and
-difficulty ratings (10.10) are done. The ghost of
+difficulty ratings (10.10) are done; the times were wiped on 2026-12-24 for the new handling (G-113) and need setting again. The ghost of
 the best run (10.7, #115), the checkpoint and finish lines (10.8a, #116) and splits (10.8b, #117) are done. Still
 open from done work: the Windows real-GPU runs of 10.2g, 10.2k, 10.3b–d, 10.7, 10.8a and 10.8b. Track A (audio): A.1 and A.2 in progress.
 
@@ -240,11 +240,9 @@ mattered, no shuttles or lifts, too linear, the camera too close, too many keys 
 - **Layout:** courses turn sideways, come back towards the camera and stack in layers. A **fork** has a hole: drop through it onto a
   short, narrow path below, or stay up and go the longer way round; both meet again. This departs from "shortcuts, not
   forks" (G-099) and the fixed camera's "mostly away" rule (GAME_DESIGN §3, §5), for generated courses, by the user's wish.
-- **Handling** (user, 2026-12-24: easier manoeuvres, striving for exact realism kills the fun): a stronger push, drift across it dies
-  out, steering in the air and freer rolling after letting go (`easy_handling`, `kEasyHandling`); gravity and the top speed stay. On generated
-  courses only while it is a trial, so the shipped courses' bests, ghosts and medal times keep their meaning.
-- **Camera:** further back and steeper on generated courses, by new level keys `camera_distance` and `camera_pitch`; the
-  shipped courses keep theirs.
+- **Handling and camera, on every level** (user, 2026-12-24; HANDBOOK G-113): a stronger push, drift across it dies out, steering in the air,
+  freer rolling after letting go; the camera a little further back and steeper than before (`play_camera.hpp`). The shipped courses'
+  bests, ghosts and medal times are wiped (their revisions raised). Open: new medal times, from the user's new bests.
 - **Difficulty sets what a course contains,** then its sizes: 1 static pieces and a fork; 2 gaps, a shuttle, pegs; 3 a lift, a ferry, a
   spinner, pegs on descents; 4 and 5 more of them, tighter and faster. Harder courses are longer, so there is no length option.
 - **Fewer controls:** one menu entry, "Random course", left and right for its difficulty; "Save this course" and "Next marble" entries, and a

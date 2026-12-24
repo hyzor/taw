@@ -84,9 +84,6 @@ Each is written as an ordinary level file, `generated/random-<difficulty>-<seed>
 `courses/`, for good, and "Saved" lists those (left and right choose one). Delete a file there to remove it. Generated
 courses save no best times or ghosts.
 
-Their camera is further away than the hand-made courses' (`camera_distance`, metres, and `camera_pitch`, degrees down, in a
-level file), and the marble is easier to steer (`easy_handling = true`).
-
 ## Saved files
 
 Kept in `~/.local/share/Taw/` on Linux and `%APPDATA%\Taw\` on Windows:

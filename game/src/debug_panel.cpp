@@ -66,8 +66,9 @@ void marble_section(const DebugReadout& r)
     }
 }
 
-void marble_tuning(MarbleTuning& m, const MarbleTuning& d)
+void marble_tuning(MarbleTuning& m)
 {
+    const MarbleTuning d;
     tune("push (m/s^2)", m.push_acceleration, d.push_acceleration, 0.5f, 10.0f, "%.2f");
     tune("push top speed (m/s)", m.push_top_speed, d.push_top_speed, 1.0f, 20.0f, "%.1f");
     tune("assist (m/s^2)", m.assist_acceleration, d.assist_acceleration, 0.0f, 4.0f, "%.2f");
@@ -139,7 +140,7 @@ void draw_debug_panel(const DebugReadout& readout, const DebugTunables& tunables
     }
     ImGui::SeparatorText("Tuning (not saved)");
     if (tunables.marble != nullptr && ImGui::CollapsingHeader("Push and rolling")) {
-        marble_tuning(*tunables.marble, tunables.marble_defaults);
+        marble_tuning(*tunables.marble);
     }
     if (tunables.camera != nullptr && ImGui::CollapsingHeader("Camera")) {
         camera_tuning(*tunables.camera, tunables.camera_defaults);

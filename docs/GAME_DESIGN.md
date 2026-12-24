@@ -81,17 +81,18 @@ finish → time + falls → next course, or retry for a cleaner run
 
 ## 3. Controls and feel
 
-Current feel, tuned over four playtests (G-010 to G-014), is the baseline. Change it only with a
+Current feel (G-010 to G-014, made easier in G-113: easy manoeuvres before exact realism) is the baseline. Change it only with a
 playtest reason, recorded in HANDBOOK, because every level's difficulty numbers assume it:
 
 | Quantity | Value | Design consequence |
 |---|---|---|
 | Marble radius | 0.5 m (1 m across) | A 1.2 m bridge leaves 10 cm a side; 1.0 m is zero margin; 0.9 m is expert |
-| Push | 4 m/s², fading to nothing at 7 m/s along the push | Top speed from a flat run-up is about 6 m/s, so a gap needing more is impossible from the flat; a downhill run-up can exceed it, gravity is not capped |
-| Assist | 0.75 m/s² of the push acts in the air | A jump can be corrected a little; it stays committed |
-| Reverse brake | up to +2 m/s² against the motion | Stopping and turning are quick; downhill gates are about braking points |
-| Release brake | 1.0 m/s² + 0.4/s × v, full up to 4°, fading out by 6° | Letting go stops the marble on the flat and on shallow slopes; steeper than about 6° it rolls freely |
-| Rolling resistance | 0.2 m/s² + 0.05/s × v | Slopes genuinely speed the marble up; downhill is a resource |
+| Push | 6 m/s², fading to nothing at 8 m/s along the push | Top speed on the flat is about 7.4 m/s, so a gap needing more is impossible from the flat; a downhill run-up can exceed it, gravity is not capped |
+| Assist | 2.5 m/s² of the push acts in the air | A jump can be steered, though not turned back |
+| Cornering | a push slows motion across it by 2.5 m/s² | The marble goes where it is steered instead of drifting on |
+| Reverse brake | up to +4 m/s² against the motion | Stopping and turning are quick; downhill gates are about braking points |
+| Release brake | 1.0 m/s² + 0.35/s × v, full up to 4°, fading out by 6° | Letting go stops the marble on the flat and on shallow slopes; steeper than about 6° it rolls freely |
+| Rolling resistance | 0.15 m/s² + 0.04/s × v | Slopes genuinely speed the marble up; downhill is a resource |
 | Simulation | 240 Hz fixed tick, input sampled per tick | Timing pieces must be deterministic in tick time, not frame time |
 | Camera | fixed heading per level (`camera_yaw`), smoothed follow | Courses are designed for one heading; see §5 |
 
@@ -157,7 +158,7 @@ for playtests to correct, not constants:
 | Course length | 30–40 s | 45–60 s | 60–90 s | over 90 s needs checkpoints |
 
 Slope physics behind the climb numbers: rolling up a slope decelerates at about (5/7)·g·sin θ, which is
-1.7 m/s² at 14°, 2.5 at 21°, 3.1 at 26° — against a 4 m/s² push. At 26° the marble climbs slowly and
+1.7 m/s² at 14°, 2.5 at 21°, 3.1 at 26° — against a 6 m/s² push. At 26° the marble climbs steadily, but
 rolls back if the player lets go; that is the intended tension, and the run-up should let momentum help.
 
 ### Fair failure
@@ -359,7 +360,7 @@ with wood texture applied.
 - **Score is time, then falls.** Falls break ties but are shown nowhere in the
   UI (user, 2026-12-22). Best per course stored locally. Par times and medals (bronze/silver/
   gold) are set from playtest times once a course is stable, never guessed in advance.
-- **Medals** (G-099, PLAN 10.5): every course has a gold, silver and bronze time. **Gold** is hard: reached
+- **Medals** (G-099, PLAN 10.5): every course gets a gold, silver and bronze time (none now: wiped for the new handling, G-113). **Gold** is hard: reached
   by taking the shortcuts, or by a near-perfect run without them. It rewards kept momentum and tight
   manoeuvres, and is never expected on a first try (user direction 2026-12-21). **Silver** is a fast, clean run.
   **Bronze** is what most players reach on a first finish or two, without the shortcuts, a fall included: its time allows
