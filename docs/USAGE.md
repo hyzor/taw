@@ -27,7 +27,7 @@ Building and the game's controls are in the [README](../README.md).
 | `--self-test` | Run Kiln's and Taw's GPU self tests; exits with 0 on success |
 | `--benchmark` | See [Benchmark](#benchmark) |
 | `--screenshots`, `--screenshot` | See [Screenshots](#screenshots) |
-| `--ui hud\|finish\|finish-creator\|finish-slow\|finish-pad\|menu\|menu-courses\|menu-settings` | Draw that piece of UI with sample data over a benchmark or screenshot run |
+| `--ui hud\|finish\|finish-creator\|finish-slow\|finish-pad\|menu\|menu-courses\|menu-locked\|menu-random\|menu-saved\|menu-settings` | Draw that piece of UI with sample data over a benchmark or screenshot run |
 
 ## Debug keys
 
@@ -72,17 +72,19 @@ Levels are TOML files in `game/levels/`. The format is described by the comments
 - The build copies levels next to the executable. To try an edit without rebuilding:
   `taw --level game/levels/level1.toml`.
 - A broken file stops the game with the file, line and key at fault.
+- A course's picture in the menu is taken from its `[[view]]` named `menu`. After changing that view or the layout, take it
+  again: `cmake -D TAW=build/release/taw -P tools/course_pictures.cmake` (needs ImageMagick 7), then build.
 - Raise a course's `revision` when a layout change makes old times incomparable: its saved best and ghost are dropped.
 
 ### Generated courses
 
-"Random course" under Courses in the menu makes a new one; left and right choose its difficulty, 1 to 5. After its finish, `Enter` (the
+The menu's Courses screen has a "Random" tab: pick a difficulty, 1 to 5, to play a new course of it. After its finish, `Enter` (the
 bottom button) makes another. The same difficulty and seed, shown as its name, give the same course on every machine, as
 long as the generator's version (in the file's first line) is the same.
 
 Each is written as an ordinary level file, `generated/random-<difficulty>-<seed>.toml` in the folder of
-[saved files](#saved-files). Only the newest 10 are kept: "Save this course" in the menu copies the one being played to
-`courses/`, for good, and "Saved" lists those (left and right choose one). Delete a file there to remove it. Generated
+[saved files](#saved-files). Only the newest 10 are kept: "Save this course", on the same tab, copies the one being played to
+`courses/`, and the "Saved" tab lists those, to play or delete (it asks first). Generated
 courses save no best times or ghosts.
 
 ## Saved files

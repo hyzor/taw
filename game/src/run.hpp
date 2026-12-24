@@ -30,7 +30,9 @@ struct InputHints {
     std::string_view restart = "R";
     std::string_view next = "Enter";
     std::string_view menu = "Esc";
-    std::string_view back = "Esc"; // in the menu
+    std::string_view back = "Esc"; // this and the rest in the menu
+    std::string_view next_tab = "Tab";
+    std::string_view remove = "Del";
 };
 
 class Run {

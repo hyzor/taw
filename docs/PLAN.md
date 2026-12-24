@@ -255,9 +255,12 @@ marble gets a screen of its own. **The course menu comes first** (user): it is w
 `Esc` or the right button goes back one screen, and from Main to the game; the controller's Start closes the menu from anywhere. Each screen remembers
 its selection. The keys, stick, D-pad and mouse work on all of them, and the hints at the bottom name the device in use.
 
-- 18.1 🚧 **Screens** (built on Linux, the user's playtest open)**:** the menu as a main screen and screens under it, drawn by shared parts
+- 18.1 ✅ **Screens** (2026-12-24, PR #151)**:** the menu as a main screen and screens under it, drawn by shared parts
   (list, switches, choices, hint bar; sliders come with the first setting that needs one). "Next marble" stays on Main until 18.5. Same look as now (A-103). Moves what exists, adds nothing new to it but the grouping.
-- 18.2 **The Courses screen** (the first big one): a list on the left, and on the right the chosen course large.
+- 18.2 🚧 **The Courses screen** (look approved by the user, 2026-12-24; still to do: saved courses' own pictures, which need a
+  capture without the menu over it): a list on the left, and on the right the chosen course large. As built, Random lists the five
+  difficulties instead of a Play entry with a choice, so the mouse can pick one; a locked course can be looked at, not played.
+  Every screen under Main has an arrow back at its top left, and what the mouse is over lights up (user).
   - *Courses:* the picture, name, difficulty dots, best time and medal, the medal times still to beat, and later the collectibles found
     (Step 19). A locked course shows dark, with "Finish <the one before> first". The one being played is marked, and opens selected.
   - *Random:* the difficulty with what it brings (gaps, lifts, spinners), Play, and "Save this course" for the one being played.

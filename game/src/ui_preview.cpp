@@ -1,5 +1,6 @@
 #include "ui_preview.hpp"
 
+#include "course_generator.hpp"
 #include "hud.hpp"
 #include "progress.hpp"
 #include "run.hpp"
@@ -9,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <vector>
 
 namespace taw {
 namespace {
@@ -40,6 +42,15 @@ std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept
     if (name == "menu-courses") {
         return UiPreview::MenuCourses;
     }
+    if (name == "menu-locked") {
+        return UiPreview::MenuLocked;
+    }
+    if (name == "menu-random") {
+        return UiPreview::MenuRandom;
+    }
+    if (name == "menu-saved") {
+        return UiPreview::MenuSaved;
+    }
     if (name == "menu-settings") {
         return UiPreview::MenuSettings;
     }
@@ -49,24 +60,50 @@ std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept
 void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_name,
                      std::span<const MenuCourse> courses)
 {
-    if (preview == UiPreview::Menu || preview == UiPreview::MenuCourses || preview == UiPreview::MenuSettings) {
+    if (preview >= UiPreview::Menu) {
         // All but the last two courses finished, one medal each from the best down, so every row's look shows.
         CourseRevisions revisions{};
         revisions.fill(1U);
         Progress progress{revisions};
+        // On the stack, so that a benchmark counts only the menu's own allocations (none).
+        std::array<MenuCourse, kCourses.size()> storage;
+        const std::span sample = std::span{storage}.first(std::min(courses.size(), storage.size()));
+        std::ranges::copy(courses.first(sample.size()), sample.begin());
+        for (MenuCourse& course : sample) {
+            course.medals = course.medals.value_or(kSampleMedals);
+        }
         for (std::size_t i = 0; i + 2 < courses.size(); ++i) {
-            const MedalTimes medals = courses[i].medals.value_or(kSampleMedals);
+            const MedalTimes medals = sample[i].medals.value_or(kSampleMedals);
             const double seconds = i == 0 ? medals.creator * 0.99 : i == 1 ? medals.gold : medals.silver;
             (void)progress.record_finish(i, seconds, static_cast<std::uint32_t>(i));
         }
-        Menu menu;
+        // Made once: a benchmark counts the menu's own allocations. Thirty saved courses are enough to scroll.
+        static Menu menu = [] {
+            Menu made;
+            for (std::uint8_t i = 0; i < 30; ++i) {
+                const CourseRecipe recipe{.difficulty = static_cast<std::uint8_t>(1 + (i % 5)), .seed = 48213U + (i * 977U)};
+                made.generated().saved.push_back({.name = taw::course_name(recipe), .difficulty = recipe.difficulty});
+            }
+            return made;
+        }();
         const std::size_t playing = std::min<std::size_t>(1, courses.size());
         if (preview == UiPreview::MenuCourses) {
             menu.enter_courses(playing);
+        } else if (preview == UiPreview::MenuLocked) {
+            menu.enter_courses(courses.empty() ? 0 : courses.size() - 1);
+        } else if (preview == UiPreview::MenuRandom) {
+            menu.enter(Menu::Screen::Random);
+            menu.select(2);
+            menu.point(300.0f / ui.pixel(), 185.0f / ui.pixel()); // on the first tab
+        } else if (preview == UiPreview::MenuSaved) {
+            menu.enter(Menu::Screen::Saved);
+            menu.select(8);
+            menu.ask_delete();
         } else if (preview == UiPreview::MenuSettings) {
             menu.enter(Menu::Screen::Settings);
+            menu.point(790.0f / ui.pixel(), 477.0f / ui.pixel()); // on the arrow back
         }
-        menu.draw(ui, courses, playing, progress, true, false, {});
+        menu.draw(ui, {.courses = sample, .current = playing, .progress = progress, .rumble = false, .keys = {}});
         return;
     }
     Run run;

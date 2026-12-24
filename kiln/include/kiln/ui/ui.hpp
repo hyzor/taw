@@ -29,6 +29,9 @@ struct UiDesc {
     // Icons for Ui::icon(), by index: square, all the same power-of-two size, straight alpha (load_png()). Only read by
     // create(). Kept on the GPU as one mipmapped array, so they scale to any size without bleeding into each other.
     std::span<const LoadedImage> icons;
+    // Pictures for Ui::image(), by index: all the same size, up to 2048 px a side, read and kept like the icons. They are
+    // mipmapped as far as both sides halve evenly (1024x576: down to 16x9).
+    std::span<const LoadedImage> pictures;
     std::uint32_t max_quads = 4096; // more are dropped with one warning per frame
 };
 
@@ -98,6 +101,10 @@ public:
     void plate(float x, float y, float width, float height, const UiPlateStyle& style = {}) noexcept;
     // Icon `index` (UiDesc::icons) in a square of `size` units, faded by `alpha`. Sharpest up to its own pixel size.
     void icon(float x, float y, float size, std::uint32_t index, float alpha = 1.0f) noexcept;
+    // Picture `index` (UiDesc::pictures) stretched over the rectangle, its corners rounded by `radius` units and its
+    // colours multiplied by `tint` (linear; alpha fades it).
+    void image(float x, float y, float width, float height, std::uint32_t index, float radius = 0.0f,
+               const glm::vec4& tint = glm::vec4{1.0f}) noexcept;
     // One line of text: x is the anchor (left, centre or right edge) and y the top of the line box; the baseline
     // sits `ascent` below it. Supports UTF-8; codepoints outside the packed Latin-1 range draw as '?'.
     enum class Align : std::uint8_t { Left, Center, Right };

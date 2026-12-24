@@ -204,8 +204,10 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::MenuBack, kiln::Key::Escape); // read first while the menu is open
     actions_.bind(Action::MenuUp, kiln::Key::Up);
     actions_.bind(Action::MenuDown, kiln::Key::Down);
-    actions_.bind(Action::MenuLeft, kiln::Key::Left);
-    actions_.bind(Action::MenuRight, kiln::Key::Right);
+    actions_.bind(Action::MenuPreviousTab, kiln::Key::Left);
+    actions_.bind(Action::MenuNextTab, kiln::Key::Right);
+    actions_.bind(Action::MenuNextTab, kiln::Key::Tab);
+    actions_.bind(Action::MenuDelete, kiln::Key::Delete);
     actions_.bind(Action::Confirm, kiln::Key::Return);
     // The controller (PLAN 14): the left stick rolls and the right one turns the camera too, read in tick().
     actions_.bind(Action::Recentre, kiln::PadButton::RightStick);
@@ -219,10 +221,12 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::MenuUp, kiln::PadButton::StickUp);
     actions_.bind(Action::MenuDown, kiln::PadButton::DpadDown);
     actions_.bind(Action::MenuDown, kiln::PadButton::StickDown);
-    actions_.bind(Action::MenuLeft, kiln::PadButton::DpadLeft);
-    actions_.bind(Action::MenuLeft, kiln::PadButton::StickLeft);
-    actions_.bind(Action::MenuRight, kiln::PadButton::DpadRight);
-    actions_.bind(Action::MenuRight, kiln::PadButton::StickRight);
+    // Not the stick: a slanted push down the list would change tabs.
+    actions_.bind(Action::MenuPreviousTab, kiln::PadButton::DpadLeft);
+    actions_.bind(Action::MenuPreviousTab, kiln::PadButton::LeftShoulder);
+    actions_.bind(Action::MenuNextTab, kiln::PadButton::DpadRight);
+    actions_.bind(Action::MenuNextTab, kiln::PadButton::RightShoulder);
+    actions_.bind(Action::MenuDelete, kiln::PadButton::West);
     actions_.bind(Action::MenuBack, kiln::PadButton::East);
     actions_.bind(Action::Confirm, kiln::PadButton::South);
     actions_.bind(Action::Jump, kiln::PadButton::South); // Confirm only counts in the menu and after the finish
@@ -339,7 +343,12 @@ std::expected<void, std::string> TawGame::load_ui()
     if (!icons) {
         return std::unexpected(icons.error());
     }
-    auto ui = kiln::Ui::create(renderer_, {.text = *font, .heading = *heading_font}, {.icons = *icons});
+    const auto pictures = load_course_pictures(*base / "courses");
+    if (!pictures) {
+        return std::unexpected(pictures.error());
+    }
+    auto ui = kiln::Ui::create(renderer_, {.text = *font, .heading = *heading_font},
+                               {.icons = *icons, .pictures = *pictures});
     if (!ui) {
         return std::unexpected(ui.error());
     }
@@ -910,11 +919,9 @@ void TawGame::refresh_menu(kiln::LoopControl& control)
 {
     control.mark_one_off(); // reads a directory
     MenuGenerated& generated = menu_.generated();
-    const std::filesystem::path chosen =
-        generated.saved_index < saved_courses_.size() ? saved_courses_[generated.saved_index] : level_file_;
     saved_courses_.clear();
     generated.saved.clear();
-    generated.saved_index = 0;
+    generated.playing.reset();
     const std::filesystem::path directory = saved_directory();
     std::error_code error; // no directory yet: nothing saved
     for (std::filesystem::directory_iterator it{directory, error}; !error && it != std::filesystem::directory_iterator{};
@@ -929,9 +936,10 @@ void TawGame::refresh_menu(kiln::LoopControl& control)
         const std::string stem = kiln::to_utf8(saved_courses_[i].stem());
         constexpr std::string_view kPrefix = "random-";
         const auto recipe = stem.starts_with(kPrefix) ? parse_recipe(std::string_view{stem}.substr(kPrefix.size())) : std::nullopt;
-        generated.saved.push_back(recipe ? course_name(*recipe) : stem);
-        if (saved_courses_[i] == chosen) {
-            generated.saved_index = i;
+        generated.saved.push_back({.name = recipe ? course_name(*recipe) : stem,
+                                   .difficulty = recipe ? std::optional{recipe->difficulty} : std::nullopt});
+        if (saved_courses_[i] == level_file_) {
+            generated.playing = i;
         }
     }
     const bool saved = std::ranges::any_of(saved_courses_, [&](const std::filesystem::path& file) {
@@ -953,11 +961,39 @@ void TawGame::save_course(kiln::LoopControl& control)
     }
     kiln::log::info("Course saved: '{}'", kiln::to_utf8(*kept));
     refresh_menu(control);
-    const auto at = std::ranges::find(saved_courses_, *kept);
-    if (at != saved_courses_.end()) {
-        menu_.generated().saved_index = static_cast<std::size_t>(at - saved_courses_.begin());
+    menu_.move(-1, kCourses.size()); // its entry can't be chosen again
+}
+
+void TawGame::delete_saved_course(std::size_t index, kiln::LoopControl& control)
+{
+    if (index >= saved_courses_.size()) {
+        return;
     }
-    menu_.move(-1, kCourses.size(), progress_); // its entry can't be chosen again: on to the saved courses
+    control.mark_one_off();
+    const std::filesystem::path file = saved_courses_[index];
+    std::error_code error;
+    if (file == level_file_ && on_generated_course()) {
+        // It is being played: back among the temporary ones, so it can be saved again and still has a file.
+        const std::filesystem::path temporary = generated_directory() / file.filename();
+        std::filesystem::create_directories(temporary.parent_path(), error);
+        if (!error) {
+            std::filesystem::rename(file, temporary, error);
+        }
+        if (!error) {
+            level_file_ = temporary;
+        }
+    } else {
+        std::filesystem::remove(file, error);
+    }
+    if (error) {
+        menu_.set_error(std::format("deleting '{}' failed: {}", kiln::to_utf8(file), error.message()));
+        kiln::log::warn("Saved course: {}", menu_.error());
+    } else {
+        kiln::log::info("Saved course deleted: '{}'", kiln::to_utf8(file));
+    }
+    menu_.back(); // the question is answered
+    refresh_menu(control);
+    menu_.select(std::min(index, std::max<std::size_t>(saved_courses_.size(), 1) - 1));
 }
 
 void TawGame::next_marble()
@@ -1629,24 +1665,37 @@ void TawGame::tick(const kiln::TickContext& ctx)
             kiln::log::warn("Fullscreen toggle failed");
         }
         if (actions_.pressed(in, Action::MenuUp)) {
-            menu_.move(-1, kCourses.size(), progress_);
+            menu_.move(-1, kCourses.size());
         }
         if (actions_.pressed(in, Action::MenuDown)) {
-            menu_.move(1, kCourses.size(), progress_);
+            menu_.move(1, kCourses.size());
         }
-        if (actions_.pressed(in, Action::MenuLeft)) {
-            menu_.adjust(-1, kCourses.size());
+        if (actions_.pressed(in, Action::MenuPreviousTab)) {
+            menu_.change_tab(-1);
         }
-        if (actions_.pressed(in, Action::MenuRight)) {
-            menu_.adjust(1, kCourses.size());
+        if (actions_.pressed(in, Action::MenuNextTab)) {
+            menu_.change_tab(1);
         }
-        // The mouse selects only when it moves, so one lying still doesn't undo the arrow keys.
+        if (actions_.pressed(in, Action::MenuDelete)) {
+            menu_.ask_delete();
+        }
+        // The mouse selects only when it moves (or a screen opens under it), so one lying still doesn't undo the keys.
+        constexpr std::array kMenuActions{Action::MenuUp,      Action::MenuDown,   Action::MenuPreviousTab,
+                                          Action::MenuNextTab, Action::MenuDelete, Action::Confirm};
+        if (std::ranges::any_of(kMenuActions, [&](Action action) { return actions_.pressed(in, action); })) {
+            menu_.forget_pointer();
+        }
         const kiln::Pointer& pointer = window_.pointer();
+        if (pointer.moved || pointer.clicked) {
+            menu_.point(pointer.x, pointer.y);
+        }
         const bool on_entry =
-            (pointer.moved || pointer.clicked) && menu_.select_at(pointer.x, pointer.y, kCourses.size(), progress_);
+            (pointer.moved || pointer.clicked) && menu_.select_at(pointer.x, pointer.y, kCourses.size());
+        const bool confirmed =
+            pointer.clicked && !on_entry && menu_.click_at(pointer.x, pointer.y) == Menu::Kind::Delete;
         const bool entered = actions_.pressed(in, Action::Confirm) && !ctx.keyboard.alt_enter_pressed();
-        if (entered || (pointer.clicked && on_entry)) {
-            const Menu::Choice choice = menu_.activate(kCourses.size());
+        if (entered || confirmed || (pointer.clicked && on_entry)) {
+            const Menu::Choice choice = menu_.activate(kCourses.size(), progress_);
             switch (choice.kind) {
             case Menu::Kind::Resume:
                 menu_.close();
@@ -1671,17 +1720,21 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 next_marble(); // likewise: the marble shows beside the panel
                 break;
             case Menu::Kind::Random:
+                menu_.generated().difficulty = static_cast<std::uint8_t>(choice.index + 1);
                 if (generate_new_course(ctx.control)) {
                     menu_.close();
                 }
                 break;
-            case Menu::Kind::Saved: {
-                const std::size_t index = menu_.generated().saved_index;
-                if (index < saved_courses_.size() && load_course_file(saved_courses_[index], ctx.control)) {
+            case Menu::Kind::Saved:
+                if (choice.index < saved_courses_.size() && load_course_file(saved_courses_[choice.index], ctx.control)) {
                     menu_.close();
                 }
                 break;
-            }
+            case Menu::Kind::Delete:
+                delete_saved_course(choice.index, ctx.control);
+                break;
+            case Menu::Kind::None: // a locked course: only looked at
+                break;
             case Menu::Kind::Save:
                 save_course(ctx.control);
                 break;
@@ -1689,8 +1742,8 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 ctx.control.request_quit();
                 return;
             case Menu::Kind::Course: {
-                const bool already = course_index_.has_value() && *course_index_ == choice.course;
-                if (already || change_course(choice.course, ctx.control)) {
+                const bool already = course_index_.has_value() && *course_index_ == choice.index;
+                if (already || change_course(choice.index, ctx.control)) {
                     menu_.close();
                 }
                 break;
@@ -1708,7 +1761,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     if (!view_run && run_.state() == RunState::Finished && actions_.pressed(in, Action::Confirm) &&
         !ctx.keyboard.alt_enter_pressed() && course_index_.has_value() && next_course_open()) {
         if (!change_course(*course_index_ + 1, ctx.control)) {
-            menu_.open_keep_error();
+            menu_.open_keep_error(Menu::Screen::Courses);
             refresh_menu(ctx.control);
         }
         return;
@@ -1717,7 +1770,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     if (!view_run && run_.state() == RunState::Finished && actions_.pressed(in, Action::Confirm) &&
         !ctx.keyboard.alt_enter_pressed() && on_generated_course()) {
         if (!generate_new_course(ctx.control)) {
-            menu_.open_keep_error();
+            menu_.open_keep_error(Menu::Screen::Random);
             refresh_menu(ctx.control);
         }
         return;
@@ -1957,7 +2010,9 @@ void TawGame::update_input_hints(const kiln::Input& input) noexcept
                         .restart = input.gamepad->button_name(kiln::PadButton::North),
                         .next = input.gamepad->button_name(kiln::PadButton::South),
                         .menu = input.gamepad->button_name(kiln::PadButton::Start),
-                        .back = input.gamepad->button_name(kiln::PadButton::East)};
+                        .back = input.gamepad->button_name(kiln::PadButton::East),
+                        .next_tab = input.gamepad->button_name(kiln::PadButton::RightShoulder),
+                        .remove = input.gamepad->button_name(kiln::PadButton::West)};
     } else if (pad_used_last_ &&
                (input.keyboard.any_pressed() || input.gamepad == nullptr || input.gamepad->disconnected())) {
         pad_used_last_ = false;
@@ -2137,8 +2192,12 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
             draw_hud(*ui_, level_name_, run_, finish, hud_splits(splits));
         }
         if (menu_.open()) {
-            menu_.draw(*ui_, menu_courses_, course_index_, progress_, settings_.ghost, settings_.rumble,
-                       input_hints_);
+            menu_.draw(*ui_, {.courses = menu_courses_,
+                              .current = course_index_,
+                              .progress = progress_,
+                              .ghost = settings_.ghost,
+                              .rumble = settings_.rumble,
+                              .keys = input_hints_});
         }
         if (options_.ui_preview && (options_.screenshots || options_.benchmark)) {
             draw_ui_preview(*ui_, *options_.ui_preview, level_name_, menu_courses_);

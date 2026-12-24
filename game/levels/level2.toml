@@ -154,3 +154,10 @@ direction = "forward"
 [[platform]]
 position = [2.0, 1.9, -53.85]
 size = [2.2, 0.3, 2.5]
+
+# The course's picture in the menu (PLAN 18.2): run tools/course_pictures.cmake after changing it or the layout.
+[[view]]
+name = "menu"
+camera = [4.8, 5.4, -4.2]
+target = [0.0, 0.6, -15.0]
+marble = [0.0, 0.5, -9.0]

@@ -82,8 +82,9 @@ enum class Action {
     Menu,     // Esc, or the controller's Start: opens the menu (a view run quits); Start closes it from any screen
     MenuUp,
     MenuDown,
-    MenuLeft, // the selected entry's choice (a random course's difficulty)
-    MenuRight,
+    MenuPreviousTab,
+    MenuNextTab,
+    MenuDelete, // asks whether to delete the selected saved course
     MenuBack, // one screen back in the menu, and out of it from the main one
     Confirm,  // the menu's selected entry; after the finish, the next course
     Count,
@@ -179,6 +180,7 @@ private:
     // Lists the saved courses for the menu, and whether the one being played can be saved. Call as the menu opens.
     void refresh_menu(kiln::LoopControl& control);
     void save_course(kiln::LoopControl& control); // "Save this course"
+    void delete_saved_course(std::size_t index, kiln::LoopControl& control); // of saved_courses_
     void next_marble();
     // Where generated courses are written: `generated` in the preference directory, or in the system's temporary one
     // when there is none; empty without either (write_generated_course() then fails).

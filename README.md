@@ -29,6 +29,8 @@ Xbox One and Xbox Series controllers are supported, and others that SDL knows.
 | `R` | Top button (Triangle, Y) | Restart the run |
 | `Enter` | Bottom button (Cross, A) | Next course, after finishing; select in the menu |
 | `Esc` | Options, Menu or Start | Menu (pauses the game): courses, [random courses](docs/USAGE.md#generated-courses), marble look, settings |
+| Left/right arrows, `Tab` in the menu | D-pad, shoulder buttons | Change tab under Courses |
+| `Del` in the menu | Left button (Square, X) | Delete a saved course, after asking |
 | `Esc` in the menu | Right button (Circle, B) | Back a screen, then out of the menu |
 | `F11` or `Alt+Enter` | | Fullscreen |
 | `F12` | | Screenshot |

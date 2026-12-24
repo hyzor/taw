@@ -266,3 +266,10 @@ name = "finale"
 camera = [-0.55, 5.0, -27.0]
 target = [-0.55, 0.0, -48.0]
 marble = [-1.6, 0.8, -33.0]
+
+# The course's picture in the menu (PLAN 18.2): run tools/course_pictures.cmake after changing it or the layout.
+[[view]]
+name = "menu"
+camera = [-1.0, 6.5, -16.0]
+target = [7.0, 2.0, -26.0]
+marble = [0.5, 2.0, -24.0]

@@ -3293,57 +3293,101 @@ void test_ghost(Checker& c)
     const auto kinds = [&](Menu& menu) {
         std::vector<Menu::Kind> found;
         do {
-            found.push_back(menu.activate(courses).kind);
-            menu.move(1, courses, all);
-        } while (menu.activate(courses).kind != found.front() || menu.activate(courses).course != 0);
+            found.push_back(menu.activate(courses, all).kind);
+            menu.move(1, courses);
+        } while (menu.selected() != 0 && found.size() < 100);
         return found;
     };
     using Kind = Menu::Kind;
+    using Screen = Menu::Screen;
     Menu menu;
     menu.open_menu();
     const bool main_list = kinds(menu) == std::vector{Kind::Resume, Kind::Restart, Kind::Courses, Kind::Marble,
                                                       Kind::Settings, Kind::Quit};
-    menu.enter(Menu::Screen::Settings);
+    menu.enter(Screen::Settings);
     const bool settings_list = kinds(menu) == std::vector{Kind::Ghost, Kind::Rumble};
     menu.enter_courses(0);
-    std::vector<Kind> expected(courses, Kind::Course);
-    expected.push_back(Kind::Random);
-    const bool courses_list = kinds(menu) == expected; // nothing saved, nothing to save: those two are skipped
-    c.check(main_list && settings_list && courses_list, "the menu's main, courses and settings screens list their entries");
-
-    menu.enter_courses(std::nullopt); // a random course is being played: the selection stays
-    menu.move(-1, courses, all);
-    const bool random_entry = menu.activate(courses).kind == Kind::Random;
-    for (int i = 0; i < 9; ++i) {
-        menu.adjust(1, courses);
-    }
-    const bool hardest = menu.generated().difficulty == kMaxCourseDifficulty;
-    menu.adjust(-1, courses);
-    c.check(random_entry && hardest && menu.generated().difficulty == kMaxCourseDifficulty - 1,
-            "a random course comes after the shipped ones, left and right choosing its difficulty");
-    menu.generated().saved = {"a", "b"};
+    const bool courses_list = kinds(menu) == std::vector<Kind>(courses, Kind::Course);
+    menu.enter(Screen::Random);
+    menu.select(0);
+    std::vector<Kind> random_kinds(kMaxCourseDifficulty, Kind::Random);
+    const bool random_list = kinds(menu) == random_kinds; // nothing to save: skipped
     menu.generated().save = MenuGenerated::Save::Possible;
-    menu.move(1, courses, all);
-    const bool saved_entry = menu.activate(courses).kind == Kind::Saved;
-    menu.adjust(-1, courses);
-    menu.move(1, courses, all);
-    c.check(saved_entry && menu.generated().saved_index == 1 && menu.activate(courses).kind == Kind::Save,
-            "then the saved courses and saving, once there is something to load or save");
+    random_kinds.push_back(Kind::Save);
+    const bool with_save = kinds(menu) == random_kinds;
+    c.check(main_list && settings_list && courses_list && random_list && with_save,
+            "each of the menu's screens lists its entries, saving only while there is something to save");
+
+    // The tabs, and which of them opens: the one that lists the course being played.
+    menu.enter_courses(2);
+    const bool shipped_tab = menu.screen() == Screen::Courses && menu.selected() == 2;
+    menu.change_tab(1);
+    const bool second = menu.screen() == Screen::Random;
+    menu.change_tab(1);
+    const bool third = menu.screen() == Screen::Saved;
+    menu.change_tab(1);
+    const bool round = menu.screen() == Screen::Courses && menu.selected() == 2;
+    menu.change_tab(-1);
+    const bool backwards = menu.screen() == Screen::Saved;
+    menu.enter(Screen::Settings);
+    menu.change_tab(1);
+    const bool no_tabs = menu.screen() == Screen::Settings;
+    menu.generated().difficulty = 4;
+    menu.enter_courses(std::nullopt);
+    const bool random_tab = menu.screen() == Screen::Random && menu.activate(courses, all).index == 3;
+    menu.generated().saved = {{.name = "a"}, {.name = "b"}};
+    menu.generated().playing = 1;
+    menu.enter_courses(std::nullopt);
+    const bool saved_tab = menu.screen() == Screen::Saved && menu.selected() == 1;
+    c.check(shipped_tab && second && third && round && backwards && no_tabs && random_tab && saved_tab,
+            "the courses' three tabs go round, and open on the course being played");
+
+    // A locked course can be looked at, not played.
+    const Progress fresh{menu_revisions};
+    menu.enter_courses(0);
+    menu.move(1, courses);
+    c.check(menu.selected() == 1 && menu.activate(courses, fresh).kind == Kind::None &&
+                menu.activate(courses, all).kind == Kind::Course,
+            "a locked course can be selected but does nothing");
+
+    // Deleting asks; moving on, going back and changing tabs all mean no.
+    menu.ask_delete();
+    const bool not_shipped = !menu.asking();
+    menu.enter(Screen::Saved);
+    menu.select(0);
+    const bool plays = menu.activate(courses, all).kind == Kind::Saved;
+    menu.ask_delete();
+    const bool asked = menu.asking() && menu.activate(courses, all).kind == Kind::Delete;
+    menu.back();
+    const bool kept = !menu.asking() && menu.open() && menu.screen() == Screen::Saved;
+    menu.ask_delete();
+    menu.move(1, courses);
+    const bool moved_on = !menu.asking() && menu.activate(courses, all).kind == Kind::Saved;
+    menu.ask_delete();
+    menu.change_tab(1);
+    const bool changed = !menu.asking();
+    menu.generated().saved.clear();
+    menu.enter(Screen::Saved);
+    menu.ask_delete();
+    menu.move(1, courses);
+    c.check(not_shipped && plays && asked && kept && moved_on && changed && !menu.asking() &&
+                menu.activate(courses, all).kind == Kind::None,
+            "deleting a saved course asks first, and anything but yes keeps it");
 
     // Back: from a screen to the main one, on the entry that led there; from the main one, out.
     menu.open_menu();
-    menu.move(1, courses, all);
-    menu.move(1, courses, all);
+    menu.move(1, courses);
+    menu.move(1, courses);
     menu.enter_courses(3);
-    const bool on_current = menu.activate(courses).course == 3;
+    const bool on_current = menu.activate(courses, all).index == 3;
     menu.set_error("an error");
     menu.back();
     const bool back_to_main = menu.open() && menu.screen() == Menu::Screen::Main && menu.error().empty() &&
-                              menu.activate(courses).kind == Kind::Courses;
+                              menu.activate(courses, all).kind == Kind::Courses;
     menu.back();
     const bool closed = !menu.open();
     menu.set_error("an error");
-    menu.open_keep_error();
+    menu.open_keep_error(Screen::Courses);
     const bool shows_error = menu.open() && menu.screen() == Menu::Screen::Courses && !menu.error().empty();
     menu.open_menu();
     c.check(on_current && back_to_main && closed && shows_error && menu.selected() == 0 && menu.error().empty(),
@@ -3555,7 +3599,7 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
     sent = press(PadButton::Start);
     const bool opened = game.menu_.open();
     while (game.menu_.selected() != 0) {
-        game.menu_.move(-1, kCourses.size(), game.progress_);
+        game.menu_.move(-1, kCourses.size());
     }
     sent = tilt({0.0f, -1.0f}, 60) && sent;
     const bool moved_once = game.menu_.selected() == 1;
@@ -3635,8 +3679,8 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
     // The menu's Rumble entry: off, a landing isn't felt; on again, a thump shows it at once.
     sent = press(PadButton::Start);
     game.menu_.enter(Menu::Screen::Settings);
-    while (game.menu_.activate(kCourses.size()).kind != Menu::Kind::Rumble) {
-        game.menu_.move(1, kCourses.size(), game.progress_);
+    while (game.menu_.activate(kCourses.size(), game.progress_).kind != Menu::Kind::Rumble) {
+        game.menu_.move(1, kCourses.size());
     }
     sent = press(PadButton::South) && sent;
     const auto saved_off = load_settings_file(game.settings_path_.value_or(std::filesystem::path{}));
@@ -3793,43 +3837,121 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
     const bool card_drawn = !ui.empty() && ui.dropped_quads() == 0;
     (void)ui.begin_frame({.width = 1280, .height = 720});
     Menu mouse_menu;
-    mouse_menu.generated().saved = {"Random 5 · 4294967295"};
-    mouse_menu.generated().save = MenuGenerated::Save::Possible;
+    const auto draw_menu = [&] {
+        (void)ui.begin_frame({.width = 1280, .height = 720});
+        mouse_menu.draw(ui, {.courses = medal_courses, .current = 0, .progress = medal_progress, .keys = {}});
+        return !ui.empty() && ui.dropped_quads() == 0;
+    };
     mouse_menu.enter_courses(0);
-    const bool undrawn = mouse_menu.select_at(640.0f, 360.0f, kCourses.size(), medal_progress);
-    mouse_menu.draw(ui, medal_courses, 0, medal_progress, true, true, {});
-    c.check(card_drawn && !ui.empty() && ui.dropped_quads() == 0,
-            "the finish card and the course menu draw medals and ratings within the quad batch");
+    const bool undrawn = mouse_menu.select_at(200.0f, 200.0f, kCourses.size());
+    c.check(card_drawn && draw_menu(), "the finish card and the course menu draw medals and ratings within the quad batch");
 
-    // The mouse in the menu (PLAN 11.3), down its middle a pixel at a time: every entry once, in order; none beside it,
-    // before the first draw, or on a locked course.
-    const auto entries_down = [&](const Progress& progress) {
+    // The mouse in the menu (PLAN 11.3), down a column a pixel at a time: every entry once, in order; none beside it,
+    // before the first draw, or on another screen until that is drawn.
+    const auto entries_down = [&](float x) {
         std::vector<std::size_t> found;
         for (int y = 0; y < 720; ++y) {
-            if (mouse_menu.select_at(640.0f, static_cast<float>(y), kCourses.size(), progress) &&
+            if (mouse_menu.select_at(x, static_cast<float>(y), kCourses.size()) &&
                 (found.empty() || found.back() != mouse_menu.selected())) {
                 found.push_back(mouse_menu.selected());
             }
         }
         return found;
     };
-    std::vector<std::size_t> all_entries(Menu::entry_count(Menu::Screen::Courses, kCourses.size()));
-    std::ranges::iota(all_entries, std::size_t{0});
-    std::vector<std::size_t> open_entries = all_entries;
-    std::erase_if(open_entries, [](std::size_t entry) { return entry >= 1 && entry < kCourses.size(); });
-    const bool all_found = entries_down(medal_progress) == all_entries;
-    const bool locked_skipped = entries_down(Progress{medal_revisions}) == open_entries;
-    const bool beside = mouse_menu.select_at(5.0f, 360.0f, kCourses.size(), medal_progress);
-    c.check(!undrawn && all_found && locked_skipped && !beside,
-            "the mouse finds each menu entry where it is drawn, but no locked course and nothing beside the menu");
-    mouse_menu.back();
+    const auto all_entries = [&] {
+        std::vector<std::size_t> entries(mouse_menu.entry_count(kCourses.size()));
+        std::ranges::iota(entries, std::size_t{0});
+        return entries;
+    };
+    const bool courses_found = entries_down(200.0f) == all_entries();
+    const bool beside = entries_down(5.0f).empty() && entries_down(900.0f).empty(); // the window's edge, the picture
     mouse_menu.open_menu();
-    const bool too_early = mouse_menu.select_at(640.0f, 360.0f, kCourses.size(), medal_progress);
-    mouse_menu.draw(ui, medal_courses, 0, medal_progress, true, true, {});
-    std::vector<std::size_t> main_entries(Menu::entry_count(Menu::Screen::Main, kCourses.size()));
-    std::ranges::iota(main_entries, std::size_t{0});
-    c.check(!too_early && entries_down(medal_progress) == main_entries,
-            "going to another screen, the mouse waits until it is drawn");
+    const bool too_early = !entries_down(640.0f).empty();
+    c.check(!undrawn && courses_found && beside && !too_early && draw_menu() && entries_down(640.0f) == all_entries(),
+            "the mouse finds each menu entry where it is drawn, and only on the screen as drawn");
+
+    // Its tabs and buttons: found by clicking every few pixels, as their places follow the font.
+    const auto click_until = [&](int top, const auto& done) {
+        for (int y = top; y < 720; y += 4) {
+            for (int x = 190; x < 1280; x += 4) { // right of the arrow back
+                const Menu::Kind kind = mouse_menu.click_at(static_cast<float>(x), static_cast<float>(y));
+                if (done(kind)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    mouse_menu.enter_courses(0);
+    (void)draw_menu();
+    const bool tab_clicked = click_until(0, [&](Menu::Kind) { return mouse_menu.screen() == Menu::Screen::Random; });
+    for (int i = 0; i < 40; ++i) {
+        mouse_menu.generated().saved.push_back({.name = "Random 5 · 4294967295", .difficulty = std::uint8_t{5}});
+    }
+    mouse_menu.enter(Menu::Screen::Saved);
+    (void)draw_menu();
+    constexpr int kBelowTabs = 140;
+    const bool asks = click_until(kBelowTabs, [&](Menu::Kind) { return mouse_menu.asking(); });
+    const bool waits = !click_until(kBelowTabs, [&](Menu::Kind kind) { return kind == Menu::Kind::Delete; }); // until drawn again
+    (void)draw_menu();
+    const bool keeps_early = [&] { // Del, then a click where the button was before it was drawn again
+        mouse_menu.back();
+        (void)draw_menu();
+        mouse_menu.ask_delete();
+        return !click_until(kBelowTabs, [&](Menu::Kind kind) { return kind == Menu::Kind::Delete; });
+    }();
+    (void)draw_menu();
+    const bool keeps = click_until(kBelowTabs, [&](Menu::Kind) { return !mouse_menu.asking(); });
+    mouse_menu.ask_delete();
+    (void)draw_menu();
+    const bool still_asking = mouse_menu.asking();
+    const bool row_keeps = mouse_menu.select_at(200.0f, 170.0f, kCourses.size()) && !mouse_menu.asking();
+    c.check(tab_clicked && asks && waits && keeps_early && keeps && still_asking && row_keeps,
+            "clicks change tabs and ask before deleting, and a click on the list keeps the course");
+
+    // The arrow back to the main screen, on every screen under it: the leftmost thing to click.
+    bool all_back = true;
+    for (const Menu::Screen screen :
+         {Menu::Screen::Courses, Menu::Screen::Random, Menu::Screen::Saved, Menu::Screen::Settings}) {
+        mouse_menu.enter(screen);
+        (void)draw_menu();
+        for (int x = 0; x < 1280 && mouse_menu.screen() == screen; x += 4) {
+            for (int y = 0; y < 720 && mouse_menu.screen() == screen; y += 4) {
+                (void)mouse_menu.click_at(static_cast<float>(x), static_cast<float>(y));
+            }
+        }
+        all_back = all_back && mouse_menu.screen() == Menu::Screen::Main;
+    }
+    c.check(all_back, "every screen under the main one has an arrow back to click");
+
+    // A screen that opens under a resting mouse selects the entry there, unless the keys were used since.
+    const auto opens_on = [&](bool keys) {
+        mouse_menu.enter(Menu::Screen::Courses);
+        mouse_menu.select(3);
+        (void)draw_menu();
+        (void)mouse_menu.select_at(200.0f, 170.0f, kCourses.size());
+        const std::size_t under = mouse_menu.selected();
+        mouse_menu.select(3);
+        mouse_menu.point(200.0f, 170.0f);
+        if (keys) {
+            mouse_menu.forget_pointer();
+        }
+        mouse_menu.enter(Menu::Screen::Courses);
+        (void)draw_menu();
+        return under != 3 && mouse_menu.selected() == (keys ? 3 : under);
+    };
+    c.check(opens_on(false) && opens_on(true), "a screen opening under the mouse selects what lies there, not after the keys");
+    mouse_menu.enter(Menu::Screen::Saved);
+
+    // A long list scrolls: going down it, the selected entry is always among those drawn.
+    mouse_menu.select(0);
+    bool in_sight = true;
+    for (std::size_t entry = 0; entry < mouse_menu.generated().saved.size(); ++entry) {
+        mouse_menu.select(entry);
+        in_sight = draw_menu() && in_sight;
+        in_sight = std::ranges::contains(entries_down(200.0f), entry) && in_sight;
+    }
+    c.check(in_sight, "a list longer than the screen scrolls with the selection");
 
     kiln::Keyboard keyboard;
     Run run;
@@ -4232,6 +4354,24 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
                             game.saved_courses_.size() == 1 && game.saved_courses_[0].parent_path() == switch_root / "courses" &&
                             game.load_course_file(game.saved_courses_[0], control) && game.on_generated_course(),
                         "a generated course is saved from the menu and loads from there");
+                game.refresh_menu(control);
+                const bool marked = game.menu_.generated().playing == 0;
+                const std::filesystem::path saved_file = game.saved_courses_.empty() ? std::filesystem::path{} : game.saved_courses_[0];
+                game.menu_.enter(Menu::Screen::Saved);
+                game.menu_.ask_delete();
+                game.delete_saved_course(0, control);
+                const bool undoable = game.menu_.generated().save == MenuGenerated::Save::Possible;
+                c.check(marked && !saved_file.empty() && !std::filesystem::exists(saved_file) && game.saved_courses_.empty() &&
+                            game.menu_.generated().saved.empty() && game.menu_.screen() == Menu::Screen::Saved &&
+                            game.menu_.error().empty() && std::filesystem::exists(first_file),
+                        "a saved course is marked while it is played, and deleted with nothing else");
+                game.save_course(control);
+                const bool saved_again = game.saved_courses_.size() == 1 && std::filesystem::exists(saved_file);
+                const std::filesystem::path playing_file = game.level_file_;
+                game.delete_saved_course(0, control); // now only a copy of the one being played
+                c.check(undoable && saved_again && game.saved_courses_.empty() && !std::filesystem::exists(saved_file) &&
+                            game.level_file_ == playing_file && std::filesystem::exists(playing_file),
+                        "deleted while it is played, it can be saved again");
                 c.check(generated && game.change_course(0, control),
                         "generated courses load one after another, and a shipped one after them, each with its handling");
 
