@@ -241,7 +241,7 @@ mattered, no shuttles or lifts, too linear, the camera too close, too many keys 
   short, narrow path below, or stay up and go the longer way round; both meet again. This departs from "shortcuts, not
   forks" (G-099) and the fixed camera's "mostly away" rule (GAME_DESIGN §3, §5), for generated courses, by the user's wish.
 - **Handling** (user, 2026-12-24: easier manoeuvres, striving for exact realism kills the fun): a stronger push, drift across it dies
-  out, steering in the air and firmer brakes (`easy_handling`, `kEasyHandling`); gravity and the top speed stay. On generated
+  out, steering in the air and freer rolling after letting go (`easy_handling`, `kEasyHandling`); gravity and the top speed stay. On generated
   courses only while it is a trial, so the shipped courses' bests, ghosts and medal times keep their meaning.
 - **Camera:** further back and steeper on generated courses, by new level keys `camera_distance` and `camera_pitch`; the
   shipped courses keep theirs.

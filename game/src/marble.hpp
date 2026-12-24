@@ -76,14 +76,17 @@ struct MarbleTuning {
 };
 
 // Easier than real, for generated courses (user, 2026-12-24: exact realism kills the fun; a trial, PLAN Step 15): a
-// stronger push, drift across the push dies out so the marble goes where it is steered, steering in the air, and firmer
-// brakes. Gravity and the top speed stay. The torque's share of the push stays within friction's grip.
-inline constexpr MarbleTuning kEasyHandling{.brake_resistance = 2.2f,
-                                            .brake_drag = 0.8f,
+// stronger push, drift across the push dies out so the marble goes where it is steered, and steering in the air.
+// It rolls on more freely than the real one (firmer brakes felt sticky in the second playtest): let go at 3 m/s, it
+// stops after ~2.4 m. Gravity and the top speed stay. The torque's share of the push stays within friction's grip.
+inline constexpr MarbleTuning kEasyHandling{.rolling_resistance = 0.15f,
+                                            .rolling_drag = 0.04f,
+                                            .brake_resistance = 1.0f,
+                                            .brake_drag = 0.35f,
                                             .push_acceleration = 6.0f,
                                             .assist_acceleration = 2.5f,
                                             .reverse_acceleration = 4.0f,
-                                            .cornering = 4.0f};
+                                            .cornering = 2.5f};
 
 // Adds the marble at rest with its centre at `centre`.
 [[nodiscard]] std::expected<kiln::physics::BodyId, std::string> add_marble(kiln::physics::World& world,
