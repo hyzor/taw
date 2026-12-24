@@ -3305,7 +3305,7 @@ void test_ghost(Checker& c)
     const bool main_list = kinds(menu) == std::vector{Kind::Resume, Kind::Restart, Kind::Courses, Kind::Marble,
                                                       Kind::Settings, Kind::Quit};
     menu.enter(Screen::Settings);
-    const bool settings_list = kinds(menu) == std::vector{Kind::Ghost, Kind::Rumble};
+    const bool settings_list = kinds(menu) == std::vector{Kind::Ghost, Kind::Rumble, Kind::Back};
     menu.enter_courses(0);
     const bool courses_list = kinds(menu) == std::vector<Kind>(courses, Kind::Course);
     menu.enter(Screen::Random);
@@ -3901,6 +3901,23 @@ bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window)
     const bool row_keeps = mouse_menu.select_at(200.0f, 170.0f, kCourses.size()) && !mouse_menu.asking();
     c.check(tab_clicked && asks && waits && keeps && still_asking && row_keeps,
             "clicks change tabs and ask before deleting, and a click on the list keeps the course");
+
+    // Back to the main screen by mouse, from each of the tabs.
+    bool all_back = true;
+    for (const Menu::Screen screen : {Menu::Screen::Courses, Menu::Screen::Random, Menu::Screen::Saved}) {
+        mouse_menu.enter(screen);
+        (void)draw_menu();
+        bool back = false;
+        for (int x = 1279; x > 640 && !back; x -= 4) { // the tabs' row, from the right
+            for (int y = 0; y < kBelowTabs && !back; y += 4) {
+                (void)mouse_menu.click_at(static_cast<float>(x), static_cast<float>(y));
+                back = mouse_menu.screen() == Menu::Screen::Main;
+            }
+        }
+        all_back = all_back && back;
+    }
+    c.check(all_back, "each of the courses' tabs has a Back button to click");
+    mouse_menu.enter(Menu::Screen::Saved);
 
     // A long list scrolls: going down it, the selected entry is always among those drawn.
     mouse_menu.select(0);

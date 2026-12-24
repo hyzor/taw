@@ -1712,6 +1712,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
             case Menu::Kind::Delete:
                 delete_saved_course(choice.index, ctx.control);
                 break;
+            case Menu::Kind::Back:
+                menu_.back();
+                break;
             case Menu::Kind::None: // a locked course: only looked at
                 break;
             case Menu::Kind::Save:

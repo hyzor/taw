@@ -52,6 +52,9 @@ constexpr float kPictureRadius = 10.0f;
 constexpr float kPictureAspect = 16.0f / 9.0f;
 constexpr float kDetailGap = 18.0f;
 constexpr float kButtonPad = 20.0f;
+constexpr float kButtonPadY = 8.0f;
+constexpr kiln::UiPlateStyle kButtonStyle{
+    .slate = {0.05f, 0.055f, 0.06f, 1.0f}, .radius = 9.0f, .frame = 2.0f, .shadow = 0.0f};
 constexpr glm::vec4 kLockedTint{0.10f, 0.11f, 0.13f, 1.0f};
 constexpr std::array kTabs{Menu::Screen::Courses, Menu::Screen::Random, Menu::Screen::Saved};
 constexpr std::array<std::string_view, kDots> kDifficultyLabels{"Very easy", "Easy", "Intermediate", "Expert", "Insane"};
@@ -211,7 +214,7 @@ std::size_t Menu::entry_count(std::size_t courses) const noexcept
     case Screen::Saved:
         return generated_.saved.size();
     case Screen::Settings:
-        return 2;
+        return 3;
     default:
         return 6;
     }
@@ -231,7 +234,7 @@ Menu::Kind Menu::kind_of(std::size_t entry, std::size_t courses) const noexcept
     case Screen::Saved:
         return Kind::Saved;
     case Screen::Settings:
-        return entry == 0 ? Kind::Ghost : Kind::Rumble;
+        return entry == 0 ? Kind::Ghost : entry == 1 ? Kind::Rumble : Kind::Back;
     default:
         return kMain[entry];
     }
@@ -290,6 +293,10 @@ Menu::Kind Menu::click_at(float x, float y) noexcept
             }
             return Kind::None;
         }
+    }
+    if (back_area_.holds(x, y)) {
+        enter(Screen::Main);
+        return Kind::None;
     }
     if (keep_area_.holds(x, y)) {
         asking_ = false;
@@ -352,7 +359,9 @@ Menu::Row Menu::make_row(std::size_t entry, const View& view) const
     case Kind::Ghost:
         return {.label = "Ghost", .value = view.ghost ? "on" : "off"};
     case Kind::Rumble:
-        return {.label = "Rumble", .value = view.rumble ? "on" : "off"};
+        return {.label = "Rumble", .value = view.rumble ? "on" : "off", .group_end = true};
+    case Kind::Back:
+        return {.label = "Back"};
     case Kind::Delete:
     case Kind::None:
         break;
@@ -478,6 +487,10 @@ void Menu::draw_courses(kiln::Ui& ui, const View& view)
         tab_x += tab_width + kTabGap;
     }
 
+    constexpr std::string_view kBack = "Back";
+    back_area_ = draw_button(ui, x + width - kPadX - ui.text_width(kBack) - (2.0f * kButtonPad),
+                             y + kPadY + ((medium - line) * 0.5f) - kButtonPadY, kBack, kTextColor);
+
     const float top = y + kPadY + medium + kTitleGap;
     const float left = x + kPadX;
     const float list_right = detail >= kLeastDetail ? left + kListWidth : x + width - kPadX;
@@ -596,6 +609,16 @@ void Menu::draw_shipped(kiln::Ui& ui, const View& view, float x, float y, float 
     }
 }
 
+Menu::Area Menu::draw_button(kiln::Ui& ui, float x, float y, std::string_view label, const glm::vec4& color)
+{
+    const float width = ui.text_width(label) + (2.0f * kButtonPad);
+    const float height = ui.line_height() + (2.0f * kButtonPadY);
+    const float pixels = 1.0f / ui.pixel();
+    ui.plate(x, y, width, height, kButtonStyle);
+    ui.text(x + kButtonPad, y + kButtonPadY, label, color);
+    return {.left = x * pixels, .top = y * pixels, .right = (x + width) * pixels, .bottom = (y + height) * pixels};
+}
+
 void Menu::draw_saved(kiln::Ui& ui, float x, float y, float width)
 {
     delete_area_ = keep_area_ = {};
@@ -614,25 +637,15 @@ void Menu::draw_saved(kiln::Ui& ui, float x, float y, float width)
         y += static_cast<float>(kRandomContents.size()) * (line + kRowGap);
     }
     y += kSectionGap;
-    const auto button = [&](float at, std::string_view label, const glm::vec4& color) {
-        const float button_width = ui.text_width(label) + (2.0f * kButtonPad);
-        const float pixels = 1.0f / ui.pixel();
-        ui.plate(at, y, button_width, line + 16.0f, {.slate = {0.05f, 0.055f, 0.06f, 1.0f}, .radius = 9.0f, .frame = 2.0f, .shadow = 0.0f});
-        ui.text(at + kButtonPad, y + 8.0f, label, color);
-        return Area{.left = at * pixels,
-                    .top = y * pixels,
-                    .right = (at + button_width) * pixels,
-                    .bottom = (y + line + 16.0f) * pixels};
-    };
     if (!asking_) {
-        delete_area_ = button(x, "Delete", kTextColor);
+        delete_area_ = draw_button(ui, x, y, "Delete", kTextColor);
         return;
     }
     // "Keep" where "Delete" was, so a double click deletes nothing.
     ui.text(x, y, "Delete this course for good?", kSelectedColor);
     y += line + kRowGap;
-    keep_area_ = button(x, "Keep", kSelectedColor);
-    delete_area_ = button(x + (keep_area_.right * ui.pixel()) - (keep_area_.left * ui.pixel()) + kMedalGap, "Delete", kErrorColor);
+    keep_area_ = draw_button(ui, x, y, "Keep", kSelectedColor);
+    delete_area_ = draw_button(ui, x + (keep_area_.right * ui.pixel()) - (keep_area_.left * ui.pixel()) + kMedalGap, y, "Delete", kErrorColor);
 }
 
 void Menu::draw_hints(kiln::Ui& ui, const View& view) const

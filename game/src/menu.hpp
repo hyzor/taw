@@ -6,6 +6,7 @@
 //   Courses, Random and Saved: three tabs of one wide screen, a list on the left and the chosen course large on the right.
 //   Random (PLAN Step 15) lists the difficulties to play a new course of, and saving the one being played.
 //   Settings: the ghost's and the rumble's switches.
+// Every screen has a way back to click (user, 2026-12-24), so the mouse alone is enough.
 // Drawn with Kiln's own UI, the game dimmed behind it. Falls aren't shown here (user, 2026-12-22).
 
 #include "medals.hpp"
@@ -48,7 +49,7 @@ public:
         Course,                                           // Courses: one for each shipped course
         Random, Save,                                     // Random: `Random` once for each difficulty
         Saved, Delete,                                    // Saved: one for each; Delete once it has been asked for
-        Ghost, Rumble,                                    // Settings
+        Ghost, Rumble, Back,                              // Settings
         None,                                             // nothing to do: a locked course, or nothing listed
     };
     struct Choice {
@@ -150,7 +151,7 @@ private:
     {
         rows_drawn_ = 0;
         tab_areas_ = {};
-        delete_area_ = keep_area_ = {};
+        delete_area_ = keep_area_ = back_area_ = {};
     }
     [[nodiscard]] Kind kind_of(std::size_t entry, std::size_t courses) const noexcept;
     [[nodiscard]] bool selectable(std::size_t entry, std::size_t courses) const noexcept;
@@ -160,6 +161,8 @@ private:
     void draw_small(kiln::Ui& ui, const View& view);  // Main, Settings: a centred panel
     void draw_courses(kiln::Ui& ui, const View& view); // the three tabs
     void draw_shipped(kiln::Ui& ui, const View& view, float x, float y, float width) const;
+    // A labelled button from `x` on; returns where it is.
+    [[nodiscard]] static Area draw_button(kiln::Ui& ui, float x, float y, std::string_view label, const glm::vec4& color);
     void draw_saved(kiln::Ui& ui, float x, float y, float width);
     void draw_hints(kiln::Ui& ui, const View& view) const;
 
@@ -175,6 +178,7 @@ private:
     std::array<Area, 3> tab_areas_{};
     Area delete_area_; // the button asking, or the one that says yes
     Area keep_area_;   // the one that says no
+    Area back_area_;   // the tabs' way back to the main screen
     std::string error_;
 };
 
