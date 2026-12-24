@@ -1,0 +1,61 @@
+# Reviews pull requests with PR-Agent through OpenRouter (HANDBOOK A-110). Settings and review rules: .pr_agent.toml.
+# Runs automatically on code changes; an owner, member or collaborator can also comment /review, /ask or /describe.
+
+name: PR Agent
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, ready_for_review, synchronize]
+    # Nothing a code review could catch here (AGENTS.md, Workflow step 6): a PR with only these files gets no review.
+    paths-ignore: ["**.md", "docs/**", "game/levels/*.toml", "game/assets/**", ".pr_agent.toml"]
+  # zizmor: ignore[dangerous-triggers] slash commands from trusted commenters only; the PR's code is never checked out
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  pr_agent:
+    name: PR Agent
+    # Fork PRs get no repository secrets, so they are skipped; a trusted /review comment still works on them.
+    if: >-
+      github.event.sender.type != 'Bot' &&
+      (
+        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+        (
+          github.event_name == 'issue_comment' &&
+          github.event.issue.pull_request != null &&
+          startsWith(github.event.comment.body, '/') &&
+          contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+        )
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # On the job, not the workflow: every PR comment starts a run, and a workflow-level group would let a comment
+    # that isn't a command cancel the review in progress before the condition above skips it.
+    concurrency:
+      group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      issues: write # the summary comment and reactions
+      pull-requests: write # inline findings
+    steps:
+      - name: Review pull request
+        # Docker Hub tag 0.51.0-github_action, pinned by digest: it receives the OpenRouter key.
+        uses: docker://pragent/pr-agent@sha256:94c7134dc1d6addde4e3d62738d6076996e3cf0ef561fc5e15eb72d46667e2dd
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPENROUTER__KEY: ${{ secrets.OPENROUTER__KEY }}
+          # Mirrors .pr_agent.toml, which PR-Agent reads from main: these win over the file, so change both.
+          CONFIG__MODEL: openrouter/deepseek/deepseek-v4.1-flash-1214
+          CONFIG__FALLBACK_MODELS: '["openrouter/deepseek/deepseek-v4.1-flash"]'
+          CONFIG__CUSTOM_MODEL_MAX_TOKENS: "1048576"
+          CONFIG__MAX_OUTPUT_TOKENS: "65536"
+          OPENROUTER__REASONING_EFFORT: low
+          GITHUB_ACTION_CONFIG__AUTO_REVIEW: "true"
+          GITHUB_ACTION_CONFIG__AUTO_DESCRIBE: "false"
+          GITHUB_ACTION_CONFIG__AUTO_IMPROVE: "false"
+          GITHUB_ACTION_CONFIG__PR_ACTIONS: '["opened", "reopened", "ready_for_review", "synchronize"]'

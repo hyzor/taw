@@ -1,0 +1,52 @@
+# PR-Agent settings for this repository (HANDBOOK A-110). PR-Agent reads this file from main, so a change takes effect
+# once merged. .github/workflows/pr-agent.yml mirrors the model and limits, and its values win: change both.
+
+[config]
+model = "openrouter/deepseek/deepseek-v4.1-flash-1214"
+fallback_models = ["openrouter/deepseek/deepseek-v4.1-flash"]
+# PR-Agent 0.51.0 doesn't know this model's context size.
+custom_model_max_tokens = 1048576
+# Explicit: with the provider's own cap, reasoning can use it all up and the review comes back empty.
+max_output_tokens = 65536
+# Not every OpenRouter provider of these models accepts a temperature.
+no_temperature_models = ["deepseek/deepseek-v4.1-flash-1214", "deepseek/deepseek-v4.1-flash"]
+repo_context_files = ["AGENTS.md"]
+# The default (500) is close to AGENTS.md's length; past it, the end of the file is dropped.
+repo_context_max_lines = 1000
+
+[openrouter]
+reasoning_effort = "low"
+
+[ignore]
+# Layouts are judged in playtest (A-101); plan-history is a verbatim archive of text already reviewed.
+glob = ["game/levels/**", "docs/plan-history.md"]
+
+[pr_reviewer]
+require_score_review = false
+require_tests_review = false
+require_estimate_effort_to_review = false
+require_security_review = true
+require_ticket_analysis_review = false
+enable_review_labels_security = false
+enable_review_labels_effort = false
+inline_key_issues = true
+num_max_findings = 6
+extra_instructions = """
+Only flag issues this PR introduces, each with a concrete failure scenario and the smallest fix. Start each finding
+with its severity: Critical, Major or Minor. Follow AGENTS.md. No style nits: clang-tidy and warnings-as-errors cover them.
+
+General:
+- Hunt for real bugs first: logic errors, off-by-one errors, null and empty-handling gaps, unhandled error paths, race
+  conditions, and wrong assumptions about input data.
+- Flag duplicated logic, dead code, speculative generality, and helpers that repeat what the codebase already has.
+
+C++ (kiln/, game/):
+- Every resource has one RAII owner; moves leave the source empty; early returns release what was already created.
+- GPU resources are destroyed only after the GPU is done with them; members are declared dependencies first.
+- Vulkan: check barriers, stage and access masks, image layouts and ignored VkResults.
+- No heap allocation in the steady-state frame loop, and nothing that delays input.
+- Kiln never includes game headers; platform APIs stay in kiln/src/platform/.
+
+Scripts, CMake and CI:
+- .sh and .ps1 scripts come in pairs with the same behaviour. Tests and checks must not be able to pass vacuously.
+"""
