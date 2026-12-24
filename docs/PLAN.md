@@ -325,6 +325,14 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   fullscreen rebuilds the swapchain twice within ≈ 150 ms at the same size (`vkDeviceWaitIdle`, all screen-sized
   targets reallocated, TAA history and probe restarted each time). Measure each rebuild and its trigger (resize,
   out of date, suboptimal); if the second is a same-size rebuild after a suboptimal result, skip or defer it.
+- Slow first seconds in fullscreen, tied to the laptop (Radeon 780M, KDE Wayland, 60 Hz, 1920×1200; paused by the user
+  2026-12-23): after going fullscreen the game runs at 30–40 fps for about 10 s, then holds 60. A maximized window is
+  fine. Measured (Debug, Switchbacks, FIFO): the loop waits for a free swapchain image (≈ 910 ms of each second at
+  30 fps), the GPU idles between frames and its clock stays at ≈ 800–1200 MHz instead of ≈ 1800 (23 against 11.5 ms per
+  frame). Likely, not confirmed: direct scanout holds an image longer. With 4 images instead of 3 it reached 60 fps
+  about 3 s after launch instead of 10 (two runs each, both orders). Candidate fix: 4 images in fullscreen only
+  (`Swapchain::build`); it may add up to a frame of input latency (not measured, against A-089), so playtest the feel
+  first. Not checked on other machines.
 - Render thread and `VK_KHR_present_wait` frame pacing (10.2l, plan-history): only once a measurement
   asks for them.
 - Mouse camera, controller extras (light bar, tilt steering; after Step 14); a follow camera that turns with the course
