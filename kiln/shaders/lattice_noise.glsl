@@ -1,7 +1,7 @@
 // Procedural noise for Kiln shaders: 3D value noise on an integer-hash lattice, and fractal sums of it (fbm).
 // Names carry a lattice_ prefix so they never clash with a game's own noise helpers (Taw's game/shaders/noise.glsl).
 // Integer hashing (not sin-based hashes) gives the same lattice values on every GPU and on the CPU, so the self
-// tests can mirror it: keep in sync with the lattice_*_reference() functions in self_test.cpp.
+// tests can mirror it: keep in sync with the lattice_*_reference() functions in src/render/tests/sky.cpp.
 
 // PCG3D (Jarzynski & Olano, "Hash Functions for GPU Rendering", JCGT 2020): a well-mixed hash of a 3D lattice point.
 uvec3 lattice_hash(uvec3 v)

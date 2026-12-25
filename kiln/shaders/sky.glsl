@@ -4,7 +4,7 @@
 // - sky_background_radiance(): the visible sky's open gradient above the horizon (sky.frag); sky_clouds.glsl adds
 //   the clouds above and the cloud deck that fills the view below the horizon.
 // Mirrored on the CPU by the self tests: keep the constants in sync with sky_reference() and
-// sky_background_reference() in self_test.cpp.
+// sky_background_reference() in src/render/tests/sky.cpp.
 
 const vec3 kZenith = vec3(0.10, 0.25, 0.80);
 const vec3 kHorizon = vec3(0.70, 0.80, 1.00);

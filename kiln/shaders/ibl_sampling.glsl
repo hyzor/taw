@@ -1,6 +1,6 @@
 // Monte Carlo helpers for generating the image-based lighting maps (HANDBOOK A-039): the Hammersley sequence,
 // cosine and GGX importance sampling, a tangent frame, and the mip level for filtered importance sampling.
-// Mirrored on the CPU by the self tests (self_test.cpp: hammersley_reference() and friends): keep both in sync.
+// Mirrored on the CPU by the self tests (src/render/tests/references.cpp: hammersley_reference() and friends): keep both in sync.
 
 const float kIblPi = 3.14159265;
 

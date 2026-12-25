@@ -40,11 +40,24 @@ add_library(kiln STATIC
     src/render/renderer.cpp
     src/render/scene_color.cpp
     src/render/scene_draws.cpp
-    src/render/self_test.cpp
     src/render/shadow.cpp
     src/render/sky_draw.cpp
     src/render/swapchain.cpp
     src/render/temporal_resolve.cpp
+    src/render/tests/camera.cpp
+    src/render/tests/core.cpp
+    src/render/tests/environment.cpp
+    src/render/tests/gpu.cpp
+    src/render/tests/lit_support.cpp
+    src/render/tests/materials.cpp
+    src/render/tests/meshes.cpp
+    src/render/tests/motion.cpp
+    src/render/tests/references.cpp
+    src/render/tests/reflections.cpp
+    src/render/tests/shadows.cpp
+    src/render/tests/sky.cpp
+    src/render/tests/taa.cpp
+    src/render/tests/topics.cpp
     src/render/ambient_occlusion.cpp
     src/render/upload.cpp
     src/render/vma.cpp

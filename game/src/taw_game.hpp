@@ -127,10 +127,12 @@ struct GameOptions {
     std::filesystem::path progress_dir; // where progress.toml lives; empty = the preference directory (tests: a temp dir)
 };
 
+namespace tests {
+struct GameTests;
+} // namespace tests
+
 class TawGame {
-    friend bool run_ui_self_test(kiln::GpuContext& gpu, kiln::Window& window); // course switching and pause
-    friend void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& window,
-                                 kiln::LoopControl& control);
+    friend struct tests::GameTests;
 
 public:
     // `window` shows the run's time and falls in its title bar.

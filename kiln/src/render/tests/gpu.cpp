@@ -1,0 +1,425 @@
+// GPU memory, uploads, pipelines and the tone-mapping pass.
+
+#include "lit_support.hpp"
+#include "topics.hpp"
+
+#include "kiln/core/file.hpp"
+#include "kiln/core/log.hpp"
+#include "kiln/render/ambient_occlusion.hpp"
+#include "kiln/render/environment.hpp"
+#include "kiln/render/gpu_context.hpp"
+#include "kiln/render/gpu_memory.hpp"
+#include "kiln/render/mesh.hpp"
+#include "kiln/render/mesh_draw.hpp"
+#include "kiln/render/motion_vectors.hpp"
+#include "kiln/render/pipeline.hpp"
+#include "kiln/render/reflection_probe.hpp"
+#include "kiln/render/scene_color.hpp"
+#include "kiln/render/shadow.hpp"
+#include "kiln/render/sky_draw.hpp"
+#include "kiln/render/temporal_resolve.hpp"
+#include "kiln/render/test_support.hpp"
+#include "kiln/render/upload.hpp"
+#include "kiln/render/vulkan.hpp"
+
+#include <glm/common.hpp>
+#include <glm/exponential.hpp>
+#include <glm/geometric.hpp>
+#include <glm/gtc/packing.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <expected>
+#include <filesystem>
+#include <format>
+#include <initializer_list>
+#include <random>
+#include <span>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+namespace kiln::render_tests {
+namespace {
+
+using testing::read_back;
+using testing::record_offscreen_test;
+
+void test_gpu_memory(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: GPU memory");
+
+    auto device_local = Buffer::create(gpu, {.size = 1 << 20,
+                                             .usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+                                                      VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                                                      VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                             .memory = MemoryUsage::GpuOnly,
+                                             .debug_name = "self-test device-local"});
+    if (Buffer* b = c.expect(device_local, "device-local buffer (1 MiB) created")) {
+        c.check(b->device_address() != 0, "device-local buffer has a device address");
+    }
+
+    auto upload = Buffer::create(gpu, {.size = VkDeviceSize{64} * 1024,
+                                       .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                                       .memory = MemoryUsage::Upload,
+                                       .debug_name = "self-test upload"});
+    if (Buffer* b = c.expect(upload, "upload buffer (64 KiB) created")) {
+        c.check(b->mapped().size() == b->size(), "upload buffer is persistently mapped");
+        std::array<std::byte, 256> pattern{};
+        for (std::size_t i = 0; i < pattern.size(); ++i) {
+            pattern[i] = static_cast<std::byte>(i);
+        }
+        c.check(b->write(pattern, 128) == VK_SUCCESS, "upload buffer write (with flush) succeeds");
+        c.check(std::ranges::equal(b->mapped().subspan(128, pattern.size()), pattern), "upload buffer write lands");
+        c.check(b->write({}, 0) == VK_SUCCESS, "empty write is a no-op");
+        const std::span<const std::byte> own = b->mapped().subspan(128, pattern.size());
+        c.check(b->write(own, 192) == VK_SUCCESS &&
+                    std::ranges::equal(b->mapped().subspan(192, pattern.size()), pattern),
+                "overlapping write from the buffer's own memory");
+    }
+
+    auto dynamic = Buffer::create(gpu, {.size = 4096,
+                                        .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
+                                                 VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                        .memory = MemoryUsage::Dynamic,
+                                        .debug_name = "self-test dynamic"});
+    if (Buffer* b = c.expect(dynamic, "dynamic buffer (4 KiB) created")) {
+        c.check(!b->mapped().empty() && b->device_address() != 0, "dynamic buffer is mapped and addressable");
+    }
+
+    auto readback = Buffer::create(gpu, {.size = 4096,
+                                         .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                         .memory = MemoryUsage::Readback,
+                                         .debug_name = "self-test readback"});
+    if (Buffer* b = c.expect(readback, "readback buffer (4 KiB) created")) {
+        c.check(!b->mapped().empty(), "readback buffer is mapped");
+        c.check(b->invalidate() == VK_SUCCESS, "readback buffer invalidate succeeds");
+    }
+
+    auto color = Image::create(gpu, {.format = VK_FORMAT_R16G16B16A16_SFLOAT,
+                                     .extent = {.width = 256, .height = 256},
+                                     .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                     .debug_name = "self-test HDR color"});
+    if (Image* img = c.expect(color, "HDR color image (256x256 RGBA16F) created")) {
+        c.check(img->view() != VK_NULL_HANDLE, "HDR color image has a view");
+    }
+
+    auto depth = Image::create(gpu, {.format = VK_FORMAT_D32_SFLOAT,
+                                     .extent = {.width = 256, .height = 256},
+                                     .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+                                     .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
+                                     .debug_name = "self-test depth"});
+    c.expect(depth, "depth image (256x256 D32) created");
+
+    if (device_local) {
+        Buffer moved = std::move(*device_local);
+        c.check(moved && !*device_local, "moving a buffer transfers ownership");
+    }
+
+    gpu.log_memory_usage();
+}
+
+std::vector<std::byte> make_pattern(std::size_t size, std::uint32_t seed)
+{
+    std::vector<std::byte> data(size);
+    std::uint32_t x = seed;
+    for (std::byte& b : data) {
+        x = x * 1664525u + 1013904223u; // LCG: cheap, non-repeating within the sizes used here
+        b = static_cast<std::byte>(x >> 24);
+    }
+    return data;
+}
+
+void test_upload(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: uploads");
+
+    UploadBatch empty_batch{gpu};
+    auto nothing = empty_batch.submit();
+    c.check(nothing.has_value() && nothing->bytes == 0, "empty upload batch is a no-op");
+
+    constexpr VkDeviceSize kBufferSize = VkDeviceSize{256} * 1024;
+    auto buffer = Buffer::create(gpu, {.size = kBufferSize,
+                                       .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                                       .memory = MemoryUsage::GpuOnly,
+                                       .debug_name = "self-test upload target"});
+    constexpr VkExtent2D kExtent{.width = 64, .height = 32};
+    auto image = Image::create(gpu, {.format = VK_FORMAT_R8G8B8A8_UNORM,
+                                     .extent = kExtent,
+                                     .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                              VK_IMAGE_USAGE_SAMPLED_BIT,
+                                     .debug_name = "self-test upload image"});
+    if (!c.expect(buffer, "device-local upload target buffer created") ||
+        !c.expect(image, "upload target image (64x32 RGBA8) created")) {
+        return;
+    }
+
+    // Two disjoint regions covering the whole buffer, split at an odd offset.
+    constexpr VkDeviceSize kSplit = 4099;
+    const std::vector<std::byte> expected_buffer = make_pattern(kBufferSize, 1);
+    const std::span<const std::byte> head = std::span{expected_buffer}.first(kSplit);
+    const std::span<const std::byte> tail = std::span{expected_buffer}.subspan(kSplit);
+    const std::vector<std::byte> texels = make_pattern(std::size_t{kExtent.width} * kExtent.height * 4, 3);
+
+    UploadBatch batch{gpu};
+    batch.add_buffer(*buffer, tail, kSplit);
+    batch.add_buffer(*buffer, head);
+    batch.add_image(*image, texels, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    auto stats = batch.submit();
+    if (!c.expect(stats, "upload batch (2 buffer copies, 1 image) submitted")) {
+        return;
+    }
+    c.check(stats->buffer_copies == 2 && stats->image_copies == 1, "upload stats count the copies");
+    c.check(batch.empty(), "upload batch is cleared after submit");
+
+    const std::vector<std::byte> buffer_contents =
+        read_back(gpu, c, kBufferSize, [&](VkCommandBuffer cmd, VkBuffer dst) {
+            const VkBufferCopy region{.size = kBufferSize};
+            vkCmdCopyBuffer(cmd, buffer->handle(), dst, 1, &region);
+        });
+    c.check(std::ranges::equal(buffer_contents, expected_buffer), "uploaded buffer reads back identical (256 KiB)");
+
+    const std::vector<std::byte> image_contents =
+        read_back(gpu, c, texels.size(), [&](VkCommandBuffer cmd, VkBuffer dst) {
+            const VkBufferImageCopy region{
+                .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
+                .imageExtent = {.width = kExtent.width, .height = kExtent.height, .depth = 1},
+            };
+            vkCmdCopyImageToBuffer(cmd, image->handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, 1, &region);
+        });
+    c.check(std::ranges::equal(image_contents, texels), "uploaded image reads back identical");
+}
+
+void test_pipelines(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: shaders and pipelines");
+
+    auto vertex = ShaderModule::load(gpu, "fullscreen.vert");
+    auto fragment = ShaderModule::load(gpu, "tonemap.frag");
+    c.check(!ShaderModule::load(gpu, "no-such-shader.frag").has_value(), "loading a missing shader fails cleanly");
+    if (!c.expect(vertex, "shader fullscreen.vert loaded") || !c.expect(fragment, "shader tonemap.frag loaded")) {
+        return;
+    }
+
+    // A garbage cache file must be ignored, not handed to the driver.
+    std::error_code ec;
+    const std::filesystem::path temp_dir = std::filesystem::temp_directory_path(ec);
+    c.check(!ec, "temporary directory found");
+    if (ec) {
+        log::error("         {}", ec.message());
+        return;
+    }
+    // A unique name, so concurrent self tests (e.g. Debug and Release) never share the file.
+    std::random_device random;
+    const std::filesystem::path path = temp_dir / std::format("kiln-self-test-pipeline-cache-{:08x}.bin", random());
+    const std::vector<std::byte> garbage = make_pattern(100, 4);
+    if (!c.expect(write_file_atomic(path, garbage), "garbage pipeline cache file written")) {
+        return;
+    }
+
+    const VkDescriptorSetLayoutBinding binding{.binding = 0,
+                                               .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                                               .descriptorCount = 1,
+                                               .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT};
+    auto set_layout = DescriptorSetLayout::create_push(gpu, std::span{&binding, 1}, "self-test inputs");
+    if (!c.expect(set_layout, "push-descriptor set layout created")) {
+        return;
+    }
+    const VkDescriptorSetLayout set_layout_handle = set_layout->handle();
+
+    constexpr VkFormat kFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+    const auto make_pipeline = [&](const PipelineCache& cache) {
+        return GraphicsPipeline::create(gpu, cache,
+                                        {.vertex = vertex->handle(),
+                                         .fragment = fragment->handle(),
+                                         .cull_mode = VK_CULL_MODE_NONE,
+                                         .depth_format = VK_FORMAT_D32_SFLOAT,
+                                         .color_formats = std::span{&kFormat, 1},
+                                         .blend = BlendMode::PremultipliedAlpha,
+                                         .push_constant_size = 16,
+                                         .set_layouts = std::span{&set_layout_handle, 1},
+                                         .debug_name = "self-test"});
+    };
+    {
+        auto cache = PipelineCache::create(gpu, path);
+        if (!c.expect(cache, "pipeline cache created despite a garbage file")) {
+            return;
+        }
+        auto pipeline = make_pipeline(*cache);
+        if (GraphicsPipeline* p = c.expect(pipeline, "graphics pipeline (HDR color, depth, blending) created")) {
+            c.check(p->handle() != VK_NULL_HANDLE && p->layout() != VK_NULL_HANDLE, "pipeline has a layout");
+        }
+        c.expect(cache->save(), "pipeline cache saved");
+    }
+    auto reloaded = PipelineCache::create(gpu, path);
+    if (c.expect(reloaded, "saved pipeline cache reloaded")) {
+        auto pipeline = make_pipeline(*reloaded);
+        c.expect(pipeline, "graphics pipeline created from the reloaded cache");
+    }
+    std::filesystem::remove(path, ec);
+}
+
+// CPU reference of tonemap.frag (same AgX matrices and curve; glm::mat3 is column-major like GLSL).
+glm::vec3 agx_reference(glm::vec3 color)
+{
+    const glm::mat3 inset{0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+                          0.0784335999999992, 0.878468636469772, 0.0784336,
+                          0.0792237451477643, 0.0791661274605434, 0.879142973793104};
+    const glm::mat3 outset{1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+                           -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+                           -0.0990297440797205, -0.0989611768448433, 1.15107367264116};
+    constexpr float kMinEv = -12.47393f;
+    constexpr float kMaxEv = 4.026069f;
+    color = inset * color;
+    color = glm::clamp(glm::log2(glm::max(color, glm::vec3{1e-10f})), kMinEv, kMaxEv);
+    color = (color - kMinEv) / (kMaxEv - kMinEv);
+    const glm::vec3 x2 = color * color;
+    const glm::vec3 x4 = x2 * x2;
+    color = 15.5f * x4 * x2 - 40.14f * x4 * color + 31.96f * x4 - 6.868f * x2 * color + 0.4298f * x2 +
+            0.1191f * color - 0.00232f;
+    constexpr float kLookPower = 1.15f;
+    constexpr float kLookSaturation = 1.3f;
+    color = glm::pow(glm::max(color, glm::vec3{0.0f}), glm::vec3{kLookPower});
+    const float luma = glm::dot(color, glm::vec3{0.2126f, 0.7152f, 0.0722f});
+    color = luma + (kLookSaturation * (color - luma));
+    color = outset * color;
+    return glm::pow(glm::max(color, glm::vec3{0.0f}), glm::vec3{2.2f}); // linear, for the sRGB attachment
+}
+
+// Linear → 8-bit sRGB, as the GPU encodes writes to an _SRGB attachment.
+int to_srgb8(float linear)
+{
+    linear = std::clamp(linear, 0.0f, 1.0f);
+    const float encoded = linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
+    return static_cast<int>(std::lround(encoded * 255.0f));
+}
+
+// Tonemaps known HDR values with the real tonemap pipeline into an offscreen sRGB image and compares the result
+// with the CPU reference: checks the shader, the push descriptor, the exposure push constant and sRGB output.
+void test_tonemap(const GpuContext& gpu, Checker& c)
+{
+    log::info("Self test: tonemapping");
+
+    constexpr std::array kInputs{0.0f, 0.18f, 1.0f, 16.0f}; // black, middle grey, 1.0, far above 1
+    constexpr VkExtent2D kExtent{.width = kInputs.size(), .height = 1};
+    constexpr VkFormat kOutputFormat = VK_FORMAT_R8G8B8A8_SRGB;
+
+    auto vertex = ShaderModule::load(gpu, "fullscreen.vert");
+    auto fragment = ShaderModule::load(gpu, "tonemap.frag");
+    const VkDescriptorSetLayoutBinding binding{.binding = 0,
+                                               .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                                               .descriptorCount = 1,
+                                               .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT};
+    auto set_layout = DescriptorSetLayout::create_push(gpu, std::span{&binding, 1}, "self-test tonemap inputs");
+    auto input = Image::create(gpu, {.format = VK_FORMAT_R16G16B16A16_SFLOAT,
+                                     .extent = kExtent,
+                                     .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                     .debug_name = "self-test tonemap input"});
+    auto output = Image::create(gpu, {.format = kOutputFormat,
+                                      .extent = kExtent,
+                                      .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                                      .debug_name = "self-test tonemap output"});
+    auto cache = PipelineCache::create(gpu, {});
+    if (!c.expect(vertex, "fullscreen.vert loaded") || !c.expect(fragment, "tonemap.frag loaded") ||
+        !c.expect(set_layout, "tonemap set layout created") || !c.expect(input, "HDR input image created") ||
+        !c.expect(output, "sRGB output image created") || !c.expect(cache, "pipeline cache created")) {
+        return;
+    }
+    const VkDescriptorSetLayout set_layout_handle = set_layout->handle();
+    auto pipeline = GraphicsPipeline::create(gpu, *cache,
+                                             {.vertex = vertex->handle(),
+                                              .fragment = fragment->handle(),
+                                              .cull_mode = VK_CULL_MODE_NONE,
+                                              .color_formats = std::span{&kOutputFormat, 1},
+                                              .push_constant_size = sizeof(float),
+                                              .set_layouts = std::span{&set_layout_handle, 1},
+                                              .debug_name = "self-test tonemap"});
+    if (!c.expect(pipeline, "tonemap pipeline created")) {
+        return;
+    }
+
+    // Grey RGBA16F texels, uploaded and left in SHADER_READ_ONLY_OPTIMAL.
+    std::array<std::uint16_t, kInputs.size() * 4> texels{};
+    for (std::size_t i = 0; i < kInputs.size(); ++i) {
+        for (std::size_t channel = 0; channel < 4; ++channel) {
+            texels[i * 4 + channel] = glm::packHalf1x16(channel == 3 ? 1.0f : kInputs[i]);
+        }
+    }
+    UploadBatch upload{gpu};
+    upload.add_image(*input, std::as_bytes(std::span{texels}));
+    auto uploaded = upload.submit();
+    if (!c.expect(uploaded, "HDR input uploaded")) {
+        return;
+    }
+
+    // Exposure 1 is the baseline; 0.5 must give different, still matching results, proving exposure is applied.
+    std::array<int, kInputs.size()> baseline{};
+    for (const float exposure : {1.0f, 0.5f}) {
+        // Same bindings as Renderer::record_tonemap; the input was left in SHADER_READ_ONLY by its upload.
+        const auto bind = [&](VkCommandBuffer cmd) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->handle());
+            const VkDescriptorImageInfo input_info{.imageView = input->view(),
+                                                   .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            const VkWriteDescriptorSet write{.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                             .dstBinding = 0,
+                                             .descriptorCount = 1,
+                                             .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                                             .pImageInfo = &input_info};
+            vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->layout(), 0, 1, &write);
+            vkCmdPushConstants(cmd, pipeline->layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                               sizeof(exposure), &exposure);
+            vkCmdDraw(cmd, 3, 1, 0, 0);
+        };
+        const auto record = [&](VkCommandBuffer cmd, VkBuffer dst) {
+            record_offscreen_test(cmd, dst, *output, nullptr, bind);
+        };
+        const std::vector<std::byte> result = read_back(gpu, c, kInputs.size() * 4, record);
+        if (result.size() != kInputs.size() * 4) {
+            return;
+        }
+
+        // Red channel only: inputs are grey, so all channels agree. A few levels of slack for GPU float precision.
+        bool matches = true;
+        bool differs_from_baseline = false;
+        int previous = -1;
+        bool increasing = true;
+        for (std::size_t i = 0; i < kInputs.size(); ++i) {
+            const int expected = to_srgb8(agx_reference(glm::vec3{kInputs[i] * exposure}).r);
+            const int actual = std::to_integer<int>(result[i * 4]);
+            log::info("         HDR {:6.2f} x {:.1f} -> sRGB {:3} (reference {:3})", kInputs[i], exposure, actual,
+                      expected);
+            matches = matches && std::abs(actual - expected) <= 2;
+            increasing = increasing && actual > previous;
+            previous = actual;
+            if (exposure == 1.0f) {
+                baseline[i] = actual;
+            } else {
+                differs_from_baseline = differs_from_baseline || actual != baseline[i];
+            }
+        }
+        c.check(matches, exposure == 1.0f ? "tonemap matches the CPU AgX reference at exposure 1 (within 2/255)"
+                                          : "tonemap matches the CPU AgX reference at exposure 0.5 (within 2/255)");
+        if (exposure == 1.0f) {
+            c.check(increasing && previous < 255, "tonemap is monotonic and compresses 16.0 below white");
+        } else {
+            c.check(differs_from_baseline, "exposure 0.5 changes the output (the push constant is applied)");
+        }
+    }
+}
+
+} // namespace
+
+void gpu_tests(const GpuContext& gpu, Checker& c)
+{
+    test_gpu_memory(gpu, c);
+    test_upload(gpu, c);
+    test_pipelines(gpu, c);
+    test_tonemap(gpu, c);
+}
+
+} // namespace kiln::render_tests

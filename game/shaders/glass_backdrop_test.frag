@@ -1,9 +1,9 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 
-// Self-test backdrop for glass.frag (game/src/self_test.cpp): an opaque, unlit material whose color is a known,
+// Self-test backdrop for glass.frag (game/src/tests/glass.cpp): an opaque, unlit material whose color is a known,
 // smooth function of the world position, so the test knows what any point behind the marble looks like. Mirrored by
-// backdrop_color() in self_test.cpp. params.x scales the color (0: a black backdrop).
+// backdrop_color() in game/src/tests/glass.cpp. params.x scales the color (0: a black backdrop).
 
 #include "frame_data.glsl"
 #include "mesh_push.glsl"
