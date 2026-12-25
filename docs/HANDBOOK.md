@@ -298,6 +298,12 @@ for big skips once the marble can jump (PLAN 17.1); the layout should prevent th
 **Not on random courses:** falls there may skip a few sections (G-116) and the generator doesn't keep checkpoints out of them, so a run could
 end up unable to finish. A checkpoint taken there takes the earlier ones too. To be settled in PLAN 17.5.
 
+### G-120 · 2026-12-25 · The marble jumps, for everyone
+**Decision (user):** the free jump (0.5 m, `Space` or the bottom button) is part of the game and its runs count; `--jump` is gone. Supersedes G-115:
+jumping freely is what makes the game more fun, so the courses change to fit it, not the jump. Moved ahead of the level 3 trial because
+runs that couldn't set a record were no fun to test. Every course's revision was raised, which drops all bests and ghosts.
+**Until the courses are reworked** (PLAN 17.2, 17.4, 17.5) much of them can be skipped, and the medal times are too easy.
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform

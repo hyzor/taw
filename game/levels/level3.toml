@@ -26,7 +26,8 @@ name = "The Gauntlet"
 # 5: the easier handling (G-113): every record and medal time wiped.
 # 6: the block field can no longer be passed along its right edge, a lower speed bump, and the heavier
 # marble (G-113).
-revision = 6
+# 7: the marble can jump (G-120): every record wiped.
+revision = 7
 difficulty = 2 # 1 very easy, 2 easy, 3 intermediate, 4 expert, 5 insane: the user's rating (PLAN 10.10)
 kill_height = -7.0
 camera_yaw = 0.0

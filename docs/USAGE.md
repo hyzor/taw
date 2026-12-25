@@ -21,7 +21,6 @@ Building and the game's controls are in the [README](../README.md).
 | `--no-occlusion` | No ambient occlusion, to compare |
 | `--probe-size <64..512>` | Face size of the reflection probe the marble's glass shows, a power of two (default 256) |
 | `--probe-interval <frames>` | That probe's capture cadence (default: every 3rd frame) |
-| `--jump` | Trial (PLAN Step 17): `Space` or the controller's bottom button jumps (0.5 m; the height is in the debug panel). Runs save no best or ghost |
 | `--debug-menu` | Start with the debug panel open (never in benchmark and screenshot runs) |
 | `--run-for <seconds>` | Exit after this long |
 | `--self-test [topic]` | Run Kiln's and Taw's self tests, or only one topic's (`camera`, `shadows`, `saves`, `controller`, ...; an unknown name lists them all); exits with 0 on success |

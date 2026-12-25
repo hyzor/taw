@@ -15,7 +15,8 @@ name = "First steps"
 # are dropped; PLAN 10.9). 2: every record wiped (G-108). 3: the finish became a line (PLAN 10.8a).
 # 4: the easier handling (G-113): every record and medal time wiped.
 # 5: a lower speed bump, and the heavier marble (G-113).
-revision = 5
+# 6: the marble can jump (G-120): every record wiped.
+revision = 6
 difficulty = 1 # 1 very easy, 2 easy, 3 intermediate, 4 expert, 5 insane: the user's rating (PLAN 10.10)
 kill_height = -5.0
 camera_yaw = 0.0                # degrees: the camera's fixed heading (0 looks along -Z, positive turns left)

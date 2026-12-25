@@ -60,9 +60,9 @@ inline constexpr float kReverseMinSpeed = 0.5f;      // m/s
 // Cornering: a push on the ground also slows motion across it this much (grip-free), so the marble goes where it is
 // steered instead of drifting on. Not real rolling: easy manoeuvres come before realism (user, 2026-12-24; G-113).
 inline constexpr float kCornering = 1.5f; // m/s²
-// The jump (a trial, PLAN 17; off unless --jump or the debug panel turns it on): how high it lifts the marble from flat
+// The jump (PLAN 17, HANDBOOK G-120), whenever the marble is on the ground: how high it lifts the marble from flat
 // ground, how long a press just before landing still counts, and how long one just after rolling off an edge does.
-inline constexpr float kTrialJumpHeight = 0.5f; // m
+inline constexpr float kJumpHeight = 0.5f;      // m
 inline constexpr float kJumpBuffer = 0.1f;      // s
 inline constexpr float kLateJump = 0.08f;       // s
 // Moving away from the ground faster than this, the marble jumped or bounced off it: no late jump, or a second press
@@ -81,7 +81,7 @@ struct MarbleTuning {
     float assist_acceleration = kAssistAcceleration;
     float reverse_acceleration = kReverseAcceleration;
     float cornering = kCornering;
-    float jump_height = 0.0f; // 0: no jump
+    float jump_height = kJumpHeight; // 0: no jump
 
     // A run with any value off its shipped default doesn't count (G-108): TawGame compares against MarbleTuning{}.
     [[nodiscard]] bool operator==(const MarbleTuning&) const = default;

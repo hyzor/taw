@@ -2977,3 +2977,6 @@ than the DualSense.
     backstop for big skips; the layout should prevent them first.
   - *As built:* random courses are left out of the checkpoint rule, since falls there may skip sections, checkpoints included (HANDBOOK G-116, G-119).
   - *Added on playtest:* the HUD's panel shows which checkpoints are taken, on every course (user, 2026-12-25).
+- 17.3 ✅ (2026-12-25) **The jump for everyone,** only after 17.2 is approved: on by default (`Space`, bottom button), `--jump` removed, runs saved, all bests wiped, a hint
+  on the first course. README, USAGE, GAME_DESIGN (pillar 1, the difficulty numbers, what Taw is not) and a HANDBOOK entry that supersedes G-115.
+  - *As built:* the user asked for it before 17.2, as runs with `--jump` couldn't set a record. The hint and the difficulty numbers stay open in PLAN.

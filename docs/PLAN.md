@@ -13,7 +13,7 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Now:** Step 15, the course generator, needs variety and speed (15.4, to be planned) and new medal times; also next are 15.2 and 15.3, the mouse camera
-(16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17) is in progress: next, level 3 reworked for it as a trial (17.2). Runs on Windows are collected under
+(16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17) is in progress: the marble jumps by default, and level 3 is reworked for it next (17.2). Runs on Windows are collected under
 [Open checks](#open-checks).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
@@ -237,8 +237,8 @@ marble. At the lowest tilt the camera can end up inside the track behind on a lo
 
 ### Step 17: A free jump, and courses made for it · 🚧 in progress (plan approved 2026-12-25)
 Goal: the marble can jump whenever it is on the ground, and the courses ask for it. The user tried the free jump (`--jump`, 0.5 m) twice and finds
-that jumping freely is what makes the game more fun, but too easy on courses built without it. So the courses change, not the jump. This would
-reverse HANDBOOK G-115 and change GAME_DESIGN's first pillar ("There is no jump button"). Both stay as they are until the trial (17.2) is approved.
+that jumping freely is what makes the game more fun, but too easy on courses built without it. So the courses change, not the jump
+(HANDBOOK G-120, which supersedes G-115).
 
 **What the jump does to the numbers** (computed from 0.5 m of height, not measured):
 
@@ -257,7 +257,7 @@ reverse HANDBOOK G-115 and change GAME_DESIGN's first pillar ("There is no jump 
 
 **Sub-steps, one PR each:**
 - 17.1 ✅ jump and checkpoint rules: a late jump, and checkpoints taken in order (2026-12-25; HANDBOOK G-119; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
-- 17.2 ⏳ **Trial: level 3, The Gauntlet, reworked,** played with `--jump`. Files: `level3.toml` (revision 7), its menu picture, GAME_DESIGN's roster.
+- 17.2 ⏳ **Level 3, The Gauntlet, reworked first,** to see how a course for the jump plays. Files: `level3.toml` (revision 8), its menu picture, GAME_DESIGN's roster.
   - *Block field:* walls the marble can't clear (1.2 m) where the lane matters, and a row of low blocks to hop in rhythm as the faster line.
   - *Corner to wall-ride, the big skip:* a jump off the first corner's banked wall reaches the second half at about 3.6 m/s, past the
     U-channel and the wall-ride. The second half moves out of reach, and a new checkpoint on the landing before the wall-ride backs that up.
@@ -266,10 +266,10 @@ reverse HANDBOOK G-115 and change GAME_DESIGN's first pillar ("There is no jump 
   - *Gap:* 1.6 m becomes about 4 m with the same drop, so it needs speed and a jump.
   - *Bridge:* its blocks become low beams and gaps by turns: stay down, then jump.
   - *A shortcut made for jumping:* a few small, high pads beside the main line, in view before the player commits.
-  - **Done when:** the user finds level 3 with the jump clearly better than without, and it isn't too easy. If not, the course goes back to its
-    old layout and the jump stays parked.
-- 17.3 ⏳ **The jump for everyone,** only after 17.2 is approved: on by default (`Space`, bottom button), `--jump` removed, runs saved, all bests wiped, a hint
-  on the first course. README, USAGE, GAME_DESIGN (pillar 1, the difficulty numbers, what Taw is not) and a HANDBOOK entry that supersedes G-115.
+  - **Done when:** the user finds level 3 with the jump clearly better than without, and it isn't too easy. If not, rethink the
+    layout before the other courses.
+- 17.3 ✅ the jump for everyone, moved ahead of 17.2 by the user (2026-12-25; HANDBOOK G-120; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
+  Open: a hint on the first course (with 17.4), and the difficulty numbers for gaps in GAME_DESIGN (after 17.2).
 - 17.4 ⏳ **The other four courses,** one PR each. Level 1 teaches the jump safely. Levels 4 and 5 get wider crossings for their movers. New medal times
   come after this, not before: the jump changes them all.
 - 17.5 ⏳ **Random courses,** planned together with 15.4, which rethinks their sections anyway. `find_skip()` has to jump as well, the test driver has to

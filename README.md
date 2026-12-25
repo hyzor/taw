@@ -24,6 +24,7 @@ Xbox One and Xbox Series controllers are supported, and others that SDL knows.
 | Key | Controller | Action |
 |---|---|---|
 | `WASD` | Left stick, D-pad | Roll the marble |
+| `Space` | Bottom button (Cross, A) | Jump, whenever the marble is on the ground |
 | Arrow keys, mouse | Right stick | Turn and tilt the camera |
 | `C` | Click the right stick | Swing the camera back to the course's own view |
 | Arrow keys, mouse in the menu | Left stick, D-pad | Move and choose |

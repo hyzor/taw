@@ -247,7 +247,6 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::MenuBack, kiln::PadButton::East);
     actions_.bind(Action::Confirm, kiln::PadButton::South);
     actions_.bind(Action::Jump, kiln::PadButton::South); // Confirm only counts in the menu and after the finish
-    marble_tuning_.jump_height = options_.jump ? kTrialJumpHeight : 0.0f;
 
     marble_ = scene_.create(kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
 }
@@ -2078,7 +2077,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
             if (run_tuned_ || layout_changed_) {
                 // previous_best_ stays empty: a tuned run's card shows no split, and a changed file's saved best is
                 // another layout's.
-                kiln::log::info("Finish not saved: {}", run_tuned_ ? "the marble was tuned (debug panel or --jump) during the run"
+                kiln::log::info("Finish not saved: {}", run_tuned_ ? "the marble was tuned (debug panel) during the run"
                                                                    : "the course file changed since startup");
             } else if (course_index_.has_value() && !options_.benchmark && !options_.screenshots) {
                 previous_best_ = progress_.course(*course_index_).best_seconds;

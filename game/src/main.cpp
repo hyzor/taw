@@ -97,7 +97,7 @@ std::optional<Options> parse_options(std::span<char*> args)
 {
     constexpr std::string_view kUsage =
         "Usage: taw [--run-for <seconds>] [--max-fps <n, 0 = uncapped>] [--present-mode mailbox|fifo|immediate] "
-        "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--fullscreen] [--debug-menu] [--jump] [--self-test [topic]] "
+        "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--fullscreen] [--debug-menu] [--self-test [topic]] "
         "[--benchmark] [--probe-size <64..512, power of two>] [--probe-interval <frames>] [--samples <1..16>] [--no-occlusion] "
         "[--screenshots] [--view <name>] [--screenshot --camera <x,y,z> --target <x,y,z> [--marble <x,y,z>] [--at <seconds>]] "
         "[--generate <difficulty 1..5>-<seed>] [--generator-sweep <n>] "
@@ -165,8 +165,6 @@ std::optional<Options> parse_options(std::span<char*> args)
             options.game.fullscreen = true;
         } else if (arg == "--debug-menu") {
             options.game.debug_menu = true;
-        } else if (arg == "--jump") {
-            options.game.jump = true;
         } else if (arg == "--self-test") {
             options.self_test = true;
             if (has_value && !std::string_view{args[next]}.starts_with('-')) {

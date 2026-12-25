@@ -62,7 +62,7 @@ enum class Action {
     RollBack,
     RollLeft,
     RollRight,
-    Jump, // only with a jump height set (MarbleTuning)
+    Jump,
     Reset,
     TurnLeft, // the camera round the marble while held (camera_turn.hpp); the right stick and the mouse too, in tick()
     TurnRight,
@@ -123,7 +123,6 @@ struct GameOptions {
     std::filesystem::path shots_root = "screenshots"; // --shots: where screenshots go (shots.hpp)
     bool debug_menu = false; // --debug-menu: start with the debug panel open (not in a benchmark: it costs GPU time)
     bool mouse_camera = false; // the mouse turns the camera, captured in play (main: not in a timed run)
-    bool jump = false; // --jump: the jump button works (a trial, PLAN 17); such runs aren't saved
     std::filesystem::path progress_dir; // where progress.toml lives; empty = the preference directory (tests: a temp dir)
 };
 

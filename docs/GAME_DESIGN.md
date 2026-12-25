@@ -28,8 +28,8 @@ is in the time, kept momentum and tight manoeuvres.
 
 ### Pillars
 
-1. **Momentum is the mechanic.** There is no jump button and no steering wheel; there is a push, a brake,
-   gravity and surfaces. Every interesting section is about gaining, keeping, shedding or redirecting
+1. **Momentum is the mechanic.** There is no steering wheel; there is a push, a brake, a jump
+   (G-120), gravity and surfaces. Every interesting section is about gaining, keeping, shedding or redirecting
    speed. If a section can be crawled, it is not finished (G-017).
 2. **Glass and wood, beautifully lit.** The marble refracts the course behind it; the wood grain is
    procedural; the sun, shadows and image-based lighting sell both. Aesthetics are a feature, not polish:
@@ -44,9 +44,8 @@ is in the time, kept momentum and tight manoeuvres.
 
 ### What Taw is not
 
-- Not a precision-platformer with a jump: air control is a small assist, jumps are committed (G-014). A free jump was tried
-  and made too much skippable (G-115); bringing it back with courses made for it is
-  proposed (PLAN Step 17).
+- Not a precision-platformer: the marble jumps freely (G-120), but air control is a small assist, so a jump is committed
+  (G-014) and its length comes from the speed carried into it. Courses are being reworked for the jump (PLAN Step 17).
 - Not a sandbox or a builder game (a level editor is not planned; levels are hand-editable TOML, G-008).
 - Not a long campaign with story: courses, times, falls, and unlocking the next course.
 - Not realistic: a 1 m glass marble at real gravity with a game brake (G-013). Feel beats simulation
@@ -92,6 +91,7 @@ playtest reason, recorded in HANDBOOK, because every level's difficulty numbers 
 |---|---|---|
 | Marble radius | 0.5 m (1 m across) | A 1.2 m bridge leaves 10 cm a side; 1.0 m is zero margin; 0.9 m is expert |
 | Push | 5 m/s², fading to nothing at 8 m/s along the push | Top speed on the flat is about 7.3 m/s, so a gap needing more is impossible from the flat; a downhill run-up can exceed it, gravity is not capped |
+| Jump | 0.5 m high, on the ground or up to 0.08 s after leaving it | On the flat it carries 1.9 m at 3 m/s, 3.2 m at 5 and 4.7 m at 7.3; anything under about 1.1 m tall can be cleared |
 | Assist | 1.75 m/s² of the push acts in the air | A jump can be steered, though not turned back |
 | Cornering | a push slows motion across it by 1.5 m/s² | The marble goes where it is steered instead of drifting on |
 | Reverse brake | up to +3 m/s² against the motion | Stopping and turning are quick; downhill gates are about braking points |
