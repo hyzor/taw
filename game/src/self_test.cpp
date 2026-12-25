@@ -2251,7 +2251,8 @@ void test_probe_anchor(Checker& c)
             "the last capture's anchor is enabled, and no completed capture disables the probe");
 }
 
-// The player's camera turn: right is a smaller yaw, it eases to a stop, and the swing back goes the shorter way round.
+// The player's camera turn: right is a smaller yaw, it eases to a stop, taps add up to whole steps, and the swing back
+// goes the shorter way round.
 void test_camera_turn(Checker& c)
 {
     kiln::log::info("Taw self test: turning the camera");
@@ -2261,7 +2262,7 @@ void test_camera_turn(Checker& c)
     turn.set_heading(0.5f);
     const auto run = [&](float input, bool recentre, int ticks) {
         for (int i = 0; i < ticks; ++i) {
-            turn.update(input, recentre && i == 0, kDt);
+            turn.update(input, 0, recentre && i == 0, kDt);
         }
     };
     run(0.0f, false, 240);
@@ -2278,12 +2279,12 @@ void test_camera_turn(Checker& c)
     // 1.6 circles to the left: the nearest heading is two circles on, and nothing jumps on the way.
     turn.set_heading(0.0f);
     while (turn.yaw() < 1.6f * kCircle) {
-        turn.update(-1.0f, false, kDt);
+        turn.update(-1.0f, 0, false, kDt);
     }
     float fastest = 0.0f;
     for (int i = 0; i < 120; ++i) {
         const float before = turn.yaw();
-        turn.update(0.1f, i == 0, kDt); // the click's own small tilt doesn't stop it
+        turn.update(0.1f, 0, i == 0, kDt); // the click's own small tilt doesn't stop it
         fastest = std::max(fastest, std::abs(turn.yaw() - before));
     }
     run(0.0f, false, 240);
@@ -2299,6 +2300,25 @@ void test_camera_turn(Checker& c)
     c.check(turn.yaw() < swinging, "turning takes over from the swing back");
     turn.reset();
     c.check(turn.yaw() == 0.0f, "a reset looks along the course's heading at once");
+
+    // Three taps to the right, the later ones during the first's swing, then one to the left.
+    float lowest = 0.0f;
+    for (int i = 0; i < 480; ++i) {
+        turn.update(0.0f, i % 24 == 0 && i < 72 ? 1 : 0, false, kDt);
+        lowest = std::min(lowest, turn.yaw());
+    }
+    const float three = turn.yaw();
+    turn.update(0.0f, -1, false, kDt);
+    run(0.0f, false, 480);
+    const float two = turn.yaw();
+    c.check(std::abs(three + (3.0f * kCameraStep)) < 1e-4f && lowest > three - 0.01f &&
+                std::abs(two + (2.0f * kCameraStep)) < 1e-4f,
+            std::format("quick taps add up to whole steps, without overshoot ({:.3f}, then {:.3f} rad)", three, two));
+    turn.update(0.0f, 1, false, kDt);
+    run(-1.0f, false, 120);
+    const float taken = turn.yaw();
+    run(0.0f, false, 480);
+    c.check(taken > two && turn.yaw() >= taken, "the stick takes over from a step, which doesn't resume");
 }
 
 // The rolling sound's volume: silent at rest and in the air, fading in at a crawl, the clip's own level at the reference
@@ -3487,10 +3507,13 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
     // On a desktop the test's window may have lost the focus, and the controller is let go without it.
     kiln::pump_events(window, keyboard, &pad);
     kiln::testing::push_focus(window, true);
-    const auto step = [&] {
-        kiln::pump_events(window, keyboard, &pad);
+    const auto run_tick = [&] {
         game.tick(kiln::TickContext{
             .keyboard = keyboard, .dt = 1.0 / 240.0, .tick = tick++, .control = control, .gamepad = &pad});
+    };
+    const auto step = [&] {
+        kiln::pump_events(window, keyboard, &pad);
+        run_tick();
     };
     std::optional<kiln::testing::VirtualGamepad> ps5{std::in_place, kiln::testing::VirtualGamepad::Kind::PlayStation5};
     if (!ps5->connected()) {
@@ -3538,8 +3561,9 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
                 glm::length(by_half) < 0.7f * full,
             "a full stick pushes as an arrow key does, half a stick about half, and both together no harder");
 
-    // The right stick, or E, turns the camera to the right; the push then goes where the camera looks. A fall keeps the
-    // heading, a click swings back to the course's, and a restart is there at once.
+    // The right stick turns the camera to the right while held, and E one step however long it is held; the push then
+    // goes where the camera looks. A fall keeps the heading, a click swings back to the course's, and a restart is
+    // there at once.
     game.restart_run();
     const float heading = game.follow_camera_.settings().yaw;
     const auto turned = [&] { return game.follow_camera_.settings().yaw - heading; };
@@ -3565,15 +3589,21 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
     sent = press(PadButton::RightStick) && sent;
     steps(360);
     const bool back = std::abs(turned()) < 0.01f;
-    const auto e_key = [&](bool down) { keyboard.set_key(static_cast<std::uint16_t>(kiln::Key::E), down); };
+    // Set after the pump, as a real event is: the pump clears the presses of the tick before.
+    const auto e_key = [&](bool down) {
+        kiln::pump_events(window, keyboard, &pad);
+        keyboard.set_key(static_cast<std::uint16_t>(kiln::Key::E), down);
+        run_tick();
+    };
     e_key(true);
     steps(120);
     e_key(false);
-    steps(120);
+    steps(240);
     const float by_e = turned();
     game.restart_run();
     c.check(sent && std::abs(by_right_stick + (0.5f * kCameraTurnSpeed)) < 0.05f &&
-                std::abs(by_e - by_right_stick) < 0.05f && clock_waits && along > 0.99f && kept && back && turned() == 0.0f,
+                std::abs(by_e + kCameraStep) < 0.01f && clock_waits && along > 0.99f && kept && back &&
+                turned() == 0.0f,
             std::format("the right stick and E turn the camera ({:.2f} and {:.2f} rad) and the push with it; a fall "
                         "keeps the heading, a click and a restart don't",
                         by_right_stick, by_e));

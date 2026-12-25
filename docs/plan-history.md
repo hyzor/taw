@@ -2859,6 +2859,8 @@ Merged as #149 (2026-12-24).
   back. The debug fly camera keeps `Q`/`E` while it is on. Files: `game/src/camera_turn.hpp` (new), `taw_game.*`, `probe_anchor.hpp`,
   Kiln's `gamepad`, `virtual_gamepad` and `follow_camera`, their self tests. **Done when:** checks are green, and the user has
   played it on both devices and likes the turning speed.
+- 16.1b ✅ playtested and approved on Linux (2026-12-25), Windows run open: **`Q`/`E` in steps:** a tap swings the camera 45° and stops, quick taps
+  add up, and holding the key does no more; the right stick turns freely as before. Files: `camera_turn.hpp`, `taw_game.*`, the self test.
 
 ### PLAN.md's summaries of Steps 10 to 14, as of 2026-12-24
 

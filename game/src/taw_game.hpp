@@ -64,7 +64,7 @@ enum class Action {
     RollRight,
     Jump, // only with a jump height set (MarbleTuning)
     Reset,
-    TurnLeft, // the camera round the marble (camera_turn.hpp); the right stick too, read in tick()
+    TurnLeft, // a step of the camera round the marble (camera_turn.hpp); the right stick turns it freely, in tick()
     TurnRight,
     Recentre, // the camera back to the course's heading
     // Fly camera (debug aid, `F` toggles): WASD moves, Q/E down/up, arrows turn, Shift is faster.
