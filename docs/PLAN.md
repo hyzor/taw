@@ -12,7 +12,7 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Now:** Step 15, the course generator, waits for the user's verdict and new medal times; next are 15.2 and 15.3, the mouse camera
+**Now:** Step 15, the course generator, needs variety and speed (15.4, to be planned) and new medal times; also next are 15.2 and 15.3, the mouse camera
 (16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The jump (17) is parked. Runs on Windows are collected under
 [Open checks](#open-checks).
 
@@ -198,14 +198,24 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
 
 **Sub-steps:**
 - 15.1 🚧 all of the above, merged (#148, 2026-12-24); the user's verdict is open. Second playtest (user, 2026-12-25): falls skipped whole
-  courses, narrow platforms were too rare, and a first fix was too linear. Now small skips only, planks, climbs and loops; the
-  verdict on them is open. **Done when:** a sweep of 1000 courses has no failure on either route, and the user finds them fun.
+  courses, narrow platforms were too rare, and a first fix was too linear. Now small skips only, planks, climbs and loops. Third
+  playtest (same day): not fun yet, see 15.4. **Done when:** a sweep of 1000 courses has no failure on either route, and the user finds them fun.
 - 15.2 ⏳ a trial: **the track falls away behind the marble**, so nothing can be crawled. Pieces shake, then drop, sooner at higher
   difficulties; corners and checkpoints stay solid; a respawn puts the track ahead back. Needs the pieces as bodies of their own. The user judges a
   rough version first.
 - 15.3 ⏳ **curved track** (user, 2026-12-24): curved paths, spirals, and a steel rail that guides the marble along, as in a pinball
   machine. New level pieces first (a swept mesh with matching collision, smooth to roll on), for hand-made courses too, then sections of the
   generator. Needs a plan of its own: the generator checks space in upright boxes, so a curve is laid as several.
+
+- 15.4 ⏳ **variety, speed and length** (user, 2026-12-25, to be planned with the user before any code). Verdict: courses are long and tedious at
+  every difficulty, all feel alike (loops, holes to fall down), and the marble hardly gains speed.
+  **Causes in the generator:** a difficulty's sections are a fixed list, shuffled, so every course of it holds the same ones, always with the
+  forks and loops; three sections in four start with a corner, taken at a crawl; descents are 5 to 9 m and end on a short landing; the square
+  a course must fit in rewards turning; and #156 made the lists 2 to 6 sections longer (9 at difficulty 1, 22 at 5).
+  **Ideas to weigh:** fewer sections per course, drawn from a larger pool, forks and loops not in every one; a theme per course (speed,
+  precision, timing, height) that decides what it draws; runs of sections that keep the speed, with long descents, wide bends and jumps
+  taken at speed, before a rest; a length to aim for per difficulty (GAME_DESIGN §5: 30 to 90 s); 15.3's curves and banks. The sweep could measure
+  top and average speed, time and how alike two courses are, but the user's playtests judge.
 
 **Later, if wanted:** best times and ghosts for saved courses; banked corners, halfpipes and kicker jumps as sections; a daily
 course; endless mode.
