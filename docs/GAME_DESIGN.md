@@ -240,6 +240,7 @@ Status: ✅ exists · 🚧 Step 10 · ⏳ later. Cost is engine work, not level 
 | Hole (composed) ✅ | Fall hazard in a platform | Four slabs around a gap; no new code |
 | Speed bump (composed) ✅ | Hop, unsettle | Low wide block, 0.1 m (the lowest a level file allows): lifts a fast marble for a moment. 0.18 m stopped it dead or threw it over the next gate (2026-12-24); never just before a gate |
 | Plank (composed) ✅ | Precision: narrower than the marble, so only its middle stays on (user, 2026-12-25) | Random courses: 0.9 / 0.7 / 0.55 / 0.45 / 0.38 m wide by difficulty, 4–6 m long; also downhill, which can't be crawled, or stepping aside over two 1.2 m pads. Widths wait for a playtest |
+| Loop (composed) ✅ | Height: three turns down or up a storey (2.6 m), out under or over the way in | Random courses; dropping off one leg onto the other is its shortcut |
 | Gap (composed) ✅ | Commitment jump | Needs speed; pair with a side-bridge alternative |
 | Staircase (composed) ✅ | Rhythm, drops, missing step | 0.3 m steps roll; 0.6 m drop is a small fall |
 

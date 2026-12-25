@@ -841,7 +841,7 @@ void test_course_generator(Checker& c)
     for (const char ch : text) {
         digest = hash32(digest ^ static_cast<unsigned char>(ch));
     }
-    constexpr std::uint32_t kPinned = 0x27780f7d;
+    constexpr std::uint32_t kPinned = 0x1224378b;
     c.check(digest == kPinned, std::format("the pinned recipe gives the pinned course (digest {:#010x})", digest));
     c.check(course_name(recipe) == "Random 3 · 48213" && recipe_text(recipe) == "3-48213" &&
                 parse_recipe("3-48213").has_value() && !parse_recipe("6-1") && !parse_recipe("3-") && !parse_recipe("3-01"),

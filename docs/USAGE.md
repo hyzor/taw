@@ -9,7 +9,7 @@ Building and the game's controls are in the [README](../README.md).
 |---|---|
 | `--level <file.toml>` | Load a level file (default: `levels/level1.toml` next to the executable) |
 | `--generate <difficulty>-<seed>` | Start on a generated course, as `4-48213` ([below](#generated-courses)) |
-| `--generator-sweep <n>` | Generate `n` courses and drive a marble through each, both ways round its forks, without a window; exits with 1 if one can't be finished or a fall skips a section |
+| `--generator-sweep <n>` | Generate `n` courses and drive a marble through each, both ways round its forks, without a window; exits with 1 if one can't be finished or a fall skips too much of it |
 | `--playground` | The physics and handling playground: every piece as a test station |
 | `--test-scene` | The lighting test scene instead of a level |
 | `--marble-seed <n>` | A marble's look instead of the one picked in the menu, 0 to 16777215. 16777152 to 16777159 are the designed ones, any other is random. Benchmark and screenshot runs use 1 by default |

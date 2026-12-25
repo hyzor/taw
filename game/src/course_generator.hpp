@@ -33,6 +33,8 @@ enum class SectionKind : std::uint8_t {
     Checkpoint,
     Descent,
     PegDescent,
+    Climb,
+    Loop, // three turns the same way, out under or over the way in
     Bridge,
     Plank, // narrower than the marble
     Gate,
@@ -78,6 +80,10 @@ struct GeneratedCourse {
 };
 
 [[nodiscard]] GeneratedCourse generate_course(const CourseRecipe& recipe);
+
+// How many whole sections a fall may skip to land on section `section` of a course of `sections` (the finish is the
+// last): a few, but none near the finish (HANDBOOK G-116).
+[[nodiscard]] std::uint32_t most_skipped(std::uint32_t section, std::uint32_t sections) noexcept;
 
 // "<difficulty>-<seed>", as `--generate` takes it, and back.
 [[nodiscard]] std::string recipe_text(const CourseRecipe& recipe);

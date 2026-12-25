@@ -37,7 +37,7 @@ struct Skip {
 };
 
 // Rolls a marble at full speed off the track in every direction, from all along both routes, and returns the first one
-// that comes down two or more sections further on; none when falling never skips a section. Movers are left out.
+// that comes down further on than most_skipped() allows; none when no fall skips that much. Movers are left out.
 [[nodiscard]] std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse& course);
 
 // Generates and drives `count` courses, seeds from `first_seed` on, difficulties in turn, both routes, on all cores.

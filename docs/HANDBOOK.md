@@ -271,13 +271,16 @@ almost skippable. Lowering it doesn't help enough: at full speed even 0.2 m carr
 **Decision:** no jump in the normal game (pillar 1 stands). If it comes back it is limited in where or how often, a one-time pickup first
 (options in PLAN Step 17).
 
-### G-116 · 2026-12-25 · No fall may skip a section of a generated course
-**Finding (user playtest):** the first generator let courses fold under themselves, and falling onto the track below skipped most of a
-course: a test marble found such a fall in 76 of 100. A fall reaches far: 2.5 m down at full speed carries the marble over 6 m.
-**Decision:** the layout forbids it, not a rule in play: a piece two or more sections on stays out of reach of a marble leaving at 8 m/s
-with air steering (`can_fall_onto()`). Reaching the next section early stays, as a small shortcut (G-099). `find_skip()` checks it with a
-real marble in the self test and `--generator-sweep`: 0 of 1000. **Cost:** courses hardly overlap any more and are a fifth to a third deeper.
-Stacked layers would need a rule instead (a drop over some height counts as a fall).
+### G-116 · 2026-12-25 · Generated courses fold and stack; what a fall may skip is limited
+**Finding (user playtests):** in the first generator, falling onto track below skipped most of a course (a test marble found such a fall in
+76 of 100). Forbidding every skip made courses too linear again.
+**Decision (user):** use height, allow small skips, none of large parts or to near the finish. One fall may skip up to a sixth of the sections and
+none into the last quarter (`most_skipped()`); all falls together at most about a third; a lucky kick off an edge or obstacle may add one. The layout keeps anything further on out of a marble's
+reach; there is no rule in play. `find_skip()` checks single falls with a real marble in the self test and `--generator-sweep`.
+**What made courses linear** was a limit of 16 m sideways alone: they could only grow away. Now a course fits in a square and goes back a
+few sections at a dead end. Crossings are rare by chance, so a section makes them: the loop, out under or over its own way in.
+**Reach is more than a fall:** at full speed 2.5 m down carries 6 m; an edge clipped on the way throws the marble up at 3 m/s, a peg or
+block at 5, and off the top of a climb it flies as off a jump. A wall lower than the marble's middle (0.4 m) is a kicker ramp; corner walls are 0.6 m.
 
 ## Architecture and tooling decisions
 

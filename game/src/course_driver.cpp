@@ -330,19 +330,35 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
         float nearest = kNear;
         for (std::size_t i = 0; i < pieces; ++i) {
             const Bounds& bounds = geometry.piece_bounds[i];
-            const glm::vec3 high = bounds.max + glm::vec3{0.0f, kStanding, 0.0f};
-            if (const float distance = glm::distance(point, glm::clamp(point, bounds.min, high)); distance < nearest) {
+            glm::vec3 low = bounds.min;
+            glm::vec3 high = bounds.max;
+            if (const std::size_t platforms = course.platform_sections.size(); i >= platforms) {
+                // A ramp's own height at `point`: track may pass over its low end.
+                const Ramp& ramp = course.level.ramps[i - platforms];
+                const bool along_x = ramp.direction == Direction::Left || ramp.direction == Direction::Right;
+                const float along = along_x ? std::abs(point.x - ramp.position.x) : std::abs(point.z - ramp.position.z);
+                high.y = ramp.position.y + (ramp.rise * std::min(along / ramp.length, 1.0f));
+                low.y = high.y - ramp.thickness;
+            }
+            high.y += kStanding;
+            if (const float distance = glm::distance(point, glm::clamp(point, low, high)); distance < nearest) {
                 nearest = distance;
                 section = section_of(i);
             }
         }
         return section;
     };
-    // For each section, the lowest underside of the pieces two or more sections on.
-    std::vector<float> lowest_after(course.platform_sections.back() + 1U, std::numeric_limits<float>::max());
+    const std::uint32_t last = course.platform_sections.back();
+    const auto skips_too_much = [&](std::uint32_t from, std::uint32_t to) {
+        return to > from + 1 + most_skipped(to, last);
+    };
+    // For each section, the lowest underside of the pieces a fall from it may not reach.
+    std::vector<float> lowest_after(last + 2U, std::numeric_limits<float>::max());
     for (std::size_t i = 0; i < pieces; ++i) {
-        for (std::uint32_t before = 0; before + 2 <= section_of(i); ++before) {
-            lowest_after[before] = std::min(lowest_after[before], geometry.piece_bounds[i].min.y);
+        for (std::uint32_t before = 0; before < section_of(i); ++before) {
+            if (skips_too_much(before, section_of(i))) {
+                lowest_after[before] = std::min(lowest_after[before], geometry.piece_bounds[i].min.y);
+            }
         }
     }
     const auto launch = [&](const glm::vec3& from, std::uint32_t section,
@@ -351,6 +367,7 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
         const glm::vec3 ahead{direction.x, 0.0f, direction.y};
         glm::vec3 left = from;
         float falling = 0.0f; // its vertical speed a tick ago
+        bool kicked = false;
         world->set_linear_velocity(*marble, ahead * kFullSpeed);
         world->set_angular_velocity(*marble,
                                     glm::cross(glm::vec3{0.0f, 1.0f, 0.0f}, ahead) * (kFullSpeed / kMarbleRadius));
@@ -373,15 +390,23 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
             falling = velocity.y;
             if (touched) {
                 const auto landed = section_at(*touched);
-                if (landed && *landed == section + 1) {
-                    return std::nullopt; // as far as a fall may take it
-                }
                 if (landed && *landed > section) {
-                    if (on_top) {
+                    const bool too_much = skips_too_much(section, *landed);
+                    if (on_top && too_much) {
                         return Skip{.from = left, .to = *touched, .from_section = section, .to_section = *landed};
                     }
-                } else { // clipping the side of a later piece isn't leaving from it, nor coming down on it
+                    if (on_top) {
+                        return std::nullopt; // as far as a fall may take it
+                    }
+                }
+                if (!landed || *landed <= section) {
                     left = *touched;
+                }
+                // An edge of later track, or an obstacle that throws it up, may take it one section further, once.
+                const bool later = landed && *landed > section && !skips_too_much(section, *landed);
+                if (!kicked && !ground && ((later && !on_top) || velocity.y > 1.0f)) {
+                    kicked = true;
+                    ++section;
                 }
             }
             if (centre.y < lowest_after[section] || (ground && tick > kSetOffTicks && glm::length(velocity) < 0.5f)) {
@@ -400,7 +425,7 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
         constexpr float kFar = 20.0f;
         constexpr float kStray = 1.5f; // knocked aside by a peg or a block
         for (std::size_t i = 0; i < pieces; ++i) {
-            if (section_of(i) < section + 2) {
+            if (!skips_too_much(section, section_of(i))) {
                 continue;
             }
             const glm::vec2 middle = ground_plane((geometry.piece_bounds[i].min + geometry.piece_bounds[i].max) * 0.5f);
