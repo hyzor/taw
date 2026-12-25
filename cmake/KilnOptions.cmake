@@ -37,6 +37,14 @@ if(kiln_frontend_is_msvc AND kiln_compiler_is_clang AND KILN_SANITIZE)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 endif()
 
+# Debug at -O1, dependencies included: the sanitizers check the same things as at -O0, and the self test took 7 s instead of
+# 115 (HANDBOOK A-112). To step through code with every variable visible: -DKILN_DEBUG_OPTIMIZE=OFF. GNU-style front
+# ends only: clang-cl keeps CMake's /Od.
+option(KILN_DEBUG_OPTIMIZE "Compile Debug at -O1 instead of -O0" ON)
+if(KILN_DEBUG_OPTIMIZE AND NOT kiln_frontend_is_msvc)
+    add_compile_options($<$<CONFIG:Debug>:-O1>)
+endif()
+
 # Compiler cache: a launcher given by the caller (-DCMAKE_<LANG>_COMPILER_LAUNCHER, or the environment variable of that
 # name, which CMake reads into the cache) wins; otherwise ccache if installed. Windows CI passes sccache: ccache can't
 # cache clang-cl's -clang: options (HANDBOOK F-039), and taking ccache whenever it was found overrode that: every

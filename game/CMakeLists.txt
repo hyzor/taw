@@ -18,9 +18,24 @@ add_executable(taw
     src/settings.cpp
     src/main.cpp
     src/run.cpp
-    src/self_test.cpp
     src/shots.cpp
-    src/taw_game.cpp)
+    src/taw_game.cpp
+    src/tests/camera.cpp
+    src/tests/controller.cpp
+    src/tests/game.cpp
+    src/tests/generator.cpp
+    src/tests/glass.cpp
+    src/tests/levels.cpp
+    src/tests/marble.cpp
+    src/tests/pieces.cpp
+    src/tests/run.cpp
+    src/tests/saves.cpp
+    src/tests/self_test.cpp
+    src/tests/shots.cpp
+    src/tests/sounds.cpp
+    src/tests/support.cpp
+    src/tests/ui.cpp)
+target_include_directories(taw PRIVATE src)
 
 target_link_libraries(taw PRIVATE kiln::kiln tomlplusplus::tomlplusplus)
 target_compile_definitions(taw PRIVATE TAW_VERSION="${PROJECT_VERSION}"

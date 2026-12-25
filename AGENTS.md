@@ -275,6 +275,9 @@ They configure and build the Debug and Release presets (zero warnings in `kiln/`
 GPU-leak or validation errors). Run steps by hand only to debug one; in PowerShell, without `&&` chains (they need
 PowerShell 7, which the documented setup doesn't require).
 
+- **While working on one thing**, run only its tests: `taw --self-test <topic>` (under a second; the topics are the files in
+  `kiln/src/render/tests/` and `game/src/tests/`, plus `physics`, `platform`, `audio`, `presentation` and `debug-ui`; on
+  Linux with `SDL_VIDEO_DRIVER=offscreen`, so no window opens). Run them all before the push.
 - Warnings are errors in our code; fix them, don't suppress them. Never disable a warning or sanitizer to make
   a build pass without a HANDBOOK entry explaining why.
 - **clang-tidy** findings are errors too. Fix the code; `tools/tidy.sh --fix` (`tools\tidy.ps1 -Fix`) applies suggested fixes (review the

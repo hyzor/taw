@@ -3,6 +3,7 @@
 #include "kiln/core/log.hpp"
 #include "kiln/platform/window.hpp"
 
+#include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
@@ -53,6 +54,7 @@ bool push_mouse_motion(const Window& window, float dx, float dy) noexcept
     SDL_Event event{};
     event.type = SDL_EVENT_MOUSE_MOTION;
     event.motion.windowID = window.id();
+    SDL_GetMouseState(&event.motion.x, &event.motion.y); // the pointer itself stays where it is
     event.motion.xrel = dx;
     event.motion.yrel = dy;
     return SDL_PushEvent(&event);

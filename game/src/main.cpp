@@ -1,24 +1,19 @@
 #include "course_driver.hpp"
 #include "marble_look.hpp"
-#include "self_test.hpp"
+#include "tests/self_test.hpp"
 #include "level.hpp"
 #include "taw_game.hpp"
 
-#include <kiln/audio/self_test.hpp>
 #include <kiln/core/build_info.hpp>
-#include <kiln/debug_ui/self_test.hpp>
 #include <kiln/core/game_loop.hpp>
 #include <kiln/core/log.hpp>
 #include <kiln/physics/physics.hpp>
-#include <kiln/physics/self_test.hpp>
 #include <kiln/platform/gamepad.hpp>
 #include <kiln/platform/keyboard.hpp>
 #include <kiln/platform/platform.hpp>
-#include <kiln/platform/self_test.hpp>
 #include <kiln/platform/window.hpp>
 #include <kiln/render/gpu_context.hpp>
 #include <kiln/render/renderer.hpp>
-#include <kiln/render/self_test.hpp>
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -42,7 +37,8 @@ struct Options {
     std::optional<std::uint32_t> max_fps;                 // override the frame cap; 0 = uncapped
     // --present-mode; unset: FIFO (vsync, even frame pacing; HANDBOOK A-089), mailbox for --benchmark (uncapped).
     std::optional<kiln::PresentMode> present_mode;
-    bool self_test = false; // run GPU self tests and exit
+    bool self_test = false; // run the self tests and exit
+    std::string self_test_topic; // only this topic of them; empty: all
     std::optional<std::uint32_t> generator_sweep; // --generator-sweep: drive this many generated courses and exit
     // --probe-size / --probe-interval (PLAN 10.2i): compared without a rebuild. Every 3rd frame by default: the
     // benchmark puts it at 0.43-0.50 ms against 1.28-1.46 ms every frame, with no visible lag (PLAN 10.2g, F-052).
@@ -101,7 +97,7 @@ std::optional<Options> parse_options(std::span<char*> args)
 {
     constexpr std::string_view kUsage =
         "Usage: taw [--run-for <seconds>] [--max-fps <n, 0 = uncapped>] [--present-mode mailbox|fifo|immediate] "
-        "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--fullscreen] [--debug-menu] [--jump] [--self-test] "
+        "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--fullscreen] [--debug-menu] [--jump] [--self-test [topic]] "
         "[--benchmark] [--probe-size <64..512, power of two>] [--probe-interval <frames>] [--samples <1..16>] [--no-occlusion] "
         "[--screenshots] [--view <name>] [--screenshot --camera <x,y,z> --target <x,y,z> [--marble <x,y,z>] [--at <seconds>]] "
         "[--generate <difficulty 1..5>-<seed>] [--generator-sweep <n>] "
@@ -173,6 +169,9 @@ std::optional<Options> parse_options(std::span<char*> args)
             options.game.jump = true;
         } else if (arg == "--self-test") {
             options.self_test = true;
+            if (has_value && !std::string_view{args[next]}.starts_with('-')) {
+                options.self_test_topic = args[next++];
+            }
         } else if (arg == "--benchmark") {
             options.game.benchmark = true;
         } else if (arg == "--screenshots") {
@@ -343,19 +342,7 @@ int main(int argc, char** argv) try
         return 1;
     }
     if (options->self_test) {
-        // Both run even if Kiln's fail, so one run reports everything.
-        const bool kiln_passed = kiln::run_render_self_test(**gpu);
-        const bool physics_passed = kiln::physics::run_physics_self_test();
-        const bool platform_passed = kiln::run_platform_self_test(*window);
-        const bool audio_passed = kiln::run_audio_self_test();
-        const bool taw_passed = taw::run_game_self_test(**gpu);
-        const bool presentation_passed = kiln::run_presentation_self_test(**gpu, *window);
-        const bool debug_ui_passed = kiln::run_debug_ui_self_test(**gpu, *window);
-        const bool ui_passed = taw::run_ui_self_test(**gpu, *window);
-        return kiln_passed && physics_passed && platform_passed && audio_passed && taw_passed && presentation_passed && debug_ui_passed &&
-                       ui_passed
-                   ? 0
-                   : 1;
+        return taw::run_self_tests(**gpu, *window, options->self_test_topic) ? 0 : 1;
     }
 
     // Without a writable preference directory the game still runs; pipelines are just compiled every time.

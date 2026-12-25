@@ -1,7 +1,7 @@
 #pragma once
 
 // Helpers for GPU self tests: a check counter that logs each result, offscreen rendering through the production
-// recording paths, and readback to the host. Used by Kiln's self tests (self_test.cpp) and by games testing their own
+// recording paths, and readback to the host. Used by Kiln's self tests and by games testing their own
 // shaders with the same pipelines. Test code only: it includes Vulkan and records synchronously (submit and wait).
 
 #include "kiln/core/log.hpp"

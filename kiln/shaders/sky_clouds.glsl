@@ -1,7 +1,7 @@
 // Clouds of the visible sky (PLAN 10.2h, G-042): the viewer is up among the clouds. A cloud deck fills the view below
 // the horizon, a thin layer of scattered clouds drifts overhead, and both merge into a bright haze band at the horizon.
 // Drawn by sky.frag only: kept out of sky.glsl so the lit shaders that include sky.glsl don't compile noise they never
-// use. Mirrored on the CPU by the sky_*_reference() functions in self_test.cpp: keep the constants in sync.
+// use. Mirrored on the CPU by the sky_*_reference() functions in src/render/tests/sky.cpp: keep the constants in sync.
 //
 // Each layer is a plane at a fixed distance along y (deck below, high layer above), at infinity like the gradient:
 // a pixel's direction is projected onto its plane, so cloud cells shrink toward the horizon (the perspective that

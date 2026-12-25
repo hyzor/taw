@@ -809,6 +809,12 @@ except `ci.yml`, `.github/codeql/`, `.editorconfig` and `.gitignore` now count a
 `.github/scripts/` still run everything, as the jobs use them, and so does `.gitattributes` (line endings at checkout).
 **Cost:** nothing in CI checks the skipped workflows, so they are linted locally (AGENTS.md, Verification).
 
+### A-112 · 2026-12-25 · Debug compiles at -O1, dependencies included
+**Finding:** the Debug self test took 115 s (152 s beside clang-tidy) and heated the user's laptop; Release took 4 s. Nearly all of it was two
+sections computing on the CPU at -O0 under the sanitizers: generated courses (61 s) and the glass shadows' reference (53 s).
+**Decision:** `KILN_DEBUG_OPTIMIZE` (on by default) adds `-O1`: 7.5 s, the same checks, ASan and UBSan still on; all Debug tests take 11 s.
+Turn it off to step through code with every variable visible. Not on clang-cl, which keeps `/Od` (not tried).
+
 ## Findings
 
 ### F-003 · 2026-12-10 · Dependency build quirks: Jolt and SDL

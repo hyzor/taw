@@ -6,7 +6,7 @@
 // Conductors (metals with measured color, brushed or turned) have their own model: anisotropic GGX with the matching
 // anisotropic Smith visibility, and the F82-tint Fresnel (Hoffman 2019), which bends Schlick's curve near grazing
 // towards a metal's measured reflectance at 82°, so its edge highlights get their real color (HANDBOOK A-053).
-// Mirrored on the CPU by the self tests (brdf_reference() in self_test.cpp): keep both in sync.
+// Mirrored on the CPU by the self tests (brdf_reference() in src/render/tests/references.cpp): keep both in sync.
 
 const float kPi = 3.14159265;
 const float kDielectricF0 = 0.04;

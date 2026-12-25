@@ -24,7 +24,7 @@ Building and the game's controls are in the [README](../README.md).
 | `--jump` | Parked trial (PLAN Step 17): `Space` or the controller's bottom button jumps (0.5 m; the height is in the debug panel). Runs save no best or ghost |
 | `--debug-menu` | Start with the debug panel open (never in benchmark and screenshot runs) |
 | `--run-for <seconds>` | Exit after this long |
-| `--self-test` | Run Kiln's and Taw's GPU self tests; exits with 0 on success |
+| `--self-test [topic]` | Run Kiln's and Taw's self tests, or only one topic's (`camera`, `shadows`, `saves`, `controller`, ...; an unknown name lists them all); exits with 0 on success |
 | `--benchmark` | See [Benchmark](#benchmark) |
 | `--screenshots`, `--screenshot` | See [Screenshots](#screenshots) |
 | `--ui hud\|finish\|finish-creator\|finish-slow\|finish-pad\|menu\|menu-courses\|menu-locked\|menu-random\|menu-saved\|menu-marbles\|menu-marbles-locked\|menu-settings` | Draw that piece of UI with sample data over a benchmark or screenshot run |

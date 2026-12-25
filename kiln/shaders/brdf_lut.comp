@@ -7,7 +7,7 @@
 // the direct lighting's BRDF. A third channel C integrates F82's extra term μ (1 - μ)^6 (μ = v·h) the same way, so a
 // conductor's integral is f0 A + B - a C (brdf.glsl's f_schlick_f82()). RGBA16F (A, B, C, 1): rg16f storage would
 // need an optional feature. Mirrored on the
-// CPU by the self tests (brdf_lut_reference() in self_test.cpp). Runs once at startup.
+// CPU by the self tests (brdf_lut_reference() in src/render/tests/references.cpp). Runs once at startup.
 
 #include "brdf.glsl"
 #include "ibl_sampling.glsl"

@@ -2,7 +2,7 @@
 // (env.comp): the sky gradient (sky.glsl) plus a few soft, bright rectangular "workshop" panels (softboxes and a
 // window) that give glossy surfaces something to reflect. The sun is not part of it: it is the analytic
 // directional light (HANDBOOK A-038). Mirrored on the CPU by the self tests (environment_reference() in
-// self_test.cpp): keep the panels in sync.
+// src/render/tests/references.cpp): keep the panels in sync.
 
 #include "sky.glsl"
 
