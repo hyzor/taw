@@ -297,7 +297,7 @@ A short, curated set first; quantity after the pieces exist. Each course introdu
 |---|---|---|---|---|
 | 1 | First steps ✅ | Introduction: bridges narrowing 1.6 → 1.2 m, block, slalom, drop, bump, hole | ~48 m | 1 very easy |
 | 2 | Switchbacks ✅ | Gates at speed, hole, gap or side bridge, pads, bumps | ~57 m | 2 easy |
-| 3 | The Gauntlet ✅ | Block field, banked corner walls, U-channel, wall-ride, hole ledge, gap, gated bridge, climb; shortcuts: a 1.0 m lane, a 1.1 m ledge; one checkpoint, halfway | ~85 m | 2 easy |
+| 3 | The Gauntlet 🚧 | The first course made for the jump (PLAN 17.2, to be playtested): a slalom of tall walls beside a lane of hurdles to hop, banked corner walls, a long U-channel, a wall-ride over a gap, a 3 m hole with a ledge round it, a 4 m gap, a bridge of low beams and gaps, climb; shortcuts: the hurdle lane, three pads past the wall-ride and the hole; two checkpoints | ~115 m | 2 easy |
 | 4 | Full Tilt ✅ | Speed sections (descents, chicane, hole, gap, gated bridge, banked corner, climb) with a shuttle to cross at speed and two fast one-arm spinners woven in; one checkpoint, halfway | ~95 m | 3 intermediate |
 | 5 | Halfpipe ✅ | Descending ramps and long fast sections, rows of steel pegs, two spinners, halfpipes built from opposing ramps (a trough and a dip), and a kicker-ramp jump over a gap in the finale; one checkpoint, mid-course | ~130 m | 3 intermediate |
 | 6 | The Funnel (working title) | Banked/channel/funnel ideas, combined | ~70 m | Hard |
