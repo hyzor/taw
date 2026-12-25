@@ -35,6 +35,8 @@ struct Pointer {
     float y = 0.0f;
     bool moved = false;   // during that call
     bool clicked = false; // the left button went down during that call, at (x, y)
+    float dx = 0.0f; // how far the mouse moved during that call, in its own counts, right and down; not stopped by the
+    float dy = 0.0f; // window's edges while captured
 };
 
 class Window {
@@ -58,6 +60,12 @@ public:
 
     // For menus. What the event listener took for itself (the debug UI under the pointer) isn't in it.
     [[nodiscard]] const Pointer& pointer() const noexcept { return pointer_; }
+
+    // Captured, the pointer is hidden and held in the window, and only its motion (dx, dy) means anything: for turning a
+    // camera. SDL lets it go while the window lacks the focus, and dx and dy are then 0.
+    // Failing leaves it free, with one warning.
+    void capture_pointer(bool captured) noexcept;
+    [[nodiscard]] bool pointer_captured() const noexcept { return pointer_captured_; }
 
     // Refresh rate of the display the window is on, in Hz; 0 if unknown.
     [[nodiscard]] float display_refresh_rate() const noexcept;
@@ -116,6 +124,9 @@ private:
     bool fullscreen_pending_ = false; // a set_fullscreen() request SDL has not confirmed yet
     bool fullscreen_target_ = false;  // the state that request asked for
     Pointer pointer_;
+    bool focused_ = true; // until an event says otherwise
+    bool pointer_captured_ = false;
+    bool capture_failed_ = false; // not tried again
     EventListener event_listener_;
 };
 

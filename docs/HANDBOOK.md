@@ -287,6 +287,11 @@ block at 5, and off the top of a climb it flies as off a jump. A wall lower than
 push turns with the view.
 **Decision (user):** a tap swings the camera 45° and stops. Changes G-114 for the keys only; the stick keeps turning freely.
 
+### G-118 · 2026-12-25 · `WASD` rolls, the arrows turn and tilt the camera while held
+**Decision (user playtest):** one hand rolls, the other looks, as on a controller. Supersedes G-117's steps and G-114's `Q`/`E`: turning while
+held was disorienting when both were done with keys side by side, and is good with a hand of its own. The arrows no longer roll.
+The player also tilts the camera, on top of the automatic pitch (A-052), which stays.
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform

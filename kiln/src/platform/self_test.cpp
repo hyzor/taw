@@ -25,6 +25,7 @@ namespace {
 
 using testing::Checker;
 using testing::push_focus;
+using testing::push_mouse_motion;
 using testing::VirtualGamepad;
 
 void check_dead_zone(Checker& c)
@@ -66,6 +67,20 @@ bool run_platform_self_test(Window& window)
     pump();
     // A test started from a terminal may leave the window without the focus: begin with it.
     bool sent = push_focus(window, true);
+
+    // The mouse's motion adds up over a pump, is gone after it, and doesn't count without the focus.
+    sent = push_mouse_motion(window, 3.0f, -2.0f) && push_mouse_motion(window, 4.0f, 1.0f) && sent;
+    pump();
+    const glm::vec2 motion{window.pointer().dx, window.pointer().dy};
+    pump();
+    const glm::vec2 after{window.pointer().dx, window.pointer().dy};
+    sent = push_focus(window, false) && push_mouse_motion(window, 5.0f, 5.0f) && sent;
+    pump();
+    const glm::vec2 motion_unfocused{window.pointer().dx, window.pointer().dy};
+    sent = push_focus(window, true) && sent;
+    pump();
+    c.check(sent && motion == glm::vec2{7.0f, -1.0f} && after == centred && motion_unfocused == centred,
+            "the mouse's motion adds up between two ticks, and only counts with the focus");
 
     std::optional<VirtualGamepad> ps5{std::in_place, VirtualGamepad::Kind::PlayStation5};
     if (!ps5->connected()) {

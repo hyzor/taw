@@ -2861,6 +2861,9 @@ Merged as #149 (2026-12-24).
   played it on both devices and likes the turning speed.
 - 16.1b ✅ playtested and approved on Linux (2026-12-25), Windows run open: **`Q`/`E` in steps:** a tap swings the camera 45° and stops, quick taps
   add up, and holding the key does no more; the right stick turns freely as before. Files: `camera_turn.hpp`, `taw_game.*`, the self test.
+- 16.1c ✅ playtested and approved on Linux (2026-12-25), Windows run open: **`WASD` rolls and the arrows are the camera's,** turning and tilting it while held,
+  as the right stick does; `Q`/`E` are free. The tilt adds to the camera's own pitch, from about 9° down behind the marble to nearly straight above it.
+  `C`, a click or a restart levels it, a fall keeps it. Files: `camera_turn.hpp`, `taw_game.*`, Kiln's `follow_camera`, `window` and `events`, their self tests.
 
 ### PLAN.md's summaries of Steps 10 to 14, as of 2026-12-24
 

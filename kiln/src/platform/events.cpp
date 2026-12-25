@@ -21,6 +21,8 @@ void pump_events(Window& window, Keyboard& keyboard, Gamepad* gamepad) noexcept
     }
     window.pointer_.moved = false;
     window.pointer_.clicked = false;
+    window.pointer_.dx = 0.0f;
+    window.pointer_.dy = 0.0f;
 
     const EventListener listener = window.event_listener_;
     // Mouse events come in the window's logical coordinates.
@@ -53,6 +55,10 @@ void pump_events(Window& window, Keyboard& keyboard, Gamepad* gamepad) noexcept
             break;
 
         case SDL_EVENT_MOUSE_MOTION:
+            if (!taken && event.motion.windowID == window.id_ && window.focused_) {
+                window.pointer_.dx += event.motion.xrel;
+                window.pointer_.dy += event.motion.yrel;
+            }
             if (!taken && event.motion.windowID == window.id_ && !window.pointer_.clicked) { // a click keeps its place
                 point_at(event.motion.x, event.motion.y);
                 window.pointer_.moved = true;
@@ -117,6 +123,15 @@ void pump_events(Window& window, Keyboard& keyboard, Gamepad* gamepad) noexcept
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             // Key-up events for held keys may never arrive while unfocused.
             keyboard.release_all();
+            if (event.window.windowID == window.id_) {
+                window.focused_ = false;
+            }
+            break;
+
+        case SDL_EVENT_WINDOW_FOCUS_GAINED:
+            if (event.window.windowID == window.id_) {
+                window.focused_ = true;
+            }
             break;
 
         default:

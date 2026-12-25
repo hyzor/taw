@@ -1897,7 +1897,7 @@ void test_run(Checker& c)
     }
     run.fell();
     const std::string running{format_run_title(buffer, "First steps", run)};
-    c.check(ready == "Taw · First steps · arrow keys to start" && running == "Taw · First steps · 12.4 s · 1 fall" &&
+    c.check(ready == "Taw · First steps · WASD to start" && running == "Taw · First steps · 12.4 s · 1 fall" &&
                 finished == "Taw · First steps · finished in 1.00 s · 2 falls · R to restart",
             std::format("the title shows the run ('{}', '{}', '{}')", ready, running, finished));
     std::array<char, 10> small{};
@@ -2251,8 +2251,7 @@ void test_probe_anchor(Checker& c)
             "the last capture's anchor is enabled, and no completed capture disables the probe");
 }
 
-// The player's camera turn: right is a smaller yaw, it eases to a stop, taps add up to whole steps, and the swing back
-// goes the shorter way round.
+// The player's camera turn: right is a smaller yaw, it eases to a stop, and the swing back goes the shorter way round.
 void test_camera_turn(Checker& c)
 {
     kiln::log::info("Taw self test: turning the camera");
@@ -2262,7 +2261,7 @@ void test_camera_turn(Checker& c)
     turn.set_heading(0.5f);
     const auto run = [&](float input, bool recentre, int ticks) {
         for (int i = 0; i < ticks; ++i) {
-            turn.update(input, 0, recentre && i == 0, kDt);
+            turn.update({.turn = input, .recentre = recentre && i == 0}, kDt);
         }
     };
     run(0.0f, false, 240);
@@ -2279,12 +2278,12 @@ void test_camera_turn(Checker& c)
     // 1.6 circles to the left: the nearest heading is two circles on, and nothing jumps on the way.
     turn.set_heading(0.0f);
     while (turn.yaw() < 1.6f * kCircle) {
-        turn.update(-1.0f, 0, false, kDt);
+        turn.update({.turn = -1.0f}, kDt);
     }
     float fastest = 0.0f;
     for (int i = 0; i < 120; ++i) {
         const float before = turn.yaw();
-        turn.update(0.1f, 0, i == 0, kDt); // the click's own small tilt doesn't stop it
+        turn.update({.turn = 0.1f, .recentre = i == 0}, kDt); // the click's own small tilt doesn't stop it
         fastest = std::max(fastest, std::abs(turn.yaw() - before));
     }
     run(0.0f, false, 240);
@@ -2301,24 +2300,33 @@ void test_camera_turn(Checker& c)
     turn.reset();
     c.check(turn.yaw() == 0.0f, "a reset looks along the course's heading at once");
 
-    // Three taps to the right, the later ones during the first's swing, then one to the left.
-    float lowest = 0.0f;
-    for (int i = 0; i < 480; ++i) {
-        turn.update(0.0f, i % 24 == 0 && i < 72 ? 1 : 0, false, kDt);
-        lowest = std::min(lowest, turn.yaw());
-    }
-    const float three = turn.yaw();
-    turn.update(0.0f, -1, false, kDt);
+    // Tilting: up looks up, no further than its ends, and the swing back levels it again.
+    turn.reset();
+    const auto tilt = [&](float input, int ticks) {
+        for (int i = 0; i < ticks; ++i) {
+            turn.update({.tilt = input}, kDt);
+        }
+        return turn.tilt();
+    };
+    const float a_little = tilt(1.0f, 60);
+    const float highest = tilt(1.0f, 480);
+    const float lowest_tilt = tilt(-1.0f, 960);
+    run(0.0f, true, 480);
+    c.check(a_little > 0.1f && a_little < kCameraTiltUp && highest == kCameraTiltUp && lowest_tilt == kCameraTiltDown &&
+                turn.tilt() == 0.0f && turn.yaw() == 0.0f,
+            "the camera tilts up and down to its ends, and the swing back levels it");
+
+    // The mouse moves it at once, also during the swing back, which then ends that much further on.
+    turn.update({.look_right = 0.2f, .look_up = 0.1f}, kDt);
+    const bool at_once = std::abs(turn.yaw() + 0.2f) < 1e-6f && std::abs(turn.tilt() - 0.1f) < 1e-6f;
+    run(1.0f, false, 240);
+    run(0.0f, true, 24);
+    turn.update({.look_right = 0.1f}, kDt);
     run(0.0f, false, 480);
-    const float two = turn.yaw();
-    c.check(std::abs(three + (3.0f * kCameraStep)) < 1e-4f && lowest > three - 0.01f &&
-                std::abs(two + (2.0f * kCameraStep)) < 1e-4f,
-            std::format("quick taps add up to whole steps, without overshoot ({:.3f}, then {:.3f} rad)", three, two));
-    turn.update(0.0f, 1, false, kDt);
-    run(-1.0f, false, 120);
-    const float taken = turn.yaw();
-    run(0.0f, false, 480);
-    c.check(taken > two && turn.yaw() >= taken, "the stick takes over from a step, which doesn't resume");
+    const float nudged = turn.yaw();
+    turn.update({.look_up = -9.0f}, kDt);
+    c.check(at_once && std::abs(nudged + 0.1f) < 1e-4f && turn.tilt() == kCameraTiltDown,
+            std::format("the mouse turns and tilts at once, and the swing back goes on under it ({:.3f} rad)", nudged));
 }
 
 // The rolling sound's volume: silent at rest and in the air, fading in at a crawl, the clip's own level at the reference
@@ -3507,13 +3515,10 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
     // On a desktop the test's window may have lost the focus, and the controller is let go without it.
     kiln::pump_events(window, keyboard, &pad);
     kiln::testing::push_focus(window, true);
-    const auto run_tick = [&] {
-        game.tick(kiln::TickContext{
-            .keyboard = keyboard, .dt = 1.0 / 240.0, .tick = tick++, .control = control, .gamepad = &pad});
-    };
     const auto step = [&] {
         kiln::pump_events(window, keyboard, &pad);
-        run_tick();
+        game.tick(kiln::TickContext{
+            .keyboard = keyboard, .dt = 1.0 / 240.0, .tick = tick++, .control = control, .gamepad = &pad});
     };
     std::optional<kiln::testing::VirtualGamepad> ps5{std::in_place, kiln::testing::VirtualGamepad::Kind::PlayStation5};
     if (!ps5->connected()) {
@@ -3548,22 +3553,50 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
         step();
         return velocity;
     };
-    const auto up_key = [&](bool down) { keyboard.set_key(static_cast<std::uint16_t>(kiln::Key::Up), down); };
-    const glm::vec3 by_key = speed_after([&] { up_key(true); }, [&] { up_key(false); });
+    const auto set_key = [&](kiln::Key key, bool down) { keyboard.set_key(static_cast<std::uint16_t>(key), down); };
+    const auto w_key = [&](bool down) { set_key(kiln::Key::W, down); };
+    const glm::vec3 by_key = speed_after([&] { w_key(true); }, [&] { w_key(false); });
     bool sent = true;
     const auto stick_up = [&](float y) { sent = ps5->set_stick({0.0f, y}) && sent; };
     const glm::vec3 by_stick = speed_after([&] { stick_up(1.0f); }, [&] { stick_up(0.0f); });
     const glm::vec3 by_half = speed_after([&] { stick_up(0.55f); }, [&] { stick_up(0.0f); });
-    const glm::vec3 by_both = speed_after([&] { up_key(true); stick_up(1.0f); }, [&] { up_key(false); stick_up(0.0f); });
+    const glm::vec3 by_both = speed_after([&] { w_key(true); stick_up(1.0f); }, [&] { w_key(false); stick_up(0.0f); });
     const float full = glm::length(by_key);
     c.check(sent && full > 0.1f && glm::distance(by_key, by_stick) < 0.01f * full &&
                 glm::distance(by_key, by_both) < 0.01f * full && glm::length(by_half) > 0.3f * full &&
                 glm::length(by_half) < 0.7f * full,
-            "a full stick pushes as an arrow key does, half a stick about half, and both together no harder");
+            "a full stick pushes as a key does, half a stick about half, and both together no harder");
 
-    // The right stick turns the camera to the right while held, and E one step however long it is held; the push then
-    // goes where the camera looks. A fall keeps the heading, a click swings back to the course's, and a restart is
-    // there at once.
+    // D pushes as hard as W, to the right. The arrows don't push. In the fly camera WASD moves and only the arrows turn.
+    const glm::vec3 by_d = speed_after([&] { set_key(kiln::Key::D, true); }, [&] { set_key(kiln::Key::D, false); });
+    const float yaw = game.follow_camera_.settings().yaw;
+    const glm::vec2 right = camera_relative({1.0f, 0.0f}, yaw) * glm::length(glm::vec2{by_key.x, by_key.z});
+    const glm::vec3 by_up = speed_after([&] { set_key(kiln::Key::Up, true); }, [&] { set_key(kiln::Key::Up, false); });
+    c.check(glm::distance(glm::vec2{by_d.x, by_d.z}, right) < 0.02f * full && glm::length(by_up) < 0.01f * full &&
+                game.run_.state() == RunState::Ready,
+            "D pushes to the right as hard as W ahead, and the up arrow not at all");
+    game.restart_run();
+    game.flying_ = true;
+    const auto fly_with = [&](kiln::Key key) {
+        set_key(key, true);
+        for (int i = 0; i < 60; ++i) {
+            step();
+        }
+        set_key(key, false);
+        step();
+        return game.fly_camera_;
+    };
+    const kiln::FlyCamera parked = game.fly_camera_;
+    const kiln::FlyCamera moved = fly_with(kiln::Key::W);
+    const kiln::FlyCamera looked = fly_with(kiln::Key::Up);
+    game.flying_ = false;
+    c.check(glm::distance(moved.position(), parked.position()) > 0.1f && moved.yaw() == parked.yaw() &&
+                moved.pitch() == parked.pitch() && looked.pitch() > moved.pitch() + 0.05f &&
+                game.run_.state() == RunState::Ready,
+            "in the fly camera W moves without turning, the up arrow looks up, and neither rolls the marble");
+
+    // The right stick and the side arrows turn the camera while held, and Q and E don't. The push then goes where the
+    // camera looks. A fall keeps the heading, a click swings back to the course's, and a restart is there at once.
     game.restart_run();
     const float heading = game.follow_camera_.settings().yaw;
     const auto turned = [&] { return game.follow_camera_.settings().yaw - heading; };
@@ -3589,24 +3622,62 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
     sent = press(PadButton::RightStick) && sent;
     steps(360);
     const bool back = std::abs(turned()) < 0.01f;
-    // Set after the pump, as a real event is: the pump clears the presses of the tick before.
-    const auto e_key = [&](bool down) {
-        kiln::pump_events(window, keyboard, &pad);
-        keyboard.set_key(static_cast<std::uint16_t>(kiln::Key::E), down);
-        run_tick();
+    const auto turned_by = [&](kiln::Key key) {
+        game.restart_run();
+        set_key(key, true);
+        steps(120);
+        set_key(key, false);
+        steps(120);
+        return turned();
     };
-    e_key(true);
-    steps(120);
-    e_key(false);
-    steps(240);
-    const float by_e = turned();
+    const float by_right_arrow = turned_by(kiln::Key::Right);
+    const float by_left_arrow = turned_by(kiln::Key::Left);
+    const bool by_q_or_e = turned_by(kiln::Key::Q) != 0.0f || turned_by(kiln::Key::E) != 0.0f;
     game.restart_run();
     c.check(sent && std::abs(by_right_stick + (0.5f * kCameraTurnSpeed)) < 0.05f &&
-                std::abs(by_e + kCameraStep) < 0.01f && clock_waits && along > 0.99f && kept && back &&
-                turned() == 0.0f,
-            std::format("the right stick and E turn the camera ({:.2f} and {:.2f} rad) and the push with it; a fall "
-                        "keeps the heading, a click and a restart don't",
-                        by_right_stick, by_e));
+                std::abs(by_right_arrow - by_right_stick) < 0.02f && std::abs(by_left_arrow + by_right_stick) < 0.02f &&
+                !by_q_or_e && clock_waits && along > 0.99f && kept && back && turned() == 0.0f,
+            std::format("the right stick and the side arrows turn the camera ({:.2f}, {:.2f} and {:.2f} rad) and the push "
+                        "with it; a fall keeps the heading, a click and a restart don't",
+                        by_right_stick, by_right_arrow, by_left_arrow));
+
+    // The right stick and the up and down arrows tilt it, and so does the mouse, which turns it too; not under the menu.
+    const auto tilted_by = [&](const auto& hold, const auto& let_go) {
+        game.restart_run();
+        hold();
+        steps(60);
+        let_go();
+        steps(60);
+        return game.follow_camera_.settings().tilt;
+    };
+    sent = true;
+    const float stick_tilt = tilted_by([&] { sent = ps5->set_right_stick({0.0f, 1.0f}) && sent; },
+                                       [&] { sent = ps5->set_right_stick({0.0f, 0.0f}) && sent; });
+    const float up_tilt = tilted_by([&] { set_key(kiln::Key::Up, true); }, [&] { set_key(kiln::Key::Up, false); });
+    const float down_tilt = tilted_by([&] { set_key(kiln::Key::Down, true); }, [&] { set_key(kiln::Key::Down, false); });
+    const auto by_mouse = [&] {
+        game.restart_run();
+        sent = kiln::testing::push_mouse_motion(window, 100.0f, -40.0f) && sent;
+        step();
+        return glm::vec2{turned(), game.follow_camera_.settings().tilt};
+    };
+    const glm::vec2 mouse_off = by_mouse();
+    game.options_.mouse_camera = true;
+    const glm::vec2 mouse_on = by_mouse();
+    game.menu_.open_menu();
+    const glm::vec2 under_menu = by_mouse();
+    const bool pointer_free = !window.pointer_captured();
+    game.menu_.close();
+    game.options_.mouse_camera = false;
+    step();
+    game.restart_run();
+    c.check(sent && stick_tilt > 0.1f && std::abs(up_tilt - stick_tilt) < 0.02f && std::abs(down_tilt + up_tilt) < 0.02f,
+            std::format("the right stick and the up and down arrows tilt the camera ({:.2f}, {:.2f} and {:.2f} rad)",
+                        stick_tilt, up_tilt, down_tilt));
+    c.check(sent && mouse_off == glm::vec2{0.0f} &&
+                glm::distance(mouse_on, glm::vec2{-100.0f, 40.0f} * kMouseTurn) < 1e-4f &&
+                under_menu == glm::vec2{0.0f} && pointer_free && !window.pointer_captured(),
+            "the mouse turns and tilts the camera in play, and is let go under the menu");
 
     // The jump (a trial): off by default; on, it lifts the marble by its height from the ground, and not again in the air.
     const auto highest = [&](float height, bool twice) {
@@ -3794,7 +3865,7 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
 
     // Unplugged while the keyboard is in use: play goes on. While it is itself in use: the menu pauses the run.
     sent = tilt({0.0f, 1.0f}, 2) && tilt({0.0f, 0.0f}, 1);
-    keyboard.set_key(static_cast<std::uint16_t>(kiln::Key::W), true); // a key with nothing to do here; begin_tick() clears the press: tick directly
+    keyboard.set_key(static_cast<std::uint16_t>(kiln::Key::LeftShift), true); // a key with nothing to do here; begin_tick() clears the press: tick directly
     game.tick(kiln::TickContext{
         .keyboard = keyboard, .dt = 1.0 / 240.0, .tick = tick++, .control = control, .gamepad = &pad});
     keyboard.release_all();

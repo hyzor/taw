@@ -1074,6 +1074,21 @@ void test_follow_camera(Checker& c)
     expected_back.orientation = yaw_pitch_orientation(0.0f, framed.back_pitch);
     expected_back.position = back.camera.focus() + (expected_back.orientation * framed.back_offset);
     c.check(std::abs(back.camera.pitch() - framed.back_pitch) < 1e-3f, "pitch() reports the backing-up pitch");
+
+    // The caller's tilt: on top of the pitch, blended between ticks, the marble as far away as before.
+    FollowCamera tilted{settings};
+    tilted.place(glm::vec3{0.0f});
+    const Camera level = tilted.interpolated(1.0f);
+    tilted.settings().tilt = -0.4f;
+    tilted.update(glm::vec3{0.0f}, 1.0f / 240.0f);
+    const Camera halfway = tilted.interpolated(0.5f);
+    const Camera down = tilted.interpolated(1.0f);
+    const auto points_like = [](const glm::quat& a, const glm::quat& b) { return std::abs(glm::dot(a, b)) > 0.99999f; };
+    c.check(points_like(halfway.orientation, yaw_pitch_orientation(settings.yaw, settings.pitch - 0.2f)) &&
+                points_like(down.orientation, yaw_pitch_orientation(settings.yaw, settings.pitch - 0.4f)) &&
+                std::abs(glm::length(down.position) - glm::length(level.position)) < 1e-4f &&
+                std::abs(tilted.pitch() - (settings.pitch - 0.4f)) < 1e-6f,
+            "a tilt adds to the pitch, swinging the camera round what it follows");
     c.check(std::abs(back.camera.lead().z - framed.max_lead) < 0.01f && back.camera.framing() > 0.999f &&
                 glm::length(back_camera.position - expected_back.position) < 1e-3f,
             std::format("rolling towards the camera, it frames from above and the look-ahead caps at {} m (framing "

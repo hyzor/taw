@@ -410,7 +410,9 @@ int main(int argc, char** argv) try
             kiln::log::warn("{}; playing without controllers", created.error());
         }
     }
-    taw::TawGame game{**renderer, *window, options->game};
+    taw::GameOptions game_options = options->game;
+    game_options.mouse_camera = !options->run_for.has_value(); // a timed run is a test: leave the user's mouse alone
+    taw::TawGame game{**renderer, *window, std::move(game_options)};
     if (auto loaded = game.load(); !loaded) {
         kiln::log::error("Loading failed: {}", loaded.error());
         return 1;

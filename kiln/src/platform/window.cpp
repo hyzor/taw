@@ -3,6 +3,8 @@
 #include "kiln/core/log.hpp"
 #include "kiln/core/utf8.hpp"
 
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_video.h>
 
 #include <algorithm>
@@ -49,6 +51,9 @@ Window::Window(Window&& other) noexcept
       fullscreen_pending_{other.fullscreen_pending_},
       fullscreen_target_{other.fullscreen_target_},
       pointer_{other.pointer_},
+      focused_{other.focused_},
+      pointer_captured_{std::exchange(other.pointer_captured_, false)},
+      capture_failed_{other.capture_failed_},
       event_listener_{std::exchange(other.event_listener_, EventListener{})}
 {
 }
@@ -68,6 +73,9 @@ Window& Window::operator=(Window&& other) noexcept
         fullscreen_pending_ = other.fullscreen_pending_;
         fullscreen_target_ = other.fullscreen_target_;
         pointer_ = other.pointer_;
+        focused_ = other.focused_;
+        pointer_captured_ = std::exchange(other.pointer_captured_, false);
+        capture_failed_ = other.capture_failed_;
         event_listener_ = std::exchange(other.event_listener_, EventListener{});
     }
     return *this;
@@ -102,6 +110,19 @@ void Window::set_title(std::string_view title) noexcept
     std::array<char, kMaxTitleLength + 1> text{};
     std::ranges::copy(utf8::prefix(title, kMaxTitleLength), text.begin());
     SDL_SetWindowTitle(window_, text.data());
+}
+
+void Window::capture_pointer(bool captured) noexcept
+{
+    if (captured == pointer_captured_ || (captured && capture_failed_)) {
+        return;
+    }
+    if (!SDL_SetWindowRelativeMouseMode(window_, captured)) {
+        log::warn("Window: could not {} the pointer ({})", captured ? "capture" : "release", SDL_GetError());
+        capture_failed_ = true;
+        return;
+    }
+    pointer_captured_ = captured;
 }
 
 float Window::display_refresh_rate() const noexcept

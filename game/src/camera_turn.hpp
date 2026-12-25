@@ -1,9 +1,9 @@
 #pragma once
 
-// The player turning the follow camera round the marble (PLAN 16): the heading it looks along, turned while the stick
-// is held and eased in and out, swung a fixed step for each tap of a key, and swung back to the course's own heading on
-// request. It never turns by itself, so the roll controls, which push in screen directions, only change with the
-// player's own hand (HANDBOOK G-114).
+// The player turning and tilting the follow camera round the marble (PLAN 16): the heading it looks along and a tilt on
+// top of its own pitch. The stick and the arrow keys turn and tilt it while held, eased in and out; the mouse
+// moves it directly; and it swings back to the course's own view on request. It never turns by itself, so the roll
+// controls, which push in screen directions, only change with the player's own hand (HANDBOOK G-114).
 
 #include <algorithm>
 #include <cmath>
@@ -13,12 +13,25 @@
 namespace taw {
 
 inline constexpr float kCameraTurnSpeed = 1.7f; // radians/s with the control held fully: a full circle in 3.7 s
+inline constexpr float kCameraTiltSpeed = 1.1f; // radians/s: from the lowest view to the highest in about a second
 inline constexpr float kCameraTurnEase = 14.0f; // 1/s: how fast the turning follows the control
-// A key has no in-between: held, it turned too fast to steer by, so a tap turns this far and stops.
-inline constexpr float kCameraStep = std::numbers::pi_v<float> / 4.0f;
-inline constexpr float kCameraSwingStiffness = 9.0f; // 1/s: a step or the swing back takes about half a second
-// Clicking the stick also tilts it a little: less than this doesn't stop a swing.
+inline constexpr float kCameraSwingStiffness = 9.0f; // 1/s: the swing back takes about half a second
+// Clicking the stick also tilts it a little: less than this doesn't stop the swing back.
 inline constexpr float kCameraSwingBreak = 0.5f;
+// The tilt's ends, on top of a pitch of -33 to -40 degrees (play_camera.hpp): from close behind the marble, about 9
+// degrees down, to nearly straight above it, never past.
+inline constexpr float kCameraTiltUp = 0.42f;
+inline constexpr float kCameraTiltDown = -0.80f;
+inline constexpr float kMouseTurn = 0.0025f; // radians per count of the mouse
+
+// The controls this tick. Right and up are positive.
+struct CameraControls {
+    float turn = 0.0f; // -1 to 1, while held
+    float tilt = 0.0f;
+    float look_right = 0.0f; // radians, the mouse's motion
+    float look_up = 0.0f;
+    bool recentre = false; // starts the swing back
+};
 
 class CameraTurn {
 public:
@@ -29,62 +42,86 @@ public:
         reset();
     }
 
-    // Back to the course's heading at once (a restart: a cut anyway).
+    // Back to the course's view at once (a restart: a cut anyway).
     void reset() noexcept
     {
-        yaw_ = heading_;
-        rate_ = 0.0f;
-        goal_.reset();
+        yaw_ = {.at = heading_, .rate = 0.0f, .goal = std::nullopt};
+        tilt_ = {.at = 0.0f, .rate = 0.0f, .goal = std::nullopt};
     }
 
-    // One tick of `dt` seconds. `turn` is -1 (left) to 1 (right), while held; `steps` is the taps this tick, right
-    // positive; `recentre` starts the swing back.
-    void update(float turn, int steps, bool recentre, float dt) noexcept
+    // One tick of `dt` seconds.
+    void update(const CameraControls& controls, float dt) noexcept
     {
-        turn = std::clamp(turn, -1.0f, 1.0f);
-        if (recentre) {
+        if (controls.recentre) {
             // The shorter way round. Full circles stay in it: dropping them would spin the blend between two ticks.
-            goal_ = yaw_ - std::remainder(yaw_ - heading_, 2.0f * std::numbers::pi_v<float>);
-        }
-        if (steps != 0) {
-            // From where a swing is going, not where it is: quick taps add up to whole steps.
-            goal_ = goal_.value_or(yaw_) - (static_cast<float>(steps) * kCameraStep);
-        }
-        if (std::abs(turn) >= kCameraSwingBreak) {
-            goal_.reset();
-        }
-        if (goal_) {
-            // A critically damped spring, solved exactly for the tick.
-            const float target = *goal_;
-            const float offset = yaw_ - target;
-            const float decay = std::exp(-kCameraSwingStiffness * dt);
-            const float change = (rate_ + (kCameraSwingStiffness * offset)) * dt;
-            rate_ = (rate_ - (kCameraSwingStiffness * change)) * decay;
-            yaw_ = target + ((offset + change) * decay);
-            if (std::abs(yaw_ - target) < kStill && std::abs(rate_) < kStill) {
-                yaw_ = target;
-                rate_ = 0.0f;
-                goal_.reset();
-            }
-            return;
+            yaw_.goal = yaw_.at - std::remainder(yaw_.at - heading_, 2.0f * std::numbers::pi_v<float>);
+            tilt_.goal = 0.0f;
         }
         // Turning right looks right: a smaller yaw.
-        rate_ += ((-turn * kCameraTurnSpeed) - rate_) * (1.0f - std::exp(-kCameraTurnEase * dt));
-        if (turn == 0.0f && std::abs(rate_) < kStill) {
-            rate_ = 0.0f;
+        yaw_.shift(-controls.look_right);
+        yaw_.move(-controls.turn, kCameraTurnSpeed, dt);
+        tilt_.shift(controls.look_up);
+        tilt_.move(controls.tilt, kCameraTiltSpeed, dt);
+        if (const float inside = std::clamp(tilt_.at, kCameraTiltDown, kCameraTiltUp); inside != tilt_.at) {
+            tilt_ = {.at = inside, .rate = 0.0f, .goal = tilt_.goal};
         }
-        yaw_ += rate_ * dt;
+        if (tilt_.goal) {
+            tilt_.goal = std::clamp(*tilt_.goal, kCameraTiltDown, kCameraTiltUp);
+        }
     }
 
-    [[nodiscard]] float yaw() const noexcept { return yaw_; } // not wrapped: it can pass a full circle
+    [[nodiscard]] float yaw() const noexcept { return yaw_.at; } // not wrapped: it can pass a full circle
+    [[nodiscard]] float tilt() const noexcept { return tilt_.at; }
 
 private:
     static constexpr float kStill = 1e-3f; // radians, and radians/s
 
+    struct Axis {
+        float at = 0.0f;
+        float rate = 0.0f;
+        std::optional<float> goal; // where the swing back is on its way to
+
+        // By the mouse: at once, and the swing back goes on from there, so a nudge of the mouse doesn't stop it.
+        void shift(float by) noexcept
+        {
+            at += by;
+            if (goal) {
+                *goal += by;
+            }
+        }
+
+        void move(float control, float speed, float dt) noexcept
+        {
+            control = std::clamp(control, -1.0f, 1.0f);
+            if (std::abs(control) >= kCameraSwingBreak) {
+                goal.reset();
+            }
+            if (goal) {
+                // A critically damped spring, solved exactly for the tick.
+                const float target = *goal;
+                const float offset = at - target;
+                const float decay = std::exp(-kCameraSwingStiffness * dt);
+                const float change = (rate + (kCameraSwingStiffness * offset)) * dt;
+                rate = (rate - (kCameraSwingStiffness * change)) * decay;
+                at = target + ((offset + change) * decay);
+                if (std::abs(at - target) < kStill && std::abs(rate) < kStill) {
+                    at = target;
+                    rate = 0.0f;
+                    goal.reset();
+                }
+                return;
+            }
+            rate += ((control * speed) - rate) * (1.0f - std::exp(-kCameraTurnEase * dt));
+            if (control == 0.0f && std::abs(rate) < kStill) {
+                rate = 0.0f;
+            }
+            at += rate * dt;
+        }
+    };
+
     float heading_ = 0.0f;
-    float yaw_ = 0.0f;
-    float rate_ = 0.0f;
-    std::optional<float> goal_; // the yaw a step or the swing back is on its way to
+    Axis yaw_;
+    Axis tilt_;
 };
 
 } // namespace taw

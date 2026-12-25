@@ -184,14 +184,16 @@ kiln::FollowCamera follow_camera(float yaw, float floor)
 TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions options)
     : renderer_{renderer}, window_{window}, options_{std::move(options)}, marble_seed_{options_.marble_seed.value_or(1U) & kMaxMarbleSeed}
 {
-    actions_.bind(Action::RollForward, kiln::Key::Up);
-    actions_.bind(Action::RollBack, kiln::Key::Down);
-    actions_.bind(Action::RollLeft, kiln::Key::Left);
-    actions_.bind(Action::RollRight, kiln::Key::Right);
+    actions_.bind(Action::RollForward, kiln::Key::W);
+    actions_.bind(Action::RollBack, kiln::Key::S);
+    actions_.bind(Action::RollLeft, kiln::Key::A);
+    actions_.bind(Action::RollRight, kiln::Key::D);
     actions_.bind(Action::Jump, kiln::Key::Space);
     actions_.bind(Action::Reset, kiln::Key::R);
-    actions_.bind(Action::TurnLeft, kiln::Key::Q);
-    actions_.bind(Action::TurnRight, kiln::Key::E);
+    actions_.bind(Action::TurnLeft, kiln::Key::Left);
+    actions_.bind(Action::TurnRight, kiln::Key::Right);
+    actions_.bind(Action::LookUp, kiln::Key::Up);
+    actions_.bind(Action::LookDown, kiln::Key::Down);
     actions_.bind(Action::Recentre, kiln::Key::C);
     actions_.bind(Action::ToggleFly, kiln::Key::F);
     actions_.bind(Action::FlyForward, kiln::Key::W);
@@ -200,6 +202,10 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::FlyRight, kiln::Key::D);
     actions_.bind(Action::FlyDown, kiln::Key::Q);
     actions_.bind(Action::FlyUp, kiln::Key::E);
+    actions_.bind(Action::FlyTurnLeft, kiln::Key::Left);
+    actions_.bind(Action::FlyTurnRight, kiln::Key::Right);
+    actions_.bind(Action::FlyLookUp, kiln::Key::Up);
+    actions_.bind(Action::FlyLookDown, kiln::Key::Down);
     actions_.bind(Action::FlyFast, kiln::Key::LeftShift);
     actions_.bind(Action::FlyFast, kiln::Key::RightShift);
     actions_.bind(Action::ToggleFullscreen, kiln::Key::F11);
@@ -220,6 +226,10 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::RollBack, kiln::PadButton::DpadDown);
     actions_.bind(Action::RollLeft, kiln::PadButton::DpadLeft);
     actions_.bind(Action::RollRight, kiln::PadButton::DpadRight);
+    actions_.bind(Action::FlyTurnLeft, kiln::PadButton::DpadLeft);
+    actions_.bind(Action::FlyTurnRight, kiln::PadButton::DpadRight);
+    actions_.bind(Action::FlyLookUp, kiln::PadButton::DpadUp);
+    actions_.bind(Action::FlyLookDown, kiln::PadButton::DpadDown);
     actions_.bind(Action::Reset, kiln::PadButton::North);
     actions_.bind(Action::Menu, kiln::PadButton::Start);
     actions_.bind(Action::MenuUp, kiln::PadButton::DpadUp);
@@ -1106,8 +1116,9 @@ void TawGame::restart_run()
     new_best_ = false;
     run_tuned_ = false;
     previous_best_.reset();
-    camera_turn_.reset(); // a fall keeps the player's heading, a restart doesn't
+    camera_turn_.reset(); // a fall keeps the player's view, a restart doesn't
     follow_camera_.settings().yaw = camera_turn_.yaw();
+    follow_camera_.settings().tilt = camera_turn_.tilt();
     respawn(spawn_position_);
     reset_movers();
     restart_ghost();
@@ -1714,6 +1725,10 @@ void TawGame::tick(const kiln::TickContext& ctx)
         rumble_.stop(); // not on to another controller
     }
     update_input_hints(in);
+    // The mouse turns the camera in play; everywhere else it is free to point.
+    const bool mouse_looks = options_.mouse_camera && !view_run && !menu_.open() && !flying_ &&
+                             run_.state() != RunState::Finished && !(debug_ui_ && debug_ui_->open());
+    window_.capture_pointer(mouse_looks);
     // Esc: in a view run it quits (as before); in play it opens/resumes the course menu instead (PLAN 10.3d).
     if (actions_.pressed(in, Action::Menu)) {
         if (view_run) {
@@ -1903,8 +1918,8 @@ void TawGame::tick(const kiln::TickContext& ctx)
             .move = {actions_.axis(in, Action::FlyLeft, Action::FlyRight),
                      actions_.axis(in, Action::FlyDown, Action::FlyUp),
                      actions_.axis(in, Action::FlyBack, Action::FlyForward)},
-            .turn = actions_.axis(in, Action::RollRight, Action::RollLeft),
-            .look = actions_.axis(in, Action::RollBack, Action::RollForward),
+            .turn = actions_.axis(in, Action::FlyTurnRight, Action::FlyTurnLeft),
+            .look = actions_.axis(in, Action::FlyLookDown, Action::FlyLookUp),
             .fast = actions_.held(in, Action::FlyFast),
         };
         fly_camera_.update(fly, static_cast<float>(ctx.dt));
@@ -1924,17 +1939,22 @@ void TawGame::tick(const kiln::TickContext& ctx)
         run_tuned_ = true;
     }
 
-    // The arrow keys, the D-pad and the stick roll the marble in screen directions (G-014), together no harder than one
-    // of them (camera_relative()). Not while flying: then the arrows turn the camera.
+    // WASD, the D-pad and the stick roll the marble in screen directions (G-014), together no harder than one of them
+    // (camera_relative()). Not while flying: then the keys move and turn the camera.
     // Not after the finish either: the marble coasts to rest under the locked camera until R or Enter.
     const bool finished = run_.state() == RunState::Finished;
-    // Turned before the push, so both use the same heading. Q and E move the fly camera while flying.
+    // Turned before the push, so both use the same heading. While flying, the arrows are the fly camera's.
     if (!flying_ && input && !finished) {
-        const float turn = in.gamepad != nullptr ? in.gamepad->right_stick().x : 0.0f;
-        const int steps = (actions_.pressed(in, Action::TurnRight) ? 1 : 0) -
-                          (actions_.pressed(in, Action::TurnLeft) ? 1 : 0);
-        camera_turn_.update(turn, steps, actions_.pressed(in, Action::Recentre), static_cast<float>(ctx.dt));
+        const glm::vec2 stick = in.gamepad != nullptr ? in.gamepad->right_stick() : glm::vec2{0.0f};
+        const kiln::Pointer& mouse = window_.pointer();
+        camera_turn_.update({.turn = stick.x + actions_.axis(in, Action::TurnLeft, Action::TurnRight),
+                             .tilt = stick.y + actions_.axis(in, Action::LookDown, Action::LookUp),
+                             .look_right = mouse_looks ? mouse.dx * kMouseTurn : 0.0f,
+                             .look_up = mouse_looks ? -mouse.dy * kMouseTurn : 0.0f,
+                             .recentre = actions_.pressed(in, Action::Recentre)},
+                            static_cast<float>(ctx.dt));
         follow_camera_.settings().yaw = camera_turn_.yaw();
+        follow_camera_.settings().tilt = camera_turn_.tilt();
     }
     bool pushing = false;
     if (!flying_ && input && !finished) {
