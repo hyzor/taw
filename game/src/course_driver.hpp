@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -27,8 +28,21 @@ struct DriveResult {
 [[nodiscard]] std::expected<DriveResult, std::string> drive_course(const Level& level,
                                                                     std::span<const RoutePoint> route);
 
+// A fall that skips part of a course: where the marble left the route, and the later piece it came down on.
+struct Skip {
+    glm::vec3 from{0.0f};
+    glm::vec3 to{0.0f};
+    std::uint32_t from_section = 0;
+    std::uint32_t to_section = 0;
+};
+
+// Rolls a marble at full speed off the track in every direction, from all along both routes, and returns the first one
+// that comes down further on than most_skipped() allows; none when no fall skips that much. Movers are left out.
+[[nodiscard]] std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse& course);
+
 // Generates and drives `count` courses, seeds from `first_seed` on, difficulties in turn, both routes, on all cores.
-// Checks too that each reads back from its file text unchanged. Logs every failure and a summary; true when none failed.
+// Checks too that each reads back from its file text unchanged and that no fall skips a section. Logs every failure and a
+// summary; true when none failed.
 [[nodiscard]] bool sweep_courses(std::uint32_t first_seed, std::uint32_t count);
 
 } // namespace taw

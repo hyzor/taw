@@ -841,7 +841,7 @@ void test_course_generator(Checker& c)
     for (const char ch : text) {
         digest = hash32(digest ^ static_cast<unsigned char>(ch));
     }
-    constexpr std::uint32_t kPinned = 0xdab239b2;
+    constexpr std::uint32_t kPinned = 0x1224378b;
     c.check(digest == kPinned, std::format("the pinned recipe gives the pinned course (digest {:#010x})", digest));
     c.check(course_name(recipe) == "Random 3 · 48213" && recipe_text(recipe) == "3-48213" &&
                 parse_recipe("3-48213").has_value() && !parse_recipe("6-1") && !parse_recipe("3-") && !parse_recipe("3-01"),
@@ -855,6 +855,15 @@ void test_course_generator(Checker& c)
     broken.level.ramps.clear();
     const auto fallen = drive_course(broken.level, broken.safe_route);
     c.check(fallen && !fallen->finished && fallen->seconds < 30.0, "the test driver falls where the track is missing");
+    // Falling never skips a section (sweep_courses() probes for it above); the probe must be able to find one: a last
+    // section moved to just below the start.
+    GeneratedCourse folded = generate_course(recipe);
+    const auto none = find_skip(folded);
+    folded.level.platforms.back().position = folded.level.start + glm::vec3{4.0f, -3.0f, 0.0f};
+    const auto skip = find_skip(folded);
+    c.check(none && !*none && skip && *skip && (*skip)->from_section == 0 &&
+                (*skip)->to_section == folded.platform_sections.back(),
+            "a fall onto a later section below is found, and the generator leaves none");
 
     const std::filesystem::path root =
         std::filesystem::temp_directory_path() /

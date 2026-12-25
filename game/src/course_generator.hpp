@@ -18,7 +18,7 @@
 namespace taw {
 
 // Bump it when a change makes the same recipe give another course.
-inline constexpr std::uint32_t kGeneratorVersion = 1;
+inline constexpr std::uint32_t kGeneratorVersion = 2;
 
 inline constexpr std::uint8_t kMaxCourseDifficulty = 5; // 1 to 5, as difficulty_name()
 
@@ -33,7 +33,10 @@ enum class SectionKind : std::uint8_t {
     Checkpoint,
     Descent,
     PegDescent,
+    Climb,
+    Loop, // three turns the same way, out under or over the way in
     Bridge,
+    Plank, // narrower than the marble
     Gate,
     Slalom,
     Pegs,
@@ -68,11 +71,19 @@ struct GeneratedCourse {
     Level level;
     std::vector<RoutePoint> safe_route; // from the start to past the finish line, the long way round at every fork
     std::vector<RoutePoint> bold_route; // the same, through every hole
+    // The section each platform and ramp of the level belongs to, counted from the start; a corner or checkpoint belongs
+    // to the section before it.
+    std::vector<std::uint32_t> platform_sections;
+    std::vector<std::uint32_t> ramp_sections;
     std::uint32_t layouts = 1;          // how many were tried until one fitted
     std::uint32_t dropped = 0;          // sections left out to make it fit
 };
 
 [[nodiscard]] GeneratedCourse generate_course(const CourseRecipe& recipe);
+
+// How many whole sections a fall may skip to land on section `section` of a course of `sections` (the finish is the
+// last): a few, but none near the finish (HANDBOOK G-116).
+[[nodiscard]] std::uint32_t most_skipped(std::uint32_t section, std::uint32_t sections) noexcept;
 
 // "<difficulty>-<seed>", as `--generate` takes it, and back.
 [[nodiscard]] std::string recipe_text(const CourseRecipe& recipe);
