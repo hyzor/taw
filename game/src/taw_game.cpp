@@ -2384,21 +2384,19 @@ std::span<const kiln::OverlayDraw> TawGame::build_debug_panel(const kiln::FrameC
 
 std::span<const HudSplit> TawGame::hud_splits(std::span<HudSplit, kGhostMaxCheckpoints + 1> buffer) const noexcept
 {
-    if (!course_index_) {
-        return {}; // no best to pace against
-    }
     // The recorder keeps the first crossing of each checkpoint this run, as the ghost does (negative: never).
     const auto time_at = [](std::span<const double> times, std::size_t i) {
         return i < times.size() && times[i] >= 0.0 ? std::optional{times[i]} : std::nullopt;
     };
     // One run's pace: a ghost kept from before a best that couldn't be saved gives no times beside that best.
-    const CourseProgress& best = progress_.course(*course_index_);
-    const bool ghost_is_best = ghost_ && best.best_seconds == ghost_->seconds && best.best_falls == ghost_->falls;
+    const CourseProgress best = course_index_ ? progress_.course(*course_index_) : CourseProgress{}; // else no best to pace against
+    const bool ghost_is_best = course_index_ && ghost_ && best.best_seconds == ghost_->seconds && best.best_falls == ghost_->falls;
     const std::size_t count = std::min(checkpoints_.size(), kGhostMaxCheckpoints);
     for (std::size_t i = 0; i < count; ++i) {
-        buffer[i] = {.best = ghost_is_best ? time_at(ghost_->checkpoint_seconds, i) : std::nullopt,
-                     .run = i < run_.checkpoints_taken() ? time_at(ghost_recorder_.run().checkpoint_seconds, i)
-                                                                  : std::nullopt};
+        const bool taken = i < run_.checkpoints_taken();
+        buffer[i] = {.taken = taken,
+                     .best = ghost_is_best ? time_at(ghost_->checkpoint_seconds, i) : std::nullopt,
+                     .run = taken ? time_at(ghost_recorder_.run().checkpoint_seconds, i) : std::nullopt};
     }
     // A best from before the course's file changed is another layout's: no pace to follow (as the ghost, ghost_path()).
     buffer[count] = {.best = layout_changed_ ? std::nullopt : best.best_seconds,

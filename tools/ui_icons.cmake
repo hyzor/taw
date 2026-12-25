@@ -102,3 +102,9 @@ cut(${flags} flag_checkpoint.png -alpha set
     "(" -size 1376x768 xc:none -fill white -draw "roundrectangle 898,205 921.5,220 3,3" -draw "rectangle 901.5,219 920,567"
         -draw "polygon 920,229.5 1162.5,328 920,426 925.5,393 927.5,329 925.5,278" ")"
     -compose DstIn -composite -compose Over -crop 294x294+896+203 +repage)
+
+# A taken checkpoint's flag: the same with its cloth (right of the pole) turned green, as the flags on the course do.
+execute_process(
+    COMMAND ${MAGICK} ${icons}/flag_checkpoint.png -region 231x256+25+0 -modulate 90,80,166.7 +region
+            -strip -depth 8 PNG32:${icons}/flag_checkpoint_taken.png
+    COMMAND_ERROR_IS_FATAL ANY)

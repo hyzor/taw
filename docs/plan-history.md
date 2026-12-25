@@ -2976,3 +2976,4 @@ than the DualSense.
     taken: its flags stay red and the HUD says "Checkpoint missed", at the finish too. A fall goes back to the last one taken. This is the
     backstop for big skips; the layout should prevent them first.
   - *As built:* random courses are left out of the checkpoint rule, since falls there may skip sections, checkpoints included (HANDBOOK G-116, G-119).
+  - *Added on playtest:* the HUD's panel shows which checkpoints are taken, on every course (user, 2026-12-25).

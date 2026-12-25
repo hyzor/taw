@@ -261,6 +261,7 @@ reverse HANDBOOK G-115 and change GAME_DESIGN's first pillar ("There is no jump 
   - *Block field:* walls the marble can't clear (1.2 m) where the lane matters, and a row of low blocks to hop in rhythm as the faster line.
   - *Corner to wall-ride, the big skip:* a jump off the first corner's banked wall reaches the second half at about 3.6 m/s, past the
     U-channel and the wall-ride. The second half moves out of reach, and a new checkpoint on the landing before the wall-ride backs that up.
+    Confirmed in play (user, 2026-12-25): a jump off the ramp after the first descent skips half the course. Fix this first.
   - *Hole:* hopping it takes only 3 m/s, so it becomes a longer one, with the ledge as the slow way round.
   - *Gap:* 1.6 m becomes about 4 m with the same drop, so it needs speed and a jump.
   - *Bridge:* its blocks become low beams and gaps by turns: stay down, then jump.
