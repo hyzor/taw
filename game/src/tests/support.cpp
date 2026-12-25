@@ -7,7 +7,6 @@
 #include <glm/common.hpp>
 #include <glm/vector_relational.hpp>
 
-
 namespace taw::tests {
 
 bool close(glm::vec3 a, glm::vec3 b, float tolerance)

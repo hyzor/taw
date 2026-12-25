@@ -36,7 +36,6 @@
 #include <kiln/render/swapchain.hpp>
 #include <kiln/render/upload.hpp>
 
-
 #include <array>
 #include <chrono>
 #include <cstddef>

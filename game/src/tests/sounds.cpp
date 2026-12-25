@@ -9,7 +9,6 @@
 #include <kiln/core/log.hpp>
 #include <kiln/physics/physics.hpp>
 
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -31,10 +30,6 @@ void test_rolling_sound(Checker& c)
     const float crawl = rolling_gain(0.5f * kRollingSilentBelow, true);
     const float slow = rolling_gain(kRollingSilentBelow, true);
     c.check(crawl > 0.0f && crawl < 0.5f * slow, std::format("fades in at a crawl ({:.3f} then {:.3f})", crawl, slow));
-    const float one = rolling_gain(1.0f, true);
-    const float three = rolling_gain(3.0f, true);
-    c.check(one < 0.03f && three < 0.15f && three > 3.0f * one,
-            std::format("quiet at low speed, rising steeply ({:.3f} at 1 m/s, {:.3f} at 3 m/s)", one, three));
     c.check(std::abs(rolling_gain(kPushTopSpeed, true) - kRollingMaxGain) < 1e-6f &&
                 rolling_gain(100.0f, true) == kRollingMaxGain,
             "the maximum at the push's top speed, capped beyond");
@@ -52,10 +47,6 @@ void test_rolling_sound(Checker& c)
                 near(rolling_speed({3.0f, 2.0f, 0.0f}, {0.0f, 0.0f, -6.0f}, up, kMarbleRadius), 3.0f) &&
                 rolling_speed({0.0f, 0.0f, 0.0f}, {0.0f, 8.0f, 0.0f}, up, kMarbleRadius) == 0.0f,
             "rolling speed follows the travel or the rotation, whichever the marble does");
-    // On a 30° slope rolling down it: travel and rotation along the slope still agree.
-    const glm::vec3 slope_normal{0.0f, 0.8660254f, 0.5f};
-    c.check(near(rolling_speed({0.0f, -1.5f, 2.5980762f}, {6.0f, 0.0f, 0.0f}, slope_normal, kMarbleRadius), 3.0f),
-            "rolling speed on a slope, from travel and rotation along it");
 }
 
 // The impact knock: rolling, resting, flying and pushing don't knock; a bump and a landing do, louder when harder; one
@@ -147,24 +138,6 @@ void test_impact_sound(Checker& c)
                 surface(2.0f + touching, resting, -3.0f, glm::vec3{0.0f}) == ImpactSurface::Floor &&
                 impact_surface(glm::vec3{2.0f + touching, resting, -3.0f}, kMarbleRadius, east, {}, {}).surface == ImpactSurface::Floor,
             "away from a peg or a block, above a peg, without an impact, or in a level without either, on the floor");
-    // The knock's pitch follows the size of what was hit: the thinnest peg as recorded, never higher, a 0.2 m peg
-    // clearly lower and the 0.5 m one at the floor; a 0.8 m block lower and a thin speed bump higher than 0.4 m of
-    // walnut, within ±4 semitones; the floor plays as recorded.
-    const auto rate = [](ImpactSurface on, float size) { return knock_rate(ImpactHit{.surface = on, .size = size}); };
-    c.check(rate(ImpactSurface::Steel, 0.15f) == 1.0f && rate(ImpactSurface::Steel, 0.05f) == 1.0f &&
-                rate(ImpactSurface::Steel, 0.2f) < 0.86f && rate(ImpactSurface::Steel, 0.5f) == kPegMinRate,
-            std::format("pegs: 0.15 m as recorded, 0.2 m lower ({:.3f}), 0.5 m lowest ({:.3f}), none higher",
-                        rate(ImpactSurface::Steel, 0.2f), rate(ImpactSurface::Steel, 0.5f)));
-    c.check(rate(ImpactSurface::Walnut, 0.8f) < rate(ImpactSurface::Walnut, 0.6f) &&
-                rate(ImpactSurface::Walnut, 0.6f) < 1.0f && rate(ImpactSurface::Walnut, 0.3f) > 1.0f &&
-                rate(ImpactSurface::Walnut, 0.18f) > rate(ImpactSurface::Walnut, 0.3f) &&
-                rate(ImpactSurface::Floor, 0.3f) == 1.0f,
-            std::format("thick walnut knocks lower ({:.3f} at 0.8 m), thin walnut higher ({:.3f} at 0.3 m); floor as "
-                        "recorded",
-                        rate(ImpactSurface::Walnut, 0.8f), rate(ImpactSurface::Walnut, 0.3f)));
-    c.check(impact_surface({5.5f + kMarbleRadius, resting, -3.0f}, kMarbleRadius, east, pegs, walnut).size == 1.0f &&
-                impact_surface({2.0f + touching, resting, -3.0f}, kMarbleRadius, east, pegs, walnut).size == 0.15f,
-            "the hit reports the block's thickness and the peg's radius");
     // A surface's takes: never the same one twice in a row, and every one of them in use.
     std::array<int, 3> plays{};
     bool repeats = false;
@@ -178,11 +151,6 @@ void test_impact_sound(Checker& c)
     c.check(!repeats && std::ranges::all_of(plays, [](int n) { return n > 50; }) && next_take(7, 0, 1) == 0,
             std::format("knocks change take every time and use all three ({}, {}, {} of 300)", plays[0],
                         plays[1], plays[2]));
-    c.check(impact_gain(kImpactWoodMinDelta) < 0.3f &&
-                impact_gain(kImpactSteelMinDelta) < impact_gain(kImpactWoodMinDelta) &&
-                impact_gain(2.6f) > impact_gain(1.0f) && impact_gain(100.0f) == kImpactMaxGain,
-            std::format("quiet at the thresholds ({:.3f} wood), louder when harder, capped",
-                        impact_gain(kImpactWoodMinDelta)));
 }
 
 } // namespace

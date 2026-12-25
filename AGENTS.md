@@ -278,6 +278,9 @@ PowerShell 7, which the documented setup doesn't require).
 - **While working on one thing**, run only its tests: `taw --self-test <topic>` (under a second; the topics are the files in
   `kiln/src/render/tests/` and `game/src/tests/`, plus `physics`, `platform`, `audio`, `presentation` and `debug-ui`; on
   Linux with `SDL_VIDEO_DRIVER=offscreen`, so no window opens). Run them all before the push.
+- **Keep the self tests small:** one test per behaviour, not one per possible bad input, and none for what another test
+  already covers. Always worth a test: anything that could lose a player's saves, what the GPU draws, leaks, and bugs
+  that really happened.
 - Warnings are errors in our code; fix them, don't suppress them. Never disable a warning or sanitizer to make
   a build pass without a HANDBOOK entry explaining why.
 - **clang-tidy** findings are errors too. Fix the code; `tools/tidy.sh --fix` (`tools\tidy.ps1 -Fix`) applies suggested fixes (review the

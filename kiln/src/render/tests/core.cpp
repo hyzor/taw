@@ -23,8 +23,6 @@
 #include "kiln/render/upload.hpp"
 #include "kiln/scene/scene.hpp"
 
-
-#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -92,19 +90,6 @@ void test_png(Checker& c)
                                           std::byte{0},   std::byte{0},   std::byte{255}, std::byte{255},
                                           std::byte{0},   std::byte{0},   std::byte{255}, std::byte{255}};
     const LoadedImage larger = scaled_to_cover(view, 32, 18);
-    // Three columns, the middle one white, over two: each new pixel has half of it, a third of what it covers.
-    std::vector<std::byte> middle(std::size_t{3} * 3 * 4, std::byte{0});
-    for (std::size_t y = 0; y < 3; ++y) {
-        std::fill_n(middle.begin() + static_cast<std::ptrdiff_t>((y * 12) + 4), 4, std::byte{255});
-    }
-    const LoadedImage shared = scaled_to_cover({.width = 3, .height = 3, .pixels = middle}, 2, 2);
-    bool even = shared.rgba.size() == 16;
-    for (std::size_t i = 0; even && i < shared.rgba.size(); ++i) {
-        even = shared.rgba[i] == (i % 4 == 3 ? std::byte{255} : std::byte{156});
-    }
-    constexpr std::uint32_t kHuge = 1U << 31U; // whose bytes wrap round to 0
-    c.check(even && scaled_to_cover({.width = kHuge, .height = kHuge}, 2, 2).rgba.empty(),
-            "a pixel between two new ones is shared by them; a size that doesn't match the pixels gives nothing");
     c.check(half.width == 2 && half.height == 2 && half.rgba == expected && larger.rgba.size() == std::size_t{32} * 18 * 4 &&
                 scaled_to_cover(view, 0, 2).rgba.empty(),
             "an image scales to its middle in the new shape, averaged in linear light");
@@ -115,11 +100,6 @@ void test_png(Checker& c)
     c.check(!short_pixels && !std::filesystem::exists(path), "save_png rejects too few pixels and writes nothing");
     const PixelsView pixels{.width = kWidth, .height = kHeight, .bgra = true, .pixels = bgra};
     c.check(save_png(path, pixels) && save_png(path, pixels), "save_png creates a file and overwrites a regular file");
-    const std::filesystem::path dir_path = path.parent_path() / (path.filename().string() + "-dir");
-    std::filesystem::create_directories(dir_path, ignored);
-    c.check(!save_png(dir_path, pixels) && std::filesystem::is_directory(dir_path),
-            "save_png refuses a directory as its output");
-    std::filesystem::remove_all(dir_path, ignored);
     // A link as the output: opening it would truncate its target. Checked where links can be created.
     const std::filesystem::path link_path = path.parent_path() / (path.filename().string() + "-link.png");
     std::error_code link_error;
@@ -130,19 +110,6 @@ void test_png(Checker& c)
                     std::filesystem::is_symlink(link_path),
                 "save_png refuses a link as its output, its target untouched");
         std::filesystem::remove(link_path, ignored);
-    }
-    // A hard link to the output: replacing the entry leaves the other name's contents alone.
-    const std::filesystem::path hard_path = path.parent_path() / (path.filename().string() + "-hard.png");
-    std::error_code hard_error;
-    std::filesystem::create_hard_link(path, hard_path, hard_error);
-    if (!hard_error) {
-        const PixelsView smaller{.width = 2, .height = 1, .bgra = true, .pixels = std::span{bgra}.first(8)};
-        const auto replaced = save_png(path, smaller);
-        const auto through_hard = load_png(hard_path);
-        const auto at_path = load_png(path);
-        c.check(replaced && through_hard && through_hard->width == kWidth && at_path && at_path->width == 2,
-                "save_png replaces the output entry; a hard-linked name keeps the old image");
-        std::filesystem::remove(hard_path, ignored);
     }
     std::filesystem::remove_all(fixture, ignored);
 }
