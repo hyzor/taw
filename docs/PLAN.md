@@ -13,7 +13,7 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Now:** Step 15, the course generator, needs variety and speed (15.4, to be planned) and new medal times; also next are 15.2 and 15.3, the mouse camera
-(16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17) is in progress: the marble jumps by default, and level 3, reworked for it, waits for a playtest (17.2). Runs on Windows are collected under
+(16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17) is in progress: the marble jumps by default and level 3 is rebuilt for it; the other four courses are next (17.4). Runs on Windows are collected under
 [Open checks](#open-checks).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
@@ -257,19 +257,9 @@ that jumping freely is what makes the game more fun, but too easy on courses bui
 
 **Sub-steps, one PR each:**
 - 17.1 ✅ jump and checkpoint rules: a late jump, and checkpoints taken in order (2026-12-25; HANDBOOK G-119; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
-- 17.2 🚧 **Level 3, The Gauntlet, reworked first,** to see how a course for the jump plays. Built (2026-12-25), waits for the user's playtest. Files: `level3.toml`
-  (revision 8), its menu picture, GAME_DESIGN's roster.
-  - *The big skip* (user, in play): a jump off the ramp after the first descent skipped half the course, because the course turned back and its second half lay
-    straight ahead. It now carries on to the right instead. Checked with a jumping test marble: 76,000 jumps from all over the course, none from the first corner
-    gets past the landing with checkpoint 1.
-  - *Block field:* a slalom round walls the marble can't clear (1.2 m), or a lane of three low hurdles to hop in rhythm, about 3 s faster.
-  - *Wall-ride* with a gap in its floor; *hole* 3 m long with the ledge as the slow way round; *gap* 4 m, needs speed and a jump; *bridge* of low beams and gaps by
-    turns. Two checkpoints: the landing before the wall-ride, and behind the hole.
-  - *A shortcut made for jumping:* three pads from the landing to checkpoint 2, about 4 s faster.
-  - **Done when:** the user finds level 3 with the jump clearly better than without, and it isn't too easy. If not, rethink the
-    layout before the other courses.
+- 17.2 ✅ level 3, The Gauntlet, rebuilt for the jump and approved in play (2026-12-25; HANDBOOK G-121; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
 - 17.3 ✅ the jump for everyone, moved ahead of 17.2 by the user (2026-12-25; HANDBOOK G-120; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
-  Open: a hint on the first course (with 17.4), and the difficulty numbers for gaps in GAME_DESIGN (after 17.2).
+  Open: a hint on the first course (with 17.4).
 - 17.4 ⏳ **The other four courses,** one PR each. Level 1 teaches the jump safely. Levels 4 and 5 get wider crossings for their movers. New medal times
   come after this, not before: the jump changes them all.
 - 17.5 ⏳ **Random courses,** planned together with 15.4, which rethinks their sections anyway. `find_skip()` has to jump as well, the test driver has to

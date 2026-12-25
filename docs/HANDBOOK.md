@@ -304,6 +304,12 @@ jumping freely is what makes the game more fun, so the courses change to fit it,
 runs that couldn't set a record were no fun to test. Every course's revision was raised, which drops all bests and ghosts.
 **Until the courses are reworked** (PLAN 17.2, 17.4, 17.5) much of them can be skipped, and the medal times are too easy.
 
+### G-121 · 2026-12-25 · How a course is built for the jump
+**Verdict (user playtest):** level 3 rebuilt for the jump is liked and feels made for it; the other courses follow it (PLAN 17.4).
+**What worked:** a course must not turn back in front of a banked wall: a fast marble that jumps off one flies about 10 m, over everything between. Walls that
+steer are 1.2 m tall (0.8 m can be hopped onto), hurdles 0.3 m and 4 m apart (one hop each at 6.5 m/s). Pads for a shortcut lie on a curve
+that follows on from the run-up: a sharp turn towards them costs the speed they need.
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform
