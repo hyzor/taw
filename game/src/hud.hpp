@@ -1,7 +1,8 @@
 #pragma once
 
 // The in-game HUD (PLAN 10.3c, 11.1): while running, a small top-left panel with the course name, the clock and the best
-// run's split times, with how far ahead or behind them this run is (10.8b); on finish, a card in the middle of the
+// run's split times, with how far ahead or behind them this run is (10.8b), and "Checkpoint missed" at the top while one
+// is (17.1); on finish, a card in the middle of the
 // screen: "Course complete!", the medal earned, the time, "New record!" with what it gained or else the split against
 // the best, the next medal's time beside its disc, and the keys to go on. Falls count (they break a tie in time) but
 // are shown nowhere in the game's UI (user, 2026-12-22); the title bar and the log keep them. Built with Kiln's own UI
@@ -59,6 +60,7 @@ inline constexpr std::string_view kHudHeadingFontFile = "FiraSans-SemiBold.ttf";
 
 // One line to cross, a checkpoint or the finish, as the top-left panel lists it for the whole run.
 struct HudSplit {
+    bool taken = false;         // a checkpoint taken this run: its flag is green
     std::optional<double> best; // the best run's time there: the time to beat
     std::optional<double> run;  // this run's, once it crossed the line
 };
@@ -92,10 +94,11 @@ struct HudFinish {
     InputHints keys; // what the hints name
 };
 
-// Draws the HUD in `ui`'s units: the top-left panel while the run is ready or running, the finish card once it is
+// Draws the HUD in `ui`'s units: the top-left panel (and the missed checkpoint's notice) while the run is ready or running, the finish card once it is
 // finished. Call after ui.begin_frame(). `splits` are the course's checkpoints in
-// order, then the finish: under the panel's clock, each shows the time to beat until crossed, then the split against it;
-// one with neither is left out. The card shows its own split against `finish.previous_best`, except on a record
+// order, then the finish: under the panel's clock, each shows the time to beat until crossed, then the split against it.
+// A checkpoint is always listed, red until taken, numbered if there are several, and one missed or skipped says so; a finish
+// without a best is left out. The card shows its own split against `finish.previous_best`, except on a record
 // (`finish.new_best`: the record line already gives the gain).
 void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run,
               const HudFinish& finish = {}, std::span<const HudSplit> splits = {});

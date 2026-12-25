@@ -228,7 +228,7 @@ void GameTests::test_controller()
                 under_menu == glm::vec2{0.0f} && pointer_free && !window.pointer_captured(),
             "the mouse turns and tilts the camera in play, and is let go under the menu");
 
-    // The jump (a trial): off by default; on, it lifts the marble by its height from the ground, and not again in the air.
+    // The jump: it lifts the marble by its height from the ground, and not again in the air. A run with it counts (G-120).
     const auto highest = [&](float height, bool twice) {
         game.marble_tuning_.jump_height = height;
         game.restart_run();
@@ -237,7 +237,7 @@ void GameTests::test_controller()
         sent = press(PadButton::South) && sent;
         float most = 0.0f;
         for (int i = 0; i < 100; ++i) {
-            if (twice && i == 40) {
+            if (twice && i == 8) { // sooner than a late jump's time
                 sent = press(PadButton::South) && sent;
             }
             step();
@@ -246,12 +246,12 @@ void GameTests::test_controller()
         return most;
     };
     sent = true;
-    const bool off_by_default = game.marble_tuning_.jump_height == 0.0f;
+    const bool on_by_default = game.marble_tuning_.jump_height == kJumpHeight;
     const float no_jump = highest(0.0f, false);
-    const bool untouched = game.run_.state() == RunState::Ready && !game.run_tuned_;
+    const bool untouched = game.run_.state() == RunState::Ready;
     // Pressed while off, or in the air before flying: forgotten, not kept for later.
     sent = press(PadButton::South) && sent;
-    game.marble_tuning_.jump_height = kTrialJumpHeight;
+    game.marble_tuning_.jump_height = kJumpHeight;
     step();
     const bool forgotten = game.run_.state() == RunState::Ready;
     game.restart_run();
@@ -262,9 +262,9 @@ void GameTests::test_controller()
     step();
     const bool dropped = waiting && game.jump_wanted_ == 0.0f;
     game.flying_ = false;
-    const float once = highest(kTrialJumpHeight, false);
-    const bool marked = game.run_.state() == RunState::Running && game.run_tuned_;
-    const float again = highest(kTrialJumpHeight, true);
+    const float once = highest(kJumpHeight, false);
+    const bool counts = game.run_.state() == RunState::Running && !game.run_tuned_;
+    const float again = highest(kJumpHeight, true);
     // Pressed just before it lands: it jumps again on touching down.
     game.restart_run();
     game.respawn(game.spawn_position_ + glm::vec3{0.0f, 0.3f, 0.0f}); // 0.25 s of falling
@@ -272,9 +272,24 @@ void GameTests::test_controller()
     sent = press(PadButton::South) && sent;
     steps(24);
     const float buffered = game.physics().linear_velocity(game.marble_body_).y;
+    // Pressed `ticks` after the ground went from under it, as past an edge.
+    const auto after_leaving = [&](int ticks) {
+        game.restart_run();
+        steps(60);
+        game.physics().reset(game.marble_body_, game.physics().position(game.marble_body_) + glm::vec3{0.0f, 0.3f, 0.0f},
+                             glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+        steps(ticks);
+        sent = press(PadButton::South) && sent;
+        return game.physics().linear_velocity(game.marble_body_).y;
+    };
+    const float late = after_leaving(8);
+    const float too_late = after_leaving(24);
     game.marble_tuning_ = MarbleTuning{};
     game.restart_run();
-    c.check(sent && off_by_default && no_jump < 0.01f && untouched && forgotten && dropped && std::abs(once - kTrialJumpHeight) < 0.03f && marked &&
+    c.check(sent && late > 2.5f && too_late < 0.0f,
+            std::format("the marble still jumps just after leaving the ground ({:.2f} m/s), not later ({:.2f} m/s)", late,
+                        too_late));
+    c.check(sent && on_by_default && no_jump < 0.01f && untouched && forgotten && dropped && std::abs(once - kJumpHeight) < 0.03f && counts &&
                 std::abs(again - once) < 0.01f && buffered > 1.5f,
             std::format("the jump lifts the marble {:.2f} m, no more when pressed in the air ({:.2f} m), and again if "
                         "pressed just before landing ({:.2f} m/s); off, nothing ({:.2f} m)",

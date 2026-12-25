@@ -24,6 +24,9 @@ std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept
     if (name == "hud") {
         return UiPreview::Hud;
     }
+    if (name == "hud-missed") {
+        return UiPreview::HudMissed;
+    }
     if (name == "finish") {
         return UiPreview::Finish;
     }
@@ -156,7 +159,15 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
         draw_hud(ui, course_name, run, {.enter_next = true, .previous_best = 42.05, .medals = kSampleMedals});
         return;
     }
-    const std::array<HudSplit, 2> splits{HudSplit{.best = 18.42, .run = 18.00}, HudSplit{.best = 42.05}};
+    (void)run.reach_checkpoint(0);
+    if (preview == UiPreview::HudMissed) { // on a first run: no best to show times of
+        (void)run.reach_checkpoint(2);
+        const std::array<HudSplit, 4> first{HudSplit{.taken = true, .run = 18.00}, HudSplit{}, HudSplit{}, HudSplit{}};
+        draw_hud(ui, course_name, run, {}, first);
+        return;
+    }
+    const std::array<HudSplit, 3> splits{HudSplit{.taken = true, .best = 18.42, .run = 18.00}, HudSplit{.best = 31.10},
+                                         HudSplit{.best = 42.05}};
     draw_hud(ui, course_name, run, {}, splits);
 }
 

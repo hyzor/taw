@@ -460,11 +460,25 @@ void test_checkpoints(Checker& c)
     Run run;
     run.pushed();
     const glm::vec3 before = respawn_point(start, l->checkpoints, run);
+    const bool too_early = run.reach_checkpoint(1) || run.finish(2); // the first one missed
+    const bool missed = run.missed_checkpoint() && !run.checkpoint().has_value();
+    const bool took_first = run.reach_checkpoint(0);
+    const bool made_good = !run.missed_checkpoint() && run.checkpoint() == 0u;
     const bool took_second = run.reach_checkpoint(1);
-    const bool took_first = run.reach_checkpoint(0); // rolled back over the first line
-    const bool again = run.reach_checkpoint(1);      // still on the second
-    c.check(before == start && took_second && !took_first && !again && run.checkpoint() == 1u,
-            "only a later checkpoint moves the respawn point (rolling back over an earlier line doesn't)");
+    const bool back = run.reach_checkpoint(0); // rolled back over the first line
+    c.check(before == start && !too_early && missed && took_first && made_good && took_second && !back &&
+                run.checkpoint() == 1u && !run.missed_checkpoint(),
+            "checkpoints are taken in order: a later one, or the finish, doesn't count while one is missing");
+    Run skipping;
+    skipping.pushed();
+    c.check(skipping.reach_checkpoint(1, true) && skipping.checkpoint() == 1u && !skipping.missed_checkpoint() &&
+                skipping.taken(1) && !skipping.taken(0) && skipping.reach_checkpoint(0, true) && skipping.taken(0) &&
+                skipping.checkpoint() == 1u,
+            "on a random course a checkpoint may be skipped: the next one counts, and the skipped one isn't taken");
+    Run fallen;
+    (void)fallen.reach_checkpoint(1);
+    fallen.fell();
+    c.check(!fallen.missed_checkpoint(), "a fall goes back before the missed checkpoint, so it isn't missed any more");
     for (int i = 0; i < 480; ++i) {
         run.tick(kDt);
     }

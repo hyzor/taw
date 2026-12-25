@@ -1,5 +1,6 @@
 #include "hud.hpp"
 
+#include "ghost.hpp"
 #include "icons.hpp"
 
 #include <kiln/core/utf8.hpp>
@@ -27,8 +28,11 @@ constexpr float kMargin = 24.0f;
 constexpr float kPadX = 20.0f;
 constexpr float kPadY = 14.0f;
 constexpr float kLineGap = 2.0f;
-constexpr float kSplitGap = 24.0f;       // between a split's name and its time
-constexpr std::size_t kMaxSplitRows = 6; // the panel stays small on a course with many checkpoints
+constexpr float kPanelOpacity = 0.7f;    // the course shows through the panel a little (user, 2026-12-25)
+constexpr float kNoticeTop = 150.0f;     // a notice, centred: near the marble's part of the view, clear of it
+constexpr float kSplitGap = 24.0f;       // between a split's flag and its time
+constexpr float kNumberGap = 6.0f;       // between a checkpoint's flag and its number
+constexpr std::size_t kMaxSplitRows = kGhostMaxCheckpoints + 1; // all of them, always in view: a level has 16 at most
 // The finish card: roomier, the medal earned left of its lines.
 constexpr float kCardPadX = 48.0f;
 constexpr float kCardPadY = 32.0f;
@@ -77,9 +81,12 @@ void draw_clock(kiln::Ui& ui, float x, float y, std::string_view number, const g
     ui.text(x + ui.text_width(number, size) + kUnitGap, y, kSecondsUnit, color, Align::Left, size);
 }
 
-// The split table's rows, a red flag for each checkpoint and a checkered one for the finish, last: "8.42 s" (the time
-// to beat, quiet), then "-0.42 s" once crossed.
+// The split table's rows, a red flag for each checkpoint (green once taken) and a checkered one for the finish, last:
+// "8.42 s" (the time to beat, quiet), then "-0.42 s" once crossed.
 struct SplitRow {
+    std::array<char, 4> number_buffer{};
+    std::string_view number; // the checkpoint's, on a course with several
+    glm::vec4 number_color = kStatusColor;
     std::array<char, 32> value_buffer{};
     std::uint32_t icon = kCheckpointFlagIcon;
     std::string_view value;
@@ -87,8 +94,26 @@ struct SplitRow {
 };
 
 // Fills `row` for split `index` of `count`; false when there is nothing to show for it.
-bool fill_split_row(SplitRow& row, const HudSplit& split, std::size_t index, std::size_t count)
+bool fill_split_row(SplitRow& row, const HudSplit& split, std::size_t index, std::size_t count, bool missed, bool skipped)
 {
+    const bool finish = index + 1 == count;
+    row.icon = finish ? kFinishFlagIcon : split.taken ? kTakenFlagIcon : kCheckpointFlagIcon;
+    row.number_color = split.taken ? kRecordColor : kStatusColor;
+    if (!finish && count > 2) {
+        row.number = written(row.number_buffer,
+                             std::format_to_n(row.number_buffer.data(),
+                                              static_cast<std::ptrdiff_t>(row.number_buffer.size()), "{}", index + 1));
+    }
+    if (missed) {
+        row.value = "missed";
+        row.color = kKeyColor;
+        return true;
+    }
+    if (skipped) { // on a random course, where it may be
+        row.value = "skipped";
+        row.color = kStatusColor;
+        return true;
+    }
     const auto time = [&](double seconds) {
         return written(row.value_buffer, std::format_to_n(row.value_buffer.data(),
                                                           static_cast<std::ptrdiff_t>(row.value_buffer.size()),
@@ -97,7 +122,7 @@ bool fill_split_row(SplitRow& row, const HudSplit& split, std::size_t index, std
     if (split.run && split.best) {
         const std::optional<std::int64_t> difference = split_hundredths(*split.run, *split.best);
         if (!difference) {
-            return false;
+            return !finish;
         }
         row.value = format_split(row.value_buffer, *difference);
         row.color = split_color(*difference);
@@ -108,9 +133,8 @@ bool fill_split_row(SplitRow& row, const HudSplit& split, std::size_t index, std
         row.value = time(*split.best);
         row.color = kStatusColor;
     } else {
-        return false;
+        return !finish; // the flag alone: whether it is taken
     }
-    row.icon = index + 1 == count ? kFinishFlagIcon : kCheckpointFlagIcon;
     return true;
 }
 
@@ -120,19 +144,17 @@ void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run,
     std::array<char, 32> time_buffer{};
     const std::string_view time = format_hud_time(time_buffer, run);
 
-    // On a course with more lines than rows, the window follows the run: the last lines crossed and the next ones.
     std::array<SplitRow, kMaxSplitRows> rows{};
     std::size_t row_count = 0;
-    std::size_t crossed = 0;
-    for (std::size_t i = 0; i < splits.size(); ++i) {
-        crossed = splits[i].run ? i + 1 : crossed;
-    }
-    const std::size_t last_start = splits.size() > rows.size() ? splits.size() - rows.size() : 0;
-    const std::size_t start = std::min(crossed > rows.size() / 2 ? crossed - (rows.size() / 2) : 0, last_start);
+    // The first one not taken is the one missed.
+    const std::size_t missed = run.missed_checkpoint() ? run.next_checkpoint() : splits.size();
     float value_width = 0.0f;
-    for (std::size_t i = start; i < splits.size() && row_count < rows.size(); ++i) {
+    float number_width = 0.0f;
+    for (std::size_t i = 0; i < splits.size() && row_count < rows.size(); ++i) {
         SplitRow& row = rows[row_count];
-        if (fill_split_row(row, splits[i], i, splits.size())) {
+        if (fill_split_row(row, splits[i], i, splits.size(), i == missed,
+                           !splits[i].taken && run.checkpoint().value_or(0) > i)) {
+            number_width = std::max(number_width, ui.text_width(row.number));
             value_width = std::max(value_width, ui.text_width(row.value));
             ++row_count;
         }
@@ -141,13 +163,17 @@ void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run,
     const float line = ui.line_height();
     const float time_line = ui.line_height(TextSize::Medium);
     const float timer = time_line * kTimerShare; // the stopwatch's size, and the width of the icons' column
-    const float splits_width = row_count > 0 ? timer + kSplitGap + value_width : 0.0f;
+    const float splits_width = row_count == 0 ? 0.0f
+                                              : timer + (number_width > 0.0f ? kNumberGap + number_width : 0.0f) +
+                                                    (value_width > 0.0f ? kSplitGap + value_width : 0.0f);
     const float clock_x = timer + kTimerGap;
     const float width =
         std::max({ui.text_width(course_name), clock_x + clock_width(ui, time, TextSize::Medium), splits_width});
     const float height = line + kLineGap + time_line + (static_cast<float>(row_count) * (kLineGap + line)) +
                          (2.0f * kPadY);
+    ui.set_opacity(kPanelOpacity); // the plate alone: the text stays solid
     ui.plate(kMargin, kMargin, width + (2.0f * kPadX), height, kPanelStyle);
+    ui.set_opacity(1.0f);
     const float left = kMargin + kPadX;
     float y = kMargin + kPadY;
     ui.text(left, y, course_name, kStatusColor);
@@ -157,9 +183,20 @@ void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run,
     y += time_line + kLineGap;
     for (const SplitRow& row : std::span{rows}.first(row_count)) {
         ui.icon(left + ((timer - line) * 0.5f), y, line, row.icon); // centred below the stopwatch
+        ui.text(left + timer + kNumberGap, y, row.number, row.number_color);
         ui.text(left + width, y, row.value, row.color, Align::Right);
         y += line + kLineGap;
     }
+}
+
+// A checkpoint was missed: the finish won't count. In the middle, not in the panel: the player is looking at the marble.
+void draw_missed(kiln::Ui& ui)
+{
+    constexpr std::string_view kMissed = "Checkpoint missed";
+    const float width = ui.text_width(kMissed, TextSize::Medium) + (2.0f * kPadX);
+    const float centre = ui.width_units() * 0.5f;
+    ui.plate(centre - (width * 0.5f), kNoticeTop, width, ui.line_height(TextSize::Medium) + (2.0f * kPadY), kPanelStyle);
+    ui.text(centre, kNoticeTop + kPadY, kMissed, kKeyColor, Align::Center, TextSize::Medium);
 }
 
 } // namespace
@@ -422,6 +459,9 @@ void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, const 
         draw_finish(ui, run, finish);
     } else {
         draw_running(ui, course_name, run, splits);
+        if (run.missed_checkpoint()) {
+            draw_missed(ui);
+        }
     }
 }
 

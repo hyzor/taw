@@ -48,6 +48,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace taw::tests {
@@ -157,16 +158,35 @@ void GameTests::test_splits()
         game.restart_run();
         game.run_.pushed();
         const auto before = game.hud_splits(buffer);
-        splits_ok = splits_ok && before[0].best == 5.0 && !before[0].run && before[lines].best == 20.0;
+        splits_ok = splits_ok && before[0].best == 5.0 && !before[0].run && !before[0].taken && before[lines].best == 20.0;
         place_on(game.checkpoints_[0]);
         // Well past the 4 s a split used to show for: it stays.
         run_ticks(1200);
         const auto after = game.hud_splits(buffer);
-        splits_ok = splits_ok && after[0].best == 5.0 && after[0].run.value_or(0.0) > 0.0 &&
+        splits_ok = splits_ok && after[0].best == 5.0 && after[0].taken && after[0].run.value_or(0.0) > 0.0 &&
                     after[0].run.value_or(1.0) < 1.0 && !after[lines].run;
     }
     c.check(splits_ok,
             "the HUD lists the best run's times from the start and keeps a crossed checkpoint's split");
+    // Outside the shipped courses (a random one) there is no best, but the checkpoints are listed all the same.
+    const auto course = std::exchange(game.course_index_, std::nullopt);
+    std::array<HudSplit, kGhostMaxCheckpoints + 1> unlisted{};
+    const auto random = game.hud_splits(unlisted);
+    c.check(random.size() == game.checkpoints_.size() + 1 && random[0].taken && random[0].run && !random[0].best &&
+                !random.back().best,
+            "without a best the HUD still shows which checkpoints are taken");
+    game.course_index_ = course;
+
+    game.restart_run();
+    game.run_.pushed();
+    cross_finish();
+    const bool refused = game.run_.state() == RunState::Running && game.run_.missed_checkpoint();
+    for (const CourseLine& line : game.checkpoints_) {
+        place_on(line);
+        run_ticks(4);
+    }
+    cross_finish();
+    c.check(refused && game.run_.state() == RunState::Finished, "the finish counts once every checkpoint is taken");
 }
 
 void GameTests::test_ghosts()

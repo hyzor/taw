@@ -28,8 +28,8 @@ is in the time, kept momentum and tight manoeuvres.
 
 ### Pillars
 
-1. **Momentum is the mechanic.** There is no jump button and no steering wheel; there is a push, a brake,
-   gravity and surfaces. Every interesting section is about gaining, keeping, shedding or redirecting
+1. **Momentum is the mechanic.** There is no steering wheel; there is a push, a brake, a jump
+   (G-120), gravity and surfaces. Every interesting section is about gaining, keeping, shedding or redirecting
    speed. If a section can be crawled, it is not finished (G-017).
 2. **Glass and wood, beautifully lit.** The marble refracts the course behind it; the wood grain is
    procedural; the sun, shadows and image-based lighting sell both. Aesthetics are a feature, not polish:
@@ -44,8 +44,8 @@ is in the time, kept momentum and tight manoeuvres.
 
 ### What Taw is not
 
-- Not a precision-platformer with a jump: air control is a small assist, jumps are committed (G-014). A free jump was tried
-  and made too much skippable (G-115); a one-time pickup is a parked idea (PLAN Step 17).
+- Not a precision-platformer: the marble jumps freely (G-120), but air control is a small assist, so a jump is committed
+  (G-014) and its length comes from the speed carried into it. Courses are being reworked for the jump (PLAN Step 17).
 - Not a sandbox or a builder game (a level editor is not planned; levels are hand-editable TOML, G-008).
 - Not a long campaign with story: courses, times, falls, and unlocking the next course.
 - Not realistic: a 1 m glass marble at real gravity with a game brake (G-013). Feel beats simulation
@@ -65,7 +65,8 @@ finish → time + falls → next course, or retry for a cleaner run
 - **A run** is Ready → Running → Finished (G-015). The clock starts on the first push so the player can
   look at the course first. That looking time is part of level design: the first section should be
   readable from the start position.
-- **Falling** respawns at the start, or on the furthest checkpoint reached in course order (PLAN 10.3a). Falls
+- **Falling** respawns at the start, or on the last checkpoint taken (PLAN 10.3a). Checkpoints are taken
+  in course order, and all of them before the finish counts, except on random courses (G-119). Falls
   are counted and the clock keeps running: a fall is a time penalty, not a life. Falls are not
   shown in the UI (user, 2026-12-22): the time says it all. There are no lives and no game over.
 - **Finishing** stops the camera where it is and shows a card in the middle of the screen, short on text
@@ -90,6 +91,7 @@ playtest reason, recorded in HANDBOOK, because every level's difficulty numbers 
 |---|---|---|
 | Marble radius | 0.5 m (1 m across) | A 1.2 m bridge leaves 10 cm a side; 1.0 m is zero margin; 0.9 m is expert |
 | Push | 5 m/s², fading to nothing at 8 m/s along the push | Top speed on the flat is about 7.3 m/s, so a gap needing more is impossible from the flat; a downhill run-up can exceed it, gravity is not capped |
+| Jump | 0.5 m high, on the ground or up to 0.08 s after leaving it | On the flat it carries 1.9 m at 3 m/s, 3.2 m at 5 and 4.7 m at 7.3; anything under about 1.1 m tall can be cleared |
 | Assist | 1.75 m/s² of the push acts in the air | A jump can be steered, though not turned back |
 | Cornering | a push slows motion across it by 1.5 m/s² | The marble goes where it is steered instead of drifting on |
 | Reverse brake | up to +3 m/s² against the motion | Stopping and turning are quick; downhill gates are about braking points |
@@ -377,9 +379,10 @@ with wood texture applied.
   one early fall and the slower, safer path, plus a small buffer (user direction 2026-12-21).
 - **Race ghost** (G-107, PLAN 10.7): the best run replays as a faded copy of the player's marble on the run
   clock, so a retry races a line, not a number. Best runs only; the menu toggles it.
-- **Splits** (PLAN 10.8b, 11.1): the HUD lists the checkpoints and the finish for the whole run (up to six rows,
-  moving along with the run; a row without a best or a time yet is left out), a red flag beside each
-  checkpoint's and a checkered one beside the finish's (user, 2026-12-22), so the player
+- **Splits** (PLAN 10.8b, 11.1): the HUD lists the checkpoints and the finish for the whole run (on a slightly see-through plate), all of them
+  all the time, a red flag beside each checkpoint's, green once taken, and a checkered one beside the
+  finish's (user, 2026-12-22 and 2026-12-25). Checkpoints are listed on every course, best or not, numbered when there
+  are several, and a missed one says "missed", or "skipped" on a random course, where that is allowed (G-119). So the player
   always knows their pace (user, 2026-12-22; before, a split showed for 4 s): the best run's time there until
   crossed, then the difference to it ("-1.23 s" green ahead, "+0.45 s" red behind, "0.00 s" grey even), ghost drawn
   or hidden; the finish card shows the split against the previous best under the time, except on a record,

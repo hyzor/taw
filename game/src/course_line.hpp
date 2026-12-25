@@ -1,8 +1,8 @@
 #pragma once
 
 // Course lines (PLAN 10.8a): the checkpoints and the finish are lines across the platform each sits on, perpendicular
-// to the course, spanning the platform's whole width, so a run can't miss one and every run takes it at the same place
-// (what splits need). Crossing one is a swept test between two ticks' marble centres, so no speed skips it. A
+// to the course, spanning the platform's whole width, so only a run that leaves the course there misses one and every run
+// takes it at the same place (what splits need). Crossing one is a swept test between two ticks' marble centres, so no speed skips it. A
 // checkpoint's middle, on the course's centre line, is where a fall respawns. Pure data and geometry; level.cpp
 // resolves the lines from the level.
 

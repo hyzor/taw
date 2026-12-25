@@ -13,7 +13,7 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Now:** Step 15, the course generator, needs variety and speed (15.4, to be planned) and new medal times; also next are 15.2 and 15.3, the mouse camera
-(16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The jump (17) is parked. Runs on Windows are collected under
+(16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17) is in progress: the marble jumps by default, and level 3 is reworked for it next (17.2). Runs on Windows are collected under
 [Open checks](#open-checks).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
@@ -235,31 +235,61 @@ Goal: look round the marble at any time, on a controller or the keyboard (HANDBO
 **Risk:** courses are laid out, and the generator checks them, for one heading: from another a block or an upper layer can hide the
 marble. At the lowest tilt the camera can end up inside the track behind on a long descent. Playtest first; if it annoys, move the camera closer when something is in the way.
 
-### Step 17: A jump · ⏸ parked (2026-12-24)
-Tried by the user as a free jump, any time the marble is on the ground (0.5 m): fun, but shuttles, some gaps and the walnut blocks
-became almost skippable (HANDBOOK G-115). It stays in the code behind `--jump`, off by default; those runs aren't saved.
+### Step 17: A free jump, and courses made for it · 🚧 in progress (plan approved 2026-12-25)
+Goal: the marble can jump whenever it is on the ground, and the courses ask for it. The user tried the free jump (`--jump`, 0.5 m) twice and finds
+that jumping freely is what makes the game more fun, but too easy on courses built without it. So the courses change, not the jump
+(HANDBOOK G-120, which supersedes G-115).
 
-**What the trial showed:** a lower jump doesn't solve it. At full speed (7.3 m/s) on the flat, 0.5 m of height carries the marble about
-4.7 m, 0.2 m about 2.9 m and 0.1 m about 2.1 m, and the widest gaps are around 2.2 m. The jump has to be limited in *where* or
-*how often*, not only in height.
+**What the jump does to the numbers** (computed from 0.5 m of height, not measured):
 
-**Options if it is picked up again:**
-
-| Option | For | Against |
+| | Without | With the jump |
 |---|---|---|
-| **One-time pickup** (preferred): a token on the track gives one jump, used whenever the player likes | Only courses with tokens change; a choice of where to spend it; keeps the timing in the player's hand | A new piece, a marker for a held jump, rules for falls |
-| Launch pad: a piece that throws the marble up | The course decides where; no button, so pillar 1 stands | The player times nothing; close to a kicker ramp |
-| One jump per checkpoint leg | No new piece | Every leg's hardest part can be skipped once |
-| Jump on a cooldown | Simple | Still skips anything; waiting is dull |
-| Free jump, courses rebuilt for it | The most freedom | Wider gaps and taller blocks everywhere, all times and the generator again; a different game |
+| Reach on the flat | none | 1.9 m at 3 m/s, 3.2 m at 5, 4.7 m at 7.3 (top speed on the flat) |
+| Level 3's 1.6 m gap (0.6 m drop) | 4.6 m/s | 2 m/s |
+| A gap that needs about 5 m/s | 1.7 m wide with a 0.6 m drop | 4 m with a 0.6 m drop, or 3.2 m on the flat |
+| A block that can't be cleared | 0.8 m tall | taller than about 1.1 m: the marble's middle rises to 1.0 m |
 
-**To decide for the pickup:** how many can be held (one is simplest); whether a fall gives back tokens taken since the last checkpoint (it should, or
-a fall could make a route impossible); whether a token comes back while the run goes on; its height; how a held jump shows (on the marble itself
-rather than the HUD); whether ghosts and medals treat such courses like any other (they can: tokens reset with the run); whether the
-generator may place them, only ever for an optional route, so every course can be finished without one.
+**Principles:**
+- **Small skips are the reward, large ones a fault,** as in random courses (G-116). A skip saves a second or two and takes skill.
+- **Every course still flows on the ground.** The jump is for gaps, shortcuts, rhythm and rescues, not something to press all the time.
+- **Jumping can be wrong:** low beams, narrow landings, spinners at jump height. Beams stay thin, so they don't hide the marble from the camera.
+- **Movers are jumped onto,** not past: the crossing is wider than a jump, the shuttle shortens it.
 
-**First step then:** one test course with two or three tokens. If that isn't more fun than the plain game, the jump and `--jump` go. Keeping any
-version with a button changes GAME_DESIGN's first pillar ("There is no jump button").
+**Sub-steps, one PR each:**
+- 17.1 ✅ jump and checkpoint rules: a late jump, and checkpoints taken in order (2026-12-25; HANDBOOK G-119; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
+- 17.2 ⏳ **Level 3, The Gauntlet, reworked first,** to see how a course for the jump plays. Files: `level3.toml` (revision 8), its menu picture, GAME_DESIGN's roster.
+  - *Block field:* walls the marble can't clear (1.2 m) where the lane matters, and a row of low blocks to hop in rhythm as the faster line.
+  - *Corner to wall-ride, the big skip:* a jump off the first corner's banked wall reaches the second half at about 3.6 m/s, past the
+    U-channel and the wall-ride. The second half moves out of reach, and a new checkpoint on the landing before the wall-ride backs that up.
+    Confirmed in play (user, 2026-12-25): a jump off the ramp after the first descent skips half the course. Fix this first.
+  - *Hole:* hopping it takes only 3 m/s, so it becomes a longer one, with the ledge as the slow way round.
+  - *Gap:* 1.6 m becomes about 4 m with the same drop, so it needs speed and a jump.
+  - *Bridge:* its blocks become low beams and gaps by turns: stay down, then jump.
+  - *A shortcut made for jumping:* a few small, high pads beside the main line, in view before the player commits.
+  - **Done when:** the user finds level 3 with the jump clearly better than without, and it isn't too easy. If not, rethink the
+    layout before the other courses.
+- 17.3 ✅ the jump for everyone, moved ahead of 17.2 by the user (2026-12-25; HANDBOOK G-120; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
+  Open: a hint on the first course (with 17.4), and the difficulty numbers for gaps in GAME_DESIGN (after 17.2).
+- 17.4 ⏳ **The other four courses,** one PR each. Level 1 teaches the jump safely. Levels 4 and 5 get wider crossings for their movers. New medal times
+  come after this, not before: the jump changes them all.
+- 17.5 ⏳ **Random courses,** planned together with 15.4, which rethinks their sections anyway. `find_skip()` has to jump as well, the test driver has to
+  jump gaps, and reach limits and gap widths follow. Until then random courses can be skipped by jumping.
+  Checkpoints may be missed there (G-119): decide here whether skips must stay clear of them.
+
+**Decided** (user, 2026-12-25):
+
+| Question | Decision |
+|---|---|
+| Height | 0.5 m, as tried |
+| Hold for a higher jump | No: one height keeps gaps readable; reconsider after the trial |
+| A second jump in the air | No |
+| A missed checkpoint | The finish doesn't count until it is taken (17.1) |
+
+**Risks:** each course is more work to lay out, since a jump reaches in every direction; the trial shows how much. Until 17.4 and 17.5 are done, unreworked
+courses stay easy to skip.
+
+**Set aside** (2026-12-25): a one-time pickup, one jump per checkpoint, a cooldown and launch pads all limit how often or where the marble jumps,
+and jumping freely is the fun part.
 
 ### Step 18: A proper menu, and the marble collection · 🚧 in progress (plan approved 2026-12-24)
 Goal: the menu becomes screens and sub-screens that can hold pictures, live 3D previews and animation (user, 2026-12-24), and choosing a
@@ -340,7 +370,7 @@ Things to roll through on a course. Two kinds, on one shared piece:
 
 **The shared piece (19.1):** a `[[pickup]]` in the level file with a position and a `kind`. Taken by touch, with the path swept between ticks as the
 lines are, so no speed skips one; no collision, so it never disturbs the marble. A slow turn and a glow to be seen from far, a sound and a small
-burst when taken. The jump token (Step 17) would be a third kind.
+burst when taken.
 
 **Collectibles (19.2), proposed:**
 - **Few and placed, not a trail:** three per course, each on a small risk of its own (a ledge, a tight lane, the far side of a spinner), as shortcuts

@@ -62,7 +62,7 @@ enum class Action {
     RollBack,
     RollLeft,
     RollRight,
-    Jump, // only with a jump height set (MarbleTuning)
+    Jump,
     Reset,
     TurnLeft, // the camera round the marble while held (camera_turn.hpp); the right stick and the mouse too, in tick()
     TurnRight,
@@ -123,7 +123,6 @@ struct GameOptions {
     std::filesystem::path shots_root = "screenshots"; // --shots: where screenshots go (shots.hpp)
     bool debug_menu = false; // --debug-menu: start with the debug panel open (not in a benchmark: it costs GPU time)
     bool mouse_camera = false; // the mouse turns the camera, captured in play (main: not in a timed run)
-    bool jump = false; // --jump: the jump button works (a trial, PLAN 17); such runs aren't saved
     std::filesystem::path progress_dir; // where progress.toml lives; empty = the preference directory (tests: a temp dir)
 };
 
@@ -347,7 +346,6 @@ private:
     // Red until taken, then green: each checkpoint's line and two flags (kCheckpointDraws), in course order.
     static constexpr std::size_t kCheckpointDraws = 3;
     std::vector<ChangingDraw> checkpoint_draws_;
-    std::uint32_t checkpoints_taken_ = 0;         // bit i: checkpoint i taken this run (any order)
     double finish_seconds_ = 0.0;                 // since the run finished (the card's entrance)
     // Every flag, swaying in a slight wind (flag_sway()) about its pole from its rest facing.
     struct SwayingFlag {
@@ -479,6 +477,8 @@ private:
     std::array<kiln::OverlayDraw, 1> overlays_{};
     MarbleTuning marble_tuning_;
     float jump_wanted_ = 0.0f; // seconds a jump pressed in the air still waits for the ground
+    float late_jump_ = 0.0f;   // seconds the marble may still jump off jump_ground_ after leaving it
+    Ground jump_ground_;       // what it last stood on
     SoundTuning sound_tuning_;
     RumbleTuning rumble_tuning_;
     MarbleRumble rumble_;

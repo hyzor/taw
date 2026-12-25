@@ -2966,3 +2966,17 @@ The whole game plays on a controller, beside the keyboard and with nothing to sw
 course, live plugging in and out, hints that name the device used last, and rumble on hits and landings (menu toggle).
 PS4, PS5, Xbox 360, One and Series run virtually in the self test. Open: a run on Windows, and with real controllers other
 than the DualSense.
+
+### Step 17: A free jump, and courses made for it (completed sub-steps)
+
+- 17.1 ✅ (2026-12-25) **Jump and checkpoint rules.** Files: `marble.*`, `taw_game.*`, `run.*`, `hud.*`, the self test.
+  - A jump still counts for a moment after rolling off an edge (0.08 s to start with), as a press just before landing already does. Without it, a late
+    press at a gap does nothing and feels unfair.
+  - **Checkpoints must be taken, in order.** Today the finish counts whatever was missed. A checkpoint reached with an earlier one missed isn't
+    taken: its flags stay red and the HUD says "Checkpoint missed", at the finish too. A fall goes back to the last one taken. This is the
+    backstop for big skips; the layout should prevent them first.
+  - *As built:* random courses are left out of the checkpoint rule, since falls there may skip sections, checkpoints included (HANDBOOK G-116, G-119).
+  - *Added on playtest:* the HUD's panel shows which checkpoints are taken, on every course (user, 2026-12-25).
+- 17.3 ✅ (2026-12-25) **The jump for everyone,** only after 17.2 is approved: on by default (`Space`, bottom button), `--jump` removed, runs saved, all bests wiped, a hint
+  on the first course. README, USAGE, GAME_DESIGN (pillar 1, the difficulty numbers, what Taw is not) and a HANDBOOK entry that supersedes G-115.
+  - *As built:* the user asked for it before 17.2, as runs with `--jump` couldn't set a record. The hint and the difficulty numbers stay open in PLAN.

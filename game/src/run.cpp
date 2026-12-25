@@ -26,25 +26,35 @@ void Run::fell() noexcept
 {
     if (state_ != RunState::Finished) {
         ++falls_;
+        missed_checkpoint_ = false;
     }
 }
 
-bool Run::finish() noexcept
+bool Run::finish(std::size_t checkpoints) noexcept
 {
     // Reaching the goal before the first push (a level whose start is on the goal) doesn't count.
     if (state_ != RunState::Running) {
+        return false;
+    }
+    if (next_checkpoint() < checkpoints) {
+        missed_checkpoint_ = true;
         return false;
     }
     state_ = RunState::Finished;
     return true;
 }
 
-bool Run::reach_checkpoint(std::uint32_t index) noexcept
+bool Run::reach_checkpoint(std::uint32_t index, bool may_skip) noexcept
 {
-    if (state_ == RunState::Finished || (checkpoint_.has_value() && index <= *checkpoint_)) {
+    if (state_ == RunState::Finished || taken(index)) {
         return false;
     }
-    checkpoint_ = index;
+    if (index > next_checkpoint() && !may_skip) {
+        missed_checkpoint_ = true;
+        return false;
+    }
+    checkpoints_taken_ |= 1U << index;
+    missed_checkpoint_ = false;
     return true;
 }
 
