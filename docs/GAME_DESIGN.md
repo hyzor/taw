@@ -150,7 +150,7 @@ for playtests to correct, not constants:
 
 | Lever | Easy | Medium | Hard | Expert / avoid |
 |---|---|---|---|---|
-| Bridge width | 2.0 m | 1.4 m | 1.1–1.2 m | 0.9–1.0 m; below 0.9 m is frustration |
+| Bridge width | 2.0 m | 1.4 m | 1.1–1.2 m | 0.9–1.0 m; below that it is a plank, a section of its own |
 | Gate gap (between blocks) | 1.8 m | 1.4 m | 1.05–1.2 m | 1.0 m (zero margin) |
 | Gap to jump (drop 0.8 m) | 1.0 m (~2.5 m/s) | 1.4 m (~3.5 m/s) | 1.8 m (~4.5 m/s) | over 2.2 m needs near top speed |
 | Climb slope | 14° (level 1) | 18–21° | 26–27° | over 30°: push barely wins, rollback loops |
@@ -239,6 +239,7 @@ Status: ✅ exists · 🚧 Step 10 · ⏳ later. Cost is engine work, not level 
 | Block ✅ | Obstacle, gate, wall | Walnut; square corners catch the marble — that harshness is a design tool |
 | Hole (composed) ✅ | Fall hazard in a platform | Four slabs around a gap; no new code |
 | Speed bump (composed) ✅ | Hop, unsettle | Low wide block, 0.1 m (the lowest a level file allows): lifts a fast marble for a moment. 0.18 m stopped it dead or threw it over the next gate (2026-12-24); never just before a gate |
+| Plank (composed) ✅ | Precision: narrower than the marble, so only its middle stays on (user, 2026-12-25) | Random courses: 0.9 / 0.7 / 0.55 / 0.45 / 0.38 m wide by difficulty, 4–6 m long; also downhill, which can't be crawled, or stepping aside over two 1.2 m pads. Widths wait for a playtest |
 | Gap (composed) ✅ | Commitment jump | Needs speed; pair with a side-bridge alternative |
 | Staircase (composed) ✅ | Rhythm, drops, missing step | 0.3 m steps roll; 0.6 m drop is a small fall |
 

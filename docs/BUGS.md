@@ -128,6 +128,8 @@ listed here; their reasoning lives in the review thread.
 
 ## Controllers and settings
 
+- [ ] The controller self tests (stick push, camera turn, menu, rumble) fail now and then with a real controller connected: its
+  stick mixes with the virtual one's. They pass with `/dev/input` and `/dev/hidraw*` hidden (found 2026-12-25, `main` too).
 - [ ] A stick flicked there and back within one tick on a controller not in use yet doesn't press in the menu; the next
   one does ([PR #142](https://github.com/hyzor/taw/pull/142#discussion_r5026085593)).
 - [ ] Two running instances: toggling the ghost in one writes the rumble setting it read at startup over the other's

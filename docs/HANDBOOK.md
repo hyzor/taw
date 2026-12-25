@@ -271,6 +271,14 @@ almost skippable. Lowering it doesn't help enough: at full speed even 0.2 m carr
 **Decision:** no jump in the normal game (pillar 1 stands). If it comes back it is limited in where or how often, a one-time pickup first
 (options in PLAN Step 17).
 
+### G-116 · 2026-12-25 · No fall may skip a section of a generated course
+**Finding (user playtest):** the first generator let courses fold under themselves, and falling onto the track below skipped most of a
+course: a test marble found such a fall in 76 of 100. A fall reaches far: 2.5 m down at full speed carries the marble over 6 m.
+**Decision:** the layout forbids it, not a rule in play: a piece two or more sections on stays out of reach of a marble leaving at 8 m/s
+with air steering (`can_fall_onto()`). Reaching the next section early stays, as a small shortcut (G-099). `find_skip()` checks it with a
+real marble in the self test and `--generator-sweep`: 0 of 1000. **Cost:** courses hardly overlap any more and are a fifth to a third deeper.
+Stacked layers would need a rule instead (a drop over some height counts as a fall).
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform

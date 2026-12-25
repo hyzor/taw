@@ -5,7 +5,9 @@
 #include <kiln/core/log.hpp>
 #include <kiln/physics/physics.hpp>
 
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
+#include <glm/trigonometric.hpp>
 #include <glm/vec2.hpp>
 
 #include <algorithm>
@@ -13,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <format>
+#include <limits>
 #include <span>
 #include <thread>
 #include <vector>
@@ -183,6 +186,15 @@ std::string check_course(const CourseRecipe& recipe, double& seconds, std::uint3
     if (serialize_level(*read, "") != text) {
         return "its file reads back as another level";
     }
+    auto skip = find_skip(course);
+    if (!skip) {
+        return skip.error();
+    }
+    if (*skip) {
+        const Skip& s = **skip;
+        return std::format("a fall skips from section {} at ({:.2f}, {:.2f}, {:.2f}) to section {} at ({:.2f}, {:.2f}, {:.2f})",
+                           s.from_section, s.from.x, s.from.y, s.from.z, s.to_section, s.to.x, s.to.y, s.to.z);
+    }
     // The course as the game plays it: read from its file. Both ways through, the safe one timed.
     for (const bool bold : {true, false}) {
         auto driven = drive_course(*read, bold ? course.bold_route : course.safe_route);
@@ -276,6 +288,154 @@ std::expected<DriveResult, std::string> drive_course(const Level& level, std::sp
         last = position;
     }
     return result;
+}
+
+std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse& course)
+{
+    constexpr float kFullSpeed = 7.3f; // where the push levels off on the flat; launched above a descent it gains more
+    constexpr int kDirections = 16;
+    constexpr int kLongest = 4 * 240;     // ticks
+    constexpr int kSetOffTicks = 240 / 2; // by then a marble that hardly moves is stuck
+    const LevelGeometry geometry = build_level(course.level);
+    // One world to roll in, and one of the track alone to ask what the marble touches (in the first it finds itself).
+    auto world = kiln::physics::World::create();
+    auto track = kiln::physics::World::create();
+    if (!world || !track) {
+        return std::unexpected("physics: " + (world ? track.error() : world.error()));
+    }
+    for (kiln::physics::World* each : {&*world, &*track}) {
+        if (auto body = add_level_body(*each, geometry); !body) {
+            return std::unexpected("level collision: " + body.error());
+        }
+        if (auto pegs = add_peg_body(*each, geometry); !pegs) {
+            return std::unexpected("peg collision: " + pegs.error());
+        }
+    }
+    auto marble = add_marble(*world, course.level.start + glm::vec3{0.0f, kMarbleRadius, 0.0f});
+    if (!marble) {
+        return std::unexpected("marble: " + marble.error());
+    }
+    const float mass = world->mass(*marble);
+    const std::size_t pieces = course.platform_sections.size() + course.ramp_sections.size(); // the level's first ones
+    const auto section_of = [&](std::size_t piece) {
+        const std::size_t platforms = course.platform_sections.size();
+        return piece < platforms ? course.platform_sections[piece] : course.ramp_sections[piece - platforms];
+    };
+    // The section of the piece nearest to `point`, where a marble touches it or a block, rail or peg standing on it. A
+    // touch can be a little off a rounded edge; pieces that don't join are further apart than kNear.
+    const auto section_at = [&](const glm::vec3& point) -> std::optional<std::uint32_t> {
+        constexpr float kStanding = 0.8f; // as high as anything stands
+        constexpr float kNear = 0.3f;
+        std::optional<std::uint32_t> section;
+        float nearest = kNear;
+        for (std::size_t i = 0; i < pieces; ++i) {
+            const Bounds& bounds = geometry.piece_bounds[i];
+            const glm::vec3 high = bounds.max + glm::vec3{0.0f, kStanding, 0.0f};
+            if (const float distance = glm::distance(point, glm::clamp(point, bounds.min, high)); distance < nearest) {
+                nearest = distance;
+                section = section_of(i);
+            }
+        }
+        return section;
+    };
+    // For each section, the lowest underside of the pieces two or more sections on.
+    std::vector<float> lowest_after(course.platform_sections.back() + 1U, std::numeric_limits<float>::max());
+    for (std::size_t i = 0; i < pieces; ++i) {
+        for (std::uint32_t before = 0; before + 2 <= section_of(i); ++before) {
+            lowest_after[before] = std::min(lowest_after[before], geometry.piece_bounds[i].min.y);
+        }
+    }
+    const auto launch = [&](const glm::vec3& from, std::uint32_t section,
+                            const glm::vec2& direction) -> std::optional<Skip> {
+        world->reset(*marble, from + glm::vec3{0.0f, kMarbleRadius + 0.01f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f});
+        const glm::vec3 ahead{direction.x, 0.0f, direction.y};
+        glm::vec3 left = from;
+        float falling = 0.0f; // its vertical speed a tick ago
+        world->set_linear_velocity(*marble, ahead * kFullSpeed);
+        world->set_angular_velocity(*marble,
+                                    glm::cross(glm::vec3{0.0f, 1.0f, 0.0f}, ahead) * (kFullSpeed / kMarbleRadius));
+        for (int tick = 0; tick < kLongest; ++tick) {
+            const std::optional<Ground> ground = ground_contact(*world, *marble);
+            const glm::vec3 centre = world->position(*marble);
+            const glm::vec3 velocity = world->linear_velocity(*marble);
+            std::optional<glm::vec3> touched;
+            bool on_top = ground.has_value();
+            if (ground) {
+                touched = ground->point;
+            } else if (std::abs(velocity.y - (falling - (9.81f * kDt))) > 0.02f) {
+                // Something other than gravity changed its fall: an edge or a block, which the ray under it misses. (The
+                // query is far slower than the ray, so not on every tick.)
+                if (const auto contact = track->collide_sphere(centre, kMarbleRadius, 0.05f)) {
+                    touched = contact->point;
+                    on_top = contact->normal.y > 0.7f; // it bounced
+                }
+            }
+            falling = velocity.y;
+            if (touched) {
+                const auto landed = section_at(*touched);
+                if (landed && *landed == section + 1) {
+                    return std::nullopt; // as far as a fall may take it
+                }
+                if (landed && *landed > section) {
+                    if (on_top) {
+                        return Skip{.from = left, .to = *touched, .from_section = section, .to_section = *landed};
+                    }
+                } else { // clipping the side of a later piece isn't leaving from it, nor coming down on it
+                    left = *touched;
+                }
+            }
+            if (centre.y < lowest_after[section] || (ground && tick > kSetOffTicks && glm::length(velocity) < 0.5f)) {
+                break; // below every piece it could skip to, or stopped by a block
+            }
+            const Push p = push(direction, mass, relative_velocity(*world, *marble, ground), ground.has_value());
+            world->add_force(*marble, p.force);
+            world->add_torque(*marble, p.torque);
+            apply_rolling_resistance(*world, *marble, mass, kDt, false);
+            world->step(kDt);
+        }
+        return std::nullopt;
+    };
+    // Whether later track lies anywhere near the marble's straight way, as far as it could get.
+    const auto worth_it = [&](const glm::vec3& from, std::uint32_t section, const glm::vec2& direction) {
+        constexpr float kFar = 20.0f;
+        constexpr float kStray = 1.5f; // knocked aside by a peg or a block
+        for (std::size_t i = 0; i < pieces; ++i) {
+            if (section_of(i) < section + 2) {
+                continue;
+            }
+            const glm::vec2 middle = ground_plane((geometry.piece_bounds[i].min + geometry.piece_bounds[i].max) * 0.5f);
+            const glm::vec2 half = ground_plane(geometry.piece_bounds[i].max - geometry.piece_bounds[i].min) * 0.5f;
+            const glm::vec2 way = middle - ground_plane(from);
+            const float ahead = glm::dot(way, direction);
+            const float aside = std::abs((way.x * direction.y) - (way.y * direction.x));
+            const float radius = glm::length(half);
+            if (ahead > -radius && ahead < kFar + radius && aside < radius + kStray) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (const std::vector<RoutePoint>* route : {&course.safe_route, &course.bold_route}) {
+        for (const RoutePoint& point : *route) {
+            const bool shared = route == &course.bold_route &&
+                                std::ranges::contains(course.safe_route, point.position, &RoutePoint::position);
+            const auto section = section_at(point.position);
+            if (shared || !section || point.wait == Wait::Leave) {
+                continue; // launched from already, over a hole, or on a mover
+            }
+            for (int i = 0; i < kDirections; ++i) {
+                const float angle = glm::radians(360.0f * static_cast<float>(i) / static_cast<float>(kDirections));
+                const glm::vec2 direction{std::cos(angle), std::sin(angle)};
+                if (!worth_it(point.position, *section, direction)) {
+                    continue;
+                }
+                if (auto skip = launch(point.position, *section, direction)) {
+                    return skip;
+                }
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 bool sweep_courses(std::uint32_t first_seed, std::uint32_t count)

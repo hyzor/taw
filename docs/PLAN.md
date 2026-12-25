@@ -163,7 +163,8 @@ The same difficulty and seed give the same course on every machine.
 **First playtest (user, 2026-12-24)** of a generator that chained static sections along -Z: too easy, the difficulty hardly
 mattered, no shuttles or lifts, too linear, the camera too close, too many keys and options. The revision:
 
-- **Layout:** courses turn sideways, come back towards the camera and stack in layers. A **fork** has a hole: drop through it onto a
+- **Layout:** courses turn sideways and come back towards the camera. They no longer stack in layers (2026-12-25, G-116: falling off skipped
+  most of a course). A **fork** has a hole: drop through it onto a
   short, narrow path below, or stay up and go the longer way round; both meet again. This departs from "shortcuts, not
   forks" (G-099) and the fixed camera's "mostly away" rule (GAME_DESIGN §3, §5), for generated courses, by the user's wish.
 - **Handling and camera, on every level** (user, 2026-12-24; HANDBOOK G-113): a stronger push, drift across it dies out, steering in the air,
@@ -172,19 +173,21 @@ mattered, no shuttles or lifts, too linear, the camera too close, too many keys 
   for it (2026-12-24): edge lines closed, wider jumps, lower bumps. Open: the user's playtest of them, their difficulty ratings again, and new
   medal times from the new bests.
 - **Difficulty sets what a course contains,** then its sizes: 1 static pieces and a fork; 2 gaps, a shuttle, pegs; 3 a lift, a ferry, a
-  spinner, pegs on descents; 4 and 5 more of them, tighter and faster. Harder courses are longer, so there is no length option.
+  spinner, pegs on descents; 4 and 5 more of them, tighter and faster. Every one has **planks** (user, 2026-12-25): bridges narrower than the
+  marble, 0.9 m wide at difficulty 1 to 0.38 m at 5; straight, from 2 also downhill, from 3 also stepping aside. Harder courses are longer, so there is no length option.
 - **Fewer controls:** one menu entry, "Random course", left and right for its difficulty; "Save this course" and "Next marble" entries, and a
   row for the saved courses. `C`, `G`, `N` and `H` go (the HUD switch moves to the F1 panel). `--generate <difficulty>-<seed>`
   replaces three options.
 
 **The generator** (`game/src/course_generator.{hpp,cpp}`): a pure function from difficulty and seed to a `Level` (G-008) and two
 routes, the safe one and the bold one (through every hole). Each section is laid from a cursor with a heading, then checked: it
-may not come near older track unless it is well above or below, and no piece may stand between the camera and the
-marble. A section that fails is tried another way; a layout that gets stuck starts over. Its own integer random generator and
+may not come near older track unless it is well above or below, no piece may stand between the camera and the
+marble, and no fall from older track may reach it across a whole section (G-116). A section that fails is tried another way; a layout that gets stuck starts over. Its own integer random generator and
 whole centimetres keep it the same on Linux and Windows.
 
 **Always finishable: a test driver** (`course_driver.*`) rolls a real marble (Jolt, the game's push) along both routes, waiting for
-shuttles, lifts and spinners. The self test drives a few courses, `--generator-sweep <n>` many. It proves that a course can be
+shuttles, lifts and spinners, and rolls it off the track at full speed in every direction: no fall may skip a section. The self
+test drives a few courses, `--generator-sweep <n>` many. It proves that a course can be
 finished, not that it is fun: that stays with the user's playtests.
 
 **Files: temporary, then kept** (user direction 2026-12-24): a course is written as a normal level file into `generated/` beside
@@ -192,7 +195,8 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
 **Records:** none for generated or saved courses; medal times need playtests. Best times and ghosts for saved ones come first after this step.
 
 **Sub-steps:**
-- 15.1 🚧 all of the above, merged (#148, 2026-12-24); the user's verdict is open. **Done when:** a sweep of 1000 courses has no failure on either route, and the user finds them fun.
+- 15.1 🚧 all of the above, merged (#148, 2026-12-24); the user's verdict is open. Second playtest (user, 2026-12-25): falls skipped whole
+  courses (fixed, G-116) and narrow platforms were too rare (planks added; their widths wait for the user's verdict). **Done when:** a sweep of 1000 courses has no failure on either route, and the user finds them fun.
 - 15.2 ⏳ a trial: **the track falls away behind the marble**, so nothing can be crawled. Pieces shake, then drop, sooner at higher
   difficulties; corners and checkpoints stay solid; a respawn puts the track ahead back. Needs the pieces as bodies of their own. The user judges a
   rough version first.
