@@ -11,7 +11,8 @@
 // spring's aim), so what lies behind the target stays in view (HANDBOOK A-052, G-024, G-025). Driven by a smoothed
 // copy of the target's velocity, so collisions don't jerk it. Both are
 // smoothed by springs of their own. The camera never turns by itself: the heading is the caller's, who may turn it
-// round the target by setting settings().yaw before each update() (unwrapped: the blend between ticks is linear).
+// round the target by setting settings().yaw before each update() (unwrapped: the blend between ticks is linear), and
+// tilt it by settings().tilt, which adds to the pitch of either framing.
 //
 // Updated once per simulation tick and interpolated between ticks for rendering, like FlyCamera. The springs are solved
 // exactly for each tick (for a target that holds still during it), so the motion is the same at any tick rate.
@@ -27,6 +28,7 @@ namespace kiln {
 struct FollowSettings {
     float yaw = 0.0f;   // radians around world +Y, 0 = looking along -Z (yaw_pitch_orientation's convention)
     float pitch = 0.0f; // radians, negative looks down
+    float tilt = 0.0f;  // the caller's own, added to `pitch` and `back_pitch`; the camera swings round the focus
     // From the focus to the camera, in camera space (the camera looks along -Z, so +Z is behind it).
     glm::vec3 offset{0.0f, 0.0f, 5.0f};
     // Spring stiffness (1/s): the focus lags a target moving at speed v by 2 v / stiffness, and after a jump it has
@@ -54,7 +56,11 @@ struct FollowSettings {
 class FollowCamera {
 public:
     explicit FollowCamera(const FollowSettings& settings = {}) noexcept
-        : settings_{settings}, yaw_{settings.yaw}, previous_yaw_{settings.yaw}
+        : settings_{settings},
+          yaw_{settings.yaw},
+          previous_yaw_{settings.yaw},
+          tilt_{settings.tilt},
+          previous_tilt_{settings.tilt}
     {
     }
 
@@ -75,18 +81,21 @@ public:
     [[nodiscard]] const glm::vec3& velocity() const noexcept { return velocity_; }
     [[nodiscard]] const glm::vec3& lead() const noexcept { return lead_; }  // horizontal look-ahead of the aim
     [[nodiscard]] float framing() const noexcept { return framing_; }        // 0 = normal, 1 = backing up
-    // The pitch the camera looks down at now: between settings().pitch and back_pitch, by the framing.
+    // The pitch the camera looks down at now: between settings().pitch and back_pitch, by the framing, and the tilt.
     [[nodiscard]] float pitch() const noexcept;
     [[nodiscard]] const FollowSettings& settings() const noexcept { return settings_; }
     // For tuning while running (a debug panel): the next update() and interpolated() use what is set.
     [[nodiscard]] FollowSettings& settings() noexcept { return settings_; }
 
 private:
-    [[nodiscard]] Camera compose(const glm::vec3& focus, float yaw, float framing, const Camera& base) const noexcept;
+    [[nodiscard]] Camera compose(const glm::vec3& focus, float yaw, float tilt, float framing,
+                                 const Camera& base) const noexcept;
 
     FollowSettings settings_;
     float yaw_ = 0.0f; // the heading at the last tick, and at the one before
     float previous_yaw_ = 0.0f;
+    float tilt_ = 0.0f; // likewise
+    float previous_tilt_ = 0.0f;
     glm::vec3 focus_{0.0f};
     glm::vec3 previous_focus_{0.0f};
     glm::vec3 velocity_{0.0f};

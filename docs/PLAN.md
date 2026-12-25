@@ -33,7 +33,7 @@ A glass marble is mostly reflection and refraction, so lighting is a core engine
 | Shaders | GLSL → SPIR-V via `glslc` at build time | |
 | Physics | **Jolt Physics** | |
 | Profiling | **Tracy** (optional, `profile` preset) | CPU zones + GPU timestamps. |
-| Controls | **Keyboard and controller** at the same time: arrow keys, `WASD` (16.1c), left stick or D-pad roll (Step 14); `Q`/`E` (45° a tap) or the right stick turn the camera (Step 16) | Mouse camera: 16.2. |
+| Controls | **Keyboard and controller** at the same time: `WASD`, left stick or D-pad roll (Step 14); arrow keys, right stick or mouse turn and tilt the camera (Step 16) | Mouse sensitivity: 16.2. |
 | Marble | **Glass sphere**, look generated in the shader | Plain sphere mesh; the swirl inside is computed by the shader. |
 | Levels | **Wooden** courses, wood grain generated in the shader | No texture files. |
 
@@ -143,7 +143,8 @@ strategy and architecture above and the work still open below.
 | Step 13 | The old metal and screen-space reflections removed | 2026-12-23 |
 | Step 14 | Controller support with rumble | 2026-12-23 |
 | 16.1 | The player turns the camera | 2026-12-24 |
-| 16.1b | `Q`/`E` turn the camera in steps | 2026-12-25 |
+| 16.1b | `Q`/`E` turn the camera in steps (replaced by 16.1c) | 2026-12-25 |
+| 16.1c | `WASD` rolls, the arrows turn and tilt the camera | 2026-12-25 |
 | Tracks C, X | CI; Linux and Windows development | 2026-12-18 |
 | Track A | Rolling, impact, checkpoint and finish sounds | 2026-12-23 |
 
@@ -152,7 +153,7 @@ Left over from done steps; none blocks other work.
 
 - **On the Windows machine's real GPU:** the reflection probe (10.2g), TAA (10.2k), debug menu, game UI and course switching
   (10.3b–d), the ghost (10.7), lines and splits (10.8a, 10.8b), medals and difficulty in the menu (10.5, 10.10), all of
-  Steps 11 and 12, the metal's removal (13), and the turned camera (16.1, 16.1b).
+  Steps 11 and 12, the metal's removal (13), and the turned and tilted camera (16.1, 16.1c, 16.2).
 - **On Windows with real devices:** a controller (14), and audio output (A.1–A.3).
 - **Controllers** other than the DualSense, on either system (the self test runs virtual ones).
 - **Not measured:** TAA's cost with the marble rolling in play (10.2k).
@@ -225,13 +226,14 @@ course; endless mode.
 Goal: look round the marble at any time, on a controller or the keyboard (HANDBOOK G-114).
 
 - 16.1 ✅ right stick and `Q`/`E` (2026-12-24, #149; [archived](plan-history.md#step-16-a-camera-the-player-turns-completed-sub-steps)).
-- 16.1b ✅ `Q`/`E` turn 45° a tap (2026-12-25; HANDBOOK G-117; [archived](plan-history.md#step-16-a-camera-the-player-turns-completed-sub-steps)).
-- 16.1c 🚧 **`WASD` rolls** beside the arrows (user, 2026-12-25), without waiting for the mouse; built, the user's playtest open. The menu keeps the arrows.
-- 16.2 ⏳ **The mouse** (to be tried on a desktop: the user's laptop has only a trackpad) turns the camera beside `Q`/`E`. Needs the pointer captured in
-  play and freed in the menu, and a sensitivity setting.
+- 16.1b ✅ `Q`/`E` turn 45° a tap (2026-12-25; replaced the same day by 16.1c; [archived](plan-history.md#step-16-a-camera-the-player-turns-completed-sub-steps)).
+- 16.1c ✅ `WASD` rolls, the arrows turn and tilt the camera while held (2026-12-25, #158; HANDBOOK G-118; [archived](plan-history.md#step-16-a-camera-the-player-turns-completed-sub-steps)).
+- 16.2 🚧 **The mouse** turns and tilts the camera (built with 16.1c): the pointer is captured in play and free in the menu, after the finish and
+  under the debug panel. Open: trying it with a real mouse (the user's laptop has only a trackpad), a sensitivity setting, and perhaps a switch
+  to turn it off for trackpads.
 
 **Risk:** courses are laid out, and the generator checks them, for one heading: from another a block or an upper layer can hide the
-marble. Playtest first; if it annoys, move the camera closer when something is in the way.
+marble. At the lowest tilt the camera can end up inside the track behind on a long descent. Playtest first; if it annoys, move the camera closer when something is in the way.
 
 ### Step 17: A jump · ⏸ parked (2026-12-24)
 Tried by the user as a free jump, any time the marble is on the ground (0.5 m): fun, but shuttles, some gaps and the walnut blocks

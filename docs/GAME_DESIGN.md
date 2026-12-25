@@ -98,8 +98,8 @@ playtest reason, recorded in HANDBOOK, because every level's difficulty numbers 
 | Simulation | 240 Hz fixed tick, input sampled per tick | Timing pieces must be deterministic in tick time, not frame time |
 | Camera | starts at the level's heading (`camera_yaw`), turned only by the player; smoothed follow | Courses are designed for that heading; see §5 |
 
-**Camera rules.** The camera never turns by itself, so the arrows and `WASD` always push in screen directions; the player may turn
-it (G-114). A course must still be playable from its own heading without turning. That constrains course layout: the course should mostly travel away from the camera and sideways, not
+**Camera rules.** The camera never turns by itself, so `WASD` always pushes in screen directions; the player may turn
+and tilt it (G-114, G-118). A course must still be playable from its own heading without turning. That constrains course layout: the course should mostly travel away from the camera and sideways, not
 back towards it, and a turn should be a jog the player can see, not a hairpin that hides the next
 section. A camera that turns with the course is a later option, to be decided only if a course design
 needs it — and then controls, not just rendering, must be re-playtested.
@@ -110,10 +110,10 @@ forward it is the plain follow, so hitting a block at speed doesn't jerk the vie
 travels towards the camera is still a design smell.
 
 **Input.** Keyboard and controller work at the same time, with nothing to switch; only the on-screen hints follow the
-device used last. The left stick gives the push its direction and strength; at full tilt it pushes exactly as hard as an
-arrow key (PLAN 14). The controller rumbles when the marble hits something or lands, never for rolling alone (tried: annoying). The keyboard is the tuning baseline: a course must be beatable, and interesting, on arrows alone.
-The right stick turns the camera freely, `Q` and `E` by 45° a tap (G-117); `C` or a click of the right stick swings it back to the course's heading (PLAN 16).
-`WASD` rolls as the arrows do. Later: the mouse to turn, beside these.
+device used last. The left stick gives the push its direction and strength; at full tilt it pushes exactly as hard as a
+key (PLAN 14). The controller rumbles when the marble hits something or lands, never for rolling alone (tried: annoying). The keyboard is the tuning baseline: a course must be beatable, and interesting, on `WASD` alone.
+One hand rolls and the other looks (G-118): `WASD` and the left stick roll; the arrows, the right stick and the mouse turn and tilt the camera. `C` or a click
+of the right stick swings it back to the course's own view (PLAN 16).
 
 ---
 

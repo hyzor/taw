@@ -27,6 +27,7 @@ void FollowCamera::place(const glm::vec3& target) noexcept
 {
     focus_ = previous_focus_ = {target.x, std::max(target.y, settings_.floor), target.z};
     yaw_ = previous_yaw_ = settings_.yaw;
+    tilt_ = previous_tilt_ = settings_.tilt;
     velocity_ = glm::vec3{0.0f};
     lead_ = smoothed_velocity_ = glm::vec3{0.0f};
     framing_ = previous_framing_ = framing_velocity_ = 0.0f;
@@ -38,6 +39,8 @@ void FollowCamera::update(const glm::vec3& target, float dt, const glm::vec3& ta
     previous_framing_ = framing_;
     previous_yaw_ = yaw_;
     yaw_ = settings_.yaw;
+    previous_tilt_ = tilt_;
+    tilt_ = settings_.tilt;
 
     // The framing follows a smoothed copy of the target's horizontal velocity, so a collision (top speed to a dead
     // stop, or a bounce back, in one tick) eases it instead of jerking it (HANDBOOK G-025).
@@ -77,28 +80,29 @@ void FollowCamera::update(const glm::vec3& target, float dt, const glm::vec3& ta
     }
 }
 
-Camera FollowCamera::compose(const glm::vec3& focus, float yaw, float framing, const Camera& base) const noexcept
+Camera FollowCamera::compose(const glm::vec3& focus, float yaw, float tilt, float framing,
+                             const Camera& base) const noexcept
 {
     Camera camera = base;
-    camera.orientation = yaw_pitch_orientation(yaw, glm::mix(settings_.pitch, settings_.back_pitch, framing));
+    camera.orientation = yaw_pitch_orientation(yaw, glm::mix(settings_.pitch, settings_.back_pitch, framing) + tilt);
     camera.position = focus + (camera.orientation * glm::mix(settings_.offset, settings_.back_offset, framing));
     return camera;
 }
 
 float FollowCamera::pitch() const noexcept
 {
-    return glm::mix(settings_.pitch, settings_.back_pitch, framing_);
+    return glm::mix(settings_.pitch, settings_.back_pitch, framing_) + tilt_;
 }
 
 Camera FollowCamera::at(const glm::vec3& focus, const Camera& base) const noexcept
 {
-    return compose(focus, yaw_, framing_, base);
+    return compose(focus, yaw_, tilt_, framing_, base);
 }
 
 Camera FollowCamera::interpolated(float alpha, const Camera& base) const noexcept
 {
     return compose(glm::mix(previous_focus_, focus_, alpha), glm::mix(previous_yaw_, yaw_, alpha),
-                   glm::mix(previous_framing_, framing_, alpha), base);
+                   glm::mix(previous_tilt_, tilt_, alpha), glm::mix(previous_framing_, framing_, alpha), base);
 }
 
 } // namespace kiln

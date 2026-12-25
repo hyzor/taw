@@ -21,6 +21,8 @@ namespace kiln::testing {
 
 // Queues the event that says the window got (or lost) the keyboard focus. False if SDL refused.
 bool push_focus(const Window& window, bool focused) noexcept;
+// Queues a mouse motion of (dx, dy) counts over the window, right and down.
+bool push_mouse_motion(const Window& window, float dx, float dy) noexcept;
 
 class VirtualGamepad {
 public:

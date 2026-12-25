@@ -48,6 +48,16 @@ bool push_focus(const Window& window, bool focused) noexcept
     return SDL_PushEvent(&event);
 }
 
+bool push_mouse_motion(const Window& window, float dx, float dy) noexcept
+{
+    SDL_Event event{};
+    event.type = SDL_EVENT_MOUSE_MOTION;
+    event.motion.windowID = window.id();
+    event.motion.xrel = dx;
+    event.motion.yrel = dy;
+    return SDL_PushEvent(&event);
+}
+
 VirtualGamepad::VirtualGamepad(Kind kind)
 {
     // The test's window may not have the keyboard focus (an offscreen one never does). Left on for the rest of the

@@ -64,9 +64,11 @@ enum class Action {
     RollRight,
     Jump, // only with a jump height set (MarbleTuning)
     Reset,
-    TurnLeft, // a step of the camera round the marble (camera_turn.hpp); the right stick turns it freely, in tick()
+    TurnLeft, // the camera round the marble while held (camera_turn.hpp); the right stick and the mouse too, in tick()
     TurnRight,
-    Recentre, // the camera back to the course's heading
+    LookUp, // tilts the camera while held; the right stick too
+    LookDown,
+    Recentre, // the camera back to the course's heading and its own pitch
     // Fly camera (debug aid, `F` toggles): WASD moves, Q/E down/up, arrows turn, Shift is faster.
     ToggleFly,
     FlyForward,
@@ -120,6 +122,7 @@ struct GameOptions {
     std::optional<UiPreview> ui_preview; // --ui: draw this piece of the UI, with sample data, over a view run
     std::filesystem::path shots_root = "screenshots"; // --shots: where screenshots go (shots.hpp)
     bool debug_menu = false; // --debug-menu: start with the debug panel open (not in a benchmark: it costs GPU time)
+    bool mouse_camera = false; // the mouse turns the camera, captured in play (main: not in a timed run)
     bool jump = false; // --jump: the jump button works (a trial, PLAN 17); such runs aren't saved
     std::filesystem::path progress_dir; // where progress.toml lives; empty = the preference directory (tests: a temp dir)
 };
