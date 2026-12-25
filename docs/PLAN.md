@@ -13,7 +13,7 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Now:** Step 15, the course generator, needs variety and speed (15.4, to be planned) and new medal times; also next are 15.2 and 15.3, the mouse camera
-(16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17) is back: plan to be approved. Runs on Windows are collected under
+(16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17) is in progress: next, level 3 reworked for it as a trial (17.2). Runs on Windows are collected under
 [Open checks](#open-checks).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
@@ -235,7 +235,7 @@ Goal: look round the marble at any time, on a controller or the keyboard (HANDBO
 **Risk:** courses are laid out, and the generator checks them, for one heading: from another a block or an upper layer can hide the
 marble. At the lowest tilt the camera can end up inside the track behind on a long descent. Playtest first; if it annoys, move the camera closer when something is in the way.
 
-### Step 17: A free jump, and courses made for it · ⏳ plan to be approved by the user (2026-12-25)
+### Step 17: A free jump, and courses made for it · 🚧 in progress (plan approved 2026-12-25)
 Goal: the marble can jump whenever it is on the ground, and the courses ask for it. The user tried the free jump (`--jump`, 0.5 m) twice and finds
 that jumping freely is what makes the game more fun, but too easy on courses built without it. So the courses change, not the jump. This would
 reverse HANDBOOK G-115 and change GAME_DESIGN's first pillar ("There is no jump button"). Both stay as they are until the trial (17.2) is approved.
@@ -256,12 +256,7 @@ reverse HANDBOOK G-115 and change GAME_DESIGN's first pillar ("There is no jump 
 - **Movers are jumped onto,** not past: the crossing is wider than a jump, the shuttle shortens it.
 
 **Sub-steps, one PR each:**
-- 17.1 ⏳ **Jump and checkpoint rules.** Files: `marble.*`, `taw_game.*`, `run.*`, `hud.*`, the self test.
-  - A jump still counts for a moment after rolling off an edge (0.08 s to start with), as a press just before landing already does. Without it, a late
-    press at a gap does nothing and feels unfair.
-  - **Checkpoints must be taken, in order.** Today the finish counts whatever was missed. A checkpoint reached with an earlier one missed isn't
-    taken: its flags stay red and the HUD says "Checkpoint missed", at the finish too. A fall goes back to the last one taken. This is the
-    backstop for big skips; the layout should prevent them first.
+- 17.1 ✅ jump and checkpoint rules: a late jump, and checkpoints taken in order (2026-12-25; HANDBOOK G-119; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
 - 17.2 ⏳ **Trial: level 3, The Gauntlet, reworked,** played with `--jump`. Files: `level3.toml` (revision 7), its menu picture, GAME_DESIGN's roster.
   - *Block field:* walls the marble can't clear (1.2 m) where the lane matters, and a row of low blocks to hop in rhythm as the faster line.
   - *Corner to wall-ride, the big skip:* a jump off the first corner's banked wall reaches the second half at about 3.6 m/s, past the
@@ -278,15 +273,16 @@ reverse HANDBOOK G-115 and change GAME_DESIGN's first pillar ("There is no jump 
   come after this, not before: the jump changes them all.
 - 17.5 ⏳ **Random courses,** planned together with 15.4, which rethinks their sections anyway. `find_skip()` has to jump as well, the test driver has to
   jump gaps, and reach limits and gap widths follow. Until then random courses can be skipped by jumping.
+  Checkpoints may be missed there (G-119): decide here whether skips must stay clear of them.
 
-**To decide:**
+**Decided** (user, 2026-12-25):
 
-| Question | Proposed |
+| Question | Decision |
 |---|---|
 | Height | 0.5 m, as tried |
 | Hold for a higher jump | No: one height keeps gaps readable; reconsider after the trial |
 | A second jump in the air | No |
-| A missed checkpoint | As in 17.1; the alternative is a finish that counts but isn't saved |
+| A missed checkpoint | The finish doesn't count until it is taken (17.1) |
 
 **Risks:** each course is more work to lay out, since a jump reaches in every direction; the trial shows how much. Until 17.4 and 17.5 are done, unreworked
 courses stay easy to skip.

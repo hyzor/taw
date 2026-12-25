@@ -2,8 +2,9 @@
 
 // One attempt at a level (PLAN Step 9.2, HANDBOOK G-015): its clock and falls. The clock starts on the first push, so
 // time spent looking around at the start doesn't count, and stops when the marble reaches the goal. Falling off
-// respawns the marble and counts a fall; the clock keeps running. The run also remembers the last checkpoint
-// reached (PLAN 10.3a; a line since 10.8a), where a fall respawns. Pure data, driven by TawGame once per tick.
+// respawns the marble and counts a fall; the clock keeps running. Checkpoints (PLAN 10.3a; lines since 10.8a) are taken
+// in course order, and all of them before the finish counts (PLAN 17.1); a fall respawns on the last one taken. Pure
+// data, driven by TawGame once per tick.
 
 #include "course_line.hpp"
 
@@ -43,26 +44,36 @@ public:
     void tick(double dt) noexcept;
     // The marble fell off (counted unless the run is over).
     void fell() noexcept;
-    // The marble reached the goal: the clock stops. Returns true the first time.
-    bool finish() noexcept;
-    // The marble is on checkpoint `index` (course order): it becomes the respawn point if it is later than the current
-    // one, so rolling back over an earlier pad doesn't move the respawn backwards. Returns true when it did. Ignored
-    // once finished.
-    bool reach_checkpoint(std::uint32_t index) noexcept;
+    // The marble reached the goal: the clock stops. Returns true the first time. With fewer than `checkpoints` taken it
+    // doesn't count: one was missed, and the run goes on.
+    bool finish(std::size_t checkpoints = 0) noexcept;
+    // The marble is on checkpoint `index` (course order). The next one is taken and becomes the respawn point; one
+    // already taken changes nothing, and one further on isn't taken: an earlier one was missed. With `may_skip` it takes
+    // the ones before it too. Returns true when it was taken. Ignored once finished.
+    bool reach_checkpoint(std::uint32_t index, bool may_skip = false) noexcept;
     // Back to Ready: clock and falls at 0, no checkpoint.
     void restart() noexcept { *this = Run{}; }
 
     [[nodiscard]] RunState state() const noexcept { return state_; }
     [[nodiscard]] double seconds() const noexcept { return seconds_; }
     [[nodiscard]] std::uint32_t falls() const noexcept { return falls_; }
-    // The last checkpoint reached; none: respawn at the start.
-    [[nodiscard]] std::optional<std::uint32_t> checkpoint() const noexcept { return checkpoint_; }
+    // How many checkpoints are taken: always the course's first ones.
+    [[nodiscard]] std::uint32_t checkpoints_taken() const noexcept { return checkpoints_taken_; }
+    // The last checkpoint taken; none: respawn at the start.
+    [[nodiscard]] std::optional<std::uint32_t> checkpoint() const noexcept
+    {
+        return checkpoints_taken_ > 0 ? std::optional{checkpoints_taken_ - 1} : std::nullopt;
+    }
+    // A later checkpoint or the finish was reached with one missing. Until that one is taken, or a fall puts the marble
+    // back before it.
+    [[nodiscard]] bool missed_checkpoint() const noexcept { return missed_checkpoint_; }
 
 private:
     RunState state_ = RunState::Ready;
     double seconds_ = 0.0;
     std::uint32_t falls_ = 0;
-    std::optional<std::uint32_t> checkpoint_;
+    std::uint32_t checkpoints_taken_ = 0;
+    bool missed_checkpoint_ = false;
 };
 
 // Where a fall puts the marble back: the middle of the run's last checkpoint line (`checkpoints` in course order),

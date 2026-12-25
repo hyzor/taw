@@ -66,7 +66,8 @@ finish → time + falls → next course, or retry for a cleaner run
 - **A run** is Ready → Running → Finished (G-015). The clock starts on the first push so the player can
   look at the course first. That looking time is part of level design: the first section should be
   readable from the start position.
-- **Falling** respawns at the start, or on the furthest checkpoint reached in course order (PLAN 10.3a). Falls
+- **Falling** respawns at the start, or on the last checkpoint taken (PLAN 10.3a). Checkpoints are taken
+  in course order, and all of them before the finish counts, except on random courses (G-119). Falls
   are counted and the clock keeps running: a fall is a time penalty, not a life. Falls are not
   shown in the UI (user, 2026-12-22): the time says it all. There are no lives and no game over.
 - **Finishing** stops the camera where it is and shows a card in the middle of the screen, short on text

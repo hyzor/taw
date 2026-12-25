@@ -237,7 +237,7 @@ void GameTests::test_controller()
         sent = press(PadButton::South) && sent;
         float most = 0.0f;
         for (int i = 0; i < 100; ++i) {
-            if (twice && i == 40) {
+            if (twice && i == 8) { // sooner than a late jump's time
                 sent = press(PadButton::South) && sent;
             }
             step();
@@ -272,8 +272,23 @@ void GameTests::test_controller()
     sent = press(PadButton::South) && sent;
     steps(24);
     const float buffered = game.physics().linear_velocity(game.marble_body_).y;
+    // Pressed `ticks` after the ground went from under it, as past an edge.
+    const auto after_leaving = [&](int ticks) {
+        game.restart_run();
+        steps(60);
+        game.physics().reset(game.marble_body_, game.physics().position(game.marble_body_) + glm::vec3{0.0f, 0.3f, 0.0f},
+                             glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+        steps(ticks);
+        sent = press(PadButton::South) && sent;
+        return game.physics().linear_velocity(game.marble_body_).y;
+    };
+    const float late = after_leaving(8);
+    const float too_late = after_leaving(24);
     game.marble_tuning_ = MarbleTuning{};
     game.restart_run();
+    c.check(sent && late > 2.5f && too_late < 0.0f,
+            std::format("the marble still jumps just after leaving the ground ({:.2f} m/s), not later ({:.2f} m/s)", late,
+                        too_late));
     c.check(sent && off_by_default && no_jump < 0.01f && untouched && forgotten && dropped && std::abs(once - kTrialJumpHeight) < 0.03f && marked &&
                 std::abs(again - once) < 0.01f && buffered > 1.5f,
             std::format("the jump lifts the marble {:.2f} m, no more when pressed in the air ({:.2f} m), and again if "

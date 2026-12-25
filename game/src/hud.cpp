@@ -27,6 +27,7 @@ constexpr float kMargin = 24.0f;
 constexpr float kPadX = 20.0f;
 constexpr float kPadY = 14.0f;
 constexpr float kLineGap = 2.0f;
+constexpr float kNoticeTop = 150.0f;      // a notice, centred: near the marble's part of the view, clear of it
 constexpr float kSplitGap = 24.0f;       // between a split's name and its time
 constexpr std::size_t kMaxSplitRows = 6; // the panel stays small on a course with many checkpoints
 // The finish card: roomier, the medal earned left of its lines.
@@ -160,6 +161,16 @@ void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run,
         ui.text(left + width, y, row.value, row.color, Align::Right);
         y += line + kLineGap;
     }
+}
+
+// A checkpoint was missed: the finish won't count. In the middle, not in the panel: the player is looking at the marble.
+void draw_missed(kiln::Ui& ui)
+{
+    constexpr std::string_view kMissed = "Checkpoint missed";
+    const float width = ui.text_width(kMissed, TextSize::Medium) + (2.0f * kPadX);
+    const float centre = ui.width_units() * 0.5f;
+    ui.plate(centre - (width * 0.5f), kNoticeTop, width, ui.line_height(TextSize::Medium) + (2.0f * kPadY), kPanelStyle);
+    ui.text(centre, kNoticeTop + kPadY, kMissed, kKeyColor, Align::Center, TextSize::Medium);
 }
 
 } // namespace
@@ -422,6 +433,9 @@ void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, const 
         draw_finish(ui, run, finish);
     } else {
         draw_running(ui, course_name, run, splits);
+        if (run.missed_checkpoint()) {
+            draw_missed(ui);
+        }
     }
 }
 

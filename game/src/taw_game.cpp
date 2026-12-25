@@ -781,7 +781,6 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     spinners_.clear();
     flags_.clear();
     checkpoint_draws_.clear();
-    checkpoints_taken_ = 0;
     last_marble_centre_.reset();
     pegs_.clear();
     walnut_.clear();
@@ -1112,7 +1111,6 @@ void TawGame::load_menu_courses()
 void TawGame::restart_run()
 {
     run_.restart(); // first: the restarted run has no checkpoint, so the marble goes back to the start
-    checkpoints_taken_ = 0;
     new_best_ = false;
     run_tuned_ = false;
     previous_best_.reset();
@@ -1661,6 +1659,7 @@ void TawGame::respawn(const glm::vec3& position)
     physics().reset(marble_body_, position, upright);
     parked_marble_.reset();
     jump_wanted_ = 0.0f;
+    late_jump_ = 0.0f;
     scene_.teleport(marble_, kiln::Transform{.position = position, .scale = glm::vec3{kMarbleRadius}});
     follow_camera_.place(position); // a cut, not a sweep across the level
     probe_anchor_.place(position, follow_camera_.settings().yaw); // likewise: no sweep, fresh capture
@@ -1977,16 +1976,23 @@ void TawGame::tick(const kiln::TickContext& ctx)
     // A press waits only while jumping is possible: flying, or with the jump off, drops it.
     if (flying_ || !input || finished || marble_tuning_.jump_height <= 0.0f) {
         jump_wanted_ = 0.0f;
-    } else if (actions_.pressed(in, Action::Jump)) {
-        jump_wanted_ = kJumpBuffer;
+        late_jump_ = 0.0f;
     } else {
-        jump_wanted_ = std::max(jump_wanted_ - static_cast<float>(ctx.dt), 0.0f);
-    }
-    if (jump_wanted_ > 0.0f) {
-        if (const std::optional<Ground> ground = ground_contact(physics(), marble_body_)) {
+        const auto dt = static_cast<float>(ctx.dt);
+        jump_wanted_ = actions_.pressed(in, Action::Jump) ? kJumpBuffer : std::max(jump_wanted_ - dt, 0.0f);
+        const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
+        if (ground) {
+            const float leaving = glm::dot(relative_velocity(physics(), marble_body_, ground), ground->normal);
+            jump_ground_ = *ground;
+            late_jump_ = leaving < kLateJumpMaxLeaving ? kLateJump : 0.0f;
+        } else {
+            late_jump_ = std::max(late_jump_ - dt, 0.0f);
+        }
+        if (jump_wanted_ > 0.0f && (ground || late_jump_ > 0.0f)) {
             run_.pushed();
-            jump(physics(), marble_body_, *ground, marble_tuning_.jump_height);
+            jump(physics(), marble_body_, jump_ground_, marble_tuning_.jump_height);
             jump_wanted_ = 0.0f;
+            late_jump_ = 0.0f;
         }
     }
 
@@ -2056,18 +2062,17 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 run_.state() == RunState::Finished) {
                 continue;
             }
-            if ((checkpoints_taken_ & (1U << index)) == 0) {
+            // A random course may be laid so that a fall skips one (HANDBOOK G-116); a made one is played in full.
+            if (run_.reach_checkpoint(index, on_generated_course())) {
                 play_cue(checkpoint_sound_, sound_tuning_.checkpoint_gain);
-            }
-            checkpoints_taken_ |= 1U << index; // the flags turn green, even for a line behind the respawn point
-            ghost_recorder_.reach_checkpoint(index, run_.seconds());
-            if (run_.reach_checkpoint(index)) {
-                kiln::log::info("CourseLine {} of {}", i + 1, checkpoints_.size());
+                ghost_recorder_.reach_checkpoint(index, run_.seconds());
+                kiln::log::info("Checkpoint {} of {}", i + 1, checkpoints_.size());
             }
         }
         // The finish is a line too, swept like the checkpoints (PLAN 10.8a).
         if (goal_ && last_marble_centre_ &&
-            crosses_line(*goal_, *last_marble_centre_, position, kMarbleRadius) && run_.finish()) {
+            crosses_line(*goal_, *last_marble_centre_, position, kMarbleRadius) &&
+            run_.finish(on_generated_course() ? 0 : checkpoints_.size())) {
             finish_seconds_ = 0.0;
             play_cue(finish_sound_, sound_tuning_.finish_gain);
             if (run_tuned_ || layout_changed_) {
@@ -2117,7 +2122,7 @@ void TawGame::update_lines(double dt)
 {
     for (std::size_t i = 0; i < checkpoint_draws_.size(); ++i) {
         ChangingDraw& draw = checkpoint_draws_[i];
-        const glm::vec3 color = (checkpoints_taken_ & (1U << (i / kCheckpointDraws))) != 0 ? kFlagGreen : kFlagRed;
+        const glm::vec3 color = i / kCheckpointDraws < run_.checkpoints_taken() ? kFlagGreen : kFlagRed;
         if (glm::vec3{draw.renderer.color} != color) {
             draw.renderer.color = glm::vec4{color, 1.0f};
             scene_.set_mesh_renderer(draw.entity, draw.renderer); // in place: no allocation
@@ -2392,7 +2397,7 @@ std::span<const HudSplit> TawGame::hud_splits(std::span<HudSplit, kGhostMaxCheck
     const std::size_t count = std::min(checkpoints_.size(), kGhostMaxCheckpoints);
     for (std::size_t i = 0; i < count; ++i) {
         buffer[i] = {.best = ghost_is_best ? time_at(ghost_->checkpoint_seconds, i) : std::nullopt,
-                     .run = (checkpoints_taken_ & (1U << i)) != 0 ? time_at(ghost_recorder_.run().checkpoint_seconds, i)
+                     .run = i < run_.checkpoints_taken() ? time_at(ghost_recorder_.run().checkpoint_seconds, i)
                                                                   : std::nullopt};
     }
     // A best from before the course's file changed is another layout's: no pace to follow (as the ghost, ghost_path()).
@@ -2417,7 +2422,6 @@ void TawGame::show_view(const View& view)
     // And from a fresh run: no checkpoint flag left green by an earlier view, so a view looks the same run alone
     // (--view) or after others. A held marble never crosses a checkpoint line, so every flag stays red.
     run_.restart();
-    checkpoints_taken_ = 0;
     last_marble_centre_.reset();
     update_lines(0.0); // now, not on the next tick: a frame rendered before it must not show the old flags
     flag_seconds_ = 0.0; // the flags sway from the same start in every view, like the movers

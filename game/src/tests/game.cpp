@@ -167,6 +167,17 @@ void GameTests::test_splits()
     }
     c.check(splits_ok,
             "the HUD lists the best run's times from the start and keeps a crossed checkpoint's split");
+
+    game.restart_run();
+    game.run_.pushed();
+    cross_finish();
+    const bool refused = game.run_.state() == RunState::Running && game.run_.missed_checkpoint();
+    for (const CourseLine& line : game.checkpoints_) {
+        place_on(line);
+        run_ticks(4);
+    }
+    cross_finish();
+    c.check(refused && game.run_.state() == RunState::Finished, "the finish counts once every checkpoint is taken");
 }
 
 void GameTests::test_ghosts()
