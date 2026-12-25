@@ -68,8 +68,10 @@ bool run_platform_self_test(Window& window)
     // A test started from a terminal may leave the window without the focus: begin with it.
     bool sent = push_focus(window, true);
 
-    // The mouse's motion adds up over a pump, is gone after it, and doesn't count without the focus.
-    sent = push_mouse_motion(window, 3.0f, -2.0f) && push_mouse_motion(window, 4.0f, 1.0f) && sent;
+    // The mouse's motion adds up over a pump, is gone after it, and doesn't count without the focus. By thousands: in a
+    // real window the user's own mouse may move a little meanwhile.
+    constexpr float kOwnMotion = 500.0f;
+    sent = push_mouse_motion(window, 3000.0f, -9000.0f) && push_mouse_motion(window, 4000.0f, 1000.0f) && sent;
     pump();
     const glm::vec2 motion{window.pointer().dx, window.pointer().dy};
     pump();
@@ -79,7 +81,8 @@ bool run_platform_self_test(Window& window)
     const glm::vec2 motion_unfocused{window.pointer().dx, window.pointer().dy};
     sent = push_focus(window, true) && sent;
     pump();
-    c.check(sent && motion == glm::vec2{7.0f, -1.0f} && after == centred && motion_unfocused == centred,
+    c.check(sent && glm::distance(motion, glm::vec2{7000.0f, -8000.0f}) < kOwnMotion &&
+                glm::length(after) < kOwnMotion && motion_unfocused == centred,
             "the mouse's motion adds up between two ticks, and only counts with the focus");
 
     std::optional<VirtualGamepad> ps5{std::in_place, VirtualGamepad::Kind::PlayStation5};
