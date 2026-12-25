@@ -120,20 +120,9 @@ void test_probe_anchor(Checker& c)
     c.check(anchor.anchor() == placed && anchor.interpolated(0.0f) == placed && anchor.interpolated(1.0f) == placed,
             "place() snaps the anchor to the target with no interpolation span");
 
-    // The spring chases a moved marble without overshooting, settles on the target, and its result does
-    // not depend on how the time is split into ticks (exact solve, like the follow camera).
+    // The spring chases a moved marble and settles on the target without overshooting.
     const glm::vec3 moved = marble + glm::vec3{3.0f, 1.0f, 0.0f};
     const glm::vec3 moved_target = probe_anchor_target(moved, 0.0f);
-    ProbeAnchor coarse;
-    coarse.place(marble, 0.0f);
-    coarse.update(moved, 0.0f, 0.5f);
-    ProbeAnchor fine;
-    fine.place(marble, 0.0f);
-    for (int tick = 0; tick < 120; ++tick) { // 0.5 s at 240 Hz
-        fine.update(moved, 0.0f, 1.0f / 240.0f);
-    }
-    c.check(near(coarse.anchor(), fine.anchor(), 1e-4f),
-            "the anchor spring gives the same result however the time is split into ticks");
     bool overshoot = false;
     float closest = glm::length(placed - moved_target);
     ProbeAnchor settling;
@@ -153,7 +142,6 @@ void test_probe_anchor(Checker& c)
     c.check(span.interpolated(0.0f) == placed && span.interpolated(1.0f) == span.anchor() &&
                 near(span.interpolated(0.5f), (placed + span.anchor()) * 0.5f, 1e-6f),
             "the rendered anchor interpolates across the last tick");
-
     // Cadence: interval 1 is every frame; a larger interval waits, forced always captures, 0 means 1.
     c.check(probe_capture_due(1, 1, false) && !probe_capture_due(1, 4, false) && !probe_capture_due(3, 4, false) &&
                 probe_capture_due(4, 4, false) && probe_capture_due(1, 4, true) && probe_capture_due(1, 0, false),

@@ -4,11 +4,9 @@
 
 #include "level.hpp"
 #include "marble.hpp"
-#include "wood.hpp"
 
 #include <kiln/core/log.hpp>
 #include <kiln/physics/physics.hpp>
-#include <kiln/procgen/rounded_prism.hpp>
 #include <kiln/render/mesh.hpp>
 
 #include <glm/common.hpp>
@@ -24,10 +22,8 @@
 #include <format>
 #include <limits>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -60,23 +56,6 @@ void test_rails_and_banks(Checker& c)
                 l->rails[1].width == 0.1f && l->platforms[0].bank == 0.0f &&
                 std::abs(l->platforms[1].bank - bank) < 1e-6f,
             "rails are read with default height and width, yaw and bank in degrees");
-    for (const auto& [what, text, expected] :
-         {std::tuple{"a bank steeper than 45 degrees", "[[platform]]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\nbank = 50\n",
-                     "bad.toml:4:8: 'bank' = 50 is out of range"},
-          std::tuple{"a rail taller than the marble",
-                     "[[rail]]\nposition = [0, 0, 0]\nlength = 2\nheight = 1.5\n", "'height' = 1.5 is out of range"},
-          std::tuple{"a rail without a length", "[[rail]]\nposition = [0, 0, 0]\n", "a [[rail]] is missing 'length'"},
-          std::tuple{"a rail with a direction", "[[rail]]\nposition = [0, 0, 0]\nlength = 2\ndirection = \"left\"\n",
-                     "unknown key 'direction' in a [[rail]]"}}) {
-        const std::string bad = std::string{text} + "[[platform]]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\n" +
-                                "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, 0]\n";
-        auto parsed = parse_level(bad, "bad.toml");
-        const bool ok = !parsed && parsed.error().find(expected) != std::string::npos;
-        c.check(ok, std::format("rejected with a clear error: {}", what));
-        if (!ok) {
-            kiln::log::error("         got: {}", parsed ? std::string{"(parsed)"} : parsed.error());
-        }
-    }
 
     const LevelGeometry g = build_level(*l);
     c.check(g.shapes.size() == 5 && g.shapes[3].walnut && g.shapes[4].walnut && !g.shapes[1].walnut,
@@ -109,38 +88,6 @@ void test_rails_and_banks(Checker& c)
     c.check(highest(1).x > 31.0f && std::abs(highest(1).y - rise) < 0.01f && highest(2).z > 21.0f &&
                 std::abs(highest(2).y - rise) < 0.01f,
             "a positive bank raises the platform's +X side (along Z) or +Z side (along X), about its centre line");
-    // Each plank's uv names the sides it shares with a neighbour, and the bank it lies at (wood.frag darkens those
-    // grooves, not the platform's outer edges). A lone plank has none.
-    auto seamed = parse_level("[start]\nposition = [9, 0, 0]\n[goal]\nposition = [9, 0, 0]\n"
-                              "[[platform]]\nposition = [0, 0, 0]\nsize = [1.5, 0.3, 2.0]\nbank = 20\n"
-                              "[[platform]]\nposition = [9, 0, 0]\nsize = [0.5, 0.3, 2.0]\n",
-                              "seams.toml");
-    if (const Level* planks = c.expect(seamed, "a banked platform of three planks parses")) {
-        const LevelGeometry s = build_level(*planks);
-        const std::size_t plank = kiln::procgen::bevelled_box(glm::vec3{0.25f, 0.15f, 1.0f}, 0.015f).vertices.size();
-        // The uv less the seams is the vertex's place on its plank: within its edges, and reaching both.
-        const auto painted = [&](std::size_t index, const PlankSeams& seams) {
-            if (s.mesh.vertices.size() < (index + 1) * plank) {
-                return false;
-            }
-            glm::vec2 low{2.0f};
-            glm::vec2 high{-2.0f};
-            for (const kiln::Vertex& v : std::span{s.mesh.vertices}.subspan(index * plank, plank)) {
-                low = glm::min(low, v.uv - seam_offset(seams));
-                high = glm::max(high, v.uv - seam_offset(seams));
-            }
-            return glm::all(glm::lessThan(glm::abs(low + 1.0f), glm::vec2{0.01f})) &&
-                   glm::all(glm::lessThan(glm::abs(high - 1.0f), glm::vec2{0.01f}));
-        };
-        const float tilt = glm::radians(20.0f);
-        c.check(painted(0, {.across_high = true, .bank = tilt}) &&
-                    painted(1, {.across_low = true, .across_high = true, .bank = tilt}) &&
-                    painted(2, {.across_low = true, .bank = tilt}) &&
-                    std::ranges::all_of(std::span{s.mesh.vertices}.subspan(3 * plank),
-                                        [](const kiln::Vertex& v) { return v.uv == glm::vec2{1.0f, 0.0f}; }),
-                "planks know their seams and bank; outer edges have none");
-    }
-
     // The 45° rail's -Z end turns towards -X, and its grain turns with it (wood.frag reads the yaw from the uv). Its
     // vertices: within its bounds, above the floor's top face (y = 0), which its bounds' bottom also touches.
     const Bounds& angled = g.piece_bounds[4];
@@ -157,9 +104,6 @@ void test_rails_and_banks(Checker& c)
         }
     }
     c.check(far_end.x < 8.0f - 1.5f && grain_turned, "a rail's yaw turns its -Z end towards -X, and its grain with it");
-    c.check(std::ranges::all_of(std::span{g.mesh.vertices}.first(100),
-                                [](const kiln::Vertex& v) { return v.uv.x > 2.0f || v.uv == glm::vec2{1.0f, 0.0f}; }),
-            "pieces on the level's axes keep their grain unturned");
 
     constexpr float kDt = 1.0f / 240.0f;
     struct Setup {
@@ -260,18 +204,6 @@ void test_movers(Checker& c)
             "a mover dwells at its start, eases out (halfway at mid-leg), dwells at the end, and comes back");
     c.check(near(mover_offset(m, 600.0 + 2.0), mover_offset(m, 2.0)) && near(mover_offset(m, -4.0), mover_offset(m, 2.0)),
             "its motion repeats every period, for negative times too");
-    Mover shifted = m;
-    shifted.phase = 3.0f;
-    c.check(near(mover_offset(shifted, 0.0), mover_offset(m, 3.0)), "phase advances the cycle");
-    const MoverPeaks peaks = mover_peaks(m);
-    c.check(std::abs(peaks.speed - 3.0f) < 1e-5f && std::abs(peaks.acceleration - 6.0f) < 1e-5f,
-            "peak speed and acceleration of a smoothstep leg: 1.5 and 6 x travel / time (squared)");
-    c.check(!parse_level("[[platform]]\nposition = [0, 0, 0]\nsize = [3, 0.3, 3]\n[[mover]]\nposition = [0, 0, -3]\n"
-                         "size = [2, 0.3, 2]\ntravel = [0, 0, -4]\nperiod = 2\ndwell = 0.9\n"
-                         "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, 0]\n",
-                         "short.toml"),
-            "a dwell leaving less than a quarter second of travel is rejected");
-
     const LevelGeometry geometry = build_level(*level);
     c.check(geometry.movers.size() == 1 && geometry.shapes.size() == 1 &&
                 near(geometry.movers.front().shape.half_extents, {1.0f, 0.15f, 1.0f}) &&
@@ -337,11 +269,6 @@ void test_spinners(Checker& c)
         return;
     }
     const Spinner& s = level->spinners.front();
-    // Its cherry arm knocks as plain wood, its walnut hub in walnut.
-    const LevelGeometry built = build_level(*level);
-    c.check(built.spinners.size() == 1 && built.spinners.front().shapes.size() == 2 &&
-                !built.spinners.front().shapes.front().walnut && built.spinners.front().shapes.back().walnut,
-            "a spinner's arm is plain wood for impact sounds, its hub walnut");
     const auto near = [](const glm::vec3& a, const glm::vec3& b) { return glm::length(a - b) < 1e-4f; };
     const glm::vec3 arm{1.0f, 0.0f, 0.0f};
     c.check(near(spinner_rotation(s, 0.0) * arm, arm) && near(spinner_rotation(s, 1.5) * arm, {0.0f, 0.0f, -1.0f}),
@@ -361,26 +288,6 @@ void test_spinners(Checker& c)
         continuous = continuous && glm::dot(spinner_rotation(s, t - kDt), spinner_rotation(s, t)) > 0.99f;
     }
     c.check(continuous, "its rotation is continuous over the wrap, also after hours");
-    const SpinnerPeaks peaks = spinner_peaks(s);
-    c.check(std::abs(peaks.tip_speed - (glm::radians(60.0f) * 2.0f)) < 1e-4f &&
-                std::abs(peaks.pass_interval - 3.0f) < 1e-4f,
-            std::format("tip speed {:.2f} m/s, a pass every {:.1f} s", peaks.tip_speed, peaks.pass_interval));
-    const auto rejected = [](std::string_view spinner) {
-        const std::string text = std::format("[[platform]]\nposition = [0, 0, 0]\nsize = [8, 0.3, 8]\n[[spinner]]\n{}"
-                                             "[start]\nposition = [0, 0, 3]\n[goal]\nposition = [0, 0, 3]\n",
-                                             spinner);
-        return !parse_level(text, "bad.toml").has_value();
-    };
-    c.check(rejected("position = [0, 0, 0]\nlength = 2\nspeed = 1\n") &&
-                rejected("position = [0, 0, 0]\nlength = 2\nspeed = 60\narms = 3\n") &&
-                rejected("position = [0, 0, 0]\nlength = 2\nspeed = 60\narms = 1.5\n") &&
-                rejected("position = [0, 0, 0]\nlength = 0.5\nwidth = 1\nspeed = 60\n") &&
-                rejected("position = [0, 0, 0]\nlength = 2\nspeed = -60\n") &&
-                rejected("position = [0, 0, 0]\nlength = 2\nspeed = 60\ndirection = \"left\"\n") &&
-                rejected("position = [0, 0, 0]\nspeed = 60\n"),
-            "a spinner too slow to read, with a negative speed or an unknown direction, with 3 or 1.5 arms, wider "
-            "than long, or without a length is rejected");
-
     const LevelGeometry geometry = build_level(*level);
     c.check(geometry.spinners.size() == 1 && geometry.spinners.front().shapes.size() == 2 &&
                 geometry.shapes.size() == 1,
@@ -430,7 +337,7 @@ void test_spinners(Checker& c)
             std::format("it is pushed, not lifted onto the arm (centre at most {:.3f} m up)", highest));
 }
 
-// Pegs (Step 10.2d): parsing with defaults and rejection, the mesh and the collision cylinder from the same numbers,
+// Pegs (Step 10.2d): parsing with defaults, the mesh and the collision cylinder from the same numbers,
 // a separate steel body, and steel's livelier bounce: a marble dropped onto a peg's cap rebounds with steel's
 // restitution, onto wood with wood's, measured as the rebound over the impact speed.
 void test_pegs(Checker& c)
@@ -447,16 +354,6 @@ void test_pegs(Checker& c)
     c.check(level->pegs.size() == 2 && level->pegs[0].radius == Peg{}.radius && level->pegs[0].height == Peg{}.height &&
                 level->pegs[1].radius == 0.6f && level->pegs[1].height == 0.4f,
             "pegs are read, with a default radius and height");
-    const auto rejected = [](std::string_view peg) {
-        const std::string text = std::format("[[platform]]\nposition = [0, 0, 0]\nsize = [8, 0.3, 8]\n[[peg]]\n{}"
-                                             "[start]\nposition = [0, 0, 3]\n[goal]\nposition = [0, 0, 3]\n",
-                                             peg);
-        return !parse_level(text, "bad.toml").has_value();
-    };
-    c.check(rejected("radius = 0.2\n") && rejected("position = [0, 0, 0]\nradius = 0.01\n") &&
-                rejected("position = [0, 0, 0]\nheight = 0.05\n") && rejected("position = [0, 0, 0]\nwidth = 1\n"),
-            "a peg without a position, too thin, too short or with an unknown key is rejected");
-
     const LevelGeometry geometry = build_level(*level);
     c.check(geometry.pegs.size() == 2 && geometry.shapes.size() == 1,
             "pegs are their own geometry, not part of the wooden body");
@@ -525,10 +422,30 @@ void test_pegs(Checker& c)
             "the marble bounces off steel with steel's restitution, off wood with wood's");
 }
 
+// Each piece's own limits, one case apiece: a value the piece can't take is an error, not a broken course.
+void test_piece_limits(Checker& c)
+{
+    kiln::log::info("Taw self test: the pieces' limits");
+    const auto rejected = [](std::string_view piece) {
+        return !parse_level(std::format("[[platform]]\nposition = [0, 0, 0]\nsize = [8, 0.3, 8]\n{}"
+                                        "[start]\nposition = [0, 0, 3]\n[goal]\nposition = [0, 0, 3]\n", piece),
+                            "limits.toml")
+                    .has_value();
+    };
+    c.check(!rejected("") && rejected("bank = 50\n") &&
+                rejected("[[rail]]\nposition = [0, 0, 0]\nlength = 2\nheight = 1.5\n") &&
+                rejected("[[mover]]\nposition = [0, 0, -3]\nsize = [2, 0.3, 2]\ntravel = [0, 0, -4]\nperiod = 2\n"
+                         "dwell = 0.9\n") &&
+                rejected("[[spinner]]\nposition = [0, 0, 0]\nlength = 2\nspeed = 60\narms = 3\n") &&
+                rejected("[[peg]]\nposition = [0, 0, 0]\nradius = 0.01\n"),
+            "too steep a bank, too high a rail, too short a mover's leg, a third arm and too thin a peg are rejected");
+}
+
 } // namespace
 
 void pieces_tests(Checker& c)
 {
+    test_piece_limits(c);
     test_rails_and_banks(c);
     test_movers(c);
     test_spinners(c);

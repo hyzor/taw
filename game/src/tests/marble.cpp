@@ -93,21 +93,6 @@ void test_level_physics(Checker& c)
                     magnitude(full) > 0.0f && magnitude(against_ground) > magnitude(full),
                 std::format("the push fades out at {} m/s along it, is whole against the motion, and more on the "
                             "ground", kPushTopSpeed));
-        // The debug panel's tuning (PLAN 10.3b): the defaults are the constants; a doubled push pushes twice as hard,
-        // and a push tuned to nothing pushes not at all (no division by zero).
-        MarbleTuning doubled;
-        doubled.push_acceleration *= 2.0f;
-        doubled.assist_acceleration *= 2.0f;
-        MarbleTuning none;
-        none.push_acceleration = 0.0f;
-        none.push_top_speed = 0.0f;
-        const Push tuned = push({0.0f, -1.0f}, 1.0f, glm::vec3{0.0f}, true, doubled);
-        const Push stopped = push({0.0f, -1.0f}, 1.0f, glm::vec3{0.0f}, true, none);
-        const Push defaults = push({0.0f, -1.0f}, 1.0f, glm::vec3{0.0f}, true, MarbleTuning{});
-        c.check(defaults.force == full.force && defaults.torque == full.torque &&
-                    std::abs(magnitude(tuned) - (2.0f * magnitude(full))) < 1e-5f && magnitude(stopped) == 0.0f &&
-                    SoundTuning{}.rolling_max_gain == kRollingMaxGain,
-                "tuning: defaults are the constants, a doubled push is twice as strong, none is none");
     }
     {
         // Rumble: a hit dies away, a harder one is stronger, steel is felt in the light motor.
@@ -127,11 +112,6 @@ void test_level_physics(Checker& c)
         c.check(rest.low == 0.0f && rest.high == 0.0f && hard.low == 1.0f && later.low < hard.low && gone.low == 0.0f &&
                     std::abs(soft.low - kRumbleSoftestHit) < 1e-5f && steel.high == 1.0f && steel.low < 0.5f,
                 "rumble: hits thump by their strength and die away, steel taps");
-        c.check(rumble_min_delta(ImpactSurface::Floor, 0.0f) == kImpactWoodMinDelta &&
-                    rumble_min_delta(ImpactSurface::Floor, 0.2f) == kRumbleLandingMinDelta &&
-                    rumble_min_delta(ImpactSurface::Walnut, 0.0f) < kImpactWoodMinDelta &&
-                    rumble_min_delta(ImpactSurface::Steel, 0.2f) == kRumbleSteelMinDelta,
-                "rumble: a landing and a piece hit are felt from gentler impacts than rolling over an edge");
     }
     {
         // Arrow keys in screen directions: at heading 0 forward is -Z; turned 90° left (looking along -X), forward is

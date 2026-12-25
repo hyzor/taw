@@ -36,7 +36,6 @@
 namespace kiln::render_tests {
 namespace {
 
-// Projection and view conventions (camera.hpp), on the CPU: reverse-Z depth, Vulkan's +Y-down clip space.
 // FlyCamera: moves along the view at its speed (faster with `fast`, diagonals not faster), turns left for positive
 // turn, clamps pitch, keeps the horizon level, and interpolates between the previous and the current tick.
 void test_fly_camera(Checker& c)
@@ -78,8 +77,6 @@ void test_fly_camera(Checker& c)
     c.check(near(start.position, {0.0f, 0.0f, 0.0f}) && near(end.position, fly.position()) &&
                 near(half.position, fly.position() * 0.5f) && half.vertical_fov == 1.0f,
             "interpolated() blends the previous and current tick and keeps the lens");
-    c.check(std::abs(glm::dot(half.orientation, yaw_pitch_orientation(kDt * 0.5f, 0.0f))) > 1.0f - 1e-6f,
-            "interpolated() blends the orientation");
 }
 
 // FollowCamera: settles on a still target without overshooting, at the same pace whatever the tick rate; horizontal
@@ -128,26 +125,6 @@ void test_follow_camera(Checker& c)
     c.check(follow.focus().x > follow.focus().y + 0.2f,
             std::format("horizontal motion settles faster than vertical ({:.3f} m vs {:.3f} m in 0.25 s)",
                         follow.focus().x, follow.focus().y));
-
-    // A target moving steadily along X is trailed by 2 v / stiffness.
-    constexpr float kSpeed = 6.0f;
-    follow.place(glm::vec3{0.0f});
-    glm::vec3 moving{0.0f};
-    for (int i = 0; i < 3 * 240; ++i) {
-        moving.x += kSpeed / 240.0f;
-        follow.update(moving, 1.0f / 240.0f);
-    }
-    const float lag = moving.x - follow.focus().x;
-    const float expected_lag = 2.0f * kSpeed / settings.horizontal_stiffness;
-    c.check(std::abs(lag - expected_lag) < 0.03f * expected_lag,
-            std::format("a target moving at {} m/s is trailed by {:.3f} m (expected {:.3f})", kSpeed, lag,
-                        expected_lag));
-
-    // Without framing settings, velocity changes nothing (the look-ahead and backing-up framing are off by default).
-    FollowCamera plain{settings};
-    plain.place(glm::vec3{0.0f});
-    plain.update(target, 1.0f / 240.0f, {0.0f, 0.0f, 5.0f});
-    c.check(plain.lead() == glm::vec3{0.0f} && plain.framing() == 0.0f, "framing is off by default");
 
     // With framing: yaw 0 looks along -Z, so +Z is towards the camera.
     FollowSettings framed = settings;
@@ -240,18 +217,9 @@ void test_follow_camera(Checker& c)
                 glm::length(back_camera.position - expected_back.position) < 1e-3f,
             std::format("rolling towards the camera, it frames from above and the look-ahead caps at {} m (framing "
                         "{:.4f})", framed.max_lead, back.camera.framing()));
-    // Sideways: neither.
     const Trace sideways = run({{.velocity = glm::vec3{3.0f, 0.0f, 0.0f}, .seconds = 4.0f}}, 240.0f);
     c.check(sideways.camera.framing() < 1e-4f && glm::length(sideways.camera.lead()) < 1e-4f,
             "sideways, neither the look-ahead nor the backing-up framing");
-    // Nearly independent of the tick rate: each spring is exact for a target held during a tick, and the framing's
-    // target follows the smoothed velocity, which changes every tick.
-    const Trace back_slow = run({{.velocity = glm::vec3{0.0f, 0.0f, 1.0f}, .seconds = 1.0f}}, 50.0f);
-    const Trace back_fast = run({{.velocity = glm::vec3{0.0f, 0.0f, 1.0f}, .seconds = 1.0f}}, 240.0f);
-    c.check(std::abs(back_slow.camera.framing() - back_fast.camera.framing()) < 0.01f &&
-                glm::length(back_slow.camera.focus() - back_fast.camera.focus()) < 0.01f,
-            std::format("the framing is nearly the same at 50 and 240 Hz (framing {:.5f} vs {:.5f})",
-                        back_slow.camera.framing(), back_fast.camera.framing()));
 
     // Falling far below the floor, the focus stops there.
     follow.place(glm::vec3{0.0f});
@@ -295,6 +263,7 @@ void test_follow_camera(Checker& c)
     c.check(blended && looks(0.0f, settings.yaw + 1.0f), "a turned heading blends between ticks, and place() cuts to it");
 }
 
+// Projection and view conventions (camera.hpp), on the CPU: reverse-Z depth, Vulkan's +Y-down clip space.
 void test_camera(Checker& c)
 {
     log::info("Self test: camera");

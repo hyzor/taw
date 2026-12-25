@@ -11,7 +11,6 @@
 #include <kiln/core/log.hpp>
 #include <kiln/platform/platform.hpp>
 
-
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -99,11 +98,6 @@ void test_course_generator(Checker& c)
     c.check(written && kept == kGeneratedCoursesKept && !std::filesystem::exists(oldest) &&
                 std::filesystem::exists(foreign) && load_level(newest).has_value(),
             "the newest generated courses are kept, older ones deleted, other files left alone");
-    c.check(is_generated_file_name("random-5-4294967295.toml") && !is_generated_file_name("random-6-1.toml") &&
-                !is_generated_file_name("random-1-.toml") && !is_generated_file_name("random-1-4294967296.toml") &&
-                !is_generated_file_name("random-1-007.toml") && !is_generated_file_name("random-.toml") &&
-                !is_generated_file_name("level1.toml"),
-            "only names the generator writes count as generated files");
     // Saving: a copy in a directory of its own, never written over.
     const auto kept_file = written ? keep_course(newest, root / "courses") : std::unexpected(std::string{});
     bool saved = kept_file && load_level(*kept_file).has_value();

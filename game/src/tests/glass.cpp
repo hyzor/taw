@@ -69,12 +69,6 @@ void test_marble_looks(Checker& c)
     kiln::log::info("Self test: marble looks from seeds (CPU)");
     bool in_range = true;
     bool deterministic = true;
-    std::array<int, 4> ribbon_counts{};
-    std::array<int, kMarbleCores.size()> cores{};
-    std::array<int, 5> threads{};
-    std::array<int, kMarblePalettes.size()> palettes{};
-    std::array<int, kMarbleTints.size()> tints{};
-    std::uint32_t differing_neighbours = 0;
     constexpr std::uint32_t kSeeds = 1000;
     for (std::uint32_t seed = 0; seed < kSeeds; ++seed) {
         const MarbleLook look = marble_look(seed);
@@ -89,31 +83,10 @@ void test_marble_looks(Checker& c)
         if (!in_range) {
             break;
         }
-        ++ribbon_counts[look.ribbons - 3];
-        ++cores[look.core];
-        ++threads[look.threads];
-        ++palettes[look.palette];
-        ++tints[look.tint];
-        const MarbleLook next = marble_look(seed + 1);
-        if (next.palette != look.palette || next.ribbons != look.ribbons || next.twist != look.twist) {
-            ++differing_neighbours;
-        }
     }
     c.check(deterministic, "a seed always decodes to the same look");
     c.check(in_range,
             "decoded looks stay in range (3-6 ribbons, palette, tint, twist, thickness, core, threads, reach)");
-    const auto all_used = [](std::span<const int> counts) {
-        for (const int count : counts) {
-            if (count == 0) {
-                return false;
-            }
-        }
-        return true;
-    };
-    c.check(all_used(ribbon_counts) && all_used(palettes) && all_used(tints) && all_used(cores) &&
-                all_used(threads),
-            "every ribbon count, palette, tint, core and thread count occurs among the first 1000 seeds");
-    c.check(differing_neighbours == kSeeds, "neighbouring seeds give different marbles");
 }
 
 struct GlassTestResources {

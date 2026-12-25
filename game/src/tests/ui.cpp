@@ -33,7 +33,6 @@
 #include <kiln/render/upload.hpp>
 #include <kiln/ui/ui.hpp>
 
-
 #include <algorithm>
 #include <array>
 #include <cmath>

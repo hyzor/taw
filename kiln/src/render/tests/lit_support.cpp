@@ -18,7 +18,6 @@
 #include "kiln/render/test_support.hpp"
 #include "kiln/render/upload.hpp"
 
-
 #include <array>
 #include <cstddef>
 #include <cstring>
