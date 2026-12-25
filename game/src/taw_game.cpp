@@ -1930,11 +1930,10 @@ void TawGame::tick(const kiln::TickContext& ctx)
     const bool finished = run_.state() == RunState::Finished;
     // Turned before the push, so both use the same heading. Q and E move the fly camera while flying.
     if (!flying_ && input && !finished) {
-        float turn = actions_.axis(in, Action::TurnLeft, Action::TurnRight);
-        if (in.gamepad != nullptr) {
-            turn += in.gamepad->right_stick().x;
-        }
-        camera_turn_.update(turn, actions_.pressed(in, Action::Recentre), static_cast<float>(ctx.dt));
+        const float turn = in.gamepad != nullptr ? in.gamepad->right_stick().x : 0.0f;
+        const int steps = (actions_.pressed(in, Action::TurnRight) ? 1 : 0) -
+                          (actions_.pressed(in, Action::TurnLeft) ? 1 : 0);
+        camera_turn_.update(turn, steps, actions_.pressed(in, Action::Recentre), static_cast<float>(ctx.dt));
         follow_camera_.settings().yaw = camera_turn_.yaw();
     }
     bool pushing = false;

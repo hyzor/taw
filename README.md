@@ -24,7 +24,7 @@ Xbox One and Xbox Series controllers are supported, and others that SDL knows.
 | Key | Controller | Action |
 |---|---|---|
 | Arrow keys | Left stick, D-pad | Roll the marble; move and choose in the menu |
-| `Q`, `E` | Right stick | Turn the camera |
+| `Q`, `E` | Right stick | Turn the camera: 45° a tap, or freely with the stick |
 | `C` | Click the right stick | Swing the camera back to the course's own direction |
 | `R` | Top button (Triangle, Y) | Restart the run |
 | `Enter` | Bottom button (Cross, A) | Next course, after finishing; select in the menu |

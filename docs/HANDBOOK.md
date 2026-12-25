@@ -282,6 +282,11 @@ few sections at a dead end. Crossings are rare by chance, so a section makes the
 **Reach is more than a fall:** at full speed 2.5 m down carries 6 m; an edge clipped on the way throws the marble up at 3 m/s, a peg or
 block at 5, and off the top of a climb it flies as off a jump. A wall lower than the marble's middle (0.4 m) is a kicker ramp; corner walls are 0.6 m.
 
+### G-117 · 2026-12-25 · `Q`/`E` turn the camera in steps, not while held
+**Finding (user playtest):** turning while `Q`/`E` was held, as the stick does, was disorienting while rolling: a key is all or nothing, and the
+push turns with the view.
+**Decision (user):** a tap swings the camera 45° and stops. Changes G-114 for the keys only; the stick keeps turning freely.
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform

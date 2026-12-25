@@ -112,7 +112,7 @@ travels towards the camera is still a design smell.
 **Input.** Keyboard and controller work at the same time, with nothing to switch; only the on-screen hints follow the
 device used last. The left stick gives the push its direction and strength; at full tilt it pushes exactly as hard as an
 arrow key (PLAN 14). The controller rumbles when the marble hits something or lands, never for rolling alone (tried: annoying). The keyboard is the tuning baseline: a course must be beatable, and interesting, on arrows alone.
-The right stick, or `Q` and `E`, turns the camera; `C` or a click of the right stick swings it back to the course's heading (PLAN 16).
+The right stick turns the camera freely, `Q` and `E` by 45° a tap (G-117); `C` or a click of the right stick swings it back to the course's heading (PLAN 16).
 Later: `WASD` to roll and the mouse to turn, beside these.
 
 ---
