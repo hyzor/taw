@@ -103,6 +103,10 @@ void test_progress(Checker& c)
     write(file, on_revision(kRevision + 1));
     c.check(save_progress_file(file, Progress{revs}).has_value() && read(file).contains(kept_best),
             "saving progress keeps a newer build's best from the file");
+    write(file, on_revision(kRevision - 1));
+    auto still_finished = save_progress_file(file, Progress{revs}) ? load(file) : std::unexpected(std::string{});
+    c.check(still_finished && still_finished->course(0).finished && !still_finished->course(0).best_seconds,
+            "saving over a file whose best is from an earlier revision keeps the course finished");
     // A course whose level file didn't load has no revision.
     CourseRevisions unknown_revs = revs;
     unknown_revs[0].reset();
@@ -120,6 +124,24 @@ void test_progress(Checker& c)
     c.check(downgraded && survived && survived->unknown_courses().size() == 1 &&
                 survived->unknown_courses()[0].best_seconds == 42.25 && survived->unknown_courses()[0].best_falls == 2,
             "saving from an instance that doesn't know a course preserves its record");
+    // Both know the record: on one revision the better best wins; across revisions they don't compare, and the file's
+    // stands (the build that owns the course would drop a stale one, and its real best would be lost).
+    const auto level9 = [](double seconds, int revision) {
+        return std::format("[level9]\nfinished = true\nbest_seconds = {:.1f}\nbest_falls = 0\nbest_revision = {}\n",
+                           seconds, revision);
+    };
+    const auto kept_of = [&](const std::string& in_file, const std::string& in_memory) -> std::optional<double> {
+        write(downgrade, in_file);
+        auto mine = parse(in_memory);
+        if (!mine || !save_progress_file(downgrade, *mine)) {
+            return std::nullopt;
+        }
+        auto after = load(downgrade);
+        return after && after->unknown_courses().size() == 1 ? after->unknown_courses()[0].best_seconds : std::nullopt;
+    };
+    c.check(kept_of(level9(40.0, 3), level9(50.0, 3)) == 40.0 && kept_of(level9(40.0, 3), level9(30.0, 3)) == 30.0 &&
+                kept_of(level9(40.0, 2), level9(10.0, 1)) == 40.0,
+            "of two records of an unknown course the better is kept, and across revisions the file's");
 
     // A save never destroys a file it couldn't merge: an unparsable one is backed up first, an unreadable one kept.
     const std::string rejected = std::format("[{}]\nfinished = true\nbest_seconds = 30.0\nbest_falls = true\n", kCourses[0].id);

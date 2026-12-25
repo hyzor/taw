@@ -210,6 +210,8 @@ void test_rounded_prism(Checker& c)
     };
     const glm::vec3 half{0.5f, 0.1f, 1.5f};
     check_rounded_mesh(c, "bevelled box", procgen::bevelled_box(half, 0.02f, 3), box_planes(half), 0.02f, 3);
+    const glm::vec3 thin{0.3f, 0.2f, 0.05f}; // depth == 2 * radius
+    check_rounded_mesh(c, "box without flat sides", procgen::bevelled_box(thin, 0.05f, 4), box_planes(thin), 0.05f, 4);
 
     // Cylinders: the sharp cylinder as its caps and the tangent planes at the mesh's angles (its vertices lie on the
     // true circle, so they touch those planes). A peg-like one, and a disc whose rims meet (no straight side).

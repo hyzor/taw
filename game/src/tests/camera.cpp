@@ -135,6 +135,13 @@ void test_probe_anchor(Checker& c)
     }
     c.check(!overshoot && near(settling.anchor(), moved_target, 1e-3f),
             "the anchor spring settles on the target without overshooting");
+    // Interpolation spans the last tick only.
+    ProbeAnchor span;
+    span.place(marble, 0.0f);
+    span.update(moved, 0.0f, 1.0f / 240.0f);
+    c.check(span.interpolated(0.0f) == placed && span.interpolated(1.0f) == span.anchor() &&
+                near(span.interpolated(0.5f), (placed + span.anchor()) * 0.5f, 1e-6f),
+            "the rendered anchor interpolates across the last tick");
     // Cadence: interval 1 is every frame; a larger interval waits, forced always captures, 0 means 1.
     c.check(probe_capture_due(1, 1, false) && !probe_capture_due(1, 4, false) && !probe_capture_due(3, 4, false) &&
                 probe_capture_due(4, 4, false) && probe_capture_due(1, 4, true) && probe_capture_due(1, 0, false),
