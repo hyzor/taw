@@ -26,7 +26,7 @@ enum class RunState : std::uint8_t {
 // What the on-screen hints call the controls: the keyboard's by default, else the controller's own button names (PLAN
 // 14.4). Static text.
 struct InputHints {
-    std::string_view roll = "arrow keys";
+    std::string_view roll = "WASD or arrow keys";
     std::string_view restart = "R";
     std::string_view next = "Enter";
     std::string_view menu = "Esc";

@@ -185,9 +185,13 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     : renderer_{renderer}, window_{window}, options_{std::move(options)}, marble_seed_{options_.marble_seed.value_or(1U) & kMaxMarbleSeed}
 {
     actions_.bind(Action::RollForward, kiln::Key::Up);
+    actions_.bind(Action::RollForward, kiln::Key::W);
     actions_.bind(Action::RollBack, kiln::Key::Down);
+    actions_.bind(Action::RollBack, kiln::Key::S);
     actions_.bind(Action::RollLeft, kiln::Key::Left);
+    actions_.bind(Action::RollLeft, kiln::Key::A);
     actions_.bind(Action::RollRight, kiln::Key::Right);
+    actions_.bind(Action::RollRight, kiln::Key::D);
     actions_.bind(Action::Jump, kiln::Key::Space);
     actions_.bind(Action::Reset, kiln::Key::R);
     actions_.bind(Action::TurnLeft, kiln::Key::Q);
@@ -200,6 +204,10 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::FlyRight, kiln::Key::D);
     actions_.bind(Action::FlyDown, kiln::Key::Q);
     actions_.bind(Action::FlyUp, kiln::Key::E);
+    actions_.bind(Action::FlyTurnLeft, kiln::Key::Left);
+    actions_.bind(Action::FlyTurnRight, kiln::Key::Right);
+    actions_.bind(Action::FlyLookUp, kiln::Key::Up);
+    actions_.bind(Action::FlyLookDown, kiln::Key::Down);
     actions_.bind(Action::FlyFast, kiln::Key::LeftShift);
     actions_.bind(Action::FlyFast, kiln::Key::RightShift);
     actions_.bind(Action::ToggleFullscreen, kiln::Key::F11);
@@ -220,6 +228,10 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::RollBack, kiln::PadButton::DpadDown);
     actions_.bind(Action::RollLeft, kiln::PadButton::DpadLeft);
     actions_.bind(Action::RollRight, kiln::PadButton::DpadRight);
+    actions_.bind(Action::FlyTurnLeft, kiln::PadButton::DpadLeft);
+    actions_.bind(Action::FlyTurnRight, kiln::PadButton::DpadRight);
+    actions_.bind(Action::FlyLookUp, kiln::PadButton::DpadUp);
+    actions_.bind(Action::FlyLookDown, kiln::PadButton::DpadDown);
     actions_.bind(Action::Reset, kiln::PadButton::North);
     actions_.bind(Action::Menu, kiln::PadButton::Start);
     actions_.bind(Action::MenuUp, kiln::PadButton::DpadUp);
@@ -1903,8 +1915,8 @@ void TawGame::tick(const kiln::TickContext& ctx)
             .move = {actions_.axis(in, Action::FlyLeft, Action::FlyRight),
                      actions_.axis(in, Action::FlyDown, Action::FlyUp),
                      actions_.axis(in, Action::FlyBack, Action::FlyForward)},
-            .turn = actions_.axis(in, Action::RollRight, Action::RollLeft),
-            .look = actions_.axis(in, Action::RollBack, Action::RollForward),
+            .turn = actions_.axis(in, Action::FlyTurnRight, Action::FlyTurnLeft),
+            .look = actions_.axis(in, Action::FlyLookDown, Action::FlyLookUp),
             .fast = actions_.held(in, Action::FlyFast),
         };
         fly_camera_.update(fly, static_cast<float>(ctx.dt));
@@ -1924,8 +1936,8 @@ void TawGame::tick(const kiln::TickContext& ctx)
         run_tuned_ = true;
     }
 
-    // The arrow keys, the D-pad and the stick roll the marble in screen directions (G-014), together no harder than one
-    // of them (camera_relative()). Not while flying: then the arrows turn the camera.
+    // The arrow keys, WASD, the D-pad and the stick roll the marble in screen directions (G-014), together no harder than
+    // one of them (camera_relative()). Not while flying: then the keys move and turn the camera.
     // Not after the finish either: the marble coasts to rest under the locked camera until R or Enter.
     const bool finished = run_.state() == RunState::Finished;
     // Turned before the push, so both use the same heading. Q and E move the fly camera while flying.

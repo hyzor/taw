@@ -1897,7 +1897,7 @@ void test_run(Checker& c)
     }
     run.fell();
     const std::string running{format_run_title(buffer, "First steps", run)};
-    c.check(ready == "Taw · First steps · arrow keys to start" && running == "Taw · First steps · 12.4 s · 1 fall" &&
+    c.check(ready == "Taw · First steps · WASD or arrow keys to start" && running == "Taw · First steps · 12.4 s · 1 fall" &&
                 finished == "Taw · First steps · finished in 1.00 s · 2 falls · R to restart",
             std::format("the title shows the run ('{}', '{}', '{}')", ready, running, finished));
     std::array<char, 10> small{};
@@ -3561,6 +3561,37 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
                 glm::length(by_half) < 0.7f * full,
             "a full stick pushes as an arrow key does, half a stick about half, and both together no harder");
 
+    // WASD rolls as the arrows do. In the fly camera it moves the camera, and only the arrows turn it.
+    const auto set_key = [&](kiln::Key key, bool down) { keyboard.set_key(static_cast<std::uint16_t>(key), down); };
+    const glm::vec3 by_w = speed_after([&] { set_key(kiln::Key::W, true); }, [&] { set_key(kiln::Key::W, false); });
+    const glm::vec3 by_d = speed_after([&] { set_key(kiln::Key::D, true); }, [&] { set_key(kiln::Key::D, false); });
+    const glm::vec3 by_right =
+        speed_after([&] { set_key(kiln::Key::Right, true); }, [&] { set_key(kiln::Key::Right, false); });
+    const glm::vec3 by_w_and_up = speed_after([&] { set_key(kiln::Key::W, true); up_key(true); },
+                                              [&] { set_key(kiln::Key::W, false); up_key(false); });
+    c.check(glm::distance(by_w, by_key) < 0.01f * full && glm::distance(by_d, by_right) < 0.01f * full &&
+                glm::distance(by_w_and_up, by_key) < 0.01f * full && glm::distance(by_w, by_d) > full,
+            "W and D push as the up and right arrows do, and W with the up arrow no harder");
+    game.restart_run();
+    game.flying_ = true;
+    const auto fly_with = [&](kiln::Key key) {
+        set_key(key, true);
+        for (int i = 0; i < 60; ++i) {
+            step();
+        }
+        set_key(key, false);
+        step();
+        return game.fly_camera_;
+    };
+    const kiln::FlyCamera parked = game.fly_camera_;
+    const kiln::FlyCamera moved = fly_with(kiln::Key::W);
+    const kiln::FlyCamera looked = fly_with(kiln::Key::Up);
+    game.flying_ = false;
+    c.check(glm::distance(moved.position(), parked.position()) > 0.1f && moved.yaw() == parked.yaw() &&
+                moved.pitch() == parked.pitch() && looked.pitch() > moved.pitch() + 0.05f &&
+                game.run_.state() == RunState::Ready,
+            "in the fly camera W moves without turning, the up arrow looks up, and neither rolls the marble");
+
     // The right stick turns the camera to the right while held, and E one step however long it is held; the push then
     // goes where the camera looks. A fall keeps the heading, a click swings back to the course's, and a restart is
     // there at once.
@@ -3794,7 +3825,7 @@ void check_controller(kiln::testing::Checker& c, TawGame& game, kiln::Window& wi
 
     // Unplugged while the keyboard is in use: play goes on. While it is itself in use: the menu pauses the run.
     sent = tilt({0.0f, 1.0f}, 2) && tilt({0.0f, 0.0f}, 1);
-    keyboard.set_key(static_cast<std::uint16_t>(kiln::Key::W), true); // a key with nothing to do here; begin_tick() clears the press: tick directly
+    keyboard.set_key(static_cast<std::uint16_t>(kiln::Key::LeftShift), true); // a key with nothing to do here; begin_tick() clears the press: tick directly
     game.tick(kiln::TickContext{
         .keyboard = keyboard, .dt = 1.0 / 240.0, .tick = tick++, .control = control, .gamepad = &pad});
     keyboard.release_all();

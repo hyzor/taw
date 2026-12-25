@@ -75,6 +75,10 @@ enum class Action {
     FlyRight,
     FlyDown,
     FlyUp,
+    FlyTurnLeft, // actions of their own: WASD rolls the marble too
+    FlyTurnRight,
+    FlyLookUp,
+    FlyLookDown,
     FlyFast,
     ToggleFullscreen, // F11; Alt+Enter is checked as a chord in tick() (the action map binds single keys)
     Screenshot,       // F12: the current frame to screenshots/manual/ (shots.hpp)

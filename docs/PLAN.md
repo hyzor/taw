@@ -33,7 +33,7 @@ A glass marble is mostly reflection and refraction, so lighting is a core engine
 | Shaders | GLSL → SPIR-V via `glslc` at build time | |
 | Physics | **Jolt Physics** | |
 | Profiling | **Tracy** (optional, `profile` preset) | CPU zones + GPU timestamps. |
-| Controls | **Keyboard and controller** at the same time: arrow keys, left stick or D-pad roll (Step 14); `Q`/`E` (45° a tap) or the right stick turn the camera (Step 16) | `WASD` and mouse camera: 16.2. |
+| Controls | **Keyboard and controller** at the same time: arrow keys, `WASD` (16.1c), left stick or D-pad roll (Step 14); `Q`/`E` (45° a tap) or the right stick turn the camera (Step 16) | Mouse camera: 16.2. |
 | Marble | **Glass sphere**, look generated in the shader | Plain sphere mesh; the swirl inside is computed by the shader. |
 | Levels | **Wooden** courses, wood grain generated in the shader | No texture files. |
 
@@ -226,7 +226,8 @@ Goal: look round the marble at any time, on a controller or the keyboard (HANDBO
 
 - 16.1 ✅ right stick and `Q`/`E` (2026-12-24, #149; [archived](plan-history.md#step-16-a-camera-the-player-turns-completed-sub-steps)).
 - 16.1b ✅ `Q`/`E` turn 45° a tap (2026-12-25; HANDBOOK G-117; [archived](plan-history.md#step-16-a-camera-the-player-turns-completed-sub-steps)).
-- 16.2 ⏳ **`WASD` and mouse** (to be tried on a desktop: the user's laptop has only a trackpad)**:** `WASD` rolls beside the arrows, the mouse turns the camera beside `Q`/`E`. Needs the pointer captured in
+- 16.1c 🚧 **`WASD` rolls** beside the arrows (user, 2026-12-25), without waiting for the mouse; built, the user's playtest open. The menu keeps the arrows.
+- 16.2 ⏳ **The mouse** (to be tried on a desktop: the user's laptop has only a trackpad) turns the camera beside `Q`/`E`. Needs the pointer captured in
   play and freed in the menu, and a sensitivity setting.
 
 **Risk:** courses are laid out, and the generator checks them, for one heading: from another a block or an upper layer can hide the
