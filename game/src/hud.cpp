@@ -94,7 +94,7 @@ struct SplitRow {
 };
 
 // Fills `row` for split `index` of `count`; false when there is nothing to show for it.
-bool fill_split_row(SplitRow& row, const HudSplit& split, std::size_t index, std::size_t count, bool missed)
+bool fill_split_row(SplitRow& row, const HudSplit& split, std::size_t index, std::size_t count, bool missed, bool skipped)
 {
     const bool finish = index + 1 == count;
     row.icon = finish ? kFinishFlagIcon : split.taken ? kTakenFlagIcon : kCheckpointFlagIcon;
@@ -107,6 +107,11 @@ bool fill_split_row(SplitRow& row, const HudSplit& split, std::size_t index, std
     if (missed) {
         row.value = "missed";
         row.color = kKeyColor;
+        return true;
+    }
+    if (skipped) { // on a random course, where it may be
+        row.value = "skipped";
+        row.color = kStatusColor;
         return true;
     }
     const auto time = [&](double seconds) {
@@ -142,12 +147,13 @@ void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run,
     std::array<SplitRow, kMaxSplitRows> rows{};
     std::size_t row_count = 0;
     // The first one not taken is the one missed.
-    const std::size_t missed = run.missed_checkpoint() ? run.checkpoints_taken() : splits.size();
+    const std::size_t missed = run.missed_checkpoint() ? run.next_checkpoint() : splits.size();
     float value_width = 0.0f;
     float number_width = 0.0f;
     for (std::size_t i = 0; i < splits.size() && row_count < rows.size(); ++i) {
         SplitRow& row = rows[row_count];
-        if (fill_split_row(row, splits[i], i, splits.size(), i == missed)) {
+        if (fill_split_row(row, splits[i], i, splits.size(), i == missed,
+                           !splits[i].taken && run.checkpoint().value_or(0) > i)) {
             number_width = std::max(number_width, ui.text_width(row.number));
             value_width = std::max(value_width, ui.text_width(row.value));
             ++row_count;

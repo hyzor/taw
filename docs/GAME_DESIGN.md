@@ -382,7 +382,7 @@ with wood texture applied.
 - **Splits** (PLAN 10.8b, 11.1): the HUD lists the checkpoints and the finish for the whole run (on a slightly see-through plate), all of them
   all the time, a red flag beside each checkpoint's, green once taken, and a checkered one beside the
   finish's (user, 2026-12-22 and 2026-12-25). Checkpoints are listed on every course, best or not, numbered when there
-  are several, and a missed one says "missed" (G-119). So the player
+  are several, and a missed one says "missed", or "skipped" on a random course, where that is allowed (G-119). So the player
   always knows their pace (user, 2026-12-22; before, a split showed for 4 s): the best run's time there until
   crossed, then the difference to it ("-1.23 s" green ahead, "+0.45 s" red behind, "0.00 s" grey even), ghost drawn
   or hidden; the finish card shows the split against the previous best under the time, except on a record,

@@ -36,7 +36,7 @@ bool Run::finish(std::size_t checkpoints) noexcept
     if (state_ != RunState::Running) {
         return false;
     }
-    if (checkpoints_taken_ < checkpoints) {
+    if (next_checkpoint() < checkpoints) {
         missed_checkpoint_ = true;
         return false;
     }
@@ -46,14 +46,14 @@ bool Run::finish(std::size_t checkpoints) noexcept
 
 bool Run::reach_checkpoint(std::uint32_t index, bool may_skip) noexcept
 {
-    if (state_ == RunState::Finished || index < checkpoints_taken_) {
+    if (state_ == RunState::Finished || taken(index)) {
         return false;
     }
-    if (index > checkpoints_taken_ && !may_skip) {
+    if (index > next_checkpoint() && !may_skip) {
         missed_checkpoint_ = true;
         return false;
     }
-    checkpoints_taken_ = index + 1;
+    checkpoints_taken_ |= 1U << index;
     missed_checkpoint_ = false;
     return true;
 }

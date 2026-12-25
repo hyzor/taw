@@ -97,7 +97,7 @@ struct HudFinish {
 // Draws the HUD in `ui`'s units: the top-left panel (and the missed checkpoint's notice) while the run is ready or running, the finish card once it is
 // finished. Call after ui.begin_frame(). `splits` are the course's checkpoints in
 // order, then the finish: under the panel's clock, each shows the time to beat until crossed, then the split against it.
-// A checkpoint is always listed, red until taken, numbered if there are several, and the one missed says so; a finish
+// A checkpoint is always listed, red until taken, numbered if there are several, and one missed or skipped says so; a finish
 // without a best is left out. The card shows its own split against `finish.previous_best`, except on a record
 // (`finish.new_best`: the record line already gives the gain).
 void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run,

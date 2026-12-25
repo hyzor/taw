@@ -471,8 +471,10 @@ void test_checkpoints(Checker& c)
             "checkpoints are taken in order: a later one, or the finish, doesn't count while one is missing");
     Run skipping;
     skipping.pushed();
-    c.check(skipping.reach_checkpoint(1, true) && skipping.checkpoint() == 1u && !skipping.missed_checkpoint(),
-            "on a random course a checkpoint may be skipped: the next one counts");
+    c.check(skipping.reach_checkpoint(1, true) && skipping.checkpoint() == 1u && !skipping.missed_checkpoint() &&
+                skipping.taken(1) && !skipping.taken(0) && skipping.reach_checkpoint(0, true) && skipping.taken(0) &&
+                skipping.checkpoint() == 1u,
+            "on a random course a checkpoint may be skipped: the next one counts, and the skipped one isn't taken");
     Run fallen;
     (void)fallen.reach_checkpoint(1);
     fallen.fell();

@@ -296,7 +296,7 @@ The player also tilts the camera, on top of the automatic pitch (A-052), which s
 **Decision (user):** a later checkpoint or the finish doesn't count while an earlier one is missing; the HUD says "Checkpoint missed". A backstop
 for big skips once the marble can jump (PLAN 17.1); the layout should prevent them first. Applies with or without the jump.
 **Not on random courses:** falls there may skip a few sections (G-116) and the generator doesn't keep checkpoints out of them, so a run could
-end up unable to finish. A checkpoint taken there takes the earlier ones too. To be settled in PLAN 17.5.
+end up unable to finish. A skipped one stays red and the HUD says "skipped". To be settled in PLAN 17.5.
 
 ### G-120 · 2026-12-25 · The marble jumps, for everyone
 **Decision (user):** the free jump (0.5 m, `Space` or the bottom button) is part of the game and its runs count; `--jump` is gone. Supersedes G-115:

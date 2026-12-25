@@ -2121,7 +2121,7 @@ void TawGame::update_lines(double dt)
 {
     for (std::size_t i = 0; i < checkpoint_draws_.size(); ++i) {
         ChangingDraw& draw = checkpoint_draws_[i];
-        const glm::vec3 color = i / kCheckpointDraws < run_.checkpoints_taken() ? kFlagGreen : kFlagRed;
+        const glm::vec3 color = run_.taken(i / kCheckpointDraws) ? kFlagGreen : kFlagRed;
         if (glm::vec3{draw.renderer.color} != color) {
             draw.renderer.color = glm::vec4{color, 1.0f};
             scene_.set_mesh_renderer(draw.entity, draw.renderer); // in place: no allocation
@@ -2392,7 +2392,7 @@ std::span<const HudSplit> TawGame::hud_splits(std::span<HudSplit, kGhostMaxCheck
     const bool ghost_is_best = course_index_ && ghost_ && best.best_seconds == ghost_->seconds && best.best_falls == ghost_->falls;
     const std::size_t count = std::min(checkpoints_.size(), kGhostMaxCheckpoints);
     for (std::size_t i = 0; i < count; ++i) {
-        const bool taken = i < run_.checkpoints_taken();
+        const bool taken = run_.taken(i);
         buffer[i] = {.taken = taken,
                      .best = ghost_is_best ? time_at(ghost_->checkpoint_seconds, i) : std::nullopt,
                      .run = taken ? time_at(ghost_recorder_.run().checkpoint_seconds, i) : std::nullopt};
