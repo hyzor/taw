@@ -45,7 +45,8 @@ is in the time, kept momentum and tight manoeuvres.
 ### What Taw is not
 
 - Not a precision-platformer with a jump: air control is a small assist, jumps are committed (G-014). A free jump was tried
-  and made too much skippable (G-115); a one-time pickup is a parked idea (PLAN Step 17).
+  and made too much skippable (G-115); bringing it back with courses made for it is
+  proposed (PLAN Step 17).
 - Not a sandbox or a builder game (a level editor is not planned; levels are hand-editable TOML, G-008).
 - Not a long campaign with story: courses, times, falls, and unlocking the next course.
 - Not realistic: a 1 m glass marble at real gravity with a game brake (G-013). Feel beats simulation
