@@ -263,7 +263,9 @@ that jumping freely is what makes the game more fun, but too easy on courses bui
   come after this, not before: the jump changes them all.
   - Level 1 ✅ First steps rebuilt with three easy jumps, a tutorial before it, and a Controls screen in the menu; approved in play
     (2026-12-26; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)). Open: changing the controls.
-  - Next: levels 2, 4 and 5, each played by the user before its PR.
+  - Level 2 ✅ Switchbacks rebuilt around two corners that can be cut over a small pad; approved in play
+    (2026-12-26; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
+  - Next: levels 4 and 5, each played by the user before its PR.
 - 17.5 ⏳ **Random courses,** planned together with 15.4, which rethinks their sections anyway. `find_skip()` has to jump as well, the test driver has to
   jump gaps, and reach limits and gap widths follow. Until then random courses can be skipped by jumping.
   Checkpoints may be missed there (G-119): decide here whether skips must stay clear of them.

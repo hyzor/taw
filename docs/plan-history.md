@@ -3015,3 +3015,10 @@ than the DualSense.
     connected controller. Only to read for now; changing them is a later step.
   - Files: `level1.toml` (revision 7), its menu picture, `menu.hpp/.cpp`, `gamepad.hpp`, `level.hpp/.cpp`, `hud.hpp/.cpp`, `taw_game.cpp`, `ui_preview.cpp` (`--ui hud-jump`), tests, USAGE, GAME_DESIGN.
   - Done when: a test marble finishes both with jumps and without one, no jump skips more than one section, and the user finds that it teaches the jump.
+- 17.4, level 2 ✅ (2026-12-26), from 17.4 "The other four courses":
+  - **Level 2, Switchbacks** (plan approved 2026-12-26; built, approved by the user in play the same day). It was a straight line despite its name; now it
+    turns right, then left. The slalom's walls grow to 1.2 m, the speed bumps become two 0.3 m hurdles 4 m apart, and it gets a checkpoint.
+  - ~~*First version:* each corner's inside was missing: a 1.5 or 2 m gap to jump, or a strip outside to roll round on, and a ledge past a hole.~~ Rejected by the
+    user: the jump was easier and faster, so the corners made no sense.
+  - *As built:* solid corners with open edges, and a gap after each on the main line (2 m, then 2.5 m with a side bridge). A 1.6 m pad inside each corner
+    makes the shortcut: two jumps past the corner and its gap, 1.2 to 1.3 s faster. Of random lines 0.8% make it, against 25 and 40% by the corner.
