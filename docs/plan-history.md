@@ -3027,3 +3027,18 @@ than the DualSense.
     3 to 6.5 m, so it has to be jumped onto and off; both spinners get two 0.3 m arms to hop, on a post beside a 2.4 m lane; walls of 1.2 m; the gap at
     speed grows from 2 to 3.5 m; a pad inside the banked corner is the shortcut, about 1 s faster.
   - Of random lines 31% cross the shuttle, 47 and 24% the spinners, 74% the gap, and none of these without a jump. The shortcut: 0.8%.
+- 17.4, level 5 ✅ (2026-12-26), from 17.4 "The other four courses":
+  - Level 5: **Halfpipe with real halfpipes** (user, 2026-12-26: "more like halfpipes, and actually more useful, we should reach high speeds";
+    plan approved the same day). Today's are a flat floor between two straight ramps, and level.
+    - *New piece `[[halfpipe]]`:* narrow planks laid round an arc, running downhill. Keys: position (bottom of its upper end), radius, length,
+      drop, direction, and the angles it spans (`from`, `to`), so a stretch with walls but no floor is two pieces. Each plank is a tilted box in
+      collision, as banked platforms are. Files: `level.hpp/.cpp` (read, write, build), the level self tests, USAGE and GAME_DESIGN's catalogue.
+    - *Measured in a throwaway test* (radius 3 m, 24 planks, in at 6 m/s): 20 m level 7.1 m/s, 30 m at 10 degrees 9.7, 30 m at 14 degrees 11.0.
+      No bouncing on the joints; a swing keeps its height as well as with twice the planks.
+    - *Course:* descent and pegs; halfpipe one (about 25 m at 10 degrees, a hole in its floor); dip; spinner one; checkpoint and pegs; spinner two;
+      halfpipe two (about 30 m at 14 degrees, two holes), straight into the kicker and a gap of about 9 m that needs its speed.
+    - **Done when:** the marble leaves halfpipe two at 10 m/s or more, the test marble finishes, the final gap can't be made without
+      that speed, the full checks pass (this one changes code), and the user likes it in play.
+  - *As built,* approved by the user in play: the first version's holes (5 and 6 m) were simply jumped, so they grew to 12, 16 and 18 m, and the pipes to
+    32 m at 10 degrees and 63 m at 14. Riding both walls costs speed, so the second pipe is left at about 9 m/s, not 10; the gap is 11.5 m, which
+    no test line crossed without a jump. Of random lines 92, 95 and 73% ride the walls; 0, 0 and 5% jump straight across.

@@ -13,7 +13,7 @@ The marble and the levels are procedurally generated.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
 **Now:** Step 15, the course generator, needs variety and speed (15.4, to be planned) and new medal times; also next are 15.2 and 15.3, the mouse camera
-(16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17) is in progress: the marble jumps by default and level 3 is rebuilt for it; the other four courses are next (17.4). Runs on Windows are collected under
+(16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17) is in progress: the marble jumps by default and all five courses are rebuilt for it; new medal times (17.4) and random courses (17.5) are next. Runs on Windows are collected under
 [Open checks](#open-checks).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
@@ -267,7 +267,8 @@ that jumping freely is what makes the game more fun, but too easy on courses bui
     (2026-12-26; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
   - Level 4 ✅ Full Tilt rebuilt around moving pieces to jump onto and over; approved in play
     (2026-12-26; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
-  - Next: level 5, played by the user before its PR.
+  - Level 5 ✅ Halfpipe rebuilt around real halfpipes, a new level piece; approved in play
+    (2026-12-26; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
 - 17.5 ⏳ **Random courses,** planned together with 15.4, which rethinks their sections anyway. `find_skip()` has to jump as well, the test driver has to
   jump gaps, and reach limits and gap widths follow. Until then random courses can be skipped by jumping.
   Checkpoints may be missed there (G-119): decide here whether skips must stay clear of them.

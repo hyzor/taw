@@ -730,10 +730,11 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
     // The probe's parallax box is the same bounds, per axis (shadow_bounds_ keeps only centre + radius).
     probe_box_centre_ = shadow_bounds_.centre;
     probe_box_half_extents_ = size * 0.5f;
-    kiln::log::info("Level '{}' ({}): {} platforms, {} ramps, {} blocks, {} movers, {} spinners, {} pegs, {} "
+    kiln::log::info("Level '{}' ({}): {} platforms, {} ramps, {} halfpipes, {} blocks, {} movers, {} spinners, {} pegs, {} "
                     "checkpoints; {} vertices, {} triangles, {} collision shapes; {:.1f} x {:.1f} x {:.1f} m, kill "
                     "height {:.1f} m",
-                    level->name, path.string(), level->platforms.size(), level->ramps.size(), level->blocks.size(),
+                    level->name, path.string(), level->platforms.size(), level->ramps.size(), level->halfpipes.size(),
+                    level->blocks.size(),
                     level->movers.size(), level->spinners.size(), level->pegs.size(), level->checkpoints.size(),
                     mesh->vertex_count,
                     mesh->index_count / 3, geometry.shapes.size(), size.x, size.y, size.z, kill_height_);

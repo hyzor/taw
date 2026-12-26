@@ -65,6 +65,11 @@ constexpr float kTargetPlankWidth = 0.5f; // planks across a platform are as clo
 constexpr float kMaxPlankLength = 3.0f;   // longer platforms are laid from several planks per row, joints staggered
 constexpr int kStaggerThirds = 3;         // rows shift their joints by 0, 2 or 1 thirds of a plank (repeating)
 constexpr std::array<int, kStaggerThirds> kRowShiftThirds{0, 2, 1};
+// A halfpipe's planks each turn at most this much further round it: measured, a marble's swing keeps its height as well as
+// with planks half as wide.
+constexpr float kMaxStaveTurn = 0.123f; // radians, 7 degrees
+constexpr float kStaveThickness = 0.2f;
+constexpr float kMaxStaveLength = 4.5f; // longer boards than a platform's: a pipe is long, and its rows are many
 // The line bands' thickness and rounded rim: a 6 mm inlay the marble rolls over (no collision).
 constexpr float kLineThickness = 0.006f;
 
@@ -343,6 +348,49 @@ std::expected<Ramp, std::string> parse_ramp(const Parser& p, const toml::table& 
     ramp.rise = *rise;
     ramp.direction = *direction;
     return ramp;
+}
+
+std::expected<Halfpipe, std::string> parse_halfpipe(const Parser& p, const toml::table& t)
+{
+    constexpr std::string_view kWhat = "a [[halfpipe]]";
+    if (auto ok = p.check_keys(t, {"position", "radius", "length", "drop", "from", "to", "direction"}, kWhat); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    Halfpipe pipe;
+    auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
+    auto radius = p.number(t, "radius", kWhat, 1.0, 20.0); // the marble must fit with room to roll
+    auto length = p.number(t, "length", kWhat, 0.5, kMaxSize);
+    if (!position || !radius || !length) {
+        return std::unexpected(!position ? position.error() : !radius ? radius.error() : length.error());
+    }
+    // Up to 45 degrees down.
+    auto drop = p.number(t, "drop", kWhat, 0.0, static_cast<double>(*length));
+    if (!drop) {
+        return std::unexpected(std::move(drop.error()));
+    }
+    // Degrees in the file. Up to upright walls.
+    for (const auto& [key, angle] : {std::pair{"from", &pipe.from}, std::pair{"to", &pipe.to}}) {
+        if (const toml::node* node = t.get(key); node != nullptr) {
+            auto value = p.number(*node, key, -90.0, 90.0);
+            if (!value) {
+                return std::unexpected(std::move(value.error()));
+            }
+            *angle = glm::radians(*value);
+        }
+    }
+    if (pipe.to - pipe.from < glm::radians(4.99f)) {
+        return std::unexpected(p.error_at(t.source(), "a halfpipe's 'to' must be at least 5 degrees more than its 'from'"));
+    }
+    auto direction = parse_direction(p, t);
+    if (!direction) {
+        return std::unexpected(std::move(direction.error()));
+    }
+    pipe.position = *position;
+    pipe.radius = *radius;
+    pipe.length = *length;
+    pipe.drop = *drop;
+    pipe.direction = *direction;
+    return pipe;
 }
 
 std::expected<Block, std::string> parse_block(const Parser& p, const toml::table& t)
@@ -793,6 +841,43 @@ glm::quat bank_rotation(const Platform& platform)
                      : glm::angleAxis(-platform.bank, glm::vec3{1.0f, 0.0f, 0.0f});
 }
 
+// Calls `lay(from, to, first, last)` for each plank of a row of the layout, in metres from the row's low end.
+template <class Lay>
+void each_plank(const PlankLayout& l, int row, const Lay& lay)
+{
+    // Cuts along the row in whole thirds of a plank: the first plank is `shift` thirds long when the row is shifted, so
+    // neighbouring rows never share a joint. Integer cuts end exactly at the row's end.
+    const int thirds = kStaggerThirds * l.pieces;
+    const int shift = row_shift(l, row);
+    int from = 0;
+    while (from < thirds) {
+        const int to = std::min(from == 0 && shift > 0 ? shift : from + kStaggerThirds, thirds);
+        const float start = l.length * static_cast<float>(from) / static_cast<float>(thirds);
+        const float end = to == thirds ? l.length : l.length * static_cast<float>(to) / static_cast<float>(thirds);
+        lay(start, end, from == 0, to == thirds);
+        from = to;
+    }
+}
+
+// A halfpipe's rows round the pipe, each planks laid along it.
+PlankLayout halfpipe_layout(const Halfpipe& pipe)
+{
+    return {.along_z = pipe.direction == Direction::Forward || pipe.direction == Direction::Back,
+            .length = std::hypot(pipe.length, pipe.drop),
+            .rows = std::max(1, static_cast<int>(std::ceil(((pipe.to - pipe.from) / kMaxStaveTurn) - 1e-3f))),
+            .pieces = std::max(1, static_cast<int>(std::ceil(std::hypot(pipe.length, pipe.drop) / kMaxStaveLength)))};
+}
+
+int halfpipe_plank_count(const Halfpipe& pipe)
+{
+    const PlankLayout l = halfpipe_layout(pipe);
+    int count = 0;
+    for (int row = 0; row < l.rows; ++row) {
+        count += l.pieces + (row_shift(l, row) > 0 ? 1 : 0);
+    }
+    return count;
+}
+
 // A platform: maple planks (plank_layout()), meeting in shallow bevel grooves like the test scene's floor. Banked, the
 // whole slab turns about its top face's centre line.
 void build_platform(Builder& b, const Platform& platform, WoodSpecies species = WoodSpecies::Maple)
@@ -806,25 +891,17 @@ void build_platform(Builder& b, const Platform& platform, WoodSpecies species = 
 
     const PlankLayout l = plank_layout(platform.size);
     const float row_width = l.across / static_cast<float>(l.rows);
-    const int thirds = kStaggerThirds * l.pieces; // the row's length in thirds of a plank
     const GrainAxis axis = l.along_z ? GrainAxis::Z : GrainAxis::X;
 
     for (int row = 0; row < l.rows; ++row) {
         const float offset_across = (-l.across * 0.5f) + ((static_cast<float>(row) + 0.5f) * row_width);
-        // Cuts along the row in whole thirds of a plank, from -length/2: the first plank is `shift` thirds long when
-        // the row is shifted, so neighbouring rows never share a joint. Integer cuts end exactly at the row's end.
-        const int shift = row_shift(l, row);
-        int from = 0;
-        while (from < thirds) {
-            const int to = std::min(from == 0 && shift > 0 ? shift : from + kStaggerThirds, thirds);
-            const float start = l.length * static_cast<float>(from) / static_cast<float>(thirds);
-            const float end = to == thirds ? l.length : l.length * static_cast<float>(to) / static_cast<float>(thirds);
+        each_plank(l, row, [&](float start, float end, bool first, bool last) {
             const float piece_length = end - start;
             const float offset_along = (-l.length * 0.5f) + start + (piece_length * 0.5f);
             const PlankSeams seams{.across_low = row > 0,
                                    .across_high = row + 1 < l.rows,
-                                   .along_low = from > 0,
-                                   .along_high = to < thirds,
+                                   .along_low = !first,
+                                   .along_high = !last,
                                    .bank = platform.bank,
                                    .across = (l.along_z ? kAxisX : kAxisZ) * (2.0f / row_width),
                                    .along = (l.along_z ? kAxisZ : kAxisX) * (2.0f / piece_length)};
@@ -844,8 +921,7 @@ void build_platform(Builder& b, const Platform& platform, WoodSpecies species = 
             b.add(kiln::procgen::bevelled_box(piece_half, kPlankBevel), species, axis,
                   to_level * glm::translate(glm::mat4{1.0f}, offset), 0.0f,
                   seams);
-            from = to;
-        }
+        });
     }
 }
 
@@ -884,6 +960,52 @@ void build_ramp(Builder& b, const Ramp& ramp)
               {.across_low = rows_ascend ? row > 0 : row + 1 < rows,
                .across_high = rows_ascend ? row + 1 < rows : row > 0,
                .across = kAxisX * ((rows_ascend ? 2.0f : -2.0f) / row_width)});
+    }
+}
+
+// A halfpipe: rows of planks round the pipe, each one long collision box. A row's box is as wide as the pipe's outside,
+// so neighbours meet there and cross on the inside, where each one's edge lies buried in the next: no gaps, no grooves
+// to roll over.
+void build_halfpipe(Builder& b, const Halfpipe& pipe)
+{
+    const PlankLayout l = halfpipe_layout(pipe);
+    const float turn = (pipe.to - pipe.from) / static_cast<float>(l.rows);
+    const float half_inside = pipe.radius * std::tan(turn * 0.5f);
+    const glm::vec3 half{(pipe.radius + kStaveThickness) * std::tan(turn * 0.5f), kStaveThickness * 0.5f, l.length * 0.5f};
+    // The pipe's own space runs along -Z; pitched down, then turned.
+    const glm::quat heading = glm::angleAxis(yaw(pipe.direction), glm::vec3{0.0f, 1.0f, 0.0f});
+    const glm::quat along = heading * glm::angleAxis(-std::atan2(pipe.drop, pipe.length), kAxisX);
+    const GrainAxis axis = l.along_z ? GrainAxis::Z : GrainAxis::X;
+    // Seams are named by the level's axes: whether the pipe's own +X and +Z run towards the positive ones.
+    const glm::vec3 right = heading * kAxisX;
+    const glm::vec3 back = heading * kAxisZ;
+    const float right_sign = right.x + right.z > 0.0f ? 1.0f : -1.0f;
+    const float back_sign = back.x + back.z > 0.0f ? 1.0f : -1.0f;
+    for (int row = 0; row < l.rows; ++row) {
+        const float angle = pipe.from + ((static_cast<float>(row) + 0.5f) * turn);
+        const glm::quat rotation = along * glm::angleAxis(angle, kAxisZ);
+        const glm::vec3 centre = pipe.position + (along * glm::vec3{0.0f, pipe.radius, -half.z}) -
+                                 (rotation * glm::vec3{0.0f, pipe.radius + half.y, 0.0f});
+        b.begin_shape({.kind = CollisionShape::Kind::Box, .centre = centre, .rotation = rotation, .half_extents = half,
+                       .convex_radius = kPlankBevel});
+        const glm::mat4 to_level = glm::translate(glm::mat4{1.0f}, centre) * glm::mat4_cast(rotation);
+        const bool low = row > 0;
+        const bool high = row + 1 < l.rows;
+        each_plank(l, row, [&](float start, float end, bool first, bool last) {
+            const float front = first ? 0.0f : kSeamOverlap;
+            const float rear = last ? 0.0f : kSeamOverlap;
+            const glm::vec3 plank{half.x, half.y, (end - start + front + rear) * 0.5f};
+            const float z = -half.z + ((start - front + end + rear) * 0.5f);
+            b.add(kiln::procgen::bevelled_box(plank, kPlankBevel), WoodSpecies::Maple, axis,
+                  to_level * glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.0f, z}), 0.0f,
+                  {.across_low = right_sign > 0.0f ? low : high,
+                   .across_high = right_sign > 0.0f ? high : low,
+                   .along_low = back_sign > 0.0f ? !first : !last,
+                   .along_high = back_sign > 0.0f ? !last : !first,
+                   .bank = angle * right_sign,
+                   .across = kAxisX * (right_sign / half_inside),
+                   .along = kAxisZ * (back_sign * 2.0f / (end - start))});
+        });
     }
 }
 
@@ -1006,7 +1128,7 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     if (auto ok = p.check_keys(root,
                                {"name", "revision", "difficulty", "medals", "kill_height", "camera_yaw",
                                 "start", "prompt", "goal", "checkpoint",
-                                "platform", "ramp", "block", "rail", "mover", "spinner", "peg", "view"},
+                                "platform", "ramp", "halfpipe", "block", "rail", "mover", "spinner", "peg", "view"},
                                "the level");
         !ok) {
         return std::unexpected(std::move(ok.error()));
@@ -1094,6 +1216,17 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     });
     if (!ramps) {
         return std::unexpected(std::move(ramps.error()));
+    }
+    auto halfpipes = p.each(root, "halfpipe", [&](const toml::table& t) -> std::expected<void, std::string> {
+        auto halfpipe = parse_halfpipe(p, t);
+        if (!halfpipe) {
+            return std::unexpected(std::move(halfpipe.error()));
+        }
+        level.halfpipes.push_back(*halfpipe);
+        return {};
+    });
+    if (!halfpipes) {
+        return std::unexpected(std::move(halfpipes.error()));
     }
     auto blocks = p.each(root, "block", [&](const toml::table& t) -> std::expected<void, std::string> {
         auto block = parse_block(p, t);
@@ -1209,6 +1342,9 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     for (const Ramp& ramp : level.ramps) {
         pieces += ramp_plank_count(ramp.width);
     }
+    for (const Halfpipe& pipe : level.halfpipes) {
+        pieces += halfpipe_plank_count(pipe);
+    }
     for (const Mover& mover : level.movers) {
         pieces += platform_plank_count(mover.size);
     }
@@ -1280,10 +1416,15 @@ std::string serialize_level(const Level& level, std::string_view comment)
             add("bank = {}\n", glm::degrees(p.bank));
         }
     }
+    constexpr std::array<std::string_view, 4> kNames{"forward", "back", "left", "right"}; // Direction's order
     for (const Ramp& r : level.ramps) {
-        constexpr std::array<std::string_view, 4> kNames{"forward", "back", "left", "right"}; // Direction's order
         add("\n[[ramp]]\nposition = {}\nwidth = {}\nlength = {}\nrise = {}\nthickness = {}\ndirection = \"{}\"\n",
             vec3(r.position), r.width, r.length, r.rise, r.thickness, kNames[static_cast<std::size_t>(r.direction)]);
+    }
+    for (const Halfpipe& h : level.halfpipes) {
+        add("\n[[halfpipe]]\nposition = {}\nradius = {}\nlength = {}\ndrop = {}\nfrom = {}\nto = {}\ndirection = \"{}\"\n",
+            vec3(h.position), h.radius, h.length, h.drop, glm::degrees(h.from), glm::degrees(h.to),
+            kNames[static_cast<std::size_t>(h.direction)]);
     }
     for (const Block& b : level.blocks) {
         add("\n[[block]]\nposition = {}\nsize = {}\n", vec3(b.position), vec3(b.size));
@@ -1347,6 +1488,9 @@ LevelGeometry build_level(const Level& level)
     }
     for (const Rail& rail : level.rails) {
         build_rail(b, rail);
+    }
+    for (const Halfpipe& pipe : level.halfpipes) { // last: the course driver counts on the pieces before it
+        build_halfpipe(b, pipe);
     }
     b.end_shape();
     // Each mover is its own mesh and body, built like a platform at the origin in cherry.

@@ -68,6 +68,20 @@ struct Ramp {
     Direction direction = Direction::Forward;
 };
 
+// A halfpipe (PLAN 17.4): maple planks laid round the inside of a pipe that runs `length` (level metres) towards
+// `direction` while falling by `drop`. `position` is the bottom of the pipe at its upper end, on the surface. The
+// planks span the angles `from`..`to` (radians round the pipe from its bottom, positive to the right looking along it):
+// a stretch with walls but no floor is two of them.
+struct Halfpipe {
+    glm::vec3 position{0.0f};
+    float radius = 3.0f;
+    float length = 1.0f;
+    float drop = 0.0f;
+    float from = -1.396263f; // -80 and 80 degrees
+    float to = 1.396263f;
+    Direction direction = Direction::Forward;
+};
+
 // A walnut box: an obstacle. `position` is the centre of its bottom face.
 struct Block {
     glm::vec3 position{0.0f};
@@ -180,6 +194,7 @@ struct Level {
     float camera_yaw = 0.0f; // radians: the heading the follow camera starts at (0 = looking along -Z, positive turns left)
     std::vector<Platform> platforms;
     std::vector<Ramp> ramps;
+    std::vector<Halfpipe> halfpipes;
     std::vector<Block> blocks;
     std::vector<Rail> rails;
     std::vector<Mover> movers;
@@ -258,7 +273,7 @@ struct LevelGeometry {
     std::vector<MoverGeometry> movers;     // in Level::movers order
     std::vector<SpinnerGeometry> spinners; // in Level::spinners order
     std::vector<PegGeometry> pegs;         // in Level::pegs order
-    std::vector<CollisionShape> shapes;    // one per platform, ramp, block and rail (the lines have none)
+    std::vector<CollisionShape> shapes;    // one per platform, ramp, block, rail and halfpipe plank row
     std::vector<Bounds> piece_bounds;      // the rendered vertices' bounds of each shape's pieces, in `shapes` order
     Bounds bounds; // of the whole mesh, every mover's whole travel, every spinner's sweep and every peg
     float kill_height = 0.0f;              // resolved (the level's, or the default)
