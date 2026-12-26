@@ -291,9 +291,9 @@ void test_level_physics(Checker& c)
         }
     }
     {
-        // Rolling into the walnut block's corner at a glancing angle (it stands on the upper platform, x 0.2 to 1.0,
-        // z -10.4 to -11.2): the contact sets it spinning. Left alone, it must come fully to rest, not spin in place.
-        const glm::vec3 release{-0.15f, 1.0f + kMarbleRadius, -13.0f};
+        // Clipping the hurdle's open end (it stands on the upper platform, up to x 0.6, 0.3 m tall): the contact sets the
+        // marble spinning. Left alone, it must come fully to rest, not spin in place.
+        const glm::vec3 release{0.95f, 1.0f + kMarbleRadius, -13.0f};
         constexpr float kSpeed = 3.0f;
         auto s = setup(release);
         if (!s) {
@@ -310,8 +310,8 @@ void test_level_physics(Checker& c)
         }
         const glm::vec3 omega = s->world.angular_velocity(s->marble);
         const float speed = glm::length(s->world.linear_velocity(s->marble));
-        c.check(speed < 0.01f && glm::length(omega) < 0.05f && !s->world.active(s->marble),
-                std::format("glancing off the block (spin up to {:.2f} rad/s), it comes fully to rest within 6 s "
+        c.check(most_spin > 0.5f && speed < 0.01f && glm::length(omega) < 0.05f && !s->world.active(s->marble),
+                std::format("clipping the hurdle (spin up to {:.2f} rad/s), it comes fully to rest within 6 s "
                             "({:.3f} m/s, {:.3f} rad/s left)", most_spin, speed, glm::length(omega)));
     }
     {

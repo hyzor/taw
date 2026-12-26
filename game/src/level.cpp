@@ -626,7 +626,7 @@ std::expected<Prompt, std::string> parse_prompt(const Parser& p, const toml::tab
     const std::optional<std::string_view> teaches = t["teaches"].value<std::string_view>();
     const auto lesson = std::ranges::find(kLessonNames, teaches.value_or(""));
     if (lesson == kLessonNames.end()) {
-        return std::unexpected(p.error_at(t.source(), "[[prompt]]: 'teaches' must be \"roll\", \"camera\" or \"jump\""));
+        return std::unexpected(p.error_at(t.source(), R"([[prompt]]: 'teaches' must be "roll", "camera" or "jump")"));
     }
     auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
     if (!position) {

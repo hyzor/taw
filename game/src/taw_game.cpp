@@ -2182,8 +2182,9 @@ void TawGame::update_input_hints(const kiln::Input& input) noexcept
 void TawGame::update_title()
 {
     std::array<char, std::tuple_size_v<decltype(title_)>> text{};
-    // The tutorial's stays its name: it has no clock.
-    const std::string_view title = format_run_title(text, level_name_, on_tutorial() ? Run{} : run_, input_hints_);
+    // The tutorial has no clock to show.
+    const std::string_view title = on_tutorial() ? std::string_view{"Taw · Tutorial"}
+                                                 : format_run_title(text, level_name_, run_, input_hints_);
     if (title == std::string_view{title_.data(), title_length_}) {
         return;
     }

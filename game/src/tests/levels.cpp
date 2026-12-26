@@ -166,7 +166,8 @@ void test_level_parsing(Checker& c)
                                                : std::string_view{};
             const bool declared = view.starts_with("revision = ") || view.find("\nrevision = ") != std::string_view::npos;
             const auto loaded = load_level(*dir / kCourses[i].file);
-            c.check(declared && loaded && revisions[i] == loaded->revision && loaded->difficulty,
+            c.check(declared && loaded && revisions[i] == loaded->revision && loaded->difficulty &&
+                        loaded->prompts.empty(), // it would be a tutorial, without a clock
                     std::format("{} declares its revision, as read_course_revisions reads it, and a difficulty",
                                 kCourses[i].id));
         }
