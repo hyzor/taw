@@ -27,6 +27,9 @@ std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept
     if (name == "hud-missed") {
         return UiPreview::HudMissed;
     }
+    if (name == "hud-jump") {
+        return UiPreview::HudJump;
+    }
     if (name == "finish") {
         return UiPreview::Finish;
     }
@@ -59,6 +62,12 @@ std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept
     }
     if (name == "menu-marbles-locked") {
         return UiPreview::MenuMarblesLocked;
+    }
+    if (name == "menu-controls") {
+        return UiPreview::MenuControls;
+    }
+    if (name == "menu-controls-pad") {
+        return UiPreview::MenuControlsPad;
     }
     if (name == "menu-settings") {
         return UiPreview::MenuSettings;
@@ -119,11 +128,17 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
                     menu.marbles()[3 + i] = {.unlocked = false, .needs = kNeeds.at(i)};
                 }
             }
+        } else if (preview == UiPreview::MenuControls || preview == UiPreview::MenuControlsPad) {
+            menu.enter(Menu::Screen::Controls);
         } else if (preview == UiPreview::MenuSettings) {
             menu.enter(Menu::Screen::Settings);
             menu.point(790.0f / ui.pixel(), 477.0f / ui.pixel()); // on the arrow back
         }
-        menu.draw(ui, {.courses = sample, .current = playing, .progress = progress, .rumble = false, .marble = 0, .keys = {}});
+        const bool pad = preview == UiPreview::MenuControlsPad; // a PlayStation controller connected and in use
+        const InputHints buttons = pad ? InputHints{.jump = "Cross", .restart = "Triangle", .next = "Cross", .menu = "Options", .back = "Circle"}
+                                       : kAnyPadHints;
+        menu.draw(ui, {.courses = sample, .current = playing, .progress = progress, .rumble = false, .marble = 0,
+                       .keys = pad ? buttons : InputHints{}, .pad = buttons});
         return;
     }
     Run run;
@@ -157,6 +172,11 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
         run.tick(20.0);
         run.finish();
         draw_hud(ui, course_name, run, {.enter_next = true, .previous_best = 42.05, .medals = kSampleMedals});
+        return;
+    }
+    if (preview == UiPreview::HudJump) {
+        draw_hud(ui, course_name, run);
+        draw_jump_hint(ui, {});
         return;
     }
     (void)run.reach_checkpoint(0);

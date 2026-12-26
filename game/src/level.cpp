@@ -615,6 +615,27 @@ std::expected<glm::vec3, std::string> parse_point(const Parser& p, const toml::t
     return p.vec3(**table, "position", what, -kMaxCoordinate, kMaxCoordinate);
 }
 
+std::expected<JumpHint, std::string> parse_jump_hint(const Parser& p, const toml::table& root)
+{
+    constexpr std::string_view kWhat = "[jump_hint]";
+    auto table = p.table(root, "jump_hint");
+    if (!table) {
+        return std::unexpected(std::move(table.error()));
+    }
+    if (auto ok = p.check_keys(**table, {"position", "radius"}, kWhat); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    auto position = p.vec3(**table, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
+    if (!position) {
+        return std::unexpected(std::move(position.error()));
+    }
+    auto radius = p.number(**table, "radius", kWhat, 0.5, kMaxSize);
+    if (!radius) {
+        return std::unexpected(std::move(radius.error()));
+    }
+    return JumpHint{.position = *position, .radius = *radius};
+}
+
 // ---- Building -----------------------------------------------------------------------------------------------------
 
 float yaw(Direction direction)
@@ -979,7 +1000,7 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     const toml::table& root = parsed.table();
     if (auto ok = p.check_keys(root,
                                {"name", "revision", "difficulty", "medals", "kill_height", "camera_yaw",
-                                "start", "goal", "checkpoint",
+                                "start", "jump_hint", "goal", "checkpoint",
                                 "platform", "ramp", "block", "rail", "mover", "spinner", "peg", "view"},
                                "the level");
         !ok) {
@@ -1036,6 +1057,13 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
         return std::unexpected(std::move(start.error()));
     }
     level.start = *start;
+    if (root.contains("jump_hint")) {
+        auto hint = parse_jump_hint(p, root);
+        if (!hint) {
+            return std::unexpected(std::move(hint.error()));
+        }
+        level.jump_hint = *hint;
+    }
     auto platforms = p.each(root, "platform", [&](const toml::table& t) -> std::expected<void, std::string> {
         auto platform = parse_platform(p, t);
         if (!platform) {
@@ -1229,6 +1257,9 @@ std::string serialize_level(const Level& level, std::string_view comment)
             level.medals->silver, level.medals->bronze, level.medals->creator);
     }
     add("\n[start]\nposition = {}\n", vec3(level.start));
+    if (level.jump_hint) {
+        add("\n[jump_hint]\nposition = {}\nradius = {}\n", vec3(level.jump_hint->position), level.jump_hint->radius);
+    }
     line("[goal]", level.goal);
     for (const CourseLine& checkpoint : level.checkpoints) {
         line("[[checkpoint]]", checkpoint);

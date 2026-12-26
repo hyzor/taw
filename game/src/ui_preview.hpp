@@ -1,7 +1,7 @@
 #pragma once
 
 // The game's UI with sample data, for looking at it (PLAN 11.1): `--screenshot --ui
-// hud|hud-missed|finish|finish-creator|finish-slow|finish-pad|menu|menu-courses|menu-locked|menu-random|menu-saved|menu-marbles|menu-marbles-locked|menu-settings` draws one piece over the view, the same every time and without playing a
+// hud|hud-missed|hud-jump|finish|finish-creator|finish-slow|finish-pad|menu|menu-courses|menu-locked|menu-random|menu-saved|menu-marbles|menu-marbles-locked|menu-controls|menu-controls-pad|menu-settings` draws one piece over the view, the same every time and without playing a
 // course to get there. View runs only (a benchmark measures its cost).
 
 #include "medals.hpp"
@@ -18,9 +18,9 @@ class Ui;
 
 namespace taw {
 
-enum class UiPreview : std::uint8_t { Hud, HudMissed, Finish, FinishCreator, FinishSlow, FinishPad, Menu, MenuCourses, MenuLocked, MenuRandom, MenuSaved, MenuMarbles, MenuMarblesLocked, MenuSettings };
+enum class UiPreview : std::uint8_t { Hud, HudMissed, HudJump, Finish, FinishCreator, FinishSlow, FinishPad, Menu, MenuCourses, MenuLocked, MenuRandom, MenuSaved, MenuMarbles, MenuMarblesLocked, MenuControls, MenuControlsPad, MenuSettings };
 
-// "hud", "hud-missed" (a checkpoint was missed), "finish" (a record and a medal), "finish-creator" (the hidden medal), "finish-slow" (behind the best, no medal),
+// "hud", "hud-missed" (a checkpoint was missed), "hud-jump" (the hint to jump), "finish" (a record and a medal), "finish-creator" (the hidden medal), "finish-slow" (behind the best, no medal),
 // "finish-pad" (the hints on a PlayStation controller) "menu" or one of its screens; none for anything else.
 [[nodiscard]] std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept;
 

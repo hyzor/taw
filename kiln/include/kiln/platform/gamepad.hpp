@@ -80,6 +80,8 @@ public:
 
     // The active controller was used this tick: a button pressed or a stick tilted.
     [[nodiscard]] bool used() const noexcept { return pressed_.any() || sticks_tilted(); }
+    // A controller is there to play with.
+    [[nodiscard]] bool connected() const noexcept { return active_ != 0; }
     // The active controller was unplugged this tick.
     [[nodiscard]] bool disconnected() const noexcept { return disconnected_; }
 

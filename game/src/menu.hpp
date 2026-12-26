@@ -2,7 +2,8 @@
 
 // The menu over the paused game (PLAN 10.3d, 18.1, 18.2): a main screen and the screens under it, driven by the keys, a
 // controller or the mouse (11.3).
-//   Main: Resume, Restart, Courses, Marbles, Settings, Quit.
+//   Main: Resume, Restart, Courses, Marbles, Controls, Settings, Quit.
+//   Controls (17.4): what the keys and a controller's buttons do. Only to read, for now.
 //   Marbles (18.5): the designed marbles in a grid, the one in play marked, locked ones under a padlock.
 //   Courses, Random and Saved: three tabs of one wide screen, a list on the left and the chosen course large on the right.
 //   Random (PLAN Step 15) lists the difficulties to play a new course of, and saving the one being played.
@@ -53,9 +54,9 @@ struct MenuMarble {
 
 class Menu {
 public:
-    enum class Screen : std::uint8_t { Main, Courses, Random, Saved, Marbles, Settings, Count };
+    enum class Screen : std::uint8_t { Main, Courses, Random, Saved, Marbles, Controls, Settings, Count };
     enum class Kind : std::uint8_t {
-        Resume, Restart, Courses, Marbles, Settings, Quit, // Main
+        Resume, Restart, Courses, Marbles, Controls, Settings, Quit, // Main
         Course,                                           // Courses: one for each shipped course
         Random, Save,                                     // Random: `Random` once for each difficulty
         Saved, Delete,                                    // Saved: one for each; Delete once it has been asked for
@@ -146,6 +147,7 @@ public:
         std::optional<float> dt; // seconds since the last frame, for the motion (18.3); none: everything is where it ends up
         std::optional<std::size_t> marble; // in play, if it is one of kNamedMarbles
         InputHints keys;
+        InputHints pad = kAnyPadHints; // a controller's buttons, whichever device is in use
     };
     void draw(kiln::Ui& ui, const View& view);
     // Whether the last draw() left something on its way. Only the drawing lags: input acts on where things end up.
@@ -182,6 +184,7 @@ private:
     void draw_small(kiln::Ui& ui, const View& view);  // Main, Settings: a centred panel
     void draw_courses(kiln::Ui& ui, const View& view); // the three tabs
     void draw_marbles(kiln::Ui& ui, const View& view);
+    void draw_controls(kiln::Ui& ui, const View& view);
     void draw_shipped(kiln::Ui& ui, const View& view, float x, float y, float width) const;
     // A labelled button from `x` on; returns where it is.
     [[nodiscard]] Area draw_button(kiln::Ui& ui, float x, float y, std::string_view label, const glm::vec4& color) const;

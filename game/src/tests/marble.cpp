@@ -126,8 +126,8 @@ void test_level_physics(Checker& c)
                 "the push follows the camera's heading, diagonals no stronger");
     }
     {
-        // Beside the walnut block (x 0.2 to 1.0), so the marble passes it.
-        const glm::vec3 start{-0.8f, kMarbleRadius, 0.0f};
+        // In the lane beside the hurdle (x 0.6 to 2.0), so the marble passes it.
+        const glm::vec3 start{1.3f, kMarbleRadius, 0.0f};
         auto s = setup(start);
         if (!s) {
             return;

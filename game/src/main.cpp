@@ -101,7 +101,7 @@ std::optional<Options> parse_options(std::span<char*> args)
         "[--benchmark] [--probe-size <64..512, power of two>] [--probe-interval <frames>] [--samples <1..16>] [--no-occlusion] "
         "[--screenshots] [--view <name>] [--screenshot --camera <x,y,z> --target <x,y,z> [--marble <x,y,z>] [--at <seconds>]] "
         "[--generate <difficulty 1..5>-<seed>] [--generator-sweep <n>] "
-        "[--ui hud|hud-missed|finish|finish-creator|finish-slow|finish-pad|menu|menu-courses|menu-locked|menu-random|menu-saved|menu-marbles|menu-marbles-locked|menu-settings] [--shots <directory>] [--size <width>x<height>]";
+        "[--ui hud|hud-missed|hud-jump|finish|finish-creator|finish-slow|finish-pad|menu|menu-courses|menu-locked|menu-random|menu-saved|menu-marbles|menu-marbles-locked|menu-controls|menu-controls-pad|menu-settings] [--shots <directory>] [--size <width>x<height>]";
     Options options;
     // --screenshot's pose, checked once all arguments are read.
     std::optional<glm::vec3> camera;

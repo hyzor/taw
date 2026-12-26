@@ -368,6 +368,7 @@ private:
     Menu menu_;
     std::vector<std::filesystem::path> saved_courses_; // the files of the menu's saved courses, in its order
     InputHints input_hints_;     // named after the device used last
+    InputHints pad_hints_ = kAnyPadHints; // the connected controller's names, for the Controls screen
     bool pad_used_last_ = false; // that device is a controller
     std::vector<MenuCourse> menu_courses_;
     std::optional<std::size_t> course_index_;
@@ -479,6 +480,8 @@ private:
     float jump_wanted_ = 0.0f; // seconds a jump pressed in the air still waits for the ground
     float late_jump_ = 0.0f;   // seconds the marble may still jump off jump_ground_ after leaving it
     Ground jump_ground_;       // what it last stood on
+    bool jumped_ = false;      // this run: the hint has done its work
+    std::optional<JumpHint> jump_hint_; // the level's
     SoundTuning sound_tuning_;
     RumbleTuning rumble_tuning_;
     MarbleRumble rumble_;

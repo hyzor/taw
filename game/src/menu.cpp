@@ -284,16 +284,19 @@ std::size_t Menu::entry_count(std::size_t courses) const noexcept
         return generated_.saved.size();
     case Screen::Marbles:
         return marbles_.size();
+    case Screen::Controls:
+        return 0; // nothing to choose
     case Screen::Settings:
         return 3;
     default:
-        return 6;
+        return 7;
     }
 }
 
 Menu::Kind Menu::kind_of(std::size_t entry, std::size_t courses) const noexcept
 {
-    static constexpr std::array kMain{Kind::Resume, Kind::Restart, Kind::Courses, Kind::Marbles, Kind::Settings, Kind::Quit};
+    static constexpr std::array kMain{Kind::Resume, Kind::Restart, Kind::Courses,
+                                      Kind::Marbles, Kind::Controls, Kind::Settings, Kind::Quit};
     if (entry >= entry_count(courses)) {
         return Kind::None;
     }
@@ -422,6 +425,8 @@ Menu::Row Menu::make_row(std::size_t entry, const View& view) const
         return {.label = "Courses"};
     case Kind::Marbles:
         return {.label = "Marbles"};
+    case Kind::Controls:
+        return {.label = "Controls"};
     case Kind::Settings:
         return {.label = "Settings", .group_end = true};
     case Kind::Quit:
@@ -628,6 +633,78 @@ void Menu::draw_marbles(kiln::Ui& ui, const View& view)
             }
         } else if (in_play) {
             badge("Selected", kPlayingColor);
+        }
+    }
+}
+
+void Menu::draw_controls(kiln::Ui& ui, const View& view)
+{
+    using TextSize = kiln::Ui::TextSize;
+    // As bound in TawGame's constructor; F11 and F12 have no button.
+    struct Control {
+        std::string_view does;
+        std::string_view keys;
+        std::string_view pad;
+        bool group_end = false;
+    };
+    const std::array controls{
+        Control{.does = "Roll", .keys = "W A S D", .pad = "Left stick, D-pad"},
+        Control{.does = "Jump", .keys = "Space", .pad = view.pad.jump},
+        Control{.does = "Turn and tilt the camera", .keys = "Arrow keys, mouse", .pad = "Right stick"},
+        Control{.does = "Camera back to the course", .keys = "C", .pad = "Click the right stick", .group_end = true},
+        Control{.does = "Restart", .keys = "R", .pad = view.pad.restart},
+        Control{.does = "Next course, after the finish", .keys = "Enter", .pad = view.pad.next},
+        Control{.does = "Menu", .keys = "Esc", .pad = view.pad.menu, .group_end = true},
+        Control{.does = "Fullscreen", .keys = "F11", .pad = "-"},
+        Control{.does = "Screenshot", .keys = "F12", .pad = "-"},
+    };
+    constexpr std::string_view kKeysHeading = "Keyboard and mouse";
+    constexpr std::string_view kPadHeading = "Controller";
+    const float line = ui.line_height();
+    const float medium = ui.line_height(TextSize::Medium);
+    float does_width = 0.0f;
+    float keys_width = ui.text_width(kKeysHeading);
+    float pad_width = ui.text_width(kPadHeading);
+    float rows_height = line + kRowGap; // the headings
+    for (const Control& control : controls) {
+        does_width = std::max(does_width, ui.text_width(control.does));
+        keys_width = std::max(keys_width, ui.text_width(control.keys));
+        pad_width = std::max(pad_width, ui.text_width(control.pad));
+        rows_height += line + (control.group_end ? kSectionGap : kRowGap);
+    }
+    // A window too narrow for both shows the device in use.
+    const float both = does_width + keys_width + pad_width + (2.0f * kColumnGap) + (2.0f * kPadX);
+    const bool wide = both <= ui.width_units() - (2.0f * kWideMargin);
+    const bool pad_only = !wide && view.keys.jump == view.pad.jump;
+    const float width = wide ? both : both - kColumnGap - (pad_only ? keys_width : pad_width);
+    const float height = (2.0f * kPadY) + medium + kTitleGap + rows_height - kRowGap;
+    const float x = (ui.width_units() - width) * 0.5f;
+    float y = ((kiln::Ui::kHeightUnits - height) * 0.5f) - kWideRise;
+    ui.plate(x, y, width, height, kPanelStyle);
+    draw_back(ui, x + (kPadX * 0.5f), y + kPadY - 4.0f);
+    ui.text(x + (width * 0.5f), y + kPadY, "Controls", kPlayingColor, kiln::Ui::Align::Center, TextSize::Medium);
+    y += kPadY + medium + kTitleGap;
+
+    const float left = x + kPadX;
+    const float keys_x = left + does_width + kColumnGap;
+    const float pad_x = wide ? keys_x + keys_width + kColumnGap : keys_x;
+    const auto row = [&](std::string_view does, std::string_view keys, std::string_view pad, const glm::vec4& color) {
+        ui.text(left, y, does, kTextColor);
+        if (!pad_only) {
+            ui.text(keys_x, y, keys, color);
+        }
+        if (wide || pad_only) {
+            ui.text(pad_x, y, pad, color);
+        }
+        y += line + kRowGap;
+    };
+    row({}, kKeysHeading, kPadHeading, kPlayingColor);
+    for (const Control& control : controls) {
+        row(control.does, control.keys, control.pad, kSelectedColor);
+        if (control.group_end) {
+            const float thickness = std::max(kSeparatorThickness, ui.pixel());
+            ui.panel(left, y - kRowGap + ((kSectionGap - thickness) * 0.5f), width - (2.0f * kPadX), thickness, kSeparatorColor);
+            y += kSectionGap - kRowGap;
         }
     }
 }
@@ -921,6 +998,8 @@ void Menu::draw(kiln::Ui& ui, const View& view)
         draw_courses(ui, view);
     } else if (screen_ == Screen::Marbles) {
         draw_marbles(ui, view);
+    } else if (screen_ == Screen::Controls) {
+        draw_controls(ui, view);
     } else {
         draw_small(ui, view);
     }

@@ -264,6 +264,9 @@ void GameTests::test_controller()
     game.flying_ = false;
     const float once = highest(kJumpHeight, false);
     const bool counts = game.run_.state() == RunState::Running && !game.run_tuned_;
+    const bool hint_done = game.jumped_;
+    game.restart_run();
+    c.check(hint_done && !game.jumped_, "the first jump of a run ends the jump hint, and a restart brings it back");
     const float again = highest(kJumpHeight, true);
     // Pressed just before it lands: it jumps again on touching down.
     game.restart_run();
@@ -298,7 +301,7 @@ void GameTests::test_controller()
     // The first push started the clock and the hints; restart, then the menu.
     sent = tilt({0.0f, 1.0f}, 5);
     const bool started = game.run_.state() == RunState::Running && game.input_hints_.next == "Cross" &&
-                         game.input_hints_.menu == "Options";
+                         game.input_hints_.menu == "Options" && game.input_hints_.jump == "Cross";
     sent = tilt({0.0f, 0.0f}, 1) && press(PadButton::North) && sent;
     const bool restarted = game.run_.state() == RunState::Ready;
     c.check(sent && started && restarted, "the stick starts the run, and the top button restarts it");

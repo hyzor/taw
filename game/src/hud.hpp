@@ -103,4 +103,8 @@ struct HudFinish {
 void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run,
               const HudFinish& finish = {}, std::span<const HudSplit> splits = {});
 
+// "Space  Jump" where a checkpoint's notice goes, the key named by `keys` (PLAN 17.4). Shown by the caller near a level's
+// [jump_hint] until the marble has jumped, and never together with a missed checkpoint's notice.
+void draw_jump_hint(kiln::Ui& ui, const InputHints& keys);
+
 } // namespace taw

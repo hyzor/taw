@@ -260,8 +260,20 @@ that jumping freely is what makes the game more fun, but too easy on courses bui
 - 17.2 ✅ level 3, The Gauntlet, rebuilt for the jump and approved in play (2026-12-25; HANDBOOK G-121; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
 - 17.3 ✅ the jump for everyone, moved ahead of 17.2 by the user (2026-12-25; HANDBOOK G-120; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
   Open: a hint on the first course (with 17.4).
-- 17.4 ⏳ **The other four courses,** one PR each. Level 1 teaches the jump safely. Levels 4 and 5 get wider crossings for their movers. New medal times
+- 17.4 🚧 **The other four courses,** one PR each. Level 1 teaches the jump safely. Levels 4 and 5 get wider crossings for their movers. New medal times
   come after this, not before: the jump changes them all.
+  - **Level 1, First steps** (plan approved 2026-12-26; built, waits for the user's playtest). It stays very easy and about as long; the jump comes in three steps, each safe before it counts:
+    1. *A hurdle to hop:* a 0.3 m bar across the wide platform after the first ramp, in place of its block, with a way round it. Missing it costs nothing.
+    2. *A small gap with a floor under it:* the drop onto the wide landing becomes a 1.2 m gap onto a lower platform. Too short a jump, or none, rolls down
+       onto a catch slab with a ramp back up.
+    3. *A real gap:* 1.5 m, about 2.5 m/s, in place of the hole near the end, with a bridge beside it for those who won't jump.
+    The narrowing bridges and the slalom stay; the slalom's blocks grow to 1.2 m, so they can't be hopped.
+  - *The hint:* "Space  Jump" (the controller's button when one is in use) at the top of the screen near the first hurdle, gone after the first jump of the
+    run. The level file says where: `[jump_hint]` with a `position` and a `radius`, so no course is named in the code.
+  - *The Controls screen* (user, 2026-12-26): under the main menu, what the keys and the controller's buttons do, side by side, the buttons named after the
+    connected controller. Only to read for now; changing them is a later step.
+  - Files: `level1.toml` (revision 7), its menu picture, `menu.hpp/.cpp`, `gamepad.hpp`, `level.hpp/.cpp`, `hud.hpp/.cpp`, `taw_game.cpp`, `ui_preview.cpp` (`--ui hud-jump`), tests, USAGE, GAME_DESIGN.
+  - Done when: a test marble finishes both with jumps and without one, no jump skips more than one section, and the user finds that it teaches the jump.
 - 17.5 ⏳ **Random courses,** planned together with 15.4, which rethinks their sections anyway. `find_skip()` has to jump as well, the test driver has to
   jump gaps, and reach limits and gap widths follow. Until then random courses can be skipped by jumping.
   Checkpoints may be missed there (G-119): decide here whether skips must stay clear of them.
@@ -291,6 +303,7 @@ marble gets a screen of its own. **The course menu comes first** (user): it is w
 |---|---|
 | Main | Resume, Restart, Courses, Marbles, Settings, Quit |
 | Courses | Three tabs: the game's courses, random ones, saved ones (18.2) |
+| Controls | What the keys and buttons do, only to read for now (17.4) |
 | Marbles | The carousel: the chosen marble large and turning, its name, a neighbour on each side |
 | Settings | Ghost, rumble; later camera speed, mouse sensitivity (16.2), volume, fullscreen |
 

@@ -452,6 +452,18 @@ std::string_view format_split(std::span<char> buffer, std::int64_t hundredths)
                                             magnitude / 100U, magnitude % 100U));
 }
 
+void draw_jump_hint(kiln::Ui& ui, const InputHints& keys)
+{
+    constexpr std::string_view kJump = "Jump";
+    constexpr float kGap = 16.0f;
+    const float key = ui.text_width(keys.jump, TextSize::Medium);
+    const float words = key + kGap + ui.text_width(kJump, TextSize::Medium);
+    const float left = (ui.width_units() - words) * 0.5f;
+    ui.plate(left - kPadX, kNoticeTop, words + (2.0f * kPadX), ui.line_height(TextSize::Medium) + (2.0f * kPadY), kPanelStyle);
+    ui.text(left, kNoticeTop + kPadY, keys.jump, kKeyColor, Align::Left, TextSize::Medium);
+    ui.text(left + key + kGap, kNoticeTop + kPadY, kJump, kTitleColor, Align::Left, TextSize::Medium);
+}
+
 void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, const HudFinish& finish,
               std::span<const HudSplit> splits)
 {

@@ -184,6 +184,7 @@ kiln::FollowCamera follow_camera(float yaw, float floor)
 TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions options)
     : renderer_{renderer}, window_{window}, options_{std::move(options)}, marble_seed_{options_.marble_seed.value_or(1U) & kMaxMarbleSeed}
 {
+    // The menu's Controls screen lists these by hand (Menu::draw_controls()), and so does README: change them together.
     actions_.bind(Action::RollForward, kiln::Key::W);
     actions_.bind(Action::RollBack, kiln::Key::S);
     actions_.bind(Action::RollLeft, kiln::Key::A);
@@ -711,6 +712,7 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
     }
     spawn_position_ = level->start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
     views_ = level->views;
+    jump_hint_ = level->jump_hint;
     level_name_ = level->name.empty() ? path.stem().string() : level->name;
     goal_ = level->goal;
     checkpoints_ = level->checkpoints;
@@ -1112,6 +1114,7 @@ void TawGame::restart_run()
     run_.restart(); // first: the restarted run has no checkpoint, so the marble goes back to the start
     new_best_ = false;
     run_tuned_ = false;
+    jumped_ = false;
     previous_best_.reset();
     camera_turn_.reset(); // a fall keeps the player's view, a restart doesn't
     follow_camera_.settings().yaw = camera_turn_.yaw();
@@ -1806,6 +1809,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
             case Menu::Kind::Courses:
                 menu_.enter_courses(course_index_);
                 break;
+            case Menu::Kind::Controls:
+                menu_.enter(Menu::Screen::Controls);
+                break;
             case Menu::Kind::Settings:
                 menu_.enter(Menu::Screen::Settings);
                 break;
@@ -1990,6 +1996,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
         if (jump_wanted_ > 0.0f && (ground || late_jump_ > 0.0f)) {
             run_.pushed();
             jump(physics(), marble_body_, jump_ground_, marble_tuning_.jump_height);
+            jumped_ = true;
             jump_wanted_ = 0.0f;
             late_jump_ = 0.0f;
         }
@@ -2132,15 +2139,23 @@ void TawGame::update_lines(double dt)
 
 void TawGame::update_input_hints(const kiln::Input& input) noexcept
 {
-    if (input.gamepad != nullptr && input.gamepad->used()) {
+    // Asked for only where they show.
+    const bool used = input.gamepad != nullptr && input.gamepad->used();
+    if (input.gamepad == nullptr || !input.gamepad->connected()) {
+        pad_hints_ = kAnyPadHints;
+    } else if (used || menu_.open()) {
+        pad_hints_ = {.roll = "left stick",
+                      .jump = input.gamepad->button_name(kiln::PadButton::South),
+                      .restart = input.gamepad->button_name(kiln::PadButton::North),
+                      .next = input.gamepad->button_name(kiln::PadButton::South),
+                      .menu = input.gamepad->button_name(kiln::PadButton::Start),
+                      .back = input.gamepad->button_name(kiln::PadButton::East),
+                      .next_tab = input.gamepad->button_name(kiln::PadButton::RightShoulder),
+                      .remove = input.gamepad->button_name(kiln::PadButton::West)};
+    }
+    if (used) {
         pad_used_last_ = true;
-        input_hints_ = {.roll = "left stick",
-                        .restart = input.gamepad->button_name(kiln::PadButton::North),
-                        .next = input.gamepad->button_name(kiln::PadButton::South),
-                        .menu = input.gamepad->button_name(kiln::PadButton::Start),
-                        .back = input.gamepad->button_name(kiln::PadButton::East),
-                        .next_tab = input.gamepad->button_name(kiln::PadButton::RightShoulder),
-                        .remove = input.gamepad->button_name(kiln::PadButton::West)};
+        input_hints_ = pad_hints_;
     } else if (pad_used_last_ &&
                (input.keyboard.any_pressed() || input.gamepad == nullptr || input.gamepad->disconnected())) {
         pad_used_last_ = false;
@@ -2318,6 +2333,10 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
             };
             std::array<HudSplit, kGhostMaxCheckpoints + 1> splits{};
             draw_hud(*ui_, level_name_, run_, finish, hud_splits(splits));
+            if (jump_hint_ && !jumped_ && !menu_.open() && run_.state() != RunState::Finished && !run_.missed_checkpoint() &&
+                glm::distance(marble, jump_hint_->position) < jump_hint_->radius) {
+                draw_jump_hint(*ui_, input_hints_);
+            }
         }
         if (menu_.open()) {
             menu_.draw(*ui_, {.courses = menu_courses_,
@@ -2330,7 +2349,8 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
                               .marble = named_marble(marble_seed_) != nullptr
                                             ? std::optional<std::size_t>{marble_seed_ - kNamedMarbleFirst}
                                             : std::nullopt,
-                              .keys = input_hints_});
+                              .keys = input_hints_,
+                              .pad = pad_hints_});
         }
         if (options_.ui_preview && (options_.screenshots || options_.benchmark)) {
             draw_ui_preview(*ui_, *options_.ui_preview, level_name_, menu_courses_);

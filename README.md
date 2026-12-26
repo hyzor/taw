@@ -30,7 +30,7 @@ Xbox One and Xbox Series controllers are supported, and others that SDL knows.
 | Arrow keys, mouse in the menu | Left stick, D-pad | Move and choose |
 | `R` | Top button (Triangle, Y) | Restart the run |
 | `Enter` | Bottom button (Cross, A) | Next course, after finishing; select in the menu |
-| `Esc` | Options, Menu or Start | Menu (pauses the game): courses, [random courses](docs/USAGE.md#generated-courses), [marbles](docs/USAGE.md#marbles), settings |
+| `Esc` | Options, Menu or Start | Menu (pauses the game): courses, [random courses](docs/USAGE.md#generated-courses), [marbles](docs/USAGE.md#marbles), these controls, settings |
 | Left/right arrows, `Tab` in the menu | D-pad, shoulder buttons | Change tab under Courses |
 | `Del` in the menu | Left button (Square, X) | Delete a saved course, after asking |
 | `Esc` in the menu | Right button (Circle, B) | Back a screen, then out of the menu |
