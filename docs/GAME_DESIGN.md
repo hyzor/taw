@@ -201,6 +201,8 @@ rolls back if the player lets go; that is the intended tension, and the run-up s
    its "hard" route was too easy. Hard means very good control in tight spaces, speed, or timing. This
    gives replay value: first finish cleanly, then take the skips. The gold time (§9) needs them, or a
    near-perfect run without them.
+   **A jump on the main line needs no way round it** when it is easy: the jump is faster too, so nobody takes the way round and there is
+   nothing to choose (level 2, user playtest 2026-12-26). The shortcut has to be the harder one.
    **Movers don't stop the main line** (user direction 2026-12-21): a shuttle or spinner on it can be passed
    without stopping when timed well; a mover that has to be ridden must pay off, as a
    shortcut does. A slow, safe lift beside level 4's climb was never worth taking (user playtest 2026-12-21).
@@ -298,7 +300,7 @@ A short, curated set first; quantity after the pieces exist. Each course introdu
 | # | Course | Idea | Length | Difficulty |
 |---|---|---|---|---|
 | 1 | First steps ✅ | Introduction, and the first jumps after the tutorial (PLAN 17.4): a hurdle with a way round it, bridges narrowing 1.6 → 1.2 m, slalom, a 1.2 m gap over a catch slab, a 1.5 m gap with a bridge beside it | ~50 m | 1 very easy |
-| 2 | Switchbacks ✅ | Gates at speed, hole, gap or side bridge, pads, bumps | ~57 m | 2 easy |
+| 2 | Switchbacks ✅ | Cutting corners (PLAN 17.4): gates at speed and a hurdle, two open corners each with a gap after it (2 m, then 2.5 m with a side bridge), two hurdles on a bridge, climb; shortcuts: a small pad inside each corner, two precise jumps past the corner and its gap; one checkpoint, halfway | ~72 m | 2 easy |
 | 3 | The Gauntlet ✅ | The first course made for the jump (PLAN 17.2): a slalom of tall walls beside a lane of hurdles to hop, banked corner walls, a long U-channel, a wall-ride over a gap, a 3 m hole with a ledge round it, a 4 m gap, a bridge of low beams and gaps, climb; shortcuts: the hurdle lane, three pads past the wall-ride and the hole; two checkpoints | ~115 m | 2 easy |
 | 4 | Full Tilt ✅ | Speed sections (descents, chicane, hole, gap, gated bridge, banked corner, climb) with a shuttle to cross at speed and two fast one-arm spinners woven in; one checkpoint, halfway | ~95 m | 3 intermediate |
 | 5 | Halfpipe ✅ | Descending ramps and long fast sections, rows of steel pegs, two spinners, halfpipes built from opposing ramps (a trough and a dip), and a kicker-ramp jump over a gap in the finale; one checkpoint, mid-course | ~130 m | 3 intermediate |

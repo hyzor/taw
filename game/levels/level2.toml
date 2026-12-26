@@ -1,11 +1,14 @@
 # Level 2: Switchbacks.
 # Run it with: taw --level game/levels/level2.toml
 #
-# Harder than level 1 in kind, not just length: a downhill gate slalom at
-# speed, a platform with a hole in it, a gap you must commit to (or take
-# the narrow side bridge), small turning pads, speed bumps on a bridge,
-# and a 26-degree climb to a small goal pad. About 56 m.
-# No checkpoints yet, so the gap is early, where a fall is cheap.
+# Made for the jump (PLAN 17.4). The idea: cut the corner. Two corners to turn at speed, with open edges and a gap after
+# each. In the empty space inside each corner stands a small pad: two jumps over it skip the corner and its gap, or you
+# fall. (Gaps with a way round them were tried first: the jump was easier and faster, so there was nothing to choose.)
+#   1. A steep ramp into a slalom of walls taller than a jump, then a hurdle right across.
+#   2. The first corner, to the right, and a 2 m gap. The checkpoint.
+#   3. The second corner, to the left, and a 2.5 m gap downwards that needs a run-up, or a 1 m bridge beside it.
+#   4. A bridge with two hurdles, one hop each; a steep climb to the finish.
+# About 72 m.
 
 name = "Switchbacks"
 # The layout's revision: bump it when a change makes old times incomparable (the saved best and ghost
@@ -14,7 +17,8 @@ name = "Switchbacks"
 # 5: a wider gap, lower speed bumps, and the heavier marble (G-113).
 # 6: the marble can jump (G-120): every record wiped.
 # 7: landings, rebound jumps and spin in the air changed (G-122, G-123): every record wiped.
-revision = 7
+# 8: rebuilt for the jump (PLAN 17.4).
+revision = 8
 difficulty = 2 # 1 very easy, 2 easy, 3 intermediate, 4 expert, 5 insane: the user's rating (PLAN 10.10)
 kill_height = -6.0
 camera_yaw = 0.0
@@ -25,7 +29,7 @@ camera_yaw = 0.0
 position = [0.0, 2.0, 0.0]
 
 [goal]
-position = [2.0, 1.9, -53.5]
+position = [14.7, 2.2, -59.0]
 direction = "forward"
 
 # Start platform: top at y = 2, z = +1.5 to -5.5.
@@ -42,124 +46,144 @@ rise = 1.5
 thickness = 0.3
 direction = "back"
 
-# Gate slalom at speed: top at y = 0.5, z = -9.5 to -19.5, 4 m wide.
-# Three gates, each leaving a 1.2 m gap, alternating centre, left, right.
+# Slalom at speed: top at y = 0.5, z = -9.5 to -30, 4 m wide. Three gates of 1.4 m, centre, left, right, between walls
+# of 1.2 m: a jump doesn't get onto them.
 [[platform]]
-position = [0.0, 0.5, -14.5]
-size = [4.0, 0.3, 10.0]
-
-# Gate 1 (centre gap x = -0.6..0.6) at z = -12.
-[[block]]
-position = [-1.3, 0.5, -12.0]
-size = [1.4, 0.8, 0.6]
+position = [0.0, 0.5, -19.75]
+size = [4.0, 0.3, 20.5]
 
 [[block]]
-position = [1.3, 0.5, -12.0]
-size = [1.4, 0.8, 0.6]
-
-# Gate 2 (left gap x = -2..-0.8) at z = -15.
-[[block]]
-position = [0.6, 0.5, -15.0]
-size = [2.8, 0.8, 0.6]
-
-# Gate 3 (right gap x = 0.8..2) at z = -18.
-[[block]]
-position = [-0.6, 0.5, -18.0]
-size = [2.8, 0.8, 0.6]
-
-# Platform with a hole: top at y = 0.5, z = -19.5 to -25.5, built from
-# four slabs around a 1.6 x 2 m hole at x = -0.8..0.8, z = -21.5..-23.5.
-# A block on the right forces you close to the hole's left edge.
-[[platform]]
-position = [0.0, 0.5, -20.5]
-size = [5.0, 0.3, 2.0]
-
-[[platform]]
-position = [0.0, 0.5, -24.5]
-size = [5.0, 0.3, 2.0]
-
-[[platform]]
-position = [-1.65, 0.5, -22.5]
-size = [1.7, 0.3, 2.0]
-
-[[platform]]
-position = [1.65, 0.5, -22.5]
-size = [1.7, 0.3, 2.0]
+position = [-1.35, 0.5, -12.0]
+size = [1.3, 1.2, 0.6]
 
 [[block]]
-position = [1.65, 0.5, -22.5]
-size = [0.8, 0.8, 0.8]
+position = [1.35, 0.5, -12.0]
+size = [1.3, 1.2, 0.6]
 
-# Two routes from here. Centre: a 2 m run-up to the gap, z = -25.5..-28.5.
-[[platform]]
-position = [0.0, 0.5, -27.0]
-size = [2.0, 0.3, 3.0]
+[[block]]
+position = [0.7, 0.5, -15.0]
+size = [2.6, 1.2, 0.6]
 
-# Right: the slow way round, a 1 m side bridge at x = 2, z = -25.5..-30.5,
-# with a 0.5 m slot between it and the run-up. It drops onto the landing.
+[[block]]
+position = [-0.7, 0.5, -18.0]
+size = [2.6, 1.2, 0.6]
+
+# A 0.3 m hurdle right across.
+[[block]]
+position = [0.0, 0.5, -21.5]
+size = [4.0, 0.3, 0.3]
+
+# The first corner, to the right: 3 m wide from here, z = -27 to -30, top at y = 0.5. x = 2 to 5 is the run-up to a 2 m gap
+# (about 3 m/s and a jump).
 [[platform]]
-position = [2.0, 0.5, -28.0]
+position = [3.5, 0.5, -28.5]
+size = [3.0, 0.3, 3.0]
+
+# The pad inside it: 1.6 m square, 1.4 m off the slalom's edge and 2 m from the far side of the gap.
+[[platform]]
+position = [4.2, 0.5, -25.2]
+size = [1.6, 0.3, 1.6]
+
+# The gap's far side: x = 7 to 11.5. The checkpoint, halfway.
+[[platform]]
+position = [9.25, 0.5, -28.5]
+size = [4.5, 0.3, 3.0]
+
+[[checkpoint]]
+position = [9.25, 0.5, -28.5]
+direction = "right"
+
+# The second corner, to the left: x = 11.5 to 16.5, then z = -30 to -34, the run-up to the second gap.
+[[platform]]
+position = [14.0, 0.5, -28.5]
+size = [5.0, 0.3, 3.0]
+
+[[platform]]
+position = [15.0, 0.5, -32.0]
+size = [3.0, 0.3, 4.0]
+
+# The pad inside it: 1.6 m square, 2.2 m off the edge before the corner and 2.7 m short of the landing, which is lower.
+[[platform]]
+position = [11.7, 0.5, -33.0]
+size = [1.6, 0.3, 1.6]
+
+# The slow way past the gap: a 1 m bridge on the right, z = -31.5 to -36.5. It drops onto the landing.
+[[platform]]
+position = [17.0, 0.5, -34.0]
 size = [1.0, 0.3, 5.0]
 
-# The gap: z = -28.5 to -30.5 (2 m), landing 0.8 m lower.
-# Carry your speed out of the hole platform; hesitate and you fall.
-# Landing: top at y = -0.3, z = -30.5 to -34.3.
+# The gap: z = -34 to -36.5 (2.5 m), landing half a metre lower: top at y = 0, z = -36.5 to -41.
 [[platform]]
-position = [0.8, -0.3, -32.4]
-size = [4.4, 0.3, 3.8]
+position = [15.4, 0.0, -38.75]
+size = [4.4, 0.3, 4.5]
 
-# A 1 m bridge at x = -1, z = -34.3..-38.3, off the landing's left side.
+# The hurdle bridge: 1.6 m wide at x = 14.7, z = -41 to -50. Two 0.3 m hurdles 4 m apart: one hop each.
 [[platform]]
-position = [-1.0, -0.3, -36.3]
-size = [1.0, 0.3, 4.0]
-
-# Small turning pad: 1.8 x 1.8 at x = 0.5, z = -38.3..-40.1.
-# The bridge arrives at its left edge; cross it diagonally.
-[[platform]]
-position = [0.5, -0.3, -39.2]
-size = [1.8, 0.3, 1.8]
-
-# Bridge with speed bumps: 1.6 m wide at x = 1.2, z = -40.1..-46.1. Each is 10 cm: it lifts a fast marble
-# off the bridge for a moment, so straighten up first (18 cm stopped it dead).
-[[platform]]
-position = [1.2, -0.3, -43.1]
-size = [1.6, 0.3, 6.0]
+position = [14.7, 0.0, -45.5]
+size = [1.6, 0.3, 9.0]
 
 [[block]]
-position = [1.2, -0.3, -41.7]
-size = [1.6, 0.1, 0.3]
+position = [14.7, 0.0, -43.5]
+size = [1.6, 0.3, 0.3]
 
 [[block]]
-position = [1.2, -0.3, -43.7]
-size = [1.6, 0.1, 0.3]
+position = [14.7, 0.0, -47.5]
+size = [1.6, 0.3, 0.3]
 
-[[block]]
-position = [1.2, -0.3, -45.2]
-size = [1.6, 0.1, 0.3]
-
-# Landing before the climb: top at y = -0.3, z = -46.1..-48.1.
+# Before the climb: top at y = 0, z = -50 to -52.5.
 [[platform]]
-position = [2.0, -0.3, -47.1]
-size = [3.0, 0.3, 2.0]
+position = [14.7, 0.0, -51.25]
+size = [3.0, 0.3, 2.5]
 
-# Steep climb to the goal: 2.2 m over 4.5 m (26 degrees), 1.6 m wide.
-# Roll back down and you have to line up again.
+# Steep climb to the finish: 2.2 m over 4.5 m (26 degrees), 1.6 m wide. Let go and you roll back.
 [[ramp]]
-position = [2.0, -0.3, -48.1]
+position = [14.7, 0.0, -52.5]
 width = 1.6
 length = 4.5
 rise = 2.2
 thickness = 0.3
 direction = "forward"
 
-# Small goal pad: top at y = 1.9, z = -52.6..-55.1. Overshoot and fall.
+# The finish: top at y = 2.2, z = -57 to -61, long enough that a fast marble doesn't fly over the line.
 [[platform]]
-position = [2.0, 1.9, -53.85]
-size = [2.2, 0.3, 2.5]
+position = [14.7, 2.2, -59.0]
+size = [2.4, 0.3, 4.0]
+
+# ---- Views (taw --screenshots --level game/levels/level2.toml) ------------------------------------------------
+
+[[view]]
+name = "corner-1"
+camera = [0.0, 4.6, -16.5]
+target = [1.5, 0.5, -27.0]
+marble = [0.5, 0.5, -23.0]
+
+[[view]]
+name = "gap-1"
+camera = [-4.5, 4.4, -27.5]
+target = [6.0, 0.5, -28.8]
+marble = [2.5, 0.5, -28.5]
+
+[[view]]
+name = "corner-2"
+camera = [3.5, 4.6, -27.5]
+target = [14.0, 0.5, -28.5]
+marble = [9.8, 0.5, -28.5]
+
+[[view]]
+name = "gap-2"
+camera = [15.0, 4.6, -24.0]
+target = [15.2, 0.0, -36.0]
+marble = [15.0, 0.5, -31.0]
+
+[[view]]
+name = "hurdles"
+camera = [14.7, 4.2, -34.5]
+target = [14.7, 0.4, -46.5]
+marble = [14.7, 0.0, -41.5]
 
 # The course's picture in the menu (PLAN 18.2): run tools/course_pictures.cmake after changing it or the layout.
 [[view]]
 name = "menu"
-camera = [4.8, 5.4, -4.2]
-target = [0.0, 0.6, -15.0]
-marble = [0.0, 0.5, -9.0]
+camera = [-7.5, 8.5, -11.0]
+target = [5.0, 0.0, -27.5]
+marble = [0.0, 0.5, -19.8]
