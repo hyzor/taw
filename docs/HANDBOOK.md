@@ -310,6 +310,13 @@ runs that couldn't set a record were no fun to test. Every course's revision was
 steer are 1.2 m tall (0.8 m can be hopped onto), hurdles 0.3 m and 4 m apart (one hop each at 6.5 m/s). Pads for a shortcut lie on a curve
 that follows on from the run-up: a sharp turn towards them costs the speed they need.
 
+### G-122 · 2026-12-26 · In the air the push spins the marble only so far
+**Finding (user playtest):** pushing while jumping at every landing gained speed without end: 15.5 m/s after 15 s, against 7.3 rolling. The push's
+torque fades with the marble's speed, not its spin; in the air nothing resists it, and each landing turns part of the spin into speed.
+**Decision (user):** in the air the torque stops once the marble spins as fast as it moves along the push, or 3 m/s if it is slower (`kAirSpin`).
+Hopping now levels off at 8.2 m/s and is slower over 30 m than rolling (7.4 s against 5.6). **Rejected:** no torque in the air at all: 7.7 m/s, but
+pushing back in a jump no longer brakes on landing (from 5 m/s it lands at 3.6, not 1.7).
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform

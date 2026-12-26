@@ -85,10 +85,10 @@ void test_level_physics(Checker& c)
         // The push fades to nothing at its top speed, but pushing against the motion (braking) gets all of it, and on
         // the ground the reverse brake on top.
         const auto magnitude = [](const Push& p) { return glm::length(p.force) + glm::length(p.torque); };
-        const Push full = push({0.0f, -1.0f}, 1.0f, glm::vec3{0.0f}, true);
-        const Push at_top = push({0.0f, -1.0f}, 1.0f, {0.0f, 0.0f, -kPushTopSpeed}, true);
-        const Push against_air = push({0.0f, -1.0f}, 1.0f, {0.0f, 0.0f, kPushTopSpeed}, false);
-        const Push against_ground = push({0.0f, -1.0f}, 1.0f, {0.0f, 0.0f, kPushTopSpeed}, true);
+        const Push full = push({0.0f, -1.0f}, 1.0f, glm::vec3{0.0f}, glm::vec3{0.0f}, true);
+        const Push at_top = push({0.0f, -1.0f}, 1.0f, {0.0f, 0.0f, -kPushTopSpeed}, glm::vec3{0.0f}, true);
+        const Push against_air = push({0.0f, -1.0f}, 1.0f, {0.0f, 0.0f, kPushTopSpeed}, glm::vec3{0.0f}, false);
+        const Push against_ground = push({0.0f, -1.0f}, 1.0f, {0.0f, 0.0f, kPushTopSpeed}, glm::vec3{0.0f}, true);
         c.check(magnitude(at_top) == 0.0f && against_air.force == full.force && against_air.torque == full.torque &&
                     magnitude(full) > 0.0f && magnitude(against_ground) > magnitude(full),
                 std::format("the push fades out at {} m/s along it, is whole against the motion, and more on the "
@@ -139,7 +139,8 @@ void test_level_physics(Checker& c)
         const auto tick = [&](bool pushing) {
             if (pushing) {
                 const bool grounded = ground_contact(s->world, s->marble).has_value();
-                const Push p = push(kForward, mass, s->world.linear_velocity(s->marble), grounded);
+                const Push p = push(kForward, mass, s->world.linear_velocity(s->marble),
+                                    s->world.angular_velocity(s->marble), grounded);
                 s->world.add_force(s->marble, p.force);
                 s->world.add_torque(s->marble, p.torque);
             }
@@ -228,7 +229,8 @@ void test_level_physics(Checker& c)
             int ticks = 0;
             for (; ticks < 4 * 240 && -s->world.linear_velocity(s->marble).z > kReverseMinSpeed; ++ticks) {
                 const bool grounded = reverse_brake && ground_contact(s->world, s->marble).has_value();
-                const Push p = push({0.0f, 1.0f}, mass, s->world.linear_velocity(s->marble), grounded);
+                const Push p = push({0.0f, 1.0f}, mass, s->world.linear_velocity(s->marble),
+                                    s->world.angular_velocity(s->marble), grounded);
                 s->world.add_force(s->marble, p.force);
                 s->world.add_torque(s->marble, p.torque);
                 apply_rolling_resistance(s->world, s->marble, mass, kDt, false);
@@ -258,7 +260,8 @@ void test_level_physics(Checker& c)
         bool airborne = true;
         for (int i = 0; i < kTicks; ++i) {
             airborne = airborne && !ground_contact(s->world, s->marble).has_value();
-            const Push p = push({1.0f, 0.0f}, mass, s->world.linear_velocity(s->marble), false);
+            const Push p = push({1.0f, 0.0f}, mass, s->world.linear_velocity(s->marble),
+                                s->world.angular_velocity(s->marble), false);
             s->world.add_force(s->marble, p.force);
             s->world.add_torque(s->marble, p.torque);
             s->world.step(kDt);
@@ -269,6 +272,46 @@ void test_level_physics(Checker& c)
         c.check(airborne && std::abs(sideways - expected) < 0.02f * expected,
                 std::format("in the air, the assist steers it at {} m/s² ({:.4f} m/s after 0.25 s, expected {:.4f})",
                             kAssistAcceleration, sideways, expected));
+    }
+    {
+        // Pushing on while jumping at every landing gains no speed to speak of (user playtest: it reached twice the top
+        // speed; G-122). Pushing back in the air still brakes on landing.
+        auto flat = parse_level("[[platform]]\nposition = [0, 0, -90]\nsize = [3, 0.3, 190]\n"
+                                "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, -5]\n",
+                                "flat.toml");
+        // The speed along the course after `ticks`, from `speed` at the start.
+        const auto hop = [&](float speed, float forward, int ticks, bool once) -> std::optional<float> {
+            auto world = kiln::physics::World::create();
+            if (!flat || !world || !add_level_body(*world, build_level(*flat))) {
+                return std::nullopt;
+            }
+            const auto marble = add_marble(*world, {0.0f, kMarbleRadius, 0.0f});
+            if (!marble) {
+                return std::nullopt;
+            }
+            world->set_linear_velocity(*marble, {0.0f, 0.0f, -speed});
+            world->set_angular_velocity(*marble, {-speed / kMarbleRadius, 0.0f, 0.0f});
+            const float mass = world->mass(*marble);
+            for (int i = 0; i < ticks; ++i) {
+                const std::optional<Ground> ground = ground_contact(*world, *marble);
+                const Push p = push({0.0f, -forward}, mass, relative_velocity(*world, *marble, ground),
+                                    world->angular_velocity(*marble), ground.has_value());
+                world->add_force(*marble, p.force);
+                world->add_torque(*marble, p.torque);
+                if (ground && (i == 0 || !once)) {
+                    jump(*world, *marble, *ground, kJumpHeight);
+                }
+                apply_rolling_resistance(*world, *marble, mass, kDt, false);
+                world->step(kDt);
+            }
+            return -world->linear_velocity(*marble).z;
+        };
+        const std::optional<float> hopping = hop(0.0f, 1.0f, 15 * 240, false);
+        c.check(hopping && *hopping > 5.0f && *hopping < 1.1f * kPushTopSpeed,
+                std::format("jumping at every landing for 15 s, it moves at {:.2f} m/s", hopping.value_or(0.0f)));
+        // One jump lasts 0.64 s; the push goes on for a moment on the ground.
+        const std::optional<float> back = hop(5.0f, -1.0f, 170, true);
+        c.check(back && *back < 2.5f, std::format("a jump at 5 m/s pushing back lands at {:.2f} m/s", back.value_or(0.0f)));
     }
     {
         // On the steepest ramp a level allows (2:1, rising towards -Z from z 0 to -1), the touching marble's centre is

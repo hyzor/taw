@@ -93,6 +93,7 @@ playtest reason, recorded in HANDBOOK, because every level's difficulty numbers 
 | Push | 5 m/s², fading to nothing at 8 m/s along the push | Top speed on the flat is about 7.3 m/s, so a gap needing more is impossible from the flat; a downhill run-up can exceed it, gravity is not capped |
 | Jump | 0.5 m high, on the ground or up to 0.08 s after leaving it | On the flat it carries 1.9 m at 3 m/s, 3.2 m at 5 and 4.7 m at 7.3; anything under about 1.1 m tall can be cleared |
 | Assist | 1.75 m/s² of the push acts in the air | A jump can be steered, though not turned back |
+| Spin in the air | up to the marble's own speed along the push, or 3 m/s | Pushing back in a jump brakes on landing; jumping at every landing is slower than rolling (G-122) |
 | Cornering | a push slows motion across it by 1.5 m/s² | The marble goes where it is steered instead of drifting on |
 | Reverse brake | up to +3 m/s² against the motion | Stopping and turning are quick; downhill gates are about braking points |
 | Release brake | 1.0 m/s² + 0.35/s × v, full up to 4°, fading out by 6° | Letting go stops the marble on the flat and on shallow slopes; steeper than about 6° it rolls freely |

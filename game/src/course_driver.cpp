@@ -259,7 +259,7 @@ std::expected<DriveResult, std::string> drive_course(const Level& level, std::sp
         if (const float length = glm::length(input); length > 1.0f) {
             input /= length; // no harder than a player can push
         }
-        const Push p = push(input, mass, velocity, ground.has_value());
+        const Push p = push(input, mass, velocity, world->angular_velocity(*marble), ground.has_value());
         world->add_force(*marble, p.force);
         world->add_torque(*marble, p.torque);
         apply_rolling_resistance(*world, *marble, mass, kDt, glm::length(input) < 0.05f);
@@ -412,7 +412,8 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
             if (centre.y < lowest_after[section] || (ground && tick > kSetOffTicks && glm::length(velocity) < 0.5f)) {
                 break; // below every piece it could skip to, or stopped by a block
             }
-            const Push p = push(direction, mass, relative_velocity(*world, *marble, ground), ground.has_value());
+            const Push p = push(direction, mass, relative_velocity(*world, *marble, ground), world->angular_velocity(*marble),
+                                ground.has_value());
             world->add_force(*marble, p.force);
             world->add_torque(*marble, p.torque);
             apply_rolling_resistance(*world, *marble, mass, kDt, false);

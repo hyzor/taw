@@ -130,14 +130,15 @@ glm::vec2 camera_relative(const glm::vec2& input, float yaw)
     return direction;
 }
 
-Push push(const glm::vec2& direction, float mass, const glm::vec3& velocity, bool grounded, const MarbleTuning& tuning)
+Push push(const glm::vec2& direction, float mass, const glm::vec3& velocity, const glm::vec3& angular_velocity,
+          bool grounded, const MarbleTuning& tuning)
 {
-    // `direction` is (x, z) in the level; rolling along it turns the ball about up × it.
     const float strength = glm::length(direction);
     if (strength == 0.0f) {
         return {};
     }
     const glm::vec3 along = glm::vec3{direction.x, 0.0f, direction.y} / strength;
+    const glm::vec3 axis = glm::cross(glm::vec3{0.0f, 1.0f, 0.0f}, along); // rolling along the push turns the ball about it
     const float speed_along = glm::dot(velocity, along);
     // A tuned top speed or push of 0 (the debug panel's sliders stop above it) mustn't divide by zero.
     const float fade = std::clamp(1.0f - (speed_along / std::max(tuning.push_top_speed, 1e-3f)), 0.0f, 1.0f);
@@ -147,7 +148,7 @@ Push push(const glm::vec2& direction, float mass, const glm::vec3& velocity, boo
                             ? std::min(tuning.assist_acceleration / tuning.push_acceleration, 1.0f)
                             : 0.0f;
     const float assist = acceleration * share;
-    const float rolled = acceleration - assist;
+    float rolled = acceleration - assist;
     float free = assist;
     glm::vec3 straighten{0.0f}; // grip-free too, against the motion across the push
     if (grounded) {
@@ -161,10 +162,11 @@ Push push(const glm::vec2& direction, float mass, const glm::vec3& velocity, boo
             // Fading out with the last of the drift, so it never pushes past zero and back.
             straighten = across * (-tuning.cornering * strength * std::min(drift / kReverseMinSpeed, 1.0f) / drift);
         }
+    } else if (glm::dot(angular_velocity, axis) * kMarbleRadius >= std::max(speed_along, kAirSpin)) {
+        rolled = 0.0f;
     }
     // A torque τ about the centre rolls the marble at τ / (7/5 m r) using grip; a force F at the centre moves it at
     // F / m, with 2/5 m r a of torque spinning it to match, using none.
-    const glm::vec3 axis = glm::cross(glm::vec3{0.0f, 1.0f, 0.0f}, along);
     const float mr = mass * kMarbleRadius;
     return {.force = (along * free + straighten) * mass,
             .torque = (axis * (mr * ((kRollingInertiaFactor * rolled) + (kSpinInertiaFactor * free)))) +

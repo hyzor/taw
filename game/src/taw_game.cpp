@@ -1988,7 +1988,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
             const glm::vec2 direction = camera_relative(roll, follow_camera_.settings().yaw);
             const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
             const Push p = push(direction, marble_mass_, relative_velocity(physics(), marble_body_, ground),
-                                ground.has_value(), marble_tuning_);
+                                physics().angular_velocity(marble_body_), ground.has_value(), marble_tuning_);
             physics().add_force(marble_body_, p.force);
             physics().add_torque(marble_body_, p.torque);
         }

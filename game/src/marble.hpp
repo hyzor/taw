@@ -52,6 +52,10 @@ inline constexpr float kPushTopSpeed = 8.0f;      // m/s
 // uses no grip. On the ground it changes nothing (the total stays kPushAcceleration); in the air it is all the
 // steering there is, while the torque part only spins the marble.
 inline constexpr float kAssistAcceleration = 1.75f; // m/s²
+// In the air nothing resists that spin, and landing turns part of it into speed. So there the torque spins the marble no
+// faster along the push than it moves, or than this at its surface if it moves slower: enough to brake or turn on landing, but
+// hopping gains nothing (it reached twice the top speed; HANDBOOK G-122).
+inline constexpr float kAirSpin = 3.0f; // m/s
 // Pushing against the motion on the ground brakes this much harder (grip-free, like the assist), so turning and
 // stopping are quicker without a higher top speed: from 6 m/s, ~8.4 m/s² instead of ~5.4. Faded in over the first
 // kReverseMinSpeed, so a marble at rest gets the plain push whichever way it is pushed.
@@ -129,11 +133,11 @@ struct Push {
     glm::vec3 torque{0.0f};
 };
 
-// The push on a marble of `mass` moving at `velocity`, along `direction` ((x, z), length 0 to 1, from
+// The push on a marble of `mass` moving at `velocity` and turning at `angular_velocity`, along `direction` ((x, z), length 0 to 1, from
 // camera_relative()): kPushAcceleration × |direction| fading as the speed along it nears kPushTopSpeed (of which
 // kAssistAcceleration grip-free), plus the reverse brake while `grounded`. Rolling without slipping, it accelerates the
-// marble by exactly that much. The push's numbers come from `tuning` (the constants by default).
-[[nodiscard]] Push push(const glm::vec2& direction, float mass, const glm::vec3& velocity, bool grounded,
-                        const MarbleTuning& tuning = {});
+// marble by exactly that much. In the air its torque stops at kAirSpin. The push's numbers come from `tuning` (the constants by default).
+[[nodiscard]] Push push(const glm::vec2& direction, float mass, const glm::vec3& velocity,
+                        const glm::vec3& angular_velocity, bool grounded, const MarbleTuning& tuning = {});
 
 } // namespace taw
