@@ -53,10 +53,18 @@ piece catalogue, open questions) before proposing or tuning anything.
 5. **Verify before claiming done** (see [Verification](#verification)). Report failures honestly, with the output.
 6. **Branch and open a pull request; never commit directly to `main`.**
    - Create a branch per step or task from an up-to-date `main` (e.g. `step-2-core-engine`, `fix-swapchain-resize`).
-   - Make small, focused commits with descriptive messages. Never commit `build/` or generated files.
+   - One commit per PR, with a descriptive message: fold the work's small commits into one before the first push. After that a
+     review round adds one commit; never rewrite a pushed branch another PR is built on. Never commit `build/` or generated files.
    - Push the branch and open a PR to `main` with `gh pr create`: summarize what changed, how it was verified,
      and any PLAN/HANDBOOK updates. The user reviews and merges; agents don't merge their own PRs.
-   - After the merge, switch back to `main` and pull before starting the next branch.
+   - **Several PRs may be open at once** (user decision 2026-12-26, HANDBOOK A-115). They merge with a merge commit, the only way the
+     repository allows: a squash gave `main` a copy of the commits, and a PR built on the merged one conflicted.
+     - Start separate work from an up-to-date `main`. Only work that needs an open PR starts from that PR's branch; its own PR then
+       targets that branch (`gh pr create --base <branch>`) and says which PR to merge first. GitHub moves it to `main` after that merge;
+       don't change its target by hand, as its checks ran against the old one.
+     - After every merge, pull `main` and check each open PR (`gh pr view <n> --json mergeable`): two PRs can still edit the same lines
+       (PLAN and HANDBOOK mostly). Fix a conflict by merging `main` into the branch.
+     - A PR is ready when its checks are green and GitHub reports no conflict.
    - **Reviews are for changes that need them** (HANDBOOK A-110, A-113); small ones go in on green CI. A change with
      only docs, course layouts or assets gets no review: `cubic.yaml` ignores those files, and skip the CLI for it.
      Big or risky here means a new subsystem or dependency, many files, Vulkan synchronization, resource lifetimes,

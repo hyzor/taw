@@ -866,6 +866,11 @@ The local self test and the picture itself, looked at before the push, are the c
 **CodeQL:** all 21 open alerts were read and none was a bug. 15 were `cpp/equality-on-floats`, all deliberate; the rule is excluded, as it
 flags every new one. Saved times compare exactly on purpose: `progress.toml` (`std::to_chars`) and ghost files (raw bits) both round-trip.
 
+### A-115 · 2026-12-26 · PRs merge with a merge commit, not a squash
+**Decision (user):** several PRs are open at once, and some build on another. A squash gives `main` a new commit the second PR has never seen, so
+both sides change the same lines: #169, built on #168, conflicted in `level2.toml`. Replayed: one commit per branch doesn't help, a merge commit does.
+GitHub now allows only merge commits. **Rejected:** one open PR at a time. Two PRs that edit the same lines still conflict either way.
+
 ## Findings
 
 ### F-003 · 2026-12-10 · Dependency build quirks: Jolt and SDL
