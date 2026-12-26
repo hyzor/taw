@@ -13,7 +13,8 @@ name = "Switchbacks"
 # 4: the easier handling (G-113): every record and medal time wiped.
 # 5: a wider gap, lower speed bumps, and the heavier marble (G-113).
 # 6: the marble can jump (G-120): every record wiped.
-revision = 6
+# 7: landings, rebound jumps and spin in the air changed (G-122, G-123): every record wiped.
+revision = 7
 difficulty = 2 # 1 very easy, 2 easy, 3 intermediate, 4 expert, 5 insane: the user's rating (PLAN 10.10)
 kill_height = -6.0
 camera_yaw = 0.0

@@ -325,6 +325,7 @@ nearly all of the first 0.3 s. A jump that did work then added the rebound's spe
 0.1), and a jump always peaks 0.5 m above the ground, whatever the rebound. Second jumps are ruled out by remembering the jump, not by speed.
 A marble coming down hits the ground first and jumps a tick or two later: jumping at once skipped the impact, so the landing's knock and rumble
 were missing whenever jump was pressed early.
+Together with G-122 this changes times on every course, so every course's revision went up: all records and ghosts are dropped (user).
 
 ## Architecture and tooling decisions
 

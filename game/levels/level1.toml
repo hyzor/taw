@@ -19,7 +19,8 @@ name = "First steps"
 # 4: the easier handling (G-113): every record and medal time wiped.
 # 5: a lower speed bump, and the heavier marble (G-113).
 # 6: the marble can jump (G-120): every record wiped. 7: rebuilt to teach the jump (PLAN 17.4).
-revision = 7
+# 8: landings, rebound jumps and spin in the air changed (G-122, G-123): every record wiped.
+revision = 8
 difficulty = 1 # 1 very easy, 2 easy, 3 intermediate, 4 expert, 5 insane: the user's rating (PLAN 10.10)
 kill_height = -5.0
 camera_yaw = 0.0                # degrees: the camera's fixed heading (0 looks along -Z, positive turns left)
