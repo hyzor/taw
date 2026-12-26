@@ -13,7 +13,7 @@
 #                 missing step, a 26 degree climb to the goal
 #   behind (+Z):  a spinner: two arms sweeping a 6 x 6 m pad between the hub and a far pad (roll back towards
 #                 the camera to reach it); past it, steel pegs: a slalom on the left, a staggered field on the
-#                 right, a big peg at the end to knock off
+#                 right, a big peg at the end; then a halfpipe, 20 m downhill to a pad
 #   behind right: a 1.2 m bridge with walnut rails to a yard with two angled rails (0.15 and 0.3 m tall), and two
 #                 banked lanes off the yard, 15 and 25 degrees, their low edges flush with it
 # A fall respawns at the start, or on the checkpoint (cherry pad, red flag) past the jump lanes once it is reached (Step
@@ -408,6 +408,29 @@ radius = 0.2
 position = [0.0, 0.0, 30.0]
 radius = 0.5
 height = 0.8
+
+# ---- Behind, past the pegs: a halfpipe (Step 17.4) ----------------------------------------------------------
+# 20 m long towards the camera, falling 3 m (8.5 degrees), 3 m radius. `position` is the bottom of its upper end. The
+# planks span `from`..`to`, degrees round the pipe from its bottom, left negative and right positive looking along it
+# (-80 and 80 when left out): two pieces, -80..-21 and 21..80, make a stretch with walls and no floor. Swing from wall
+# to wall; steer into one to stay up on it. A 2.4 m wide way in leads round the big peg; its end lies 0.25 m above the
+# pipe's bottom, so its corners clear the curve.
+[[platform]]
+position = [0.0, 0.0, 32.0]   # the way in, z 31..33
+size = [2.4, 0.3, 2.0]
+
+[[halfpipe]]
+position = [0.0, -0.27, 33.0]
+radius = 3.0
+length = 20.0
+drop = 3.0
+from = -80.0
+to = 80.0
+direction = "back"
+
+[[platform]]
+position = [0.0, -3.3, 56.0]  # the end, z 53..59
+size = [6.0, 0.3, 6.0]
 
 # ---- Behind right: rails and banks (Step 10.2e) -------------------------------------------------------------
 # A railed bridge: 1.2 m wide like the bare one on the left, 8 m from the hub's back edge (x 3.8..5.0, z 5..13),

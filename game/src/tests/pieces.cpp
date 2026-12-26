@@ -423,6 +423,71 @@ void test_pegs(Checker& c)
 }
 
 // Each piece's own limits, one case apiece: a value the piece can't take is an error, not a broken course.
+// Halfpipes (PLAN 17.4): the planks lie where the keys say, whichever way the pipe runs, and a marble rolls down one
+// smoothly: it swings between the walls without leaving them, and gains the speed the drop gives.
+void test_halfpipes(Checker& c)
+{
+    kiln::log::info("Taw self test: halfpipes");
+    constexpr float kLength = 20.0f;
+    constexpr float kDrop = 5.0f;
+    constexpr float kRadius = 3.0f;
+    constexpr std::array<std::pair<std::string_view, glm::vec3>, 4> kWays{
+        {{"forward", {0, 0, -1}}, {"back", {0, 0, 1}}, {"left", {-1, 0, 0}}, {"right", {1, 0, 0}}}};
+    for (const auto& [name, way] : kWays) {
+        auto level = parse_level(std::format("[start]\nposition = [0, 9, 0]\n[goal]\nposition = [0, 9, 0]\n"
+                                             "[[platform]]\nposition = [0, 9, 0]\nsize = [1, 0.3, 1]\n"
+                                             "[[halfpipe]]\nposition = [0, 0, 0]\nradius = {}\nlength = {}\ndrop = {}\n"
+                                             "from = -80\nto = 45\ndirection = \"{}\"\n",
+                                             kRadius, kLength, kDrop, name),
+                                 "halfpipe.toml");
+        const Level* l = c.expect(level, "a level with a halfpipe parses");
+        auto world = kiln::physics::World::create();
+        if (l == nullptr || !c.expect(world, "physics world created")) {
+            return;
+        }
+        auto body = add_level_body(*world, build_level(*l));
+        if (!c.expect(body, "level body added")) {
+            return;
+        }
+        const glm::vec3 right = glm::cross(way, glm::vec3{0, 1, 0});
+        const glm::vec3 down = glm::normalize((way * kLength) - glm::vec3{0, kDrop, 0});
+        auto marble = add_marble(*world, (down * 1.0f) + (glm::cross(right, down) * kMarbleRadius) + (right * 0.01f));
+        if (!c.expect(marble, "marble added")) {
+            return;
+        }
+        // The surface under a level point `along` the pipe and `aside` to its right, 2 m up.
+        const auto height = [&](float along, float aside) -> std::optional<float> {
+            const glm::vec3 from = (way * along) + (right * aside) + glm::vec3{0, 2, 0};
+            const auto hit = world->cast_ray(from, glm::vec3{0, -12, 0}, *marble);
+            return hit ? std::optional{from.y - hit->distance} : std::nullopt;
+        };
+        const auto top = height(0.1f, 0.0f);
+        const auto end = height(kLength - 0.1f, 0.0f);
+        // At 45 degrees the right wall ends (2.12 m out); the left one goes on up.
+        c.check(top && std::abs(*top + 0.025f) < 0.02f && end && std::abs(*end - 0.025f + kDrop) < 0.02f &&
+                    height(10.0f, 2.0f) && !height(10.0f, 2.5f) && height(10.0f, -2.5f),
+                std::format("a halfpipe running {} falls by its drop and ends its right wall at 'to'", name));
+
+        world->set_linear_velocity(*marble, (down * 4.0f) - (right * 2.0f));
+        world->set_angular_velocity(*marble, glm::cross(glm::vec3{0, 1, 0}, (down * 4.0f) - (right * 2.0f)) / kMarbleRadius);
+        bool on_wood = true;
+        float highest = 0.0f;
+        for (int tick = 0; tick < 240 * 4; ++tick) {
+            const glm::vec3 position = world->position(*marble);
+            if (glm::dot(position, way) > kLength - 1.0f) {
+                break;
+            }
+            on_wood = on_wood && (tick < 24 || ground_contact(*world, *marble, 0.03f).has_value());
+            highest = std::max(highest, -glm::dot(position, right));
+            world->step(1.0f / 240.0f);
+        }
+        const float speed = glm::length(world->linear_velocity(*marble));
+        // Rolling without loss from 4.5 m/s down 4.5 m: 9.1 m/s.
+        c.check(on_wood && highest > 0.8f && speed > 8.0f && speed < 9.3f,
+                std::format("a marble swings down it and gains its drop's speed ({:.1f} m/s)", speed));
+    }
+}
+
 void test_piece_limits(Checker& c)
 {
     kiln::log::info("Taw self test: the pieces' limits");
@@ -433,12 +498,14 @@ void test_piece_limits(Checker& c)
                     .has_value();
     };
     c.check(!rejected("") && rejected("bank = 50\n") &&
+                rejected("[[halfpipe]]\nposition = [0, 0, -4]\nradius = 3\nlength = 4\ndrop = 0\nfrom = 20\nto = 20\n") &&
                 rejected("[[rail]]\nposition = [0, 0, 0]\nlength = 2\nheight = 1.5\n") &&
                 rejected("[[mover]]\nposition = [0, 0, -3]\nsize = [2, 0.3, 2]\ntravel = [0, 0, -4]\nperiod = 2\n"
                          "dwell = 0.9\n") &&
                 rejected("[[spinner]]\nposition = [0, 0, 0]\nlength = 2\nspeed = 60\narms = 3\n") &&
                 rejected("[[peg]]\nposition = [0, 0, 0]\nradius = 0.01\n"),
-            "too steep a bank, too high a rail, too short a mover's leg, a third arm and too thin a peg are rejected");
+            "too steep a bank, a halfpipe of no width, too high a rail, too short a mover's leg, a third arm and too thin "
+            "a peg are rejected");
 }
 
 } // namespace
@@ -450,6 +517,7 @@ void pieces_tests(Checker& c)
     test_movers(c);
     test_spinners(c);
     test_pegs(c);
+    test_halfpipes(c);
 }
 
 } // namespace taw::tests

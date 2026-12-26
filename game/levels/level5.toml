@@ -1,24 +1,20 @@
 # Level 5: Halfpipe.
 # Run it with: taw --level game/levels/level5.toml
 #
-# The downhill course (PLAN 10.6): long descents that build speed, steel pegs that punish clipping at
-# that speed, two spinners, and two halfpipes built from opposing ramps — a longitudinal trough you
-# carve along, and a transverse dip you cross. One checkpoint, mid-course, where the long descent
-# lands. Teach, then test, then twist:
+# The downhill course (PLAN 10.6), rebuilt round real halfpipes (17.4): round, 6 m across, running downhill, so they are where
+# the speed comes from. One checkpoint, mid-course. Teach, then test, then twist:
 #   0. An opening descent into a wide pad: two rows of steel pegs to weave at the speed you arrive with.
-#   1. Halfpipe one: a 10 m trough (30 degree ramp walls, 2.2 m flat). Drift sideways and the wall
-#      turns you back; leave over a lip and you fall.
-#   2. The dip: down a ramp, across the flat, up the other side — the halfpipe crossed the short way.
-#   3. Spinner one, one arm at 63 degrees/s: the timing teach.
+#   1. Halfpipe one: 32 m at 10 degrees. Its floor is missing for 12 m, further than a jump: ride a wall past it.
+#   2. The dip, long enough to fly into at that speed.
+#   3. Spinner one: two low arms coming along a narrow lane. Hop them, as on level 4.
+#      The shortcut: over the low end of the halfpipe's right wall onto a narrow beam past the dip and the spinner.
 #   4. A long 8.5 m descent onto the checkpoint landing, then three rows of steel pegs at speed.
-#   5. Halfpipe two: longer (12 m), narrower (2.0 m flat) and steeper (34.5 degree walls), entered
-#      straight off the peg field.
-#   6. Spinner two, one arm at 90 degrees/s — the fastest sweep in the shipped courses.
-#   7. A final 10 m descent onto a run-up, then the jump: a 21 degree kicker launches you over a
-#      4.8 m gap to a landing 1.8 m below the lip. Only a full-speed launch clears it; anything less
-#      and you fall to the checkpoint.
-#   8. A flat run-out past the landing, one last 5 m descent, and the goal pad on a flat run-out.
-# About 130 m of track, dropping from y = 4 to y = -5.5.
+#   5. Spinner two, quicker.
+#   6. Halfpipe two: 63 m at 14 degrees, out at about 9 m/s after both walls. The floor and the right side are missing
+#      for 16 m, then the floor and the left for 18 m: swing from wall to wall.
+#   7. The jump: a 21 degree kicker and an 11.5 m gap. It takes the halfpipe's speed and a jump off the lip.
+#   8. A long landing, one last 5 m descent, and the goal pad.
+# About 210 m of track, dropping from y = 4 to y = -24.
 #
 # Metres, Y up, -Z forward (the course runs almost straight along -Z, so depth in the file is the
 # order of play). Platform and ramp positions are on their top surface (a ramp's at its low edge);
@@ -35,9 +31,10 @@ name = "Halfpipe"
 # 6: peg rows that must be woven through, a 4.8 m gap, and the heavier marble (G-113).
 # 7: the marble can jump (G-120): every record wiped.
 # 8: landings, rebound jumps and spin in the air changed (G-122, G-123): every record wiped.
-revision = 8
+# 9: rebuilt for the jump (PLAN 17.4).
+revision = 9
 difficulty = 3 # 1 very easy, 2 easy, 3 intermediate, 4 expert, 5 insane: the user's rating (PLAN 10.10)
-kill_height = -10.5
+kill_height = -28.42
 camera_yaw = 0.0
 
 # No [medals] yet: new times come from the user's bests with the new handling (PLAN Step 15).
@@ -46,7 +43,7 @@ camera_yaw = 0.0
 position = [0.0, 4.0, 2.0]
 
 [goal]
-position = [0.0, -5.5, -125.0]
+position = [0.0, -24.42, -206.0]
 direction = "forward"
 
 # ---- 0. Opening descent and the peg teach ---------------------------------------------------------------------
@@ -66,7 +63,7 @@ rise = 1.8
 thickness = 0.3
 direction = "back"
 
-# Landing and peg teach: top at y = 2.2, z = -9..-15, 4 m wide. Two rows of two steel pegs (radius 0.15 m), 2.8 m
+# Landing and peg teach: top at y = 2.2, z = -9..-15, 4 m wide. Two rows of two steel pegs (1 m tall, more than a jump), 2.8 m
 # apart: the first closes the left side, the second the right, out to the edge, so the line must go right, then left
 # (0.6 m across). Each open side is wide: the question is how fast you still make the turn. Steel bounces far
 # livelier than wood and grips less, so a clipped peg knocks you sideways rather than stopping you.
@@ -77,280 +74,310 @@ size = [4.0, 0.3, 6.0]
 
 [[peg]]
 position = [-0.35, 2.2, -11.5]
+height = 1.0
 
 [[peg]]
 position = [-1.4, 2.2, -11.5]
+height = 1.0
 
 [[peg]]
 position = [0.35, 2.2, -14.3]
+height = 1.0
 
 [[peg]]
 position = [1.4, 2.2, -14.3]
+height = 1.0
 
-# ---- 1. Halfpipe one: the trough ------------------------------------------------------------------------------
+# ---- 1. Halfpipe one -----------------------------------------------------------------------------------------------
 
-# Trough floor: top at y = 2.2, z = -15..-25, 2.2 m wide (x -1.1..1.1). Entered open-ended straight
-# off the landing pad.
+# The way in: 2.4 m wide. You drop 0.25 m off its end into the pipe.
 [[platform]]
-position = [0.0, 2.2, -20.0]
-size = [2.2, 0.3, 10.0]
+position = [0.0, 2.2, -16.0]
+size = [2.4, 0.3, 2.0]
 
-# The walls are ramps rising away from the floor: 1.0 m over 1.7 m (30.5 degrees), lips at y = 3.2,
-# x = +/-2.8. Roll up one and it turns you back to the flat; arrive sideways fast enough to crest a
-# lip and you fall — straighten the marble before the exit.
-[[ramp]]
-position = [-1.1, 2.2, -20.0]
-width = 10.0
-length = 1.7
-rise = 1.0
-thickness = 0.3
-direction = "left"
+# 32.0 m at 10 degrees, radius 3 m, walls to 77 degrees.
+[[halfpipe]]
+position = [0.0, 1.93, -17.0]
+radius = 3.0
+length = 9.0
+drop = 1.584
+from = -77.0
+to = 77.0
 
-[[ramp]]
-position = [1.1, 2.2, -20.0]
-width = 10.0
-length = 1.7
-rise = 1.0
-thickness = 0.3
-direction = "right"
+# The hole: 12.0 m without a floor, further than a jump: ride a wall past it.
+[[halfpipe]]
+position = [0.0, 0.346, -26.0]
+radius = 3.0
+length = 12.0
+drop = 2.112
+from = -77.0
+to = -21.0
 
-# Exit pad: top at y = 2.2, z = -25..-27.5, 3.2 m wide.
+[[halfpipe]]
+position = [0.0, 0.346, -26.0]
+radius = 3.0
+length = 12.0
+drop = 2.112
+from = 21.0
+to = 77.0
+
+[[halfpipe]]
+position = [0.0, -1.766, -38.0]
+radius = 3.0
+length = 5.0
+drop = 0.88
+from = -77.0
+to = 77.0
+
+# The last 6 m: the right wall ends at 28.0 degrees, low enough to leave over it: the way to the shortcut.
+[[halfpipe]]
+position = [0.0, -2.646, -43.0]
+radius = 3.0
+length = 6.0
+drop = 1.056
+from = -77.0
+to = 28.0
+
+# Out onto a wide pad.
 [[platform]]
-position = [0.0, 2.2, -26.25]
-size = [3.2, 0.3, 2.5]
+position = [0.0, -3.73, -51.5]
+size = [5.0, 0.3, 5.0]
 
-# ---- 2. The dip: a halfpipe crossed the short way -------------------------------------------------------------
+# ---- 2. The dip ----------------------------------------------------------------------------------------------------
 
-# Down: 0.9 m over 3 m (16.7 degrees), 2.6 m wide, straight off the exit pad.
+# Down 1 m over 4 m (14 degrees), 3 m of flat, and up again: at 9 m/s you fly off the edge and land at the foot.
 [[ramp]]
-position = [0.0, 1.3, -30.5]
-width = 2.6
-length = 3.0
-rise = 0.9
+position = [0.0, -4.73, -58.0]
+width = 3.0
+length = 4.0
+rise = 1.0
 thickness = 0.3
 direction = "back"
 
-# Flat bottom: top at y = 1.3, z = -30.5..-32.
 [[platform]]
-position = [0.0, 1.3, -31.25]
-size = [2.6, 0.3, 1.5]
+position = [0.0, -4.73, -59.5]
+size = [3.0, 0.3, 3.0]
 
-# Up the far side, the same slope back to the deck. Coast it on the speed the down-ramp gave you, or
-# push: at 16.7 degrees the climb decelerates about 2.0 m/s2 against a 5 m/s2 push, so stalling here
-# rolls you back into the dip, not into a fall.
 [[ramp]]
-position = [0.0, 1.3, -32.0]
-width = 2.6
-length = 3.0
-rise = 0.9
+position = [0.0, -4.73, -61.0]
+width = 3.0
+length = 4.0
+rise = 1.0
 thickness = 0.3
 direction = "forward"
 
-# Top deck: top at y = 2.2, z = -35..-38, 3 m wide. Wait here for the spinner: its centre is 4 m from
-# the pivot, well outside the arm's 2.05 m reach.
+# The deck before the spinner.
 [[platform]]
-position = [0.0, 2.2, -36.5]
-size = [3.0, 0.3, 3.0]
+position = [0.0, -3.73, -67.0]
+size = [3.0, 0.3, 4.0]
 
-# ---- 3. Spinner one: the timing teach ---------------------------------------------------------------------------
+# ---- 3. Spinner one ------------------------------------------------------------------------------------------------
 
-# The swept pad: top at y = 2.2, z = -38..-43, 4.6 m wide.
+# A 2.4 m lane with the post beside it on the right, so the arms come along the track.
 [[platform]]
-position = [0.0, 2.2, -40.5]
-size = [4.6, 0.3, 5.0]
+position = [0.0, -3.73, -71.5]
+size = [2.4, 0.3, 5.0]
 
-# 63 degrees/s, one arm: tip 2.3 m/s, a point under the arm swept every 5.7 s. Cross either side of
-# the hub, behind the arm; the pad's edges are just short of the tip's circle.
+[[platform]]
+position = [1.8, -3.73, -71.5]
+size = [1.2, 0.3, 1.2]
+
+# Two arms 0.3 m tall at 110 degrees/s, one every 1.6 s: hop them, or be knocked back.
 [[spinner]]
-position = [0.0, 2.2, -40.5]
-length = 2.05
+position = [1.8, -3.73, -71.5]
+length = 3.0
 width = 0.3
-height = 0.6
-speed = 63.0
-direction = "clockwise"
-arms = 1
+height = 0.3
+speed = 110.0
+direction = "counterclockwise"
+arms = 2
 
-# Exit neck: top at y = 2.2, z = -43..-44.5, 2.6 m wide. The long descent starts off it.
+# The neck, reaching out to the right for the shortcut's end. The long descent starts off it.
 [[platform]]
-position = [0.0, 2.2, -43.75]
-size = [2.6, 0.3, 1.5]
+position = [1.4, -3.73, -75.75]
+size = [5.4, 0.3, 3.5]
 
-# ---- 4. The long descent, the checkpoint and the peg field ------------------------------------------------------
+# The shortcut: a 1.0 m beam past the dip and the spinner, over its arms, with a rail to catch you at its start.
+[[platform]]
+position = [3.3, -3.18, -59.3]
+size = [1.0, 0.2, 28.6]
 
-# Descent two: 2.55 m over 8.5 m (16.7 degrees), 2.4 m wide. You arrive at the checkpoint line at
-# up to 8-9 m/s and keep most of it into the peg field; the braking question is the field's.
+[[rail]]
+position = [3.74, -3.18, -48.0]
+length = 6.0
+height = 0.3
+width = 0.12
+
+# ---- 4. The long descent, the checkpoint and the peg field ---------------------------------------------------------
+
+# 2.55 m over 8.5 m (16.7 degrees), 2.4 m wide.
 [[ramp]]
-position = [0.0, -0.35, -53.0]
+position = [0.0, -6.28, -86.0]
 width = 2.4
 length = 8.5
 rise = 2.55
 thickness = 0.3
 direction = "back"
 
-# Checkpoint landing: top at y = -0.35, z = -53..-56, 3.6 m wide. The checkpoint is a line across
-# its middle (PLAN 10.8a), so the marble takes it rolling through at speed on any line (the poles at
-# its ends have no collision); a fall anywhere in the second half respawns on its middle, at the top
-# of the peg field.
-# One checkpoint, mid-course (about 44% of the extended track; the finale jump lies past it and a
-# fall there costs the run from here): sparse as always.
+# Checkpoint landing, 3.6 m wide. The line across its middle is taken rolling through; a fall after it respawns here.
 [[platform]]
-position = [0.0, -0.35, -54.5]
+position = [0.0, -6.28, -87.5]
 size = [3.6, 0.3, 3.0]
 
 [[checkpoint]]
-position = [0.0, -0.35, -54.5]
+position = [0.0, -6.28, -87.5]
 direction = "forward"
 
-# The peg field: top at y = -0.35, z = -56..-66, 4.2 m wide. Three rows of two steel pegs, 3 m apart, closing the
-# left side, the right, the left, out to the edge: the teach again, one row longer and at the speed the descent
-# gave you (up to 8-9 m/s, too fast to weave at). Brake on the checkpoint landing, or bounce.
+# The peg field, 4.2 m wide. Three rows of two steel pegs, 3 m apart, closing the left side, the right, the left, out to
+# the edge: the teach again, one row longer and at the descent's speed, too fast to weave at. Brake on the landing, or bounce.
 [[platform]]
-position = [0.0, -0.35, -61.0]
+position = [0.0, -6.28, -94.0]
 size = [4.2, 0.3, 10.0]
 
 [[peg]]
-position = [-0.35, -0.35, -58.5]
+position = [-0.35, -6.28, -91.5]
+height = 1.0
 
 [[peg]]
-position = [-1.45, -0.35, -58.5]
+position = [-1.45, -6.28, -91.5]
+height = 1.0
 
 [[peg]]
-position = [0.35, -0.35, -61.5]
+position = [0.35, -6.28, -94.5]
+height = 1.0
 
 [[peg]]
-position = [1.45, -0.35, -61.5]
+position = [1.45, -6.28, -94.5]
+height = 1.0
 
 [[peg]]
-position = [-0.35, -0.35, -64.5]
+position = [-0.35, -6.28, -97.5]
+height = 1.0
 
 [[peg]]
-position = [-1.45, -0.35, -64.5]
+position = [-1.45, -6.28, -97.5]
+height = 1.0
 
-# Entry pad for the second halfpipe: top at y = -0.35, z = -66..-68, 3.2 m wide. Straighten up here:
-# the trough mouth is 2 m on.
+# The deck before spinner two.
 [[platform]]
-position = [0.0, -0.35, -67.0]
+position = [0.0, -6.28, -100.0]
 size = [3.2, 0.3, 2.0]
 
-# ---- 5. Halfpipe two: longer, narrower, steeper -----------------------------------------------------------------
+# ---- 5. Spinner two ------------------------------------------------------------------------------------------------
 
-# Trough floor: top at y = -0.35, z = -68..-80, 2.0 m wide (x -1..1).
+# A 2.4 m lane with the post beside it on the left. Before the halfpipe, so it costs none of its speed.
 [[platform]]
-position = [0.0, -0.35, -74.0]
-size = [2.0, 0.3, 12.0]
+position = [0.0, -6.28, -103.3]
+size = [2.4, 0.3, 4.6]
 
-# Walls: 1.1 m over 1.6 m (34.5 degrees), lips at y = 0.75, x = +/-2.6. Steeper and narrower than
-# halfpipe one, and entered off the peg field at speed: ride the walls to carve, or crest a lip and
-# fall back to the checkpoint.
-[[ramp]]
-position = [-1.0, -0.35, -74.0]
-width = 12.0
-length = 1.6
-rise = 1.1
-thickness = 0.3
-direction = "left"
-
-[[ramp]]
-position = [1.0, -0.35, -74.0]
-width = 12.0
-length = 1.6
-rise = 1.1
-thickness = 0.3
-direction = "right"
-
-# Exit pad: top at y = -0.35, z = -80..-82, 3 m wide. Wait here for spinner two: its centre is 3.3 m
-# from the pivot, outside the arm's 2.2 m reach plus the marble's radius.
 [[platform]]
-position = [0.0, -0.35, -81.0]
-size = [3.0, 0.3, 2.0]
+position = [-1.8, -6.28, -103.3]
+size = [1.2, 0.3, 1.2]
 
-# ---- 6. Spinner two: one arm, fastest ---------------------------------------------------------------------------
-
-# The swept pad: top at y = -0.35, z = -82..-86.6, 4.6 m wide, crossed forwards between the exit pad
-# and the final descent.
-[[platform]]
-position = [0.0, -0.35, -84.3]
-size = [4.6, 0.3, 4.6]
-
-# 90 degrees/s, one arm: tip 3.5 m/s, a point swept every 4 s. Cross behind the arm, either side of
-# the hub; there is no safe spot on the pad itself. (Two arms, swept every 2 s, was cut in playtest.)
+# Two low arms again at 130.0 degrees/s.
 [[spinner]]
-position = [0.0, -0.35, -84.3]
-length = 2.2
+position = [-1.8, -6.28, -103.3]
+length = 3.0
 width = 0.3
-height = 0.6
-speed = 90.0
-direction = "counterclockwise"
+height = 0.3
+speed = 130.0
+direction = "clockwise"
 angle = 45.0
-arms = 1
+arms = 2
 
-# Exit neck: top at y = -0.35, z = -86.6..-88, 2.6 m wide.
+# The way into the pipe.
 [[platform]]
-position = [0.0, -0.35, -87.3]
-size = [2.6, 0.3, 1.4]
+position = [0.0, -6.28, -106.3]
+size = [2.4, 0.3, 1.4]
 
-# ---- 7. The final descent, the run-up and the jump ------------------------------------------------------------
+# ---- 6. Halfpipe two -----------------------------------------------------------------------------------------------
 
-# Descent three: 3.0 m over 10 m (16.7 degrees), 2.2 m wide, straight off the neck. The longest ramp
-# on the course; it is also the jump's run-up engine — arrive at its foot rolling at 7-9 m/s.
-[[ramp]]
-position = [0.0, -3.35, -98.0]
-width = 2.2
-length = 10.0
-rise = 3.0
-thickness = 0.3
-direction = "back"
+# 63 m at 14 degrees: this is where the speed for the jump comes from.
+[[halfpipe]]
+position = [0.0, -6.55, -107.0]
+radius = 3.0
+length = 12.0
+drop = 2.988
+from = -77.0
+to = 77.0
 
-# Run-up: top at y = -3.35, z = -98..-104, 3.2 m wide. Hold the speed the descent gave you across it
-# (the push tops out near 7 m/s on the flat); any braking here is how you come up short at the gap.
+# The right side and the floor are missing for 16 m: ride the left wall.
+[[halfpipe]]
+position = [0.0, -9.538, -119.0]
+radius = 3.0
+length = 16.0
+drop = 3.984
+from = -77.0
+to = -14.0
+
+[[halfpipe]]
+position = [0.0, -13.522, -135.0]
+radius = 3.0
+length = 9.0
+drop = 2.241
+from = -77.0
+to = 77.0
+
+# Then the left side: ride the right wall.
+[[halfpipe]]
+position = [0.0, -15.763, -144.0]
+radius = 3.0
+length = 18.0
+drop = 4.482
+from = 14.0
+to = 77.0
+
+[[halfpipe]]
+position = [0.0, -20.245, -162.0]
+radius = 3.0
+length = 8.0
+drop = 1.992
+from = -77.0
+to = 77.0
+
+# ---- 7. The jump ---------------------------------------------------------------------------------------------------
+
+# Run-up, as wide as the pipe. Straighten up; don't brake.
 [[platform]]
-position = [0.0, -3.35, -101.0]
-size = [3.2, 0.3, 6.0]
+position = [0.0, -22.27, -172.5]
+size = [5.0, 0.3, 5.0]
 
-# The kicker: 1.15 m over 3.0 m (21 degrees), 2.4 m wide, lip at y = -2.2, z = -107. Ride it at speed
-# and the marble leaves the lip along the slope, airborne. Needs about 5.2 m/s off the lip (air assist
-# held): pushing all the way from the spinner, across the run-up and up the kicker gives 6 m/s or more; braking on
-# the way falls short. Stalling on the kicker rolls you back to the run-up, not into the gap.
+# The kicker: 1.15 m over 3 m (21 degrees). Jump as you leave the lip: its upward speed adds to the jump.
 [[ramp]]
-position = [0.0, -3.35, -104.0]
-width = 2.4
+position = [0.0, -22.27, -175.0]
+width = 3.6
 length = 3.0
 rise = 1.15
 thickness = 0.3
 direction = "forward"
 
-# Landing: top at y = -4.0, z = -111.8..-117.5, 3.2 m wide, 1.8 m below the lip. The gap is 4.8 m edge to edge
-# (4.2 m was cleared by about 2 m with the easier handling, G-113): only a committed run carries the marble over;
-# braking on the run-up falls short, back to the checkpoint.
+# Landing, 4 m wide, 1.8 m below the lip. The gap is 11.5 m.
 [[platform]]
-position = [0.0, -4.0, -114.65]
-size = [3.2, 0.3, 5.7]
+position = [0.0, -22.92, -194.0]
+size = [4.0, 0.3, 9.0]
 
-# ---- 8. The run-out, last descent and the goal ------------------------------------------------------------------
+# ---- 8. The last descent and the goal ------------------------------------------------------------------------------
 
-# Descent four: 1.5 m over 5 m (16.7 degrees), 2.6 m wide, straight off the landing flat. A short
-# breather first: the landing flat is where the jump's speed bleeds off before this drop.
+# 1.5 m over 5 m (16.7 degrees), 2.6 m wide.
 [[ramp]]
-position = [0.0, -5.5, -122.5]
+position = [0.0, -24.42, -203.5]
 width = 2.6
 length = 5.0
 rise = 1.5
 thickness = 0.3
 direction = "back"
 
-# Goal run-out: top at y = -5.5, z = -122.5..-127.5, 3.2 m wide. The finish line crosses its centre
-# (PLAN 10.8a); rolling over it at speed finishes the run, and falling off the far edge after it is
-# only the coast after the finish.
+# Goal run-out, 3.2 m wide. The finish line crosses its centre.
 [[platform]]
-position = [0.0, -5.5, -125.0]
+position = [0.0, -24.42, -206.0]
 size = [3.2, 0.3, 5.0]
 
 # ---- Views (taw --screenshots --level game/levels/level5.toml) ---------------------------------------------------
 
 [[view]]
 name = "overview"
-camera = [18.0, 16.0, 6.0]
-target = [0.0, 0.5, -58.0]
+camera = [24.0, 20.0, 6.0]
+target = [0.0, -5.0, -76.0]
 marble = [0.0, 4.0, 2.0]
 
 [[view]]
@@ -361,37 +388,43 @@ marble = [-0.2, 2.2, -12.0]
 
 [[view]]
 name = "halfpipe"
-camera = [3.5, 5.0, -13.0]
-target = [0.0, 2.2, -21.0]
-marble = [0.0, 2.2, -18.0]
+camera = [1.2, 4.6, -12.5]
+target = [0.0, 0.2, -26.0]
+marble = [0.0, 1.05, -22.0]
+
+[[view]]
+name = "shortcut"
+camera = [0.5, 0.798, -37.0]
+target = [1.6, -3.73, -53.0]
+marble = [0.0, -2.352, -41.3]
 
 [[view]]
 name = "dip"
-camera = [6.0, 6.0, -31.0]
-target = [0.0, 1.6, -36.0]
-marble = [0.0, 1.3, -31.25]
+camera = [6.0, 0.77, -55.0]
+target = [0.0, -4.03, -69.0]
+marble = [0.0, -4.73, -59.5]
 
 [[view]]
 name = "speed"
-camera = [6.0, 4.0, -48.0]
-target = [0.0, -0.35, -60.0]
-marble = [1.0, -0.35, -55.0]
+camera = [6.0, -1.93, -81.0]
+target = [0.0, -6.28, -93.0]
+marble = [1.0, -6.28, -88.0]
 
 [[view]]
 name = "chute"
-camera = [3.0, 3.5, -66.0]
-target = [0.0, -0.35, -76.0]
-marble = [0.0, -0.35, -71.0]
+camera = [1.5, -3.45, -102.0]
+target = [0.0, -13.522, -135.0]
+marble = [0.0, -8.044, -113.0]
 
 [[view]]
 name = "finale"
-camera = [6.0, 2.5, -102.0]
-target = [0.0, -3.8, -112.0]
-marble = [0.0, -2.78, -105.5]
+camera = [8.0, -16.42, -170.0]
+target = [0.0, -22.22, -186.0]
+marble = [0.0, -21.695, -176.5]
 
 # The course's picture in the menu (PLAN 18.2): run tools/course_pictures.cmake after changing it or the layout.
 [[view]]
 name = "menu"
-camera = [3.5, 5.0, -13.0]
-target = [0.0, 2.2, -21.0]
-marble = [0.0, 2.2, -18.0]
+camera = [1.2, 4.6, -12.5]
+target = [0.0, 0.2, -26.0]
+marble = [0.0, 1.05, -22.0]
