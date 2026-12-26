@@ -1,5 +1,5 @@
 # The tutorial (PLAN 17.4): the controls, one stage at a time. Not a course: a level with [[prompt]]s has no clock, best or
-# ghost. It starts by itself on the very first start, and can be played again from the menu's Controls screen.
+# ghost. It starts by itself on the very first start, and is the first entry of the menu's courses.
 #
 # Metres, Y up, -Z forward; positions are on the top surface, a block's at the middle of its bottom face.
 #   1. Roll: a wide, straight platform.
@@ -94,3 +94,9 @@ name = "jump"
 camera = [11.0, 4.4, -9.5]
 target = [11.0, 0.0, -19.0]
 marble = [11.0, 0.0, -17.0]
+
+[[view]]
+name = "menu" # the menu's picture of it (tools/course_pictures.cmake)
+camera = [-4.5, 5.5, 5.0]
+target = [4.0, 0.0, -9.0]
+marble = [0.0, 0.0, -2.5]

@@ -321,7 +321,7 @@ void GameTests::test_controller()
         sent = press(PadButton::DpadDown) && sent;
     }
     sent = press(PadButton::South) && sent;
-    const bool in_courses = game.menu_.open() && game.menu_.screen() == Menu::Screen::Courses && game.course_index_ == game.menu_.selected();
+    const bool in_courses = game.menu_.open() && game.menu_.screen() == Menu::Screen::Courses && game.menu_.selected() == game.course_index_.value_or(99) + 1;
     sent = press(PadButton::East) && sent;
     const bool in_main = game.menu_.open() && game.menu_.screen() == Menu::Screen::Main;
     sent = press(PadButton::South) && press(PadButton::Start) && sent;

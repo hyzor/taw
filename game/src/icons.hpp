@@ -3,6 +3,7 @@
 // The UI's icons (game/assets/icons, copied to <build>/icons): their files, in the order kiln::Ui draws them by, and
 // which one shows a medal.
 
+#include "courses.hpp"
 #include "marble_look.hpp"
 #include "medals.hpp"
 
@@ -60,7 +61,8 @@ static_assert(kIconFiles[kTimerIcon] == "timer.png" && kIconFiles[kCheckpointFla
 load_icons(const std::filesystem::path& directory);
 
 // Each shipped course's picture for the menu (game/assets/courses, copied to <build>/courses; tools/course_pictures.cmake
-// takes them), in kCourses' order: kiln::Ui picture indices.
+// takes them), in kCourses' order, then the tutorial's: kiln::Ui picture indices.
+inline constexpr std::uint32_t kTutorialPicture = kCourses.size();
 [[nodiscard]] std::expected<std::vector<kiln::LoadedImage>, std::string>
 load_course_pictures(const std::filesystem::path& directory);
 

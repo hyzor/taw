@@ -1805,19 +1805,19 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 break;
             case Menu::Kind::Courses:
                 menu_.enter_courses(course_index_);
+                if (on_tutorial()) {
+                    menu_.select(0);
+                }
                 break;
             case Menu::Kind::Controls:
                 menu_.enter(Menu::Screen::Controls);
                 break;
             case Menu::Kind::Tutorial: {
                 const auto directory = levels_directory();
-                if (directory && load_course_file(*directory / kTutorialFile, ctx.control)) {
+                if (!directory) {
+                    menu_.set_error("levels directory: " + directory.error());
+                } else if (on_tutorial() || load_course_file(*directory / kTutorialFile, ctx.control)) {
                     menu_.close();
-                } else {
-                    if (!directory) {
-                        menu_.set_error("levels directory: " + directory.error());
-                    }
-                    menu_.open_keep_error(Menu::Screen::Courses); // the Controls screen has no room for the error
                 }
                 break;
             }
@@ -2374,6 +2374,7 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
         if (menu_.open()) {
             menu_.draw(*ui_, {.courses = menu_courses_,
                               .current = course_index_,
+                              .tutorial = on_tutorial(),
                               .progress = progress_,
                               .ghost = settings_.ghost,
                               .rumble = settings_.rumble,

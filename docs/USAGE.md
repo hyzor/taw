@@ -26,7 +26,7 @@ Building and the game's controls are in the [README](../README.md).
 | `--self-test [topic]` | Run Kiln's and Taw's self tests, or only one topic's (`camera`, `shadows`, `saves`, `controller`, ...; an unknown name lists them all); exits with 0 on success |
 | `--benchmark` | See [Benchmark](#benchmark) |
 | `--screenshots`, `--screenshot` | See [Screenshots](#screenshots) |
-| `--ui hud\|hud-missed\|tutorial\|tutorial-finish\|finish\|finish-creator\|finish-slow\|finish-pad\|menu\|menu-courses\|menu-locked\|menu-random\|menu-saved\|menu-marbles\|menu-marbles-locked\|menu-controls\|menu-controls-pad\|menu-settings` | Draw that piece of UI with sample data over a benchmark or screenshot run |
+| `--ui hud\|hud-missed\|tutorial\|tutorial-finish\|finish\|finish-creator\|finish-slow\|finish-pad\|menu\|menu-courses\|menu-tutorial\|menu-locked\|menu-random\|menu-saved\|menu-marbles\|menu-marbles-locked\|menu-controls\|menu-controls-pad\|menu-settings` | Draw that piece of UI with sample data over a benchmark or screenshot run |
 
 ## Debug keys
 

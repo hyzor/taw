@@ -306,7 +306,7 @@ A short, curated set first; quantity after the pieces exist. Each course introdu
 
 **The tutorial** (user, 2026-12-26; PLAN 17.4, to be playtested) comes before the courses and isn't one of them: rolling, the camera and the
 jump, one at a time, each control named on screen until used. No clock or records. It starts by itself on the very first start, and can be
-played again from the menu's Controls screen.
+played again as the first entry of the menu's courses (user, 2026-12-26).
 
 Progression: finish a course to unlock the next; all finished courses stay replayable for time/falls.
 No grinding, no currency. Marbles are the reward: named looks, unlocked by gold medals and by collectibles found on the

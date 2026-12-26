@@ -80,6 +80,7 @@ constexpr kiln::UiPlateStyle kCellInPlayStyle{.slate = {0.0f, 0.0f, 0.0f, 0.0f},
                                               .frame = 4.0f,
                                               .shadow = 0.0f};
 constexpr glm::vec4 kLockedTint{0.10f, 0.11f, 0.13f, 1.0f};
+constexpr std::string_view kTutorialLabel = "Tutorial";
 constexpr std::array kTabs{Menu::Screen::Courses, Menu::Screen::Random, Menu::Screen::Saved};
 constexpr std::array<std::string_view, kDots> kDifficultyLabels{"Very easy", "Easy", "Intermediate", "Expert", "Insane"};
 constexpr std::array<std::string_view, kTabs.size()> kTabNames{"Courses", "Random", "Saved"};
@@ -245,7 +246,7 @@ void Menu::enter_courses(std::optional<std::size_t> current) noexcept
 {
     selected_[index(Screen::Random)] = std::clamp<std::size_t>(generated_.difficulty, 1, kDots) - 1;
     if (current) {
-        selected_[index(Screen::Courses)] = *current;
+        selected_[index(Screen::Courses)] = *current + 1; // under the tutorial
         enter(Screen::Courses);
     } else if (generated_.playing) {
         selected_[index(Screen::Saved)] = *generated_.playing;
@@ -277,7 +278,7 @@ std::size_t Menu::entry_count(std::size_t courses) const noexcept
 {
     switch (screen_) {
     case Screen::Courses:
-        return courses;
+        return courses + 1; // the tutorial first
     case Screen::Random:
         return std::size_t{kDots} + 1;
     case Screen::Saved:
@@ -285,7 +286,7 @@ std::size_t Menu::entry_count(std::size_t courses) const noexcept
     case Screen::Marbles:
         return marbles_.size();
     case Screen::Controls:
-        return 1; // the tutorial
+        return 0; // nothing to choose
     case Screen::Settings:
         return 3;
     default:
@@ -302,15 +303,13 @@ Menu::Kind Menu::kind_of(std::size_t entry, std::size_t courses) const noexcept
     }
     switch (screen_) {
     case Screen::Courses:
-        return Kind::Course;
+        return entry == 0 ? Kind::Tutorial : Kind::Course;
     case Screen::Random:
         return entry < std::size_t{kDots} ? Kind::Random : Kind::Save;
     case Screen::Saved:
         return Kind::Saved;
     case Screen::Marbles:
         return Kind::Marble;
-    case Screen::Controls:
-        return Kind::Tutorial;
     case Screen::Settings:
         return entry == 0 ? Kind::Ghost : entry == 1 ? Kind::Rumble : Kind::Animations;
     default:
@@ -409,11 +408,11 @@ Menu::Choice Menu::activate(std::size_t courses, const Progress& progress) const
 {
     const std::size_t entry = selected();
     const Kind kind = kind_of(entry, courses);
-    if (!selectable(entry, courses) || (kind == Kind::Course && !progress.unlocked(entry)) ||
+    if (!selectable(entry, courses) || (kind == Kind::Course && !progress.unlocked(entry - 1)) ||
         (kind == Kind::Marble && !marbles_[entry].unlocked)) {
         return {};
     }
-    return {.kind = asking_ ? Kind::Delete : kind, .index = entry};
+    return {.kind = asking_ ? Kind::Delete : kind, .index = kind == Kind::Course ? entry - 1 : entry};
 }
 
 Menu::Row Menu::make_row(std::size_t entry, const View& view) const
@@ -434,11 +433,12 @@ Menu::Row Menu::make_row(std::size_t entry, const View& view) const
     case Kind::Quit:
         return {.label = "Quit"};
     case Kind::Course: {
-        const bool locked = !view.progress.unlocked(entry);
-        return {.label = view.courses[entry].name,
-                .seconds = locked ? std::nullopt : view.progress.course(entry).best_seconds,
-                .medal = course_medal(view.courses[entry], entry, view.progress),
-                .playing = view.current == entry,
+        const std::size_t course = entry - 1;
+        const bool locked = !view.progress.unlocked(course);
+        return {.label = view.courses[course].name,
+                .seconds = locked ? std::nullopt : view.progress.course(course).best_seconds,
+                .medal = course_medal(view.courses[course], course, view.progress),
+                .playing = view.current == course,
                 .locked = locked};
     }
     case Kind::Random: {
@@ -453,7 +453,7 @@ Menu::Row Menu::make_row(std::size_t entry, const View& view) const
                 .difficulty = generated_.saved[entry].difficulty,
                 .playing = generated_.playing == entry};
     case Kind::Tutorial:
-        return {.label = "Play the tutorial"};
+        return {.label = kTutorialLabel, .playing = view.tutorial, .group_end = true};
     case Kind::Ghost:
         return {.label = "Ghost", .value = view.ghost ? "on" : "off"};
     case Kind::Rumble:
@@ -660,7 +660,7 @@ void Menu::draw_controls(kiln::Ui& ui, const View& view)
         Control{.does = "Next course, after the finish", .keys = "Enter", .pad = view.pad.next},
         Control{.does = "Menu", .keys = "Esc", .pad = view.pad.menu, .group_end = true},
         Control{.does = "Fullscreen", .keys = "F11", .pad = "-"},
-        Control{.does = "Screenshot", .keys = "F12", .pad = "-", .group_end = true},
+        Control{.does = "Screenshot", .keys = "F12", .pad = "-"},
     };
     constexpr std::string_view kKeysHeading = "Keyboard and mouse";
     constexpr std::string_view kPadHeading = "Controller";
@@ -681,7 +681,7 @@ void Menu::draw_controls(kiln::Ui& ui, const View& view)
     const bool wide = both <= ui.width_units() - (2.0f * kWideMargin);
     const bool pad_only = !wide && view.keys.jump == view.pad.jump;
     const float width = wide ? both : both - kColumnGap - (pad_only ? keys_width : pad_width);
-    const float height = (2.0f * kPadY) + medium + kTitleGap + rows_height + line;
+    const float height = (2.0f * kPadY) + medium + kTitleGap + rows_height - kRowGap;
     const float x = (ui.width_units() - width) * 0.5f;
     float y = ((kiln::Ui::kHeightUnits - height) * 0.5f) - kWideRise;
     ui.plate(x, y, width, height, kPanelStyle);
@@ -711,8 +711,6 @@ void Menu::draw_controls(kiln::Ui& ui, const View& view)
             y += kSectionGap - kRowGap;
         }
     }
-    const std::array tutorial{make_row(0, view)};
-    draw_rows(ui, tutorial, 0, left, x + width - kPadX, y, view);
 }
 
 void Menu::draw_courses(kiln::Ui& ui, const View& view)
@@ -805,14 +803,20 @@ void Menu::draw_courses(kiln::Ui& ui, const View& view)
 void Menu::draw_shipped(kiln::Ui& ui, const View& view, float x, float y, float width) const
 {
     using TextSize = kiln::Ui::TextSize;
-    const std::size_t course = selected();
+    const float line = ui.line_height();
+    const float medium = ui.line_height(TextSize::Medium);
+    const float height = width / kPictureAspect;
+    if (selected() == 0) {
+        ui.image(x, y, width, height, kTutorialPicture, kPictureRadius);
+        draw_name(ui, x, y + height + kDetailGap, kTutorialLabel);
+        ui.text(x, y + height + kDetailGap + medium + kRowGap, "Rolling, the camera and the jump", kTextColor);
+        return;
+    }
+    const std::size_t course = selected() - 1;
     if (course >= view.courses.size()) {
         return;
     }
-    const float line = ui.line_height();
-    const float medium = ui.line_height(TextSize::Medium);
     const MenuCourse& shown = view.courses[course];
-    const float height = width / kPictureAspect;
     const bool locked = !view.progress.unlocked(course);
     ui.image(x, y, width, height, static_cast<std::uint32_t>(course), kPictureRadius, locked ? kLockedTint : glm::vec4{1.0f});
     if (locked && course > 0) {

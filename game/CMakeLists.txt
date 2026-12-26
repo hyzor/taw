@@ -143,7 +143,7 @@ add_dependencies(taw taw_icons)
 
 # The courses' pictures (PLAN 18.2), copied next to the executable (<build>/courses); tools/course_pictures.cmake takes them.
 set(TAW_PICTURE_SOURCES assets/courses/level1.png assets/courses/level2.png assets/courses/level3.png
-    assets/courses/level4.png assets/courses/level5.png)
+    assets/courses/level4.png assets/courses/level5.png assets/courses/tutorial.png)
 set(TAW_PICTURE_OUTPUTS)
 foreach(asset ${TAW_PICTURE_SOURCES})
     get_filename_component(name ${asset} NAME)

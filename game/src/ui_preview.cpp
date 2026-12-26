@@ -51,6 +51,9 @@ std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept
     if (name == "menu-courses") {
         return UiPreview::MenuCourses;
     }
+    if (name == "menu-tutorial") {
+        return UiPreview::MenuTutorial;
+    }
     if (name == "menu-locked") {
         return UiPreview::MenuLocked;
     }
@@ -110,6 +113,9 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
         const std::size_t playing = std::min<std::size_t>(1, courses.size());
         if (preview == UiPreview::MenuCourses) {
             menu.enter_courses(playing);
+        } else if (preview == UiPreview::MenuTutorial) {
+            menu.enter(Menu::Screen::Courses);
+            menu.select(0);
         } else if (preview == UiPreview::MenuLocked) {
             menu.enter_courses(courses.empty() ? 0 : courses.size() - 1);
         } else if (preview == UiPreview::MenuRandom) {
