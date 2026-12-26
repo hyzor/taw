@@ -1,14 +1,14 @@
 # Level 4: Full Tilt.
 # Run it with: taw --level game/levels/level4.toml
 #
-# The fast timing course (PLAN 10.4): speed first, timing woven in. A mover on the main line can be
-# crossed without stopping. One checkpoint, halfway:
-#   0. A descent into the course: a 1.2 m bridge, a hole, a gate, at speed from the first ramp.
-#   1. A moving bridge: a shuttle sliding sideways across a gap, rolled over at speed.
-#   2. One-armed spinner, fast (72 degrees/s), on a 5 x 5 m pad.
-#   3. A 19 degree descent over the checkpoint line, a gate chicane, a hole, and a 2 m gap jump.
-#   4. A gated 1.6 m bridge, then a banked corner turning you right.
-#   5. One-armed spinner, mirrored and quicker (90 degrees/s), crossed eastward.
+# The fast timing course (PLAN 10.4), made for the jump (17.4): speed first, and moving pieces to jump onto and over without
+# stopping. One checkpoint, halfway:
+#   0. A descent, a 1.2 m bridge, a 2.5 m hole right across, a gate.
+#   1. The shuttle: a 6.5 m gap, more than a jump, with a deck sliding from side to side in it. Jump onto it and off again.
+#   2. Spinner one: two low arms (0.3 m), a skipping rope. Hop the arm as it comes.
+#   3. A 19 degree descent over the checkpoint line, a chicane of walls taller than a jump, and a 3.5 m gap at speed.
+#   4. A gated 1.6 m bridge, then a banked corner turning you right. A small pad inside it is the shortcut.
+#   5. Spinner two, mirrored and quicker, crossed eastward.
 #   6. A 23 degree climb to the goal with that speed as the run-up.
 # About 95 m of path. Pegs, rails and a banked turn as a piece of track are course 5.
 #
@@ -30,7 +30,8 @@ name = "Full Tilt"
 # 9: a tighter first hole, a wider gap jump, no speed bump on the gated bridge, and the heavier marble (G-113).
 # 10: the marble can jump (G-120): every record wiped.
 # 11: landings, rebound jumps and spin in the air changed (G-122, G-123): every record wiped.
-revision = 11
+# 12: rebuilt for the jump (PLAN 17.4).
+revision = 12
 difficulty = 3 # 1 very easy, 2 easy, 3 intermediate, 4 expert, 5 insane: the user's rating (PLAN 10.10)
 kill_height = -9.0
 camera_yaw = 0.0
@@ -41,7 +42,7 @@ camera_yaw = 0.0
 position = [0.0, 0.0, 1.5]
 
 [goal]
-position = [21.2, -1.5, -74.1]
+position = [21.2, -1.5, -75.0]
 direction = "right"
 
 # ---- 0. Descent and warm-up: speed from the start --------------------------------------------------------------
@@ -70,88 +71,81 @@ size = [2.6, 0.3, 3.0]
 position = [0.0, -1.5, -12.5]
 size = [1.2, 0.3, 5.0]
 
-# A hole pad: a 1.55 x 2 m hole open to the left edge at z -17..-19. Roll round it on the right
-# (1.05 m lane): straight on down the middle drops you.
+# The hole: right across, z = -17 to -19.5 (2.5 m, about 4 m/s and a jump).
 [[platform]]
 position = [0.0, -1.5, -16.0]
 size = [2.6, 0.3, 2.0]
 
+# Its far side, z = -19.5..-24.5: a 1.2 m gate between walls taller than a jump, then the run-up to the shuttle.
 [[platform]]
-position = [0.775, -1.5, -18.0]
-size = [1.05, 0.3, 2.0]
-
-[[platform]]
-position = [0.0, -1.5, -20.0]
-size = [2.6, 0.3, 2.0]
-
-# A 1.2 m gate just past the hole.
-[[block]]
-position = [-0.95, -1.5, -20.3]
-size = [0.7, 0.8, 0.6]
-
-[[block]]
-position = [0.95, -1.5, -20.3]
-size = [0.7, 0.8, 0.6]
-
-# Boarding pad for the shuttle: z = -21..-24. The shuttle is in view from the gate.
-[[platform]]
-position = [0.0, -1.5, -22.5]
-size = [2.6, 0.3, 3.0]
-
-# ---- 1. The moving bridge: a shuttle crossed, not ridden --------------------------------------------------------
-
-# Slides side to side across the 3 m gap, x -2.5..2.5: at either end it is clear of all but 10 cm of
-# the 2.6 m lane, so time it and roll straight over. Period 6.5 s, dwell 0.5 s (peak 2.7 m/s, 4.0 m/s2).
-[[mover]]
-position = [-2.5, -1.5, -25.5]
-size = [2.6, 0.3, 2.6]
-travel = [5.0, 0.0, 0.0]
-period = 6.5
-dwell = 0.5
-
-# Landing and a short approach: top at y = -1.5, z = -27..-32.
-[[platform]]
-position = [0.0, -1.5, -29.5]
+position = [0.0, -1.5, -22.0]
 size = [2.6, 0.3, 5.0]
 
-# ---- 2. Spinner one: fast, one arm ------------------------------------------------------------------------------
+[[block]]
+position = [-0.95, -1.5, -21.3]
+size = [0.7, 1.2, 0.6]
 
-# The swept pad: 5 x 5 m. The arm (2.3 m) reaches just short of each edge.
+[[block]]
+position = [0.95, -1.5, -21.3]
+size = [0.7, 1.2, 0.6]
+
+# ---- 1. The shuttle: jumped onto and off, at speed --------------------------------------------------------------
+# A 6.5 m gap, z = -24.5..-31. The deck, 2.4 m long, slides x -1.8..1.8 in its middle: 2.05 m to jump on each side, and
+# always partly in the lane, so aim at where it will be. Period 5.6 s, dwell 0.4 s (peak 2.3 m/s, 3.8 m/s2).
+[[mover]]
+position = [-1.8, -1.5, -27.75]
+size = [2.6, 0.3, 2.4]
+travel = [3.6, 0.0, 0.0]
+period = 5.6
+dwell = 0.4
+
+# Landing and a short approach: z = -31..-36, wide enough for a jump off a deck that is still sliding.
 [[platform]]
-position = [0.0, -1.5, -34.5]
-size = [5.0, 0.3, 5.0]
+position = [0.0, -1.5, -33.5]
+size = [4.0, 0.3, 5.0]
 
-# 72 degrees/s: tip 2.9 m/s, a point swept every 5 s. Cross either side of the hub, behind the arm.
+# ---- 2. Spinner one: a skipping rope ----------------------------------------------------------------------------
+# A 2.4 m lane, 5 m long.
+[[platform]]
+position = [0.0, -1.5, -38.5]
+size = [2.4, 0.3, 5.0]
+
+# The post stands beside the lane, on its right, and the arms reach across it: they come along the track at the marble.
+# (With the post in the middle of a 5 x 5 m pad, nine marbles in ten rolled past without a jump, at any fair speed.)
+[[platform]]
+position = [1.8, -1.5, -38.5]
+size = [1.2, 0.3, 1.2]
+
+# Two arms 0.3 m tall at 100 degrees/s, one every 1.8 s: hop them, or be knocked back.
 [[spinner]]
-position = [0.0, -1.5, -34.5]
-length = 2.3
+position = [1.8, -1.5, -38.5]
+length = 3.0
 width = 0.3
-height = 0.6
-speed = 72.0
+height = 0.3
+speed = 100.0
 direction = "counterclockwise"
-arms = 1
+arms = 2
 
 # Exit, straight into the descent.
 [[platform]]
-position = [0.0, -1.5, -38.5]
+position = [0.0, -1.5, -42.5]
 size = [2.6, 0.3, 3.0]
 
-# ---- 3. Descent, chicane, hole, gap: the speed section ----------------------------------------------------------
-
-# Descent: 1.7 m over 5 m (18.8 degrees), 2 m wide, straight off spinner one's exit. The
-# speed carried out of the spinner adds to the drop; the gates beyond are the braking question.
+# ---- 3. Descent, chicane, gap: the speed section ----------------------------------------------------------------
+# Descent: 1.7 m over 5 m (18.8 degrees), 2 m wide, straight off spinner one's exit. The gates beyond are the braking
+# question, and the gap after them asks for the speed back.
 [[ramp]]
-position = [0.0, -3.2, -45.0]
+position = [0.0, -3.2, -49.0]
 width = 2.0
 length = 5.0
 rise = 1.7
 thickness = 0.3
 direction = "back"
 
-# The chicane pad: top at y = -3.2, z = -45..-52, 3.2 m wide. Two 1.1 m gates, offset opposite
-# ways, so the line weaves left then right at speed.
+# The chicane pad: top at y = -3.2, z = -49..-56, 3.2 m wide. Two 1.1 m gates, offset opposite ways, between walls of
+# 1.2 m: a jump doesn't get onto them.
 [[platform]]
-position = [0.0, -3.2, -48.5]
+position = [0.0, -3.2, -52.5]
 size = [3.2, 0.3, 7.0]
 
 # The checkpoint: a line across the pad's 3.2 m (PLAN 10.8a), 1 m in from its start, where the
@@ -159,109 +153,99 @@ size = [3.2, 0.3, 7.0]
 # poles at its ends have no collision). A fall in the speed section respawns on its middle, at the
 # top of it. One checkpoint, about halfway: sparse as always.
 [[checkpoint]]
-position = [0.0, -3.2, -46.0]
+position = [0.0, -3.2, -50.0]
 direction = "forward"
 
 [[block]]
-position = [-1.175, -3.2, -47.5]
-size = [0.85, 0.8, 0.6]
+position = [-1.175, -3.2, -51.5]
+size = [0.85, 1.2, 0.6]
 
 [[block]]
-position = [0.975, -3.2, -47.5]
-size = [1.25, 0.8, 0.6]
+position = [0.975, -3.2, -51.5]
+size = [1.25, 1.2, 0.6]
 
 [[block]]
-position = [-0.925, -3.2, -50.0]
-size = [1.35, 0.8, 0.6]
+position = [-0.925, -3.2, -54.0]
+size = [1.35, 1.2, 0.6]
 
 [[block]]
-position = [1.225, -3.2, -50.0]
-size = [0.75, 0.8, 0.6]
+position = [1.225, -3.2, -54.0]
+size = [0.75, 1.2, 0.6]
 
-# A hole pad: a 1.4 x 2 m hole at x -0.2..1.2, z -54..-56. The 1.5 m lane on the left is the
-# line; straight over the hole at speed is the shortcut, and it dips.
+# Run-up, z = -56..-60, to the gap: 3.5 m of void, landing 0.8 m lower. It needs about 4 m/s and a jump at the edge.
 [[platform]]
-position = [0.0, -3.2, -53.0]
-size = [2.8, 0.3, 2.0]
-
-[[platform]]
-position = [-0.95, -3.2, -55.0]
-size = [1.5, 0.3, 2.0]
+position = [0.0, -3.2, -58.0]
+size = [2.8, 0.3, 4.0]
 
 [[platform]]
-position = [0.0, -3.2, -57.0]
-size = [3.4, 0.3, 2.0]
-
-# Run-up to the gap: 2 m of void, landing 0.8 m lower. It needs about 4.5 m/s; the descent and
-# the hole straight-line give it, braking for the lane means accelerating on the run-up.
-[[platform]]
-position = [0.0, -3.2, -59.5]
-size = [2.8, 0.3, 3.0]
-
-[[platform]]
-position = [0.0, -4.0, -64.3]
-size = [3.0, 0.3, 2.6]
+position = [0.0, -4.0, -65.0]
+size = [3.0, 0.3, 3.0]
 
 # ---- 4. Gated bridge and banked corner --------------------------------------------------------------------------
-
-# Bridge: 1.6 m wide, z = -65.6..-72.6 at y = -4. Two 1.1 m gates, opposite sides, taken at speed.
-# (A speed bump between them threw a fast marble over the second.)
+# Bridge: 1.6 m wide, z = -66.5..-73.5 at y = -4. Two 1.1 m gates, opposite sides, taken at speed.
 [[platform]]
-position = [0.0, -4.0, -69.1]
+position = [0.0, -4.0, -70.0]
 size = [1.6, 0.3, 7.0]
 
 [[block]]
-position = [-0.55, -4.0, -67.4]
-size = [0.5, 0.8, 0.6]
+position = [-0.55, -4.0, -68.3]
+size = [0.5, 1.2, 0.6]
 
 [[block]]
-position = [0.55, -4.0, -70.4]
-size = [0.5, 0.8, 0.6]
+position = [0.55, -4.0, -71.3]
+size = [0.5, 1.2, 0.6]
+
+# The shortcut: a 1.6 m pad inside the corner. Off the bridge between its gates (1.6 m), then onto the lane before
+# the second spinner (1.6 m), past the second gate and the corner.
+[[platform]]
+position = [3.2, -4.0, -71.4]
+size = [1.6, 0.3, 1.6]
 
 # Corner pad and its banked wall (30 degrees, as in level 3): turn right, east, off the wall.
 # Brake a little for it, or ride it and arrive sideways-fast on the lane beyond.
 [[platform]]
-position = [0.5, -4.0, -74.1]
+position = [0.5, -4.0, -75.0]
 size = [3.0, 0.3, 3.0]
 
 [[platform]]
-position = [0.5, -3.4, -76.639]
+position = [0.5, -3.4, -77.539]
 size = [3.0, 0.3, 2.4]
 bank = -30.0
 
-# The eastward lane: 1.6 m wide, x 2..5.7, then the second spinner's pad.
+# The eastward lane: 2.4 m wide, x 2..5.7, on to the second spinner. The shortcut's pad lands here.
 [[platform]]
-position = [3.85, -4.0, -74.1]
-size = [3.7, 0.3, 1.6]
+position = [3.85, -4.0, -75.0]
+size = [3.7, 0.3, 2.4]
 
-# ---- 5. Spinner two: one arm again, mirrored and quicker ---------------------------------------------------------
-
-# The swept pad: 5 x 5 m like spinner one's, crossed eastward between the lane and the final deck.
+# ---- 5. Spinner two: mirrored and quicker ------------------------------------------------------------------------
+# A 2.4 m lane again, eastward, with the post on its far side: 120 degrees/s, an arm every 1.5 s.
 [[platform]]
-position = [8.2, -4.0, -74.1]
-size = [5.0, 0.3, 5.0]
+position = [8.2, -4.0, -75.0]
+size = [5.0, 0.3, 2.4]
 
-# 90 degrees/s: tip 3.6 m/s, a point swept every 4 s. One arm leaves a side open to roll through.
+[[platform]]
+position = [8.2, -4.0, -76.8]
+size = [1.2, 0.3, 1.2]
+
 [[spinner]]
-position = [8.2, -4.0, -74.1]
-length = 2.3
+position = [8.2, -4.0, -76.8]
+length = 3.0
 width = 0.3
-height = 0.6
-speed = 90.0
+height = 0.3
+speed = 120.0
 direction = "clockwise"
 angle = 45.0
-arms = 1
+arms = 2
 
 # The final deck: x 10.7..13.7, straight into the climb.
 [[platform]]
-position = [12.2, -4.0, -74.1]
+position = [12.2, -4.0, -75.0]
 size = [3.0, 0.3, 3.0]
 
 # ---- 6. The climb to the goal -------------------------------------------------------------------
-
 # 2.5 m over 6 m (22.6 degrees), 2.2 m wide, in line with spinner two: the speed out of it is the run-up.
 [[ramp]]
-position = [13.7, -4.0, -74.1]
+position = [13.7, -4.0, -75.0]
 width = 2.2
 length = 6.0
 rise = 2.5
@@ -270,56 +254,49 @@ direction = "right"
 
 # Small goal deck: top at y = -1.5, x 19.7..22.7; the finish line crosses its middle (PLAN 10.8a). Once over the line, rolling off the far side costs nothing.
 [[platform]]
-position = [21.2, -1.5, -74.1]
+position = [21.2, -1.5, -75.0]
 size = [3.0, 0.3, 3.0]
 
 # ---- Views (taw --screenshots --level game/levels/level4.toml) ---------------------------------------------------
+[[view]]
+name = "hole"
+camera = [0.0, 2.0, -8.5]
+target = [0.0, -1.5, -20.0]
+marble = [0.0, -1.5, -14.0]
 
 [[view]]
-name = "overview"
-camera = [24.0, 20.0, -20.0]
-target = [4.0, -3.0, -50.0]
-marble = [0.0, 0.0, 1.5]
-
-[[view]]
-name = "intro"
-camera = [3.5, 3.0, -8.0]
-target = [0.0, -1.0, -14.0]
-marble = [0.0, 0.0, -1.0]
-
-[[view]]
-name = "moving-bridge"
-camera = [4.5, 2.5, -18.0]
-target = [0.0, -1.5, -27.0]
-marble = [0.0, -1.5, -22.0]
+name = "shuttle"
+camera = [0.0, 1.6, -17.5]
+target = [0.0, -1.5, -30.0]
+marble = [0.0, -1.5, -23.0]
 
 [[view]]
 name = "spinner"
-camera = [-4.5, 3.5, -27.0]
-target = [0.0, -1.5, -34.0]
-marble = [0.0, -1.5, -30.0]
+camera = [0.0, 1.8, -28.5]
+target = [0.0, -1.5, -39.5]
+marble = [0.0, -1.5, -34.0]
 
 [[view]]
 name = "speed"
-camera = [5.0, 2.0, -41.0]
-target = [0.0, -3.0, -53.0]
-marble = [0.0, -1.5, -39.0]
+camera = [0.0, 1.8, -42.0]
+target = [0.0, -3.2, -55.0]
+marble = [0.0, -2.0, -45.5]
 
 [[view]]
-name = "bridge"
-camera = [-3.0, 1.0, -63.0]
+name = "corner"
+camera = [0.0, -0.2, -62.0]
 target = [2.0, -4.0, -73.0]
-marble = [0.0, -4.0, -64.0]
+marble = [0.0, -4.0, -66.5]
 
 [[view]]
 name = "finale"
-camera = [7.0, 3.5, -62.0]
-target = [15.0, -3.5, -73.0]
-marble = [12.2, -4.0, -74.1]
+camera = [-1.5, 0.2, -75.0]
+target = [12.0, -3.5, -75.0]
+marble = [4.0, -4.0, -75.0]
 
 # The course's picture in the menu (PLAN 18.2): run tools/course_pictures.cmake after changing it or the layout.
 [[view]]
 name = "menu"
-camera = [4.5, 2.5, -18.0]
-target = [0.0, -1.5, -27.0]
-marble = [0.0, -1.5, -22.0]
+camera = [4.5, 2.5, -19.5]
+target = [0.0, -1.5, -30.0]
+marble = [0.0, -1.5, -23.5]

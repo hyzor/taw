@@ -3022,3 +3022,8 @@ than the DualSense.
     user: the jump was easier and faster, so the corners made no sense.
   - *As built:* solid corners with open edges, and a gap after each on the main line (2 m, then 2.5 m with a side bridge). A 1.6 m pad inside each corner
     makes the shortcut: two jumps past the corner and its gap, 1.2 to 1.3 s faster. Of random lines 0.8% make it, against 25 and 40% by the corner.
+- 17.4, level 4 ✅ (2026-12-26), from 17.4 "The other four courses":
+  - **Level 4, Full Tilt** (plan approved 2026-12-26; built, approved by the user in play the same day): a hole right across; the shuttle's gap grows from
+    3 to 6.5 m, so it has to be jumped onto and off; both spinners get two 0.3 m arms to hop, on a post beside a 2.4 m lane; walls of 1.2 m; the gap at
+    speed grows from 2 to 3.5 m; a pad inside the banked corner is the shortcut, about 1 s faster.
+  - Of random lines 31% cross the shuttle, 47 and 24% the spinners, 74% the gap, and none of these without a jump. The shortcut: 0.8%.
