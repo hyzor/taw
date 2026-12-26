@@ -38,7 +38,9 @@ piece catalogue, open questions) before proposing or tuning anything.
    when reality differs from the plan, and move ideas between "Later" and the main steps as priorities change.
    When a (sub-)step is done, move its text verbatim to `docs/plan-history.md` and leave a one-line summary in
    PLAN, plus anything still open from it; done items leave "Later" too.
-4. **Log to `docs/HANDBOOK.md` only meaningful decisions and findings.** The bar is high: add an entry only for
+4. **Log to `docs/HANDBOOK.md` only essential decisions and findings about the game and the engine:** design, architecture,
+   code. How we work (PRs, merging, reviews, CI) never goes there: put the rule and its reason here or in the workflow file.
+   The bar is high: add an entry only for
    (a) an architecture or design decision someone would otherwise re-litigate, (b) a quirk or finding that would
    cost real time to rediscover, or (c) a significant measured result that changes future work. When in doubt,
    skip it — commits, code comments, PLAN and GAME_DESIGN carry the detail. Never handbook material: docs or
@@ -57,7 +59,7 @@ piece catalogue, open questions) before proposing or tuning anything.
      review round adds one commit; never rewrite a pushed branch another PR is built on. Never commit `build/` or generated files.
    - Push the branch and open a PR to `main` with `gh pr create`: summarize what changed, how it was verified,
      and any PLAN/HANDBOOK updates. The user reviews and merges; agents don't merge their own PRs.
-   - **Several PRs may be open at once** (user decision 2026-12-26, HANDBOOK A-115). They merge with a merge commit, the only way the
+   - **Several PRs may be open at once** (user decision 2026-12-26). They merge with a merge commit, the only way the
      repository allows: a squash gave `main` a copy of the commits, and a PR built on the merged one conflicted.
      - Start separate work from an up-to-date `main`. Only work that needs an open PR starts from that PR's branch; its own PR then
        targets that branch (`gh pr create --base <branch>`) and says which PR to merge first. GitHub moves it to `main` after that merge;
@@ -134,7 +136,7 @@ piece catalogue, open questions) before proposing or tuning anything.
      build doesn't compile, archives, tool configuration), propose a skip to the user: CI's `changes` classifier
      (`.github/workflows/ci.yml`), CodeQL's `paths-ignore`, `cubic.yaml`'s `ignore`, or a lighter local
      check. Keep a cheap check that still covers it (e.g. the self test loading every level), record the
-     decision in HANDBOOK (A-101 precedent), and never skip what a required check or real bug could depend on.
+     reason where the skip is defined, and never skip what a required check or real bug could depend on.
    - **A layout change bumps the course's revision** (A-102): the `revision` key in its level file (PLAN 10.9), with the
      reason added to the comment above it, so the saved best and ghost from the old layout are dropped.
      Comment- or view-only edits don't.
