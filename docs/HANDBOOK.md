@@ -842,6 +842,13 @@ separate from CodeRabbit's reviews on GitHub, which A-110 dropped as too few.
 **Claude tuned:** its workflow named no model, and a CI token defaults to Sonnet, whose reviews took under a minute and found
 next to nothing. It now runs Opus at high effort, once per PR and only when the user agrees, to spare their plan.
 
+### A-114 · 2026-12-26 · Changed course pictures skip CI's builds; CodeQL's float-equality rule is off
+**Decision (user), extending A-101:** a course's menu picture changes with its layout, and PR #162 ran every build for one. Only a
+*modified* `game/assets/courses/*.png` is skipped: the build lists them by name, so adding or removing one still runs everything.
+The local self test and the picture itself, looked at before the push, are the checks.
+**CodeQL:** all 21 open alerts were read and none was a bug. 15 were `cpp/equality-on-floats`, all deliberate; the rule is excluded, as it
+flags every new one. Saved times compare exactly on purpose: `progress.toml` (`std::to_chars`) and ghost files (raw bits) both round-trip.
+
 ## Findings
 
 ### F-003 · 2026-12-10 · Dependency build quirks: Jolt and SDL

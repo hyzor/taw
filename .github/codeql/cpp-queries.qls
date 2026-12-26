@@ -14,3 +14,6 @@
       # Key values mirror USB HID ranges (explicit start, implicit runs) and are checked against SDL with
       # static_assert in keyboard.cpp.
       - cpp/irregular-enum-init
+      # Every report was a deliberate exact comparison (a cached or saved value against itself, "nothing moved" in the self
+      # tests), and each new one is reported again (A-114).
+      - cpp/equality-on-floats
