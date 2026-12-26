@@ -486,6 +486,8 @@ private:
     float jump_wanted_ = 0.0f; // seconds a jump pressed in the air still waits for the ground
     float late_jump_ = 0.0f;   // seconds the marble may still jump off jump_ground_ after leaving it
     Ground jump_ground_;       // what it last stood on
+    bool jumping_ = false;     // it jumped, and hasn't come down yet
+    bool landed_ = false;      // it touched the ground since its last jump, and is still close above it
     LessonsDone lessons_;         // this run
     std::vector<Prompt> prompts_; // the level's
     SoundTuning sound_tuning_;

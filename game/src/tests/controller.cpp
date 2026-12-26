@@ -272,11 +272,37 @@ void GameTests::test_controller()
     sent = press(PadButton::South) && sent;
     steps(24);
     const float buffered = game.physics().linear_velocity(game.marble_body_).y;
+    // Pressed shortly before a landing, or at any moment of its rebound: it jumps, at once or on touching down again, and as high as ever.
+    int presses = 0;
+    int answered = 0;
+    float highest_rebound_jump = 0.0f;
+    for (const float drop : {0.5f, 1.5f, 2.5f}) {
+        for (int after = -32; after < 84; after += 4) { // ticks after it lands, about
+            game.restart_run();
+            game.respawn(game.spawn_position_ + glm::vec3{0.0f, drop, 0.0f});
+            const float rest = game.spawn_position_.y;
+            steps(static_cast<int>(std::sqrt(2.0f * drop / 9.81f) * 240.0f) + after);
+            sent = press(PadButton::South) && sent;
+            float most = 0.0f;
+            for (int i = 0; i < 120; ++i) {
+                step();
+                if (game.jump_wanted_ == 0.0f) {
+                    most = std::max(most, game.physics().position(game.marble_body_).y - rest);
+                }
+            }
+            ++presses;
+            answered += most > kJumpHeight - 0.05f ? 1 : 0;
+            highest_rebound_jump = std::max(highest_rebound_jump, most);
+        }
+    }
+    c.check(sent && answered == presses && highest_rebound_jump < kJumpHeight + 0.05f,
+            std::format("a jump pressed around a landing is never lost ({} of {}, up to {:.2f} m)", answered, presses,
+                        highest_rebound_jump));
     // Pressed `ticks` after the ground went from under it, as past an edge.
     const auto after_leaving = [&](int ticks) {
         game.restart_run();
         steps(60);
-        game.physics().reset(game.marble_body_, game.physics().position(game.marble_body_) + glm::vec3{0.0f, 0.3f, 0.0f},
+        game.physics().reset(game.marble_body_, game.physics().position(game.marble_body_) + glm::vec3{0.0f, 0.6f, 0.0f},
                              glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
         steps(ticks);
         sent = press(PadButton::South) && sent;

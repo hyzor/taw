@@ -1659,6 +1659,8 @@ void TawGame::respawn(const glm::vec3& position)
     parked_marble_.reset();
     jump_wanted_ = 0.0f;
     late_jump_ = 0.0f;
+    jumping_ = false;
+    landed_ = false;
     scene_.teleport(marble_, kiln::Transform{.position = position, .scale = glm::vec3{kMarbleRadius}});
     follow_camera_.place(position); // a cut, not a sweep across the level
     probe_anchor_.place(position, follow_camera_.settings().yaw); // likewise: no sweep, fresh capture
@@ -1997,20 +1999,35 @@ void TawGame::tick(const kiln::TickContext& ctx)
     if (flying_ || !input || finished || marble_tuning_.jump_height <= 0.0f) {
         jump_wanted_ = 0.0f;
         late_jump_ = 0.0f;
+        landed_ = false;
     } else {
         const auto dt = static_cast<float>(ctx.dt);
         jump_wanted_ = actions_.pressed(in, Action::Jump) ? kJumpBuffer : std::max(jump_wanted_ - dt, 0.0f);
         const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
+        const glm::vec3 up = ground ? ground->normal : glm::vec3{0.0f, 1.0f, 0.0f};
+        const float leaving = glm::dot(relative_velocity(physics(), marble_body_, ground), up);
+        // Rising off a jump, it can't jump again; once it has come down it can, however hard it bounces.
+        jumping_ = jumping_ && leaving >= (ground ? kLateJumpMaxLeaving : 0.0f);
+        std::optional<Ground> from = ground;
         if (ground) {
-            const float leaving = glm::dot(relative_velocity(physics(), marble_body_, ground), ground->normal);
             jump_ground_ = *ground;
-            late_jump_ = leaving < kLateJumpMaxLeaving ? kLateJump : 0.0f;
+            late_jump_ = jumping_ ? 0.0f : kLateJump;
+            landed_ = !jumping_;
         } else {
             late_jump_ = std::max(late_jump_ - dt, 0.0f);
+            if (landed_) { // on its rebound
+                from = ground_contact(physics(), marble_body_, kReboundJumpGap);
+                landed_ = from.has_value();
+            }
+            if (!from && late_jump_ > 0.0f) {
+                from = jump_ground_;
+            }
         }
-        if (jump_wanted_ > 0.0f && (ground || late_jump_ > 0.0f)) {
+        if (jump_wanted_ > 0.0f && from) {
             run_.pushed();
-            jump(physics(), marble_body_, jump_ground_, marble_tuning_.jump_height);
+            jump(physics(), marble_body_, *from, marble_tuning_.jump_height);
+            jumping_ = true;
+            landed_ = false;
             lessons_.jumped = true;
             jump_wanted_ = 0.0f;
             late_jump_ = 0.0f;

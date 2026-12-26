@@ -67,11 +67,14 @@ inline constexpr float kCornering = 1.5f; // m/s²
 // The jump (PLAN 17, HANDBOOK G-120), whenever the marble is on the ground: how high it lifts the marble from flat
 // ground, how long a press just before landing still counts, and how long one just after rolling off an edge does.
 inline constexpr float kJumpHeight = 0.5f;      // m
-inline constexpr float kJumpBuffer = 0.1f;      // s
+inline constexpr float kJumpBuffer = 0.15f;     // s
 inline constexpr float kLateJump = 0.08f;       // s
 // Moving away from the ground faster than this, the marble jumped or bounced off it: no late jump, or a second press
 // right after a jump from a steep ramp would jump again in the air.
 inline constexpr float kLateJumpMaxLeaving = 1.0f; // m/s
+// A landing bounces the marble back up a little. It can jump all through that rebound, while the ground is no further
+// below it than this (a drop of 3 m rebounds about so high).
+inline constexpr float kReboundJumpGap = 0.3f; // m
 
 // The numbers above that the debug panel (F1, PLAN 10.3b) tunes while playing, as values: the defaults are the
 // constants, and nothing saves a change (a value worth keeping goes into its constant by hand).
@@ -103,25 +106,28 @@ struct MarbleTuning {
 void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId marble, float mass, float dt,
                               bool braking, const MarbleTuning& tuning = {});
 
-// The surface the marble touches.
+// The surface the marble touches (within this gap: contact solving leaves a little slack), or is close above.
+inline constexpr float kGroundSlack = 0.01f; // m
 struct Ground {
     glm::vec3 normal{0.0f, 1.0f, 0.0f}; // pointing up, unit length
     glm::vec3 point{0.0f};              // the contact point: one radius from the centre against the normal
     glm::vec3 velocity{0.0f};           // the surface's at that point: zero on static track
     glm::vec3 angular_velocity{0.0f};   // the surface's (a spinning mover's), radians per second
     bool moving = false;                // a kinematic body (a mover): the release brake grips harder (kMoverGrip)
+    float gap = 0.0f;                   // how far the marble is above it: none when touching
 };
 
-// The surface the marble touches, or nothing while it is in the air.
-[[nodiscard]] std::optional<Ground> ground_contact(const kiln::physics::World& world, kiln::physics::BodyId marble);
+// The surface the marble touches, or nothing while it is in the air. With a larger `within`, one that far below it counts.
+[[nodiscard]] std::optional<Ground> ground_contact(const kiln::physics::World& world, kiln::physics::BodyId marble,
+                                                   float within = kGroundSlack);
 
 // The marble's velocity relative to the surface under it (its world velocity in the air): what push() is given, so the
 // top speed and the reverse brake are relative to a mover the marble rides.
 [[nodiscard]] glm::vec3 relative_velocity(const kiln::physics::World& world, kiln::physics::BodyId marble,
                                           const std::optional<Ground>& ground);
 
-// Throws the marble up off `ground`, `height` above where flat ground lets it go; what it moves at across stays. Off a
-// rising ramp or lift it keeps that upward speed too; on a falling one the jump is as strong as on the flat.
+// Throws the marble up, to `height` above where flat `ground` lets it go; what it moves at across stays. Off a rising ramp
+// or lift it keeps that upward speed too, but never a rebound's; on a falling one the jump is as strong as on the flat.
 void jump(kiln::physics::World& world, kiln::physics::BodyId marble, const Ground& ground, float height);
 
 // The push's direction in the level, (x, z), from arrow-key input (x right, y forward, each -1 to 1) seen by a camera

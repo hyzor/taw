@@ -25,27 +25,28 @@ constexpr float kRollingInertiaFactor = 7.0f / 5.0f;
 constexpr float kSpinInertiaFactor = 2.0f / 5.0f;
 // How far down the ground probe reaches: r / cos θ plus slack for slopes up to 2:1 (r √5 = 1.118 m).
 constexpr float kGroundProbe = 2.4f * kMarbleRadius;
-// The surface counts as touched within this gap (contact solving leaves a little slack).
-constexpr float kGroundSlack = 0.01f;
 // Below this rolling or spinning speed (rad/s) nothing is applied, so the resting marble can fall asleep: a torque would wake it.
 constexpr float kMinRollingSpeed = 0.01f;
 
 } // namespace
 
-std::optional<Ground> ground_contact(const kiln::physics::World& world, kiln::physics::BodyId marble)
+std::optional<Ground> ground_contact(const kiln::physics::World& world, kiln::physics::BodyId marble, float within)
 {
     // The surface below: straight down, far enough to reach it on the steepest ramps levels allow (2:1, 63°: the
     // centre is r / cos θ = 1.12 m above the surface); the plane-gap check below rejects surfaces it doesn't touch.
     const glm::vec3 centre = world.position(marble);
-    const auto hit = world.cast_ray(centre, {0.0f, -kGroundProbe, 0.0f}, marble);
+    const auto hit = world.cast_ray(centre, {0.0f, -(kGroundProbe + within), 0.0f}, marble);
     if (!hit || hit->normal.y <= 0.0f) {
         return std::nullopt;
     }
     // The centre's distance from the surface's plane: one radius when touching.
-    if ((hit->distance * hit->normal.y) - kMarbleRadius > kGroundSlack) {
+    const float gap = (hit->distance * hit->normal.y) - kMarbleRadius;
+    if (gap > within) {
         return std::nullopt;
     }
-    Ground ground{.normal = hit->normal, .point = centre - (hit->normal * kMarbleRadius)};
+    Ground ground{.normal = hit->normal,
+                  .point = centre - (hit->normal * kMarbleRadius),
+                  .gap = gap > kGroundSlack ? gap : 0.0f};
     if (world.kinematic(hit->body)) {
         ground.velocity = world.point_velocity(hit->body, ground.point);
         ground.angular_velocity = world.angular_velocity(hit->body);
@@ -113,8 +114,10 @@ void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId
 void jump(kiln::physics::World& world, kiln::physics::BodyId marble, const Ground& ground, float height)
 {
     glm::vec3 velocity = world.linear_velocity(marble);
+    velocity -= ground.normal * std::max(glm::dot(velocity - ground.velocity, ground.normal), 0.0f); // the rebound
     const float gravity = -kiln::physics::WorldConfig{}.gravity.y;
-    velocity.y = std::max({velocity.y, ground.velocity.y, 0.0f}) + std::sqrt(2.0f * gravity * height);
+    velocity.y = std::max({velocity.y, ground.velocity.y, 0.0f}) +
+                 std::sqrt(2.0f * gravity * std::max(height - ground.gap, 0.0f));
     world.set_linear_velocity(marble, velocity);
 }
 
