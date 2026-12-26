@@ -23,29 +23,31 @@ namespace {
 constexpr float kRollingInertiaFactor = 7.0f / 5.0f;
 // Spinning about the contact normal turns the sphere about its centre: moment of inertia 2/5 m r².
 constexpr float kSpinInertiaFactor = 2.0f / 5.0f;
-// How far down the ground probe reaches: r / cos θ plus slack for slopes up to 2:1 (r √5 = 1.118 m).
-constexpr float kGroundProbe = 2.4f * kMarbleRadius;
-// The surface counts as touched within this gap (contact solving leaves a little slack).
-constexpr float kGroundSlack = 0.01f;
+// How far down the ground probe reaches, for each metre from the surface's plane: 1 / cos θ plus slack for slopes up to
+// 2:1 (√5 = 2.236).
+constexpr float kProbeReach = 2.4f;
 // Below this rolling or spinning speed (rad/s) nothing is applied, so the resting marble can fall asleep: a torque would wake it.
 constexpr float kMinRollingSpeed = 0.01f;
 
 } // namespace
 
-std::optional<Ground> ground_contact(const kiln::physics::World& world, kiln::physics::BodyId marble)
+std::optional<Ground> ground_contact(const kiln::physics::World& world, kiln::physics::BodyId marble, float within)
 {
     // The surface below: straight down, far enough to reach it on the steepest ramps levels allow (2:1, 63°: the
     // centre is r / cos θ = 1.12 m above the surface); the plane-gap check below rejects surfaces it doesn't touch.
     const glm::vec3 centre = world.position(marble);
-    const auto hit = world.cast_ray(centre, {0.0f, -kGroundProbe, 0.0f}, marble);
+    const auto hit = world.cast_ray(centre, {0.0f, -kProbeReach * (kMarbleRadius + within), 0.0f}, marble);
     if (!hit || hit->normal.y <= 0.0f) {
         return std::nullopt;
     }
     // The centre's distance from the surface's plane: one radius when touching.
-    if ((hit->distance * hit->normal.y) - kMarbleRadius > kGroundSlack) {
+    const float gap = (hit->distance * hit->normal.y) - kMarbleRadius;
+    if (gap > within) {
         return std::nullopt;
     }
-    Ground ground{.normal = hit->normal, .point = centre - (hit->normal * kMarbleRadius)};
+    Ground ground{.normal = hit->normal,
+                  .point = centre - (hit->normal * kMarbleRadius),
+                  .gap = gap > kGroundSlack ? gap : 0.0f};
     if (world.kinematic(hit->body)) {
         ground.velocity = world.point_velocity(hit->body, ground.point);
         ground.angular_velocity = world.angular_velocity(hit->body);
@@ -113,8 +115,10 @@ void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId
 void jump(kiln::physics::World& world, kiln::physics::BodyId marble, const Ground& ground, float height)
 {
     glm::vec3 velocity = world.linear_velocity(marble);
+    velocity -= ground.normal * std::max(glm::dot(velocity - ground.velocity, ground.normal), 0.0f); // the rebound
     const float gravity = -kiln::physics::WorldConfig{}.gravity.y;
-    velocity.y = std::max({velocity.y, ground.velocity.y, 0.0f}) + std::sqrt(2.0f * gravity * height);
+    velocity.y = std::max({velocity.y, ground.velocity.y, 0.0f}) +
+                 std::sqrt(2.0f * gravity * std::max(height - ground.gap, 0.0f));
     world.set_linear_velocity(marble, velocity);
 }
 
@@ -130,14 +134,15 @@ glm::vec2 camera_relative(const glm::vec2& input, float yaw)
     return direction;
 }
 
-Push push(const glm::vec2& direction, float mass, const glm::vec3& velocity, bool grounded, const MarbleTuning& tuning)
+Push push(const glm::vec2& direction, float mass, const glm::vec3& velocity, const glm::vec3& angular_velocity,
+          bool grounded, const MarbleTuning& tuning)
 {
-    // `direction` is (x, z) in the level; rolling along it turns the ball about up × it.
     const float strength = glm::length(direction);
     if (strength == 0.0f) {
         return {};
     }
     const glm::vec3 along = glm::vec3{direction.x, 0.0f, direction.y} / strength;
+    const glm::vec3 axis = glm::cross(glm::vec3{0.0f, 1.0f, 0.0f}, along); // rolling along the push turns the ball about it
     const float speed_along = glm::dot(velocity, along);
     // A tuned top speed or push of 0 (the debug panel's sliders stop above it) mustn't divide by zero.
     const float fade = std::clamp(1.0f - (speed_along / std::max(tuning.push_top_speed, 1e-3f)), 0.0f, 1.0f);
@@ -147,7 +152,7 @@ Push push(const glm::vec2& direction, float mass, const glm::vec3& velocity, boo
                             ? std::min(tuning.assist_acceleration / tuning.push_acceleration, 1.0f)
                             : 0.0f;
     const float assist = acceleration * share;
-    const float rolled = acceleration - assist;
+    float rolled = acceleration - assist;
     float free = assist;
     glm::vec3 straighten{0.0f}; // grip-free too, against the motion across the push
     if (grounded) {
@@ -161,10 +166,11 @@ Push push(const glm::vec2& direction, float mass, const glm::vec3& velocity, boo
             // Fading out with the last of the drift, so it never pushes past zero and back.
             straighten = across * (-tuning.cornering * strength * std::min(drift / kReverseMinSpeed, 1.0f) / drift);
         }
+    } else if (glm::dot(angular_velocity, axis) * kMarbleRadius >= std::max(speed_along, kAirSpin)) {
+        rolled = 0.0f;
     }
     // A torque τ about the centre rolls the marble at τ / (7/5 m r) using grip; a force F at the centre moves it at
     // F / m, with 2/5 m r a of torque spinning it to match, using none.
-    const glm::vec3 axis = glm::cross(glm::vec3{0.0f, 1.0f, 0.0f}, along);
     const float mr = mass * kMarbleRadius;
     return {.force = (along * free + straighten) * mass,
             .torque = (axis * (mr * ((kRollingInertiaFactor * rolled) + (kSpinInertiaFactor * free)))) +

@@ -29,7 +29,8 @@ name = "Full Tilt"
 # 8: the easier handling (G-113): every record and medal time wiped.
 # 9: a tighter first hole, a wider gap jump, no speed bump on the gated bridge, and the heavier marble (G-113).
 # 10: the marble can jump (G-120): every record wiped.
-revision = 10
+# 11: landings, rebound jumps and spin in the air changed (G-122, G-123): every record wiped.
+revision = 11
 difficulty = 3 # 1 very easy, 2 easy, 3 intermediate, 4 expert, 5 insane: the user's rating (PLAN 10.10)
 kill_height = -9.0
 camera_yaw = 0.0
