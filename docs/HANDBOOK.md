@@ -833,6 +833,8 @@ Supersedes A-110's choice of Cubic as the main reviewer. Claude stays on request
 insignificant changes get none, to save the allowance. Cubic still reviews when it can.
 **Why:** Cubic's allowance ran out and doesn't reset until 2026-12-31. The CLI's free allowance (3 reviews an hour) is
 separate from CodeRabbit's reviews on GitHub, which A-110 dropped as too few.
+**Claude tuned:** its workflow named no model, and a CI token defaults to Sonnet, whose reviews took under a minute and found
+next to nothing. It now runs Opus at high effort, once per PR and only when the user agrees, to spare their plan.
 
 ## Findings
 
