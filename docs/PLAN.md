@@ -259,32 +259,11 @@ that jumping freely is what makes the game more fun, but too easy on courses bui
 - 17.1 ✅ jump and checkpoint rules: a late jump, and checkpoints taken in order (2026-12-25; HANDBOOK G-119; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
 - 17.2 ✅ level 3, The Gauntlet, rebuilt for the jump and approved in play (2026-12-25; HANDBOOK G-121; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
 - 17.3 ✅ the jump for everyone, moved ahead of 17.2 by the user (2026-12-25; HANDBOOK G-120; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
-  Open: a hint on the first course (with 17.4).
 - 17.4 🚧 **The other four courses,** one PR each. Level 1 teaches the jump safely. Levels 4 and 5 get wider crossings for their movers. New medal times
   come after this, not before: the jump changes them all.
-  - **Level 1, First steps** (plan approved 2026-12-26; built, waits for the user's playtest). It stays very easy and about as long; the jump comes in three steps, each safe before it counts:
-    1. *A hurdle to hop:* a 0.3 m bar across the wide platform after the first ramp, in place of its block, with a way round it. Missing it costs nothing.
-    2. *A small gap with a floor under it:* the drop onto the wide landing becomes a 1.2 m gap onto a lower platform. Too short a jump, or none, rolls down
-       onto a catch slab with a ramp back up.
-    3. *A real gap:* 1.5 m, about 2.5 m/s, in place of the hole near the end, with a bridge beside it for those who won't jump.
-    The narrowing bridges and the slalom stay; the slalom's blocks grow to 1.2 m, so they can't be hopped.
-  - ~~*The hint:* "Space  Jump" near level 1's first hurdle.~~ Built, then replaced by the tutorial (user, 2026-12-26); `[jump_hint]` goes again.
-  - *The tutorial* (user, 2026-12-26; plan approved the same day; built, waits for the user's playtest): a short level of its own, about 40 m and half a minute, that shows the controls in stages, one at a time:
-    1. *Roll:* a wide, straight platform. "W A S D  Roll".
-    2. *Camera:* the track turns right, so looking that way helps. "Arrow keys, mouse  Look around", then "C  Back". Done once the camera has been turned.
-    3. *Jump:* a 0.4 m hurdle right across, then a 1.2 m gap. "Space  Jump".
-    Each stage starts at a checkpoint, so a fall repeats only that stage. A stage's text is ticked off when the player has done it, and never blocks the way.
-    With a controller in use the text names its stick and buttons.
-    - *Not a course:* no clock, best, ghost, medal or lock. It starts by itself on the very first start (no saved progress), and is the first entry
-      of the menu's courses (user, 2026-12-26; first tried under Controls). After its finish, `Enter` goes on to level 1.
-    - *In the level file:* `[[prompt]]` with a `position`, a `radius` and what it teaches (`roll`, `camera` or `jump`), instead of `[jump_hint]`.
-    - Files: new `tutorial.toml`, `level.hpp/.cpp`, `hud.hpp/.cpp`, `taw_game.hpp/.cpp`, `menu.hpp/.cpp`, `ui_preview.cpp`, tests, USAGE, GAME_DESIGN.
-    - Done when: a test marble finishes it, each stage's text shows and is ticked off with keyboard and controller, a save with progress never starts in it, and
-      the user finds that it teaches the controls.
-  - *The Controls screen* (user, 2026-12-26): under the main menu, what the keys and the controller's buttons do, side by side, the buttons named after the
-    connected controller. Only to read for now; changing them is a later step.
-  - Files: `level1.toml` (revision 7), its menu picture, `menu.hpp/.cpp`, `gamepad.hpp`, `level.hpp/.cpp`, `hud.hpp/.cpp`, `taw_game.cpp`, `ui_preview.cpp` (`--ui hud-jump`), tests, USAGE, GAME_DESIGN.
-  - Done when: a test marble finishes both with jumps and without one, no jump skips more than one section, and the user finds that it teaches the jump.
+  - Level 1 ✅ First steps rebuilt with three easy jumps, a tutorial before it, and a Controls screen in the menu; approved in play
+    (2026-12-26; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)). Open: changing the controls.
+  - Next: levels 2, 4 and 5, each played by the user before its PR.
 - 17.5 ⏳ **Random courses,** planned together with 15.4, which rethinks their sections anyway. `find_skip()` has to jump as well, the test driver has to
   jump gaps, and reach limits and gap widths follow. Until then random courses can be skipped by jumping.
   Checkpoints may be missed there (G-119): decide here whether skips must stay clear of them.

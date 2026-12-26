@@ -296,7 +296,7 @@ A short, curated set first; quantity after the pieces exist. Each course introdu
 
 | # | Course | Idea | Length | Difficulty |
 |---|---|---|---|---|
-| 1 | First steps 🚧 | Introduction, and the first jumps after the tutorial (PLAN 17.4, to be playtested): a hurdle with a way round it, bridges narrowing 1.6 → 1.2 m, slalom, a 1.2 m gap over a catch slab, a 1.5 m gap with a bridge beside it | ~50 m | 1 very easy |
+| 1 | First steps ✅ | Introduction, and the first jumps after the tutorial (PLAN 17.4): a hurdle with a way round it, bridges narrowing 1.6 → 1.2 m, slalom, a 1.2 m gap over a catch slab, a 1.5 m gap with a bridge beside it | ~50 m | 1 very easy |
 | 2 | Switchbacks ✅ | Gates at speed, hole, gap or side bridge, pads, bumps | ~57 m | 2 easy |
 | 3 | The Gauntlet ✅ | The first course made for the jump (PLAN 17.2): a slalom of tall walls beside a lane of hurdles to hop, banked corner walls, a long U-channel, a wall-ride over a gap, a 3 m hole with a ledge round it, a 4 m gap, a bridge of low beams and gaps, climb; shortcuts: the hurdle lane, three pads past the wall-ride and the hole; two checkpoints | ~115 m | 2 easy |
 | 4 | Full Tilt ✅ | Speed sections (descents, chicane, hole, gap, gated bridge, banked corner, climb) with a shuttle to cross at speed and two fast one-arm spinners woven in; one checkpoint, halfway | ~95 m | 3 intermediate |
@@ -304,7 +304,7 @@ A short, curated set first; quantity after the pieces exist. Each course introdu
 | 6 | The Funnel (working title) | Banked/channel/funnel ideas, combined | ~70 m | Hard |
 | 7 | Gauntlet II (working title) | Everything, no new ideas, checkpoints | 80–90 s | Expert |
 
-**The tutorial** (user, 2026-12-26; PLAN 17.4, to be playtested) comes before the courses and isn't one of them: rolling, the camera and the
+**The tutorial** (user, 2026-12-26; PLAN 17.4) comes before the courses and isn't one of them: rolling, the camera and the
 jump, one at a time, each control named on screen until used. No clock or records. It starts by itself on the very first start, and can be
 played again as the first entry of the menu's courses (user, 2026-12-26).
 
