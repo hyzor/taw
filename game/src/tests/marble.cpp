@@ -336,6 +336,13 @@ void test_level_physics(Checker& c)
                 const std::optional<Ground> ground = ground_contact(*world, *marble);
                 c.check(ground && glm::dot(ground->normal, normal) > 0.999f,
                         "on a 2:1 ramp the marble touches the ground (the probe reaches the slope)");
+                // On a rebound off it, most of the way to where the jump ends.
+                const float gap = kReboundJumpGap - 0.02f;
+                world->reset(*marble, glm::vec3{0.0f, 1.6f, -0.8f} + (normal * (kMarbleRadius + gap)),
+                             glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+                const std::optional<Ground> below = ground_contact(*world, *marble, kReboundJumpGap);
+                c.check(!ground_contact(*world, *marble) && below && std::abs(below->gap - gap) < 0.01f,
+                        "and is still near enough to jump off it while it rebounds");
             }
         }
     }

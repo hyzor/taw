@@ -23,8 +23,9 @@ namespace {
 constexpr float kRollingInertiaFactor = 7.0f / 5.0f;
 // Spinning about the contact normal turns the sphere about its centre: moment of inertia 2/5 m r².
 constexpr float kSpinInertiaFactor = 2.0f / 5.0f;
-// How far down the ground probe reaches: r / cos θ plus slack for slopes up to 2:1 (r √5 = 1.118 m).
-constexpr float kGroundProbe = 2.4f * kMarbleRadius;
+// How far down the ground probe reaches, for each metre from the surface's plane: 1 / cos θ plus slack for slopes up to
+// 2:1 (√5 = 2.236).
+constexpr float kProbeReach = 2.4f;
 // Below this rolling or spinning speed (rad/s) nothing is applied, so the resting marble can fall asleep: a torque would wake it.
 constexpr float kMinRollingSpeed = 0.01f;
 
@@ -35,7 +36,7 @@ std::optional<Ground> ground_contact(const kiln::physics::World& world, kiln::ph
     // The surface below: straight down, far enough to reach it on the steepest ramps levels allow (2:1, 63°: the
     // centre is r / cos θ = 1.12 m above the surface); the plane-gap check below rejects surfaces it doesn't touch.
     const glm::vec3 centre = world.position(marble);
-    const auto hit = world.cast_ray(centre, {0.0f, -(kGroundProbe + within), 0.0f}, marble);
+    const auto hit = world.cast_ray(centre, {0.0f, -kProbeReach * (kMarbleRadius + within), 0.0f}, marble);
     if (!hit || hit->normal.y <= 0.0f) {
         return std::nullopt;
     }
