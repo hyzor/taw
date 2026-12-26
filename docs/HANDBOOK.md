@@ -3,6 +3,8 @@
 A log of the decisions and findings for Taw and the Kiln engine that matter later.
 
 **Rules** (AGENTS.md, Workflow step 4):
+- **About the game and the engine only:** design, architecture, code. How we work (PRs, reviews, CI, documents) goes in
+  AGENTS.md or the workflow file, with its reason.
 - **Selective.** An entry is for a decision someone would otherwise argue about again, or a finding that would take
   time to rediscover: an architecture or design choice and why, a dependency, a library or driver quirk, a significant
   measurement. Implementation details belong in code comments, tuning values in the code, PLAN or GAME_DESIGN, review
@@ -18,7 +20,7 @@ IDs: `G-` game design, `A-` architecture and tooling, `F-` findings. IDs are nev
 trimmed from about 200 entries to the ones below (A-091): an entry's **Absorbs** line lists the old IDs it now
 covers, so every ID cited in code and docs still resolves here; the full original text is in git history.
 Trimmed again on 2026-12-20: G-100–G-106 condensed into G-099, and A-092/F-009/F-051/F-052 absorbed by their
-parent entries above; A-100 absorbed by A-011 — the mechanism is in DevNotes' README and the PRs.
+parent entries above. On 2026-12-26 the entries about how we work went (A-091).
 
 ---
 
@@ -94,10 +96,6 @@ longer level (G-016).
 ### G-018 · 2026-12-12 · Level 1 is the introduction: easy, one idea at a time
 **Decision:** level 1 stays easy and teaches one idea at a time (bridges that narrow, a block, a drop, a bump, a hole
 to roll round); nothing in it needs speed or timing. Commitment arrives in level 2.
-
-### G-019 · 2026-12-12 · Game and level design get their own live document
-**Decision:** `docs/GAME_DESIGN.md` holds the current design (pillars, feel numbers, difficulty, pieces, courses, open
-questions); PLAN.md stays the implementation plan; design decisions are still logged here as `G-` entries.
 
 ### G-021 · 2026-12-12 · A playground level for physics and handling
 **Decision:** `playground.toml` (`taw --playground`) lays out every piece as side-by-side test stations (slope,
@@ -311,21 +309,14 @@ steer are 1.2 m tall (0.8 m can be hopped onto), hurdles 0.3 m and 4 m apart (on
 that follows on from the run-up: a sharp turn towards them costs the speed they need.
 
 ### G-122 · 2026-12-26 · In the air the push spins the marble only so far
-**Finding (user playtest):** pushing while jumping at every landing gained speed without end: 15.5 m/s after 15 s, against 7.3 rolling. The push's
-torque fades with the marble's speed, not its spin; in the air nothing resists it, and each landing turns part of the spin into speed.
-**Decision (user):** in the air the torque stops once the marble spins as fast as it moves along the push, or 3 m/s if it is slower (`kAirSpin`).
-Hopping now levels off at about 7.8 m/s, close to rolling. **Rejected:** no torque in the air at all: 7.7 m/s, but
-pushing back in a jump no longer brakes on landing (from 5 m/s it lands at 3.6, not 1.7).
+**Finding (user playtest):** jumping at every landing reached 15.5 m/s, against 7.3 rolling: nothing resists the push's spin in the air, and landings
+turn it into speed. **Decision:** in the air the push spins the marble no faster than it moves, or 3 m/s (`kAirSpin`). **Rejected:** no spin at all in
+the air: pushing back in a jump then no longer brakes on landing.
 
 ### G-123 · 2026-12-26 · A jump works all through a landing's rebound
-**Finding (user playtest):** jumps pressed around a landing sometimes did nothing. A landing bounces the marble (restitution 0.3), and a bounce faster
-than 1 m/s switched the late jump off, meant to prevent a second jump in the air: after a 1.5 m drop presses from 0.1 to 0.23 s after it were lost, after 2.5 m
-nearly all of the first 0.3 s. A jump that did work then added the rebound's speed: up to 1.1 m high.
-**Decision:** the marble can jump while it is within 0.3 m of the ground and hasn't jumped since touching it, a press waits 0.15 s for a landing (was
-0.1), and a jump always peaks 0.5 m above the ground, whatever the rebound. Second jumps are ruled out by remembering the jump, not by speed.
-A marble coming down hits the ground first and jumps a tick or two later: jumping at once skipped the impact, so the landing's knock and rumble
-were missing whenever jump was pressed early.
-Together with G-122 this changes times on every course, so every course's revision went up: all records and ghosts are dropped (user).
+**Finding (user playtest):** jumps pressed around a landing were lost while the marble bounced, or went twice as high on the bounce's speed.
+**Decision:** it can jump within 0.3 m of the ground if it hasn't jumped since touching it, always to 0.5 m, and hits the ground before it jumps, so
+the landing is heard and felt.
 
 ## Architecture and tooling decisions
 
@@ -384,19 +375,6 @@ Details in PLAN.md. (Present mode: A-089.)
 ### A-008 · 2026-12-10 · Logging
 **Decision:** `kiln::log` on `std::format` into a reused per-thread buffer, one `fwrite` per line: no steady-state
 allocations, no interleaved lines.
-
-### A-009 · 2026-12-10 · Agent workflow documents in docs/
-**Absorbs:** A-083.
-**Decision:** `AGENTS.md` holds the working rules (`CLAUDE.md` imports it). The project documents live in `docs/`:
-the live PLAN.md, its completed-steps archive plan-history.md (verbatim), GAME_DESIGN.md, PERF.md and this handbook,
-kept in one file because its IDs are cited from code.
-
-### A-011 · 2026-12-10 · Pull requests, CodeRabbit reviews
-**Absorbs:** A-014, A-024, A-030, A-068, A-100.
-**Decision:** all work lands on `main` through a PR the user merges. CodeRabbit reviews every PR (profile relaxed from
-assertive to chill on 2026-12-13 by user decision: fewer nitpick rounds on plan documents). When it pauses, keep the
-pause and request reviews by comment. The PR listener also subscribes to check-suite events: a clean CodeRabbit pass
-submits no review, it only completes its check.
 
 ### A-012 · 2026-12-10 · Game loop: a template over a Game concept, input before every tick
 **Absorbs:** A-010, A-015.
@@ -562,14 +540,6 @@ instrumented too), and CMake links via `lld-link` directly (ASan runtimes linked
 `/DEBUG` at link: lld-link's full PDB merge over LTO objects doesn't finish (F-038). Run tidy on Windows too: MSVC STL
 headers expose exception-escape findings Linux misses (F-037).
 
-### A-060 · 2026-12-13 · Docs-only PRs skip build, tidy, runtime and CodeQL jobs
-**Absorbs:** F-040.
-**Decision:** a `changes` job (no checkout, a `gh api` compare) gates the other jobs with `if`, so they report as
-skipped, which counts as passing; a workflow-level `paths` filter would leave required checks unreported. Every
-failure classifies as code (run everything). Matrix jobs gate per step instead: a job-level `if` skips them before the
-matrix expands, under an unexpanded name that never matches the required check (F-040). The `CodeQL` verdict check is
-not required (docs PRs never upload one).
-
 ### A-062 · 2026-12-13 · Screen-space reflections for metal
 **Absorbs:** A-066, A-067, F-043.
 **Decision:** a reflective pass after the scene capture marches reflection rays against a copy of the depth target
@@ -627,11 +597,6 @@ to, settled and measured, and one PERF.md-format table is printed. GPU samples c
 for the view they were rendered in; the run restarts if the window is hidden or a frame stalls, and exits 1 if
 stopped before the report.
 
-### A-081 · 2026-12-14 · Review locally before every PR push
-**Decision (user):** as few GitHub review rounds as possible: before each push, a self-review of every touched path,
-the verify wrapper, the GCC build and a local `coderabbit review --deep`. PR #83 took eight rounds that a full pass
-would have caught at once. Rules in AGENTS.md.
-
 ### A-082 · 2026-12-15 · The game takes its own screenshots
 **Decision (with the user):** `--screenshots`, `--screenshot --camera --target` and F12 write PNGs from the
 swapchain (SDL's PNG support), so visual checks need no desktop capture tool and agents can review images themselves.
@@ -648,14 +613,6 @@ distance); history is blended in compressed colour with a variance clip (mean ±
 marble, G-051). Moving objects write per-object motion vectors in a velocity pass. Playtested and accepted at the
 default 4 samples (G-053). Resolve cost about 0.2 ms at 720p.
 
-### A-087 · 2026-12-16 · Docs-only pushes to an open PR skip CI; CodeQL on every core
-**Decision (supersedes A-060 for pushes to an open PR):** a push whose own commits change only docs skips the jobs
-only if it fast-forwards, the previous head's run of that workflow succeeded, holds no merge commit, and `main`
-hasn't changed code since (the base commit is read back from the previous run's log, matching whole lines only, so a
-file name can't forge it). Otherwise the whole PR's diff against `main` decides, as before (A-060): a PR that changes
-code runs everything, so a docs push onto its failing run never skips (skipped checks count as passing); a PR that
-changes only docs still skips. CodeQL uses the same rule. `--threads=0` halved its path (13 → 7 min).
-
 ### A-088 · 2026-12-16 · Allocations in one-off work are counted apart from steady state
 **Decision:** `LoopControl::mark_one_off()` lets an iteration that did deliberate one-off work (a screenshot write,
 a report) count its allocations separately; only steady-state allocations fail verification. Mark only frames doing
@@ -669,19 +626,12 @@ images, uncapped (`--benchmark` keeps mailbox). FIFO blocks in `vkAcquireNextIma
 fence and acquires with zero timeout, and the loop keeps ticking and reading input while waiting: the longest input
 gap matches mailbox in Release. A render thread and `VK_KHR_present_wait` stay in PLAN Later.
 
-### A-091 · 2026-12-17 · The handbook is selective; trimmed to the decisions and findings that matter
-**Decision (user):** the handbook had grown to about 200 entries and 2,900 lines of playtest rounds, tuning values,
-review fixes and implementation details, and a trial asset swap was logged before it was even played. Now only
-decisions and findings that matter later are logged, a few lines each, and nothing for a trial until the user has
-given a verdict (AGENTS.md, Workflow step 4). The log was condensed to these entries; absorbed IDs are listed in each
-entry, the rest is in git history.
-
-### A-093 · 2026-12-18 · CodeQL runs on main and weekly, not on pull requests
-**Decision (user; supersedes A-060 and A-087 for CodeQL):** Taw is a single-player game with no network and no input
-but the level files it ships, so CodeQL's security analysis has little to work on. It was the slowest check of each
-review round (about 9.5 min against about 7 for CI), and of about 100 fixed alerts, 94 were unused statics; the real
-bugs it found (stack addresses escaping) are what the sanitizer runtime job catches too. It now runs on pushes to
-`main` that change code, weekly and by hand, and its two checks are no longer required.
+### A-091 · 2026-12-17 · The handbook is selective, and only about the game and the engine
+**Absorbs:** G-019, A-009, A-011, A-014, A-024, A-030, A-060, A-068, A-081, A-083, A-087, A-093, A-098, A-100, A-101, A-110, A-111, A-113, A-114,
+F-020, F-040.
+**Decision (user):** only decisions and findings about the game, its design, the architecture and the code that matter later are logged, a few lines
+each, and nothing for a trial until the user has given a verdict. How we work (PRs, merging, reviews, CI skips, documents) is not: the rule
+and its reason live in AGENTS.md or the workflow file. The absorbed entries were about that; their text is in git history (2026-12-26 trim).
 
 ### A-094 · 2026-12-18 · Dear ImGui is for the debug menu only, in Kiln's `debug_ui` module
 **Decision:** the F1 debug panel (PLAN 10.3b) is Dear ImGui **v1.93.1** (pinned, `SYSTEM`), built as `kiln_imgui` from
@@ -723,17 +673,6 @@ copied beside the executable); the Latin-1 atlas rebuilds when the target height
 per frame. Colours are linear (the swapchain is sRGB); panels and glyphs blend premultiplied. A missing font fails the
 load with a named error, like a missing level.
 
-### A-098 · 2026-12-19 · Local CodeRabbit review before the first push only; verify.sh runs offscreen
-**Decision:** supersedes part of [A-081](#a-081--2026-12-14--review-locally-before-every-pr-push): the local
-`coderabbit review --deep` runs before a PR's first push only, not before fix pushes. CodeRabbit on GitHub reviews
-every push anyway, and re-running it locally on code it has already reviewed cost minutes for little (user decision).
-The self-review still runs before every push, and the verify wrapper and the GCC build (Linux, C++ changes) before
-every push that changes code (docs-only pushes skip both). `tools/verify.sh` now runs the game on SDL's offscreen video
-driver by default (rendering on the machine's Vulkan driver through `VK_EXT_headless_surface`, which Mesa's RADV and
-lavapipe provide; `--windowed` opts out), so
-verification no longer opens windows or takes focus on the user's machine. `verify.ps1` stays windowed: Windows Vulkan
-drivers advertise no headless surface (F-041).
-
 ### A-099 · 2026-12-19 · Progress saves preserve course tables this build doesn't ship
 **Decision:** extending A-097's save merge across builds. `parse_progress` keeps a newer build's course tables
 (`UnknownCourse`: finished, best time/falls, best revision, fields only — ill-typed fields are skipped, never a
@@ -744,18 +683,6 @@ take the current best with it; saves also stay inside the 1 MiB read limit). Wit
 older build a downgrade hazard: it loaded a profile holding the new course's finish, ignored the unknown table,
 and its next save (course entry or finish) atomically replaced the file without it and without a `.bad` backup —
 the finish was unrecoverable. Extends, does not supersede, A-097's second-instance merge guarantee.
-
-### A-101 · 2026-12-21 · Level-only changes skip CI's build jobs, CodeRabbit and the verify wrapper
-**Decision (user):** a change to course layouts only (`game/levels/*.toml`, directly in that folder) counts as docs
-for CI's `changes` job (A-060, A-087): the build, tidy, runtime and Windows jobs skip, and `.coderabbit.yaml`'s
-`path_filters` exclude `game/levels/**`, so CodeRabbit has nothing to review. Locally, a Debug build,
-`taw --self-test` (it loads every level) and the level's screenshots replace the verify wrapper. Why: layouts are
-judged in playtest, and each redesign round cost a full CI and review cycle for data the self test already checks.
-A layout change still bumps the course's revision in `courses.hpp`, which is code, so that PR runs everything.
-In the same pass: `.coderabbit.yaml` also counts as docs for CI (it builds nothing), CodeQL's push trigger ignores
-level files and `.coderabbit.yaml` (nothing compiled changes), and CodeRabbit skips `docs/plan-history.md` (a verbatim
-archive of PLAN text it has already reviewed).
-
 
 ### A-102 · 2026-12-21 · Course revisions live in the level files; ghosts are named by revision
 **Decision (user):** supersedes A-101's "a layout change bumps the course's revision in `courses.hpp`": each course's
@@ -827,44 +754,11 @@ top of the ball turns dark grey, with a mirrored sky it loses the warm wood. Its
 sampler's anisotropy stays too: NVIDIA's driver applies it even to `textureLod()`, and the glass changes without it.
 **Comparing screenshots:** use `--samples 1`. TAA's jitter lands on a different step each run and changes every edge.
 
-### A-110 · 2026-12-24 · Cubic reviews PRs, Claude the risky ones; CodeRabbit is gone
-Supersedes the CodeRabbit parts of A-011, A-098 and A-101.
-**Decision (user):** Cubic (a GitHub app, free for public repositories) reviews every code PR when it opens or leaves
-draft. Big or risky PRs also get a Claude review, on an `@claude review` comment. The local review before the first push is dropped.
-**Why:** CodeRabbit's free allowance was too small for this repository's pace. Claude runs only on request because it uses
-the user's plan limits.
-**Tried first:** PR-Agent with DeepSeek V4.1 Flash 1214 through OpenRouter. On a 22k-token PR it once spent its whole
-65k-token output limit without an answer, and once hadn't answered after 9 minutes; a stronger model cost too much.
-
----
-
-### A-111 · 2026-12-24 · Files CI doesn't read skip its build jobs
-User decision, extending A-060 and A-101: PR #146 ran every build for a change to `claude-review.yml`. All workflows
-except `ci.yml`, `.github/codeql/`, `.editorconfig` and `.gitignore` now count as docs in the `changes` job. `ci.yml` and
-`.github/scripts/` still run everything, as the jobs use them, and so does `.gitattributes` (line endings at checkout).
-**Cost:** nothing in CI checks the skipped workflows, so they are linted locally (AGENTS.md, Verification).
-
 ### A-112 · 2026-12-25 · Debug compiles at -O1, dependencies included
 **Finding:** the Debug self test took 115 s (152 s beside clang-tidy) and heated the user's laptop; Release took 4 s. Nearly all of it was two
 sections computing on the CPU at -O0 under the sanitizers: generated courses (61 s) and the glass shadows' reference (53 s).
 **Decision:** `KILN_DEBUG_OPTIMIZE` (on by default) adds `-O1`: 7.5 s, the same checks, ASan and UBSan still on; all Debug tests take 11 s.
 Turn it off to step through code with every variable visible. Not on clang-cl, which keeps `/Od` (not tried).
-
-### A-113 · 2026-12-26 · The CodeRabbit CLI reviews before the PR; Cubic is a bonus
-Supersedes A-110's choice of Cubic as the main reviewer. Claude stays on request for big or risky PRs.
-**Decision (user):** features, non-trivial logic and risky changes get a local CodeRabbit CLI review before the PR opens; small or
-insignificant changes get none, to save the allowance. Cubic still reviews when it can.
-**Why:** Cubic's allowance ran out and doesn't reset until 2026-12-31. The CLI's free allowance (3 reviews an hour) is
-separate from CodeRabbit's reviews on GitHub, which A-110 dropped as too few.
-**Claude tuned:** its workflow named no model, and a CI token defaults to Sonnet, whose reviews took under a minute and found
-next to nothing. It now runs Opus at high effort, once per PR and only when the user agrees, to spare their plan.
-
-### A-114 · 2026-12-26 · Changed course pictures skip CI's builds; CodeQL's float-equality rule is off
-**Decision (user), extending A-101:** a course's menu picture changes with its layout, and PR #162 ran every build for one. Only a
-*modified* `game/assets/courses/*.png` is skipped: the build lists them by name, so adding or removing one still runs everything.
-The local self test and the picture itself, looked at before the push, are the checks.
-**CodeQL:** all 21 open alerts were read and none was a bug. 15 were `cpp/equality-on-floats`, all deliberate; the rule is excluded, as it
-flags every new one. Saved times compare exactly on purpose: `progress.toml` (`std::to_chars`) and ghost files (raw bits) both round-trip.
 
 ## Findings
 
@@ -907,10 +801,6 @@ VK_KHR_surface". A planted leak fails every layer; VMA's own assertion aborts be
 ### F-017 · 2026-12-10 · Copies in one command buffer race without a barrier
 Two transfer commands in one command buffer may run in any order: a whole-buffer write then a sub-range patch gave a
 sync-validation `WRITE_AFTER_WRITE`. `UploadBatch` rejects overlapping regions in one batch.
-
-### F-020 · 2026-12-10 · A CodeRabbit check can hang when posting its review fails
-When GitHub times out while CodeRabbit posts, its check stays "in progress", no event fires, and CodeRabbit posts a
-"Review comment publication is unconfirmed" comment with the findings. Handling in AGENTS.md.
 
 ### F-022 · 2026-12-10 · Filtered importance sampling leaks the sky into the ground's irradiance
 With the usual +1 mip bias, grazing samples read coarse cube mips that average across the horizon: the ground-facing
