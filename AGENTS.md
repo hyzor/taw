@@ -110,7 +110,7 @@ piece catalogue, open questions) before proposing or tuning anything.
      (one line linking the thread; say so in the thread) or decline them with the reasoning. Never silently
      drop a finding.
    - **Course redesign pushes skip the review round and the verify wrapper** (user decisions 2026-12-19,
-     2026-12-21, A-101): a push that only changes `game/levels/*.toml` and its docs (PLAN, GAME_DESIGN, README,
+     2026-12-21, A-101): a push that only changes `game/levels/*.toml`, the course's menu picture (A-114) and its docs (PLAN, GAME_DESIGN, README,
      HANDBOOK) gets no review: the round is done once CI is green. Instead of the verify wrapper, on the OS used:
      - configure and build Debug: `cmake --workflow --preset debug` (Windows: `windows-debug`);
      - run the self test, which loads every level: `./build/debug/taw --self-test`
@@ -118,7 +118,7 @@ piece catalogue, open questions) before proposing or tuning anything.
      - look at the changed level: `--screenshots --level <file>` for its `[[view]]`s, or for a level without
        views a posed shot, `--screenshot --camera <x,y,z> --target <x,y,z> --level <file>`.
 
-     CI skips its build jobs when only level files changed (A-101), so these local checks are the only ones.
+     CI skips its build jobs when only level files and existing course pictures changed (A-101, A-114), so these local checks are the only ones.
      Push once they pass. Findings on a superseded layout are answered as superseded; real bugs are fixed in
      the next push. A push touching other code follows the full rules above.
    - **Keep checks proportional to the change.** CI runs, review rounds and local checks cost real time on
@@ -302,7 +302,8 @@ PowerShell 7, which the documented setup doesn't require).
   `// NOLINT(check-name)` or `// NOLINTNEXTLINE(check-name)` and a reason on the line above. Disabling a check in
   `.clang-tidy` needs a one-line reason in that file.
 - **CI** runs on every PR: builds (clang Debug/Release, GCC Release, Windows), clang-tidy and runtime checks
-  (lavapipe). Docs-only PRs (only `*.md`/`docs/`, course layouts `game/levels/*.toml`, A-101, and
+  (lavapipe). Docs-only PRs (only `*.md`/`docs/`, course layouts `game/levels/*.toml`, A-101, modified course pictures
+  `game/assets/courses/*.png`, A-114, and
   files CI doesn't read: `cubic.yaml`, `.github/workflows/` except `ci.yml`, `.github/codeql/`, `.editorconfig` and
   `.gitignore`, A-111) skip the
   build/tidy/runtime jobs (A-060; skipped required

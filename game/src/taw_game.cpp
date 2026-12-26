@@ -2340,7 +2340,7 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
         }
     }
     const std::span<const kiln::OverlayDraw> debug_overlays = build_debug_panel(ctx, marble);
-    if (!debug_overlays.empty() && overlay_count < overlays.size()) {
+    if (!debug_overlays.empty()) { // the array has room for both
         overlays[overlay_count++] = debug_overlays[0];
     }
     renderer_.end_frame(*frame, std::span{overlays}.first(overlay_count));

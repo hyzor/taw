@@ -20,8 +20,8 @@ name: CodeQL
 on:
   push:
     branches: [main]
-    # Nothing here is compiled, so none of it can change the analysis (course layouts: A-101; the rest: A-111).
-    paths-ignore: ["**.md", "docs/**", "game/levels/*.toml", "cubic.yaml", ".editorconfig", ".gitignore",
+    # Nothing here is compiled, so none of it can change the analysis (course layouts: A-101; their pictures: A-114; the rest: A-111).
+    paths-ignore: ["**.md", "docs/**", "game/levels/*.toml", "game/assets/courses/*.png", "cubic.yaml", ".editorconfig", ".gitignore",
                    ".github/workflows/ci.yml", ".github/workflows/claude-review.yml"]
   workflow_dispatch:
   schedule:

@@ -3,7 +3,8 @@
 # GitHub's Ubuntu images ship an older clang that cannot build our C++23 code. Warnings are errors in our
 # code, so a warning fails the build.
 #
-# Docs-only PRs (only *.md, docs/, course layouts game/levels/*.toml (A-101) or files no job here reads: cubic.yaml,
+# Docs-only PRs (only *.md, docs/, course layouts game/levels/*.toml (A-101), changed course pictures
+# game/assets/courses/*.png (A-114) or files no job here reads: cubic.yaml,
 # the other workflows, .github/codeql/, .editorconfig and .gitignore (A-111)) skip the build, tidy, runtime and Windows jobs, and so does a docs-only push to a PR whose previous head passed this workflow
 # (HANDBOOK A-087): the `changes` job below classifies the PR or push (renames count both paths) and the rest
 # carry a status-aware condition that skips only when `changes` succeeded with code=false. Skipped jobs are
@@ -31,7 +32,8 @@ jobs:
   # files changed, and for a push to a PR, how the previous head's run of this workflow ended. `code=false`
   # when every changed file of the PR, or of a qualifying push (A-087), is documentation (*.md or docs/), a file
   # no job here reads (A-111; .github/scripts/ and this workflow are read, so they count as code)
-  # or a course layout (game/levels/*.toml: checked by the local self test and in playtest, HANDBOOK A-101).
+  # or a course layout (game/levels/*.toml: checked by the local self test and in playtest, HANDBOOK A-101)
+  # or its menu picture (game/assets/courses/*.png, only when modified: the build lists them by name, A-114).
   changes:
     name: changes
     runs-on: ubuntu-latest
@@ -66,12 +68,14 @@ jobs:
           # slip through as docs-only. The 300-file compare limit also counts as code.
           # "Docs" here also covers files no job in this workflow reads (A-111) and, when $levels is true, course layouts directly under
           # game/levels/ (*.toml). The check of main's movement since the previous run passes false: a layout change on
-          # main must still re-test a code PR against it (review of PR #120).
+          # main must still re-test a code PR against it (review of PR #120). A course's picture goes with its layout, but only a
+          # modified one: adding, removing or renaming one can break the build, which lists them by name (A-114).
           classify='def docs: startswith("docs/") or endswith(".md") or
                       IN("cubic.yaml", ".editorconfig", ".gitignore") or startswith(".github/codeql/") or
                       (startswith(".github/workflows/") and . != ".github/workflows/ci.yml") or
                       ($levels and startswith("game/levels/") and endswith(".toml") and (ltrimstr("game/levels/") | contains("/") | not));
-                    .files | if length >= 300 then "true" else (if any(.[]; (.filename | docs | not) or (.previous_filename != null and (.previous_filename | docs | not))) then "true" else "false" end) end'
+                    def picture: $levels and .status == "modified" and (.filename | startswith("game/assets/courses/") and endswith(".png"));
+                    .files | if length >= 300 then "true" else (if any(.[]; ((.filename | docs | not) and (picture | not)) or (.previous_filename != null and (.previous_filename | docs | not))) then "true" else "false" end) end'
 
           # A push to an open PR (HANDBOOK A-087) skips when its own commits only change docs, it fast-forwards
           # the old head, this workflow's run on the old head succeeded (skipped jobs count as passing, so
