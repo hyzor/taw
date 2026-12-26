@@ -827,6 +827,13 @@ sections computing on the CPU at -O0 under the sanitizers: generated courses (61
 **Decision:** `KILN_DEBUG_OPTIMIZE` (on by default) adds `-O1`: 7.5 s, the same checks, ASan and UBSan still on; all Debug tests take 11 s.
 Turn it off to step through code with every variable visible. Not on clang-cl, which keeps `/Od` (not tried).
 
+### A-113 · 2026-12-26 · The CodeRabbit CLI reviews before the PR; Cubic is a bonus
+Supersedes A-110's choice of Cubic as the main reviewer. Claude stays on request for big or risky PRs.
+**Decision (user):** features, non-trivial logic and risky changes get a local CodeRabbit CLI review before the PR opens; small or
+insignificant changes get none, to save the allowance. Cubic still reviews when it can.
+**Why:** Cubic's allowance ran out and doesn't reset until 2026-12-31. The CLI's free allowance (3 reviews an hour) is
+separate from CodeRabbit's reviews on GitHub, which A-110 dropped as too few.
+
 ## Findings
 
 ### F-003 · 2026-12-10 · Dependency build quirks: Jolt and SDL

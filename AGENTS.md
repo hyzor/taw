@@ -57,18 +57,32 @@ piece catalogue, open questions) before proposing or tuning anything.
    - Push the branch and open a PR to `main` with `gh pr create`: summarize what changed, how it was verified,
      and any PLAN/HANDBOOK updates. The user reviews and merges; agents don't merge their own PRs.
    - After the merge, switch back to `main` and pull before starting the next branch.
-   - **Reviews run on GitHub** (user decision 2026-12-24, HANDBOOK A-110). Docs, course layouts and assets get none:
-     `cubic.yaml` ignores those files. Big or risky here means a new subsystem or dependency, many files, Vulkan
-     synchronization, resource lifetimes, threading, save files or CI logic.
+   - **Reviews are for changes that need them** (HANDBOOK A-110, A-113); small ones go in on green CI. A change with
+     only docs, course layouts or assets gets no review: `cubic.yaml` ignores those files, and skip the CLI for it.
+     Big or risky here means a new subsystem or dependency, many files, Vulkan synchronization, resource lifetimes,
+     threading, save files or CI logic.
    <!-- BEGIN SHARED: pr-reviews source=DevNotes/_shared/agent-workflow/pr-reviews.md -->
    - **How reviews run.** Say in the PR which ones ran.
-     - **Cubic** (a GitHub app; settings and review rules in `cubic.yaml`, read from the default branch) reviews a PR by
-       itself when it opens or leaves draft, not on later pushes. When fixing a Critical or Major finding changed a lot of
-       code, comment `@cubic-dev-ai incremental review`. Its free allowance for public repositories isn't published, so
-       don't ask for more than that. If it says it has none left, tell the user. Its priorities P0 and P1 count as Critical
-       and Major, P2 and P3 as Minor.
+     - **CodeRabbit CLI** (local, before opening the PR), only for changes that earn it. The free allowance is 3 reviews an
+       hour across all repositories, so spend it on new features, non-trivial logic and anything big or risky. Skip it for
+       small or insignificant changes: docs, comments, configuration, routine version bumps and small fixes that the tests
+       or a manual check already cover. When unsure, skip it and say so in the PR.
+
+       Run it once, when the branch is complete and committed, in the background; it can take 15 minutes. Fix the valid
+       findings before the first push, and list the declined ones in the PR.
+
+       ```bash
+       coderabbit review --agent --committed --base origin/<base branch> -c cubic.yaml
+       ```
+
+       `coderabbit usage` shows what is left. Don't pass `--use-credits`, and re-run only when fixing a Critical or Major
+       finding changed a lot of code. If it asks for a login, the user signs in. If it can't run, say so in the PR; for a
+       big or risky change the Claude review covers it.
+     - **Cubic** (a GitHub app; settings and review rules in `cubic.yaml`, read from the default branch) is a bonus: it
+       reviews a PR by itself when it opens, but only while its allowance lasts. If it says it has none left, note that in
+       the PR and carry on. Handle what it does report: P0 and P1 count as Critical and Major, P2 and P3 as Minor.
      - **Claude as well** for big or risky changes, as this repository defines them: once the branch is complete and
-       Cubic's findings are handled, comment `@claude review` on the PR (`.github/workflows/claude-review.yml`, run from the
+       the other findings are handled, comment `@claude review` on the PR (`.github/workflows/claude-review.yml`, run from the
        default branch). It uses the user's Claude plan limits, so ask once per PR, and again only when fixing a Critical or
        Major finding changed a lot of code. It answers with inline comments and a `## Claude review` comment. The run
        doesn't show in `gh pr checks`: find it with `gh run list --workflow claude-review.yml`.
