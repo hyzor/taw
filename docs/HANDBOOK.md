@@ -314,8 +314,17 @@ that follows on from the run-up: a sharp turn towards them costs the speed they 
 **Finding (user playtest):** pushing while jumping at every landing gained speed without end: 15.5 m/s after 15 s, against 7.3 rolling. The push's
 torque fades with the marble's speed, not its spin; in the air nothing resists it, and each landing turns part of the spin into speed.
 **Decision (user):** in the air the torque stops once the marble spins as fast as it moves along the push, or 3 m/s if it is slower (`kAirSpin`).
-Hopping now levels off at 8.2 m/s and is slower over 30 m than rolling (7.4 s against 5.6). **Rejected:** no torque in the air at all: 7.7 m/s, but
+Hopping now levels off at about 7.8 m/s, close to rolling. **Rejected:** no torque in the air at all: 7.7 m/s, but
 pushing back in a jump no longer brakes on landing (from 5 m/s it lands at 3.6, not 1.7).
+
+### G-123 · 2026-12-26 · A jump works all through a landing's rebound
+**Finding (user playtest):** jumps pressed around a landing sometimes did nothing. A landing bounces the marble (restitution 0.3), and a bounce faster
+than 1 m/s switched the late jump off, meant to prevent a second jump in the air: after a 1.5 m drop presses from 0.1 to 0.23 s after it were lost, after 2.5 m
+nearly all of the first 0.3 s. A jump that did work then added the rebound's speed: up to 1.1 m high.
+**Decision:** the marble can jump while it is within 0.3 m of the ground and hasn't jumped since touching it, a press waits 0.15 s for a landing (was
+0.1), and a jump always peaks 0.5 m above the ground, whatever the rebound. Second jumps are ruled out by remembering the jump, not by speed.
+A marble coming down hits the ground first and jumps a tick or two later: jumping at once skipped the impact, so the landing's knock and rumble
+were missing whenever jump was pressed early.
 
 ## Architecture and tooling decisions
 
