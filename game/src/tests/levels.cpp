@@ -110,13 +110,14 @@ void test_level_parsing(Checker& c)
                               "turned.toml");
     c.check(turned && std::abs(turned->camera_yaw + (std::numbers::pi_v<float> / 2.0f)) < 1e-6f,
             "camera_yaw is read in degrees");
-    auto hinted = parse_level("[jump_hint]\nposition = [1, 2, -3]\nradius = 4.5\n[[platform]]\nposition = [0, 0, 0]\n"
+    auto hinted = parse_level("[[prompt]]\nteaches = \"jump\"\nposition = [1, 2, -3]\nradius = 4.5\n[[platform]]\nposition = [0, 0, 0]\n"
                               "size = [1, 1, 1]\n[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, 0]\n",
                               "hinted.toml");
     auto written = hinted ? parse_level(serialize_level(*hinted, ""), "written.toml") : hinted;
-    c.check(written && written->jump_hint && written->jump_hint->position == glm::vec3{1.0f, 2.0f, -3.0f} &&
-                written->jump_hint->radius == 4.5f && turned && !turned->jump_hint,
-            "a jump hint is read and written back; without the table there is none");
+    c.check(written && written->prompts.size() == 1 && written->prompts[0].teaches == Prompt::Lesson::Jump &&
+                written->prompts[0].position == glm::vec3{1.0f, 2.0f, -3.0f} && written->prompts[0].radius == 4.5f &&
+                turned && turned->prompts.empty(),
+            "a [[prompt]] is read and written back");
     auto viewed = parse_level("[[platform]]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\n"
                               "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, 0]\n"
                               "[[view]]\nname = \"first\"\ncamera = [0, 2, 3]\ntarget = [0, 0, -1]\nmarble = [1, 0, 0]\n"
@@ -187,7 +188,7 @@ void test_level_writing(Checker& c)
         return;
     }
     for (const std::string_view file : {"level1.toml", "level2.toml", "level3.toml", "level4.toml", "level5.toml",
-                                        "playground.toml", "benchmark.toml"}) {
+                                        "playground.toml", "benchmark.toml", "tutorial.toml"}) {
         auto level = load_level(*directory / file);
         if (!c.expect(level, std::format("{} loads", file))) {
             continue;

@@ -452,16 +452,79 @@ std::string_view format_split(std::span<char> buffer, std::int64_t hundredths)
                                             magnitude / 100U, magnitude % 100U));
 }
 
-void draw_jump_hint(kiln::Ui& ui, const InputHints& keys)
+void draw_prompt(kiln::Ui& ui, Prompt::Lesson teaches, const LessonsDone& done, const InputHints& keys)
 {
-    constexpr std::string_view kJump = "Jump";
+    struct Line {
+        std::string_view key;
+        std::string_view does;
+        bool done = false;
+    };
+    std::array<Line, 2> list{};
+    std::size_t count = 1;
+    switch (teaches) {
+    case Prompt::Lesson::Roll:
+        list[0] = {.key = keys.roll, .does = "Roll", .done = done.rolled};
+        break;
+    case Prompt::Lesson::Camera:
+        list = {Line{.key = keys.look, .does = "Look around", .done = done.turned},
+                Line{.key = keys.recentre, .does = "Look ahead again", .done = done.recentred}};
+        count = 2;
+        break;
+    case Prompt::Lesson::Jump:
+        list[0] = {.key = keys.jump, .does = "Jump", .done = done.jumped};
+        break;
+    }
+    const std::span lines = std::span{list}.first(count);
     constexpr float kGap = 16.0f;
-    const float key = ui.text_width(keys.jump, TextSize::Medium);
-    const float words = key + kGap + ui.text_width(kJump, TextSize::Medium);
-    const float left = (ui.width_units() - words) * 0.5f;
-    ui.plate(left - kPadX, kNoticeTop, words + (2.0f * kPadX), ui.line_height(TextSize::Medium) + (2.0f * kPadY), kPanelStyle);
-    ui.text(left, kNoticeTop + kPadY, keys.jump, kKeyColor, Align::Left, TextSize::Medium);
-    ui.text(left + key + kGap, kNoticeTop + kPadY, kJump, kTitleColor, Align::Left, TextSize::Medium);
+    constexpr float kDot = 14.0f; // filled in green once done
+    const float line = ui.line_height(TextSize::Medium);
+    float key_width = 0.0f;
+    float does_width = 0.0f;
+    for (const Line& l : lines) {
+        key_width = std::max(key_width, ui.text_width(l.key, TextSize::Medium));
+        does_width = std::max(does_width, ui.text_width(l.does, TextSize::Medium));
+    }
+    const float width = kDot + kGap + key_width + kGap + does_width;
+    const float left = (ui.width_units() - width) * 0.5f;
+    const float height = (static_cast<float>(count) * (line + kLineGap)) - kLineGap;
+    ui.plate(left - kPadX, kNoticeTop, width + (2.0f * kPadX), height + (2.0f * kPadY), kPanelStyle);
+    float y = kNoticeTop + kPadY;
+    for (const Line& l : lines) {
+        constexpr glm::vec4 kOpenDot{0.16f, 0.16f, 0.15f, 1.0f};
+        ui.plate(left, y + ((line - kDot) * 0.5f), kDot, kDot,
+                 {.slate = l.done ? kRecordColor : kOpenDot, .radius = kDot * 0.5f, .frame = 0.0f, .shadow = 0.0f});
+        ui.text(left + kDot + kGap, y, l.key, l.done ? kRecordColor : kKeyColor, Align::Left, TextSize::Medium);
+        ui.text(left + kDot + kGap + key_width + kGap, y, l.does, l.done ? kRecordColor : kTitleColor, Align::Left,
+                TextSize::Medium);
+        y += line + kLineGap;
+    }
+}
+
+void draw_tutorial_finish(kiln::Ui& ui, const InputHints& keys)
+{
+    constexpr std::string_view kHeader = "Tutorial complete!";
+    constexpr std::string_view kAgain = " again";
+    constexpr std::string_view kNext = " first course";
+    const float medium = ui.line_height(TextSize::Medium);
+    const float hints = ui.text_width(keys.restart) + ui.text_width(kAgain) + kHintGap + ui.text_width(keys.next) +
+                        ui.text_width(kNext);
+    const float width = std::max(ui.text_width(kHeader, TextSize::Medium), hints) + (2.0f * kCardPadX);
+    const float height = medium + kCardHintGap + ui.line_height() + (2.0f * kCardPadY);
+    const float centre = ui.width_units() * 0.5f;
+    const float top = (kiln::Ui::kHeightUnits - height) * 0.5f;
+    ui.plate(centre - (width * 0.5f), top, width, height, kCardStyle);
+    ui.text(centre, top + kCardPadY, kHeader, kKeyColor, Align::Center, TextSize::Medium);
+    const float y = top + kCardPadY + medium + kCardHintGap;
+    float x = centre - (hints * 0.5f);
+    const auto piece = [&](std::string_view text, const glm::vec4& color) {
+        ui.text(x, y, text, color);
+        x += ui.text_width(text);
+    };
+    piece(keys.restart, kKeyColor);
+    piece(kAgain, kStatusColor);
+    x += kHintGap;
+    piece(keys.next, kKeyColor);
+    piece(kNext, kStatusColor);
 }
 
 void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, const HudFinish& finish,

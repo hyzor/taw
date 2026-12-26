@@ -64,7 +64,7 @@ kiln_add_shaders(taw SOURCES
 
 # Level files are data: copied next to the executable (<build>/levels) whenever they change, so editing one and
 # rebuilding is enough; `taw --level <path>` loads a file from anywhere without a rebuild.
-set(TAW_LEVEL_SOURCES levels/benchmark.toml levels/level1.toml levels/level2.toml levels/level3.toml levels/level4.toml levels/level5.toml levels/playground.toml)
+set(TAW_LEVEL_SOURCES levels/benchmark.toml levels/level1.toml levels/level2.toml levels/level3.toml levels/level4.toml levels/level5.toml levels/playground.toml levels/tutorial.toml)
 set(TAW_LEVEL_OUTPUTS)
 foreach(level ${TAW_LEVEL_SOURCES})
     get_filename_component(name ${level} NAME)

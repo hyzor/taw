@@ -8,6 +8,7 @@
 // are shown nowhere in the game's UI (user, 2026-12-22); the title bar and the log keep them. Built with Kiln's own UI
 // overlay. Hidden in benchmark and screenshot runs and toggled with H (clean F12 shots).
 
+#include "level.hpp"
 #include "medals.hpp"
 #include "run.hpp"
 
@@ -103,8 +104,18 @@ struct HudFinish {
 void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run,
               const HudFinish& finish = {}, std::span<const HudSplit> splits = {});
 
-// "Space  Jump" where a checkpoint's notice goes, the key named by `keys` (PLAN 17.4). Shown by the caller near a level's
-// [jump_hint] until the marble has jumped, and never together with a missed checkpoint's notice.
-void draw_jump_hint(kiln::Ui& ui, const InputHints& keys);
+// What the player has done of what the tutorial teaches (PLAN 17.4).
+struct LessonsDone {
+    bool rolled = false;
+    bool turned = false; // the camera
+    bool recentred = false;
+    bool jumped = false;
+};
+
+// The tutorial's HUD, instead of draw_hud(): what `teaches` names, a line for each control, green once done. Where a
+// checkpoint's notice goes.
+void draw_prompt(kiln::Ui& ui, Prompt::Lesson teaches, const LessonsDone& done, const InputHints& keys);
+// And after its finish: a small card with the keys to go on. No time, as there is no clock.
+void draw_tutorial_finish(kiln::Ui& ui, const InputHints& keys);
 
 } // namespace taw

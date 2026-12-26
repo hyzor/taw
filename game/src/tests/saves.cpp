@@ -46,6 +46,11 @@ void test_progress(Checker& c)
     const bool locked = progress.unlocked(0) && !progress.unlocked(1);
     c.check(locked && progress.record_finish(0, 41.234, 2) && progress.unlocked(1) && !progress.unlocked(2),
             "only the first course starts unlocked, and finishing a course unlocks the next");
+    Progress entered{revs};
+    const bool taught = starting_level(entered, true) == kTutorialFile && starting_level(entered, false) == kCourses[0].file;
+    entered.set_last_course(0);
+    c.check(taught && starting_level(entered, true) == kCourses[0].file && starting_level(progress, true) == kCourses[0].file,
+            "the game starts in the tutorial only while nothing was ever played");
     constexpr double kBest = 241.0 / 240.0; // not a whole number of milliseconds
     c.check(!progress.record_finish(0, 42.0, 0) && !progress.record_finish(0, 41.234, 3) &&
                 progress.course(0).best_falls == 2 && progress.record_finish(0, 41.234, 1) &&

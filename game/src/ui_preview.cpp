@@ -27,8 +27,11 @@ std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept
     if (name == "hud-missed") {
         return UiPreview::HudMissed;
     }
-    if (name == "hud-jump") {
-        return UiPreview::HudJump;
+    if (name == "tutorial") {
+        return UiPreview::Tutorial;
+    }
+    if (name == "tutorial-finish") {
+        return UiPreview::TutorialFinish;
     }
     if (name == "finish") {
         return UiPreview::Finish;
@@ -157,7 +160,7 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
                   .previous_best = 42.05,
                   .new_best = true,
                   .medals = kSampleMedals,
-                  .keys = {.roll = "left stick", .restart = "Triangle", .next = "Cross", .menu = "Options"}});
+                  .keys = {.roll = "Left stick", .restart = "Triangle", .next = "Cross", .menu = "Options"}});
         return;
     }
     if (preview == UiPreview::FinishCreator) {
@@ -174,9 +177,12 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
         draw_hud(ui, course_name, run, {.enter_next = true, .previous_best = 42.05, .medals = kSampleMedals});
         return;
     }
-    if (preview == UiPreview::HudJump) {
-        draw_hud(ui, course_name, run);
-        draw_jump_hint(ui, {});
+    if (preview == UiPreview::Tutorial) {
+        draw_prompt(ui, Prompt::Lesson::Camera, {.turned = true}, {});
+        return;
+    }
+    if (preview == UiPreview::TutorialFinish) {
+        draw_tutorial_finish(ui, {});
         return;
     }
     (void)run.reach_checkpoint(0);

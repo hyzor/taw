@@ -712,7 +712,8 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
     }
     spawn_position_ = level->start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
     views_ = level->views;
-    jump_hint_ = level->jump_hint;
+    prompts_ = level->prompts;
+    lessons_ = {};
     level_name_ = level->name.empty() ? path.stem().string() : level->name;
     goal_ = level->goal;
     checkpoints_ = level->checkpoints;
@@ -1114,7 +1115,7 @@ void TawGame::restart_run()
     run_.restart(); // first: the restarted run has no checkpoint, so the marble goes back to the start
     new_best_ = false;
     run_tuned_ = false;
-    jumped_ = false;
+    lessons_ = {};
     previous_best_.reset();
     camera_turn_.reset(); // a fall keeps the player's view, a restart doesn't
     follow_camera_.settings().yaw = camera_turn_.yaw();
@@ -1370,13 +1371,9 @@ void TawGame::load_progress()
     progress_ = *loaded;
     // Start on the last course played (a shipped course start only: --level, --playground, the test scene and
     // view runs start where they say).
-    const auto last = progress_.last_course();
     if (options_.level_path.empty() && !options_.test_scene && !options_.benchmark && !options_.screenshots &&
-        last.has_value() && progress_.unlocked(*last)) {
-        const std::filesystem::path current{options_.shipped_level};
-        if (find_course(kiln::to_utf8(current.stem())).has_value()) {
-            options_.shipped_level = std::string{kCourses[*last].file};
-        }
+        find_course(kiln::to_utf8(std::filesystem::path{options_.shipped_level}.stem())).has_value()) {
+        options_.shipped_level = std::string{starting_level(progress_, options_.tutorial)};
     }
 }
 
@@ -1812,6 +1809,18 @@ void TawGame::tick(const kiln::TickContext& ctx)
             case Menu::Kind::Controls:
                 menu_.enter(Menu::Screen::Controls);
                 break;
+            case Menu::Kind::Tutorial: {
+                const auto directory = levels_directory();
+                if (directory && load_course_file(*directory / kTutorialFile, ctx.control)) {
+                    menu_.close();
+                } else {
+                    if (!directory) {
+                        menu_.set_error("levels directory: " + directory.error());
+                    }
+                    menu_.open_keep_error(Menu::Screen::Courses); // the Controls screen has no room for the error
+                }
+                break;
+            }
             case Menu::Kind::Settings:
                 menu_.enter(Menu::Screen::Settings);
                 break;
@@ -1883,8 +1892,8 @@ void TawGame::tick(const kiln::TickContext& ctx)
     // Finished: Enter loads the next course (after the last, the menu is for picking one; PLAN 10.3d). A failed
     // load opens the menu on its error instead of failing silently.
     if (!view_run && run_.state() == RunState::Finished && actions_.pressed(in, Action::Confirm) &&
-        !ctx.keyboard.alt_enter_pressed() && course_index_.has_value() && next_course_open()) {
-        if (!change_course(*course_index_ + 1, ctx.control)) {
+        !ctx.keyboard.alt_enter_pressed() && (on_tutorial() || next_course_open())) {
+        if (!change_course(on_tutorial() ? 0 : *course_index_ + 1, ctx.control)) {
             menu_.open_keep_error(Menu::Screen::Courses);
             refresh_menu(ctx.control);
         }
@@ -1959,6 +1968,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
                             static_cast<float>(ctx.dt));
         follow_camera_.settings().yaw = camera_turn_.yaw();
         follow_camera_.settings().tilt = camera_turn_.tilt();
+        constexpr float kTurned = 0.5f; // radians: more than a mouse brushed by accident
+        lessons_.recentred = lessons_.recentred || (lessons_.turned && actions_.pressed(in, Action::Recentre));
+        lessons_.turned = lessons_.turned || std::abs(camera_turn_.yaw() - camera_defaults_.yaw) > kTurned;
     }
     bool pushing = false;
     if (!flying_ && input && !finished) {
@@ -1970,6 +1982,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
         if (roll != glm::vec2{0.0f}) {
             pushing = true;
             run_.pushed();
+            constexpr float kRolled = 1.5f; // metres
+            lessons_.rolled =
+                lessons_.rolled || glm::distance(physics().position(marble_body_), spawn_position_) > kRolled;
             const glm::vec2 direction = camera_relative(roll, follow_camera_.settings().yaw);
             const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
             const Push p = push(direction, marble_mass_, relative_velocity(physics(), marble_body_, ground),
@@ -1996,7 +2011,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
         if (jump_wanted_ > 0.0f && (ground || late_jump_ > 0.0f)) {
             run_.pushed();
             jump(physics(), marble_body_, jump_ground_, marble_tuning_.jump_height);
-            jumped_ = true;
+            lessons_.jumped = true;
             jump_wanted_ = 0.0f;
             late_jump_ = 0.0f;
         }
@@ -2068,8 +2083,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 run_.state() == RunState::Finished) {
                 continue;
             }
-            // A random course may be laid so that a fall skips one (HANDBOOK G-116); a made one is played in full.
-            if (run_.reach_checkpoint(index, on_generated_course())) {
+            if (run_.reach_checkpoint(index, may_skip_checkpoints())) {
                 play_cue(checkpoint_sound_, sound_tuning_.checkpoint_gain);
                 ghost_recorder_.reach_checkpoint(index, run_.seconds());
                 kiln::log::info("Checkpoint {} of {}", i + 1, checkpoints_.size());
@@ -2078,7 +2092,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
         // The finish is a line too, swept like the checkpoints (PLAN 10.8a).
         if (goal_ && last_marble_centre_ &&
             crosses_line(*goal_, *last_marble_centre_, position, kMarbleRadius) &&
-            run_.finish(on_generated_course() ? 0 : checkpoints_.size())) {
+            run_.finish(may_skip_checkpoints() ? 0 : checkpoints_.size())) {
             finish_seconds_ = 0.0;
             play_cue(finish_sound_, sound_tuning_.finish_gain);
             if (run_tuned_ || layout_changed_) {
@@ -2144,8 +2158,10 @@ void TawGame::update_input_hints(const kiln::Input& input) noexcept
     if (input.gamepad == nullptr || !input.gamepad->connected()) {
         pad_hints_ = kAnyPadHints;
     } else if (used || menu_.open()) {
-        pad_hints_ = {.roll = "left stick",
+        pad_hints_ = {.roll = kAnyPadHints.roll,
                       .jump = input.gamepad->button_name(kiln::PadButton::South),
+                      .look = kAnyPadHints.look,
+                      .recentre = kAnyPadHints.recentre,
                       .restart = input.gamepad->button_name(kiln::PadButton::North),
                       .next = input.gamepad->button_name(kiln::PadButton::South),
                       .menu = input.gamepad->button_name(kiln::PadButton::Start),
@@ -2166,13 +2182,30 @@ void TawGame::update_input_hints(const kiln::Input& input) noexcept
 void TawGame::update_title()
 {
     std::array<char, std::tuple_size_v<decltype(title_)>> text{};
-    const std::string_view title = format_run_title(text, level_name_, run_, input_hints_);
+    // The tutorial's stays its name: it has no clock.
+    const std::string_view title = format_run_title(text, level_name_, on_tutorial() ? Run{} : run_, input_hints_);
     if (title == std::string_view{title_.data(), title_length_}) {
         return;
     }
     std::ranges::copy(title, title_.begin());
     title_length_ = title.size();
     window_.set_title(title);
+}
+
+void TawGame::draw_tutorial(glm::vec3 marble)
+{
+    if (menu_.open()) {
+        return;
+    }
+    if (run_.state() == RunState::Finished) {
+        draw_tutorial_finish(*ui_, input_hints_);
+        return;
+    }
+    const auto distance = [&](const Prompt& prompt) { return glm::distance(marble, prompt.position); };
+    const Prompt& nearest = *std::ranges::min_element(prompts_, {}, distance);
+    if (distance(nearest) < nearest.radius) {
+        draw_prompt(*ui_, nearest.teaches, lessons_, input_hints_);
+    }
 }
 
 bool TawGame::render(const kiln::FrameContext& ctx)
@@ -2332,10 +2365,10 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
                 .keys = input_hints_,
             };
             std::array<HudSplit, kGhostMaxCheckpoints + 1> splits{};
-            draw_hud(*ui_, level_name_, run_, finish, hud_splits(splits));
-            if (jump_hint_ && !jumped_ && !menu_.open() && run_.state() != RunState::Finished && !run_.missed_checkpoint() &&
-                glm::distance(marble, jump_hint_->position) < jump_hint_->radius) {
-                draw_jump_hint(*ui_, input_hints_);
+            if (on_tutorial()) {
+                draw_tutorial(marble);
+            } else {
+                draw_hud(*ui_, level_name_, run_, finish, hud_splits(splits));
             }
         }
         if (menu_.open()) {

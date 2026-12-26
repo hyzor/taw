@@ -285,7 +285,7 @@ std::size_t Menu::entry_count(std::size_t courses) const noexcept
     case Screen::Marbles:
         return marbles_.size();
     case Screen::Controls:
-        return 0; // nothing to choose
+        return 1; // the tutorial
     case Screen::Settings:
         return 3;
     default:
@@ -309,6 +309,8 @@ Menu::Kind Menu::kind_of(std::size_t entry, std::size_t courses) const noexcept
         return Kind::Saved;
     case Screen::Marbles:
         return Kind::Marble;
+    case Screen::Controls:
+        return Kind::Tutorial;
     case Screen::Settings:
         return entry == 0 ? Kind::Ghost : entry == 1 ? Kind::Rumble : Kind::Animations;
     default:
@@ -450,6 +452,8 @@ Menu::Row Menu::make_row(std::size_t entry, const View& view) const
         return {.label = generated_.saved[entry].name,
                 .difficulty = generated_.saved[entry].difficulty,
                 .playing = generated_.playing == entry};
+    case Kind::Tutorial:
+        return {.label = "Play the tutorial"};
     case Kind::Ghost:
         return {.label = "Ghost", .value = view.ghost ? "on" : "off"};
     case Kind::Rumble:
@@ -656,7 +660,7 @@ void Menu::draw_controls(kiln::Ui& ui, const View& view)
         Control{.does = "Next course, after the finish", .keys = "Enter", .pad = view.pad.next},
         Control{.does = "Menu", .keys = "Esc", .pad = view.pad.menu, .group_end = true},
         Control{.does = "Fullscreen", .keys = "F11", .pad = "-"},
-        Control{.does = "Screenshot", .keys = "F12", .pad = "-"},
+        Control{.does = "Screenshot", .keys = "F12", .pad = "-", .group_end = true},
     };
     constexpr std::string_view kKeysHeading = "Keyboard and mouse";
     constexpr std::string_view kPadHeading = "Controller";
@@ -677,7 +681,7 @@ void Menu::draw_controls(kiln::Ui& ui, const View& view)
     const bool wide = both <= ui.width_units() - (2.0f * kWideMargin);
     const bool pad_only = !wide && view.keys.jump == view.pad.jump;
     const float width = wide ? both : both - kColumnGap - (pad_only ? keys_width : pad_width);
-    const float height = (2.0f * kPadY) + medium + kTitleGap + rows_height - kRowGap;
+    const float height = (2.0f * kPadY) + medium + kTitleGap + rows_height + line;
     const float x = (ui.width_units() - width) * 0.5f;
     float y = ((kiln::Ui::kHeightUnits - height) * 0.5f) - kWideRise;
     ui.plate(x, y, width, height, kPanelStyle);
@@ -707,6 +711,8 @@ void Menu::draw_controls(kiln::Ui& ui, const View& view)
             y += kSectionGap - kRowGap;
         }
     }
+    const std::array tutorial{make_row(0, view)};
+    draw_rows(ui, tutorial, 0, left, x + width - kPadX, y, view);
 }
 
 void Menu::draw_courses(kiln::Ui& ui, const View& view)

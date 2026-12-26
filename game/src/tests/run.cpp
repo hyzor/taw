@@ -59,12 +59,12 @@ void test_run(Checker& c)
     c.check(ready == "Taw · First steps · WASD to start" && running == "Taw · First steps · 12.4 s · 1 fall" &&
                 finished == "Taw · First steps · finished in 1.00 s · 2 falls · R to restart",
             std::format("the title shows the run ('{}', '{}', '{}')", ready, running, finished));
-    const InputHints pad_keys{.roll = "left stick", .restart = "Triangle", .next = "Cross", .menu = "Options"};
+    const InputHints pad_keys{.roll = "Left stick", .restart = "Triangle", .next = "Cross", .menu = "Options"};
     Run pad_run;
     const std::string pad_ready{format_run_title(buffer, "First steps", pad_run, pad_keys)};
     pad_run.pushed();
     pad_run.finish();
-    c.check(pad_ready == "Taw · First steps · left stick to start" &&
+    c.check(pad_ready == "Taw · First steps · Left stick to start" &&
                 format_run_title(buffer, "First steps", pad_run, pad_keys) ==
                     "Taw · First steps · finished in 0.00 s · 0 falls · Triangle to restart",
             "with a controller in use, the title names its controls");

@@ -615,25 +615,30 @@ std::expected<glm::vec3, std::string> parse_point(const Parser& p, const toml::t
     return p.vec3(**table, "position", what, -kMaxCoordinate, kMaxCoordinate);
 }
 
-std::expected<JumpHint, std::string> parse_jump_hint(const Parser& p, const toml::table& root)
+constexpr std::array<std::string_view, 3> kLessonNames{"roll", "camera", "jump"}; // in Prompt::Lesson's order
+
+std::expected<Prompt, std::string> parse_prompt(const Parser& p, const toml::table& t)
 {
-    constexpr std::string_view kWhat = "[jump_hint]";
-    auto table = p.table(root, "jump_hint");
-    if (!table) {
-        return std::unexpected(std::move(table.error()));
-    }
-    if (auto ok = p.check_keys(**table, {"position", "radius"}, kWhat); !ok) {
+    constexpr std::string_view kWhat = "[[prompt]]";
+    if (auto ok = p.check_keys(t, {"teaches", "position", "radius"}, kWhat); !ok) {
         return std::unexpected(std::move(ok.error()));
     }
-    auto position = p.vec3(**table, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
+    const std::optional<std::string_view> teaches = t["teaches"].value<std::string_view>();
+    const auto lesson = std::ranges::find(kLessonNames, teaches.value_or(""));
+    if (lesson == kLessonNames.end()) {
+        return std::unexpected(p.error_at(t.source(), "[[prompt]]: 'teaches' must be \"roll\", \"camera\" or \"jump\""));
+    }
+    auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
     if (!position) {
         return std::unexpected(std::move(position.error()));
     }
-    auto radius = p.number(**table, "radius", kWhat, 0.5, kMaxSize);
+    auto radius = p.number(t, "radius", kWhat, 0.5, kMaxSize);
     if (!radius) {
         return std::unexpected(std::move(radius.error()));
     }
-    return JumpHint{.position = *position, .radius = *radius};
+    return Prompt{.teaches = static_cast<Prompt::Lesson>(lesson - kLessonNames.begin()),
+                  .position = *position,
+                  .radius = *radius};
 }
 
 // ---- Building -----------------------------------------------------------------------------------------------------
@@ -1000,7 +1005,7 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     const toml::table& root = parsed.table();
     if (auto ok = p.check_keys(root,
                                {"name", "revision", "difficulty", "medals", "kill_height", "camera_yaw",
-                                "start", "jump_hint", "goal", "checkpoint",
+                                "start", "prompt", "goal", "checkpoint",
                                 "platform", "ramp", "block", "rail", "mover", "spinner", "peg", "view"},
                                "the level");
         !ok) {
@@ -1057,12 +1062,16 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
         return std::unexpected(std::move(start.error()));
     }
     level.start = *start;
-    if (root.contains("jump_hint")) {
-        auto hint = parse_jump_hint(p, root);
-        if (!hint) {
-            return std::unexpected(std::move(hint.error()));
+    auto prompts = p.each(root, "prompt", [&](const toml::table& t) -> std::expected<void, std::string> {
+        auto prompt = parse_prompt(p, t);
+        if (!prompt) {
+            return std::unexpected(std::move(prompt.error()));
         }
-        level.jump_hint = *hint;
+        level.prompts.push_back(*prompt);
+        return {};
+    });
+    if (!prompts) {
+        return std::unexpected(std::move(prompts.error()));
     }
     auto platforms = p.each(root, "platform", [&](const toml::table& t) -> std::expected<void, std::string> {
         auto platform = parse_platform(p, t);
@@ -1257,8 +1266,9 @@ std::string serialize_level(const Level& level, std::string_view comment)
             level.medals->silver, level.medals->bronze, level.medals->creator);
     }
     add("\n[start]\nposition = {}\n", vec3(level.start));
-    if (level.jump_hint) {
-        add("\n[jump_hint]\nposition = {}\nradius = {}\n", vec3(level.jump_hint->position), level.jump_hint->radius);
+    for (const Prompt& prompt : level.prompts) {
+        add("\n[[prompt]]\nteaches = \"{}\"\nposition = {}\nradius = {}\n",
+            kLessonNames[static_cast<std::size_t>(prompt.teaches)], vec3(prompt.position), prompt.radius);
     }
     line("[goal]", level.goal);
     for (const CourseLine& checkpoint : level.checkpoints) {

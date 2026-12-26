@@ -5,7 +5,7 @@
 # Metres, Y up, -Z forward (away from the start). Sizes are full extents [x, y, z].
 # Edges are open: a marble that rolls off one falls below `kill_height` and respawns at the start.
 #
-# The introduction: easy throughout, one idea at a time, and where the jump is learned (PLAN 17.4). In order:
+# The introduction: easy throughout, one idea at a time, with the first jumps after the tutorial (PLAN 17.4). In order:
 #   1. A wide start and a gentle ramp up. A low hurdle to hop, with a way round it: missing it costs nothing.
 #   2. A 1.6 m bridge, a wide slalom, a 1.4 m bridge.
 #   3. A 1.2 m gap, downwards, with a slab under it to catch who falls short, and a ramp back up.
@@ -46,11 +46,6 @@ length = 4.0
 rise = 1.0
 thickness = 0.3                 # the lip under its low edge, as thick as the platform it joins
 direction = "forward"           # the way it rises: forward | back | left | right
-
-# "Space  Jump" at the top of the screen, from the ramp to the hurdle, until the first jump of the run.
-[jump_hint]
-position = [0.0, 1.0, -9.5]
-radius = 5.0
 
 # The top of the ramp: top face at y = 1, from z = -9 to -14.
 [[platform]]

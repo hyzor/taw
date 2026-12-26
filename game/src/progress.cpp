@@ -95,6 +95,15 @@ void Progress::put_unknown_course(UnknownCourse course)
     unknown_courses_.push_back(std::move(course));
 }
 
+std::string_view starting_level(const Progress& progress, bool tutorial) noexcept
+{
+    const std::optional<std::size_t> last = progress.last_course();
+    if (last && progress.unlocked(*last)) {
+        return kCourses[*last].file;
+    }
+    return tutorial && !last && !progress.course(0).finished ? kTutorialFile : kCourses[0].file;
+}
+
 std::string serialize_progress(const Progress& progress)
 {
     std::string text;

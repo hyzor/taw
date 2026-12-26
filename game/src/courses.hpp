@@ -26,6 +26,9 @@ inline constexpr std::array<Course, 5> kCourses{{
     {.id = "level5", .file = "level5.toml"},
 }};
 
+// The tutorial (PLAN 17.4), beside the courses and not one of them.
+inline constexpr std::string_view kTutorialFile = "tutorial.toml";
+
 // Each course's layout revision, indexed like kCourses: a best and the ghost set on another revision are dropped when
 // they load (the course stays finished, so nothing relocks). None for a course whose file couldn't be read: its
 // records are kept untouched, as a newer build's are, and it can't be played anyway.

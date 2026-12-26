@@ -3,7 +3,7 @@
 // The menu over the paused game (PLAN 10.3d, 18.1, 18.2): a main screen and the screens under it, driven by the keys, a
 // controller or the mouse (11.3).
 //   Main: Resume, Restart, Courses, Marbles, Controls, Settings, Quit.
-//   Controls (17.4): what the keys and a controller's buttons do. Only to read, for now.
+//   Controls (17.4): what the keys and a controller's buttons do, only to read for now, and the tutorial.
 //   Marbles (18.5): the designed marbles in a grid, the one in play marked, locked ones under a padlock.
 //   Courses, Random and Saved: three tabs of one wide screen, a list on the left and the chosen course large on the right.
 //   Random (PLAN Step 15) lists the difficulties to play a new course of, and saving the one being played.
@@ -61,6 +61,7 @@ public:
         Random, Save,                                     // Random: `Random` once for each difficulty
         Saved, Delete,                                    // Saved: one for each; Delete once it has been asked for
         Marble,                                           // Marbles: one for each
+        Tutorial,                                         // Controls
         Ghost, Rumble, Animations,                        // Settings
         None,                                             // nothing to do: a locked course or marble, or nothing listed
     };

@@ -30,6 +30,8 @@ enum class RunState : std::uint8_t {
 struct InputHints {
     std::string_view roll = "WASD";
     std::string_view jump = "Space";
+    std::string_view look = "Arrow keys or mouse";
+    std::string_view recentre = "C";
     std::string_view restart = "R";
     std::string_view next = "Enter";
     std::string_view menu = "Esc";
@@ -39,8 +41,10 @@ struct InputHints {
 };
 
 // A controller's buttons by their place, while none is connected to name them.
-inline constexpr InputHints kAnyPadHints{.roll = "left stick",
+inline constexpr InputHints kAnyPadHints{.roll = "Left stick",
                                          .jump = "Bottom button",
+                                         .look = "Right stick",
+                                         .recentre = "Click the right stick",
                                          .restart = "Top button",
                                          .next = "Bottom button",
                                          .menu = "Start",

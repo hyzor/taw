@@ -123,6 +123,7 @@ struct GameOptions {
     std::filesystem::path shots_root = "screenshots"; // --shots: where screenshots go (shots.hpp)
     bool debug_menu = false; // --debug-menu: start with the debug panel open (not in a benchmark: it costs GPU time)
     bool mouse_camera = false; // the mouse turns the camera, captured in play (main: not in a timed run)
+    bool tutorial = false; // a plain start may open the tutorial, if nothing was ever played (main: not in a timed run)
     std::filesystem::path progress_dir; // where progress.toml lives; empty = the preference directory (tests: a temp dir)
 };
 
@@ -187,6 +188,11 @@ private:
     bool generate_new_course(kiln::LoopControl& control);
     // Whether the course being played is a generated one, saved or not.
     [[nodiscard]] bool on_generated_course() const;
+    [[nodiscard]] bool on_tutorial() const noexcept { return !prompts_.empty(); }
+    // A random course may be laid so that a fall skips a checkpoint (HANDBOOK G-116), and the tutorial never holds anyone
+    // up; a made course is played in full.
+    [[nodiscard]] bool may_skip_checkpoints() const { return on_generated_course() || on_tutorial(); }
+    void draw_tutorial(glm::vec3 marble); // its HUD
     // Lists the saved courses for the menu, and whether the one being played can be saved. Call as the menu opens.
     void refresh_menu(kiln::LoopControl& control);
     void save_course(kiln::LoopControl& control); // "Save this course"
@@ -480,8 +486,8 @@ private:
     float jump_wanted_ = 0.0f; // seconds a jump pressed in the air still waits for the ground
     float late_jump_ = 0.0f;   // seconds the marble may still jump off jump_ground_ after leaving it
     Ground jump_ground_;       // what it last stood on
-    bool jumped_ = false;      // this run: the hint has done its work
-    std::optional<JumpHint> jump_hint_; // the level's
+    LessonsDone lessons_;         // this run
+    std::vector<Prompt> prompts_; // the level's
     SoundTuning sound_tuning_;
     RumbleTuning rumble_tuning_;
     MarbleRumble rumble_;
