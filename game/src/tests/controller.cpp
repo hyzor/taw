@@ -376,11 +376,14 @@ void GameTests::test_controller()
             "in the menu a tilt moves one entry; the right button goes back and the bottom one selects");
 
     // A landing is felt on the controller in use; the menu quiets it, and one lying unused stays quiet.
-    const auto drop = [&](float height) {
+    const auto drop = [&](float height, int jump_at = -1) {
         game.restart_run();
         game.respawn(game.spawn_position_ + glm::vec3{0.0f, height, 0.0f});
         float strongest = 0.0f;
         for (int i = 0; i < 240 && strongest == 0.0f; ++i) {
+            if (i == jump_at) {
+                sent = press(PadButton::South) && sent;
+            }
             step();
             strongest = std::max(strongest, ps5->rumble_low());
         }
@@ -398,6 +401,14 @@ void GameTests::test_controller()
     const float speed = glm::length(game.physics().linear_velocity(game.marble_body_));
     sent = tilt({0.0f, 0.0f}, 1) && sent;
     const float felt = drop(1.5f);
+    // Jumping straight off the landing (it falls for 133 ticks) doesn't skip its impact (user playtest: no knock).
+    float least_with_jump = 1.0f;
+    for (int jump_at = 100; jump_at < 134; ++jump_at) {
+        (void)tilt({0.0f, 0.0f}, 60);
+        least_with_jump = std::min(least_with_jump, drop(1.5f, jump_at));
+    }
+    c.check(sent && least_with_jump > 0.95f * felt,
+            std::format("a landing is as hard with a jump pressed just before it ({:.2f}, without {:.2f})", least_with_jump, felt));
     sent = press(PadButton::Start) && sent;
     const bool quiet_menu = game.menu_.open() && ps5->rumble_low() == 0.0f && ps5->rumble_high() == 0.0f;
     sent = press(PadButton::East) && sent;

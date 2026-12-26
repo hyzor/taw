@@ -292,14 +292,20 @@ void test_level_physics(Checker& c)
             world->set_linear_velocity(*marble, {0.0f, 0.0f, -speed});
             world->set_angular_velocity(*marble, {-speed / kMarbleRadius, 0.0f, 0.0f});
             const float mass = world->mass(*marble);
+            std::optional<Ground> landed; // jumps right after the impact, as in the game
             for (int i = 0; i < ticks; ++i) {
                 const std::optional<Ground> ground = ground_contact(*world, *marble);
                 const Push p = push({0.0f, -forward}, mass, relative_velocity(*world, *marble, ground),
                                     world->angular_velocity(*marble), ground.has_value());
                 world->add_force(*marble, p.force);
                 world->add_torque(*marble, p.torque);
-                if (ground && (i == 0 || !once)) {
-                    jump(*world, *marble, *ground, kJumpHeight);
+                const bool landing = ground && world->linear_velocity(*marble).y < -kLandFirstSpeed;
+                if (ground) {
+                    landed = ground;
+                }
+                if (landed && !landing && (i == 0 || !once)) {
+                    jump(*world, *marble, *landed, kJumpHeight);
+                    landed.reset();
                 }
                 apply_rolling_resistance(*world, *marble, mass, kDt, false);
                 world->step(kDt);

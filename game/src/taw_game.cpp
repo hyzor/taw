@@ -2023,7 +2023,8 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 from = jump_ground_;
             }
         }
-        if (jump_wanted_ > 0.0f && from) {
+        const bool landing = ground && leaving < -kLandFirstSpeed; // the impact comes in this tick's step or the next
+        if (jump_wanted_ > 0.0f && from && !landing) {
             run_.pushed();
             jump(physics(), marble_body_, *from, marble_tuning_.jump_height);
             jumping_ = true;

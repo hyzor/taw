@@ -75,6 +75,9 @@ inline constexpr float kLateJumpMaxLeaving = 1.0f; // m/s
 // A landing bounces the marble back up a little. It can jump all through that rebound, while the ground is no further
 // below it than this (a drop of 3 m rebounds about so high).
 inline constexpr float kReboundJumpGap = 0.3f; // m
+// Coming down faster than this it hits the ground before it jumps, a tick or two later: jumping at once would skip the
+// impact, and with it the landing's knock and thump.
+inline constexpr float kLandFirstSpeed = 0.5f; // m/s
 
 // The numbers above that the debug panel (F1, PLAN 10.3b) tunes while playing, as values: the defaults are the
 // constants, and nothing saves a change (a value worth keeping goes into its constant by hand).
