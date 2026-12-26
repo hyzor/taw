@@ -12,8 +12,9 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Now:** Step 15, the course generator, needs variety and speed (15.4, to be planned) and new medal times; also next are 15.2 and 15.3, the mouse camera
-(16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17) is in progress: the marble jumps by default and all five courses are rebuilt for it; new medal times (17.4) and random courses (17.5) are next. Runs on Windows are collected under
+**Now:** next is the course generator, for speed, variety and jumps: 15.4 has a plan waiting for the user's review. New medal times for the five courses
+wait for the user's best times (17.4). Also open are 15.2 and 15.3, the mouse camera
+(16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17): the marble jumps by default and all five courses are rebuilt for it. Runs on Windows are collected under
 [Open checks](#open-checks).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
@@ -214,10 +215,66 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
   **Causes in the generator:** a difficulty's sections are a fixed list, shuffled, so every course of it holds the same ones, always with the
   forks and loops; three sections in four start with a corner, taken at a crawl; descents are 5 to 9 m and end on a short landing; the square
   a course must fit in rewards turning; and #156 made the lists 2 to 6 sections longer (9 at difficulty 1, 22 at 5).
-  **Ideas to weigh:** fewer sections per course, drawn from a larger pool, forks and loops not in every one; a theme per course (speed,
-  precision, timing, height) that decides what it draws; runs of sections that keep the speed, with long descents, wide bends and jumps
-  taken at speed, before a rest; a length to aim for per difficulty (GAME_DESIGN §5: 30 to 90 s); 15.3's curves and banks. The sweep could measure
-  top and average speed, time and how alike two courses are, but the user's playtests judge.
+
+  **Plan** (written 2026-12-26, ⏳ waiting for the user's review; covers 17.5 too). Goal: a random course of 30 to 90 s that is fast, asks for the jump,
+  and differs from the last one.
+
+  *The idea: runs instead of a shuffled list.* A course is 2 to 5 **runs**. A run is a way in that builds speed, two to four sections taken at that
+  speed, and a wide pad to settle on, where a checkpoint may stand. Turns come between runs, not before three sections in four. Each course
+  draws a **theme** that decides which runs it gets, so two courses of a difficulty don't hold the same sections.
+
+  | Theme | Its runs are mostly | From difficulty |
+  |---|---|---|
+  | Speed | long descents; from difficulty 2 also halfpipes, and a kicker with a wide gap | 1 |
+  | Jumps | gaps, holes right across, hurdles, small pads | 1 |
+  | Timing | a shuttle to jump onto and off, spinners with low arms, lifts, ferries | 2 |
+  | Precision | planks, bridges, gates, pegs | 2 |
+  | Height | climbs, loops, forks | 2 |
+
+  About two runs in three follow the theme and the rest come from the others. Forks and loops appear in the Height theme, and at most once in any other course.
+
+  | Difficulty | 1 | 2 | 3 | 4 | 5 |
+  |---|---|---|---|---|---|
+  | Runs | 2 | 3 | 3 | 4 | 5 |
+  | Time to aim for | 30–40 s | 35–45 s | 45–60 s | 55–75 s | 60–90 s |
+
+  *What the five courses taught (17.2, 17.4), as rules for the sections:*
+  - The marble tops out near 7.3 m/s on the flat; only downhill is faster. A jump lasts 0.64 s and rises 0.5 m: about 4.5 m far at top speed on the
+    flat, but 8 to 14 m down a halfpipe.
+  - Jumps belong on the main route. No easy way round beside an easy gap: nobody takes it. A shortcut must be harder than the normal way.
+  - A gap is either clearly within a jump or clearly beyond it. Today's gaps (1.0 to 2.2 m) were made for rolling off an edge and are too small.
+  - Walls that steer are 1.2 m tall, pegs 1 m; hurdles 0.3 m, 4 m apart.
+  - A spinner to hop has its post beside a 2.4 m lane and arms 0.3 m tall. In the middle of a wide pad it is rolled past.
+  - A halfpipe's missing floor is 12 m or more. Don't turn back in front of a banked wall after a fast run (G-121).
+
+  *Sub-steps, one PR each; the user plays each from b on before its PR:*
+  - **15.4a Measure first.** `--generator-sweep` also reports, per difficulty: time, length, average and top speed, the share of the time below 3 m/s, corners,
+    and how many sections two courses share. Its numbers for today's generator are the baseline. No course changes.
+    Files: `course_driver.*`. *Done when* the baseline is in PERF.
+  - **15.4b The driver and the fall check jump** (was 17.5). A route point can ask for a jump; the driver uses the game's own jump rules, moved out of
+    `TawGame::tick()` so both share them. `find_skip()` also jumps off the track in every direction, at 5, 8 and 11 m/s, and the generator's own
+    check (`can_fall_onto()`) reaches as far. No skip may pass a checkpoint. Files: `course_driver.*`, `course_generator.*`, `taw_game.cpp`, `marble.*`,
+    the generator's self tests. *Done when* a sweep shows no jump that skips more than G-116 allows, and none past a checkpoint.
+  - **15.4c Runs, at difficulty 3 only, as a trial.** The Speed and Jumps themes: long descents (15 to 25 m), a halfpipe, a kicker with a gap, a hole right across,
+    hurdles. Speed is carried from one section to the next, so a section knows how fast the marble arrives. The square a course must fit in goes: a
+    halfpipe of 30 m hardly fits its 42 m; runs turn back beside or under each other instead, so a course still isn't a straight line.
+    *Done when* average speed is at least half again the baseline, the driver finishes 200 courses on both routes, and the user finds it fun.
+    If not, the idea of runs is what to rethink, before the other themes are built.
+  - **15.4d All themes and difficulties.** Timing, Precision and Height from the existing sections, with the shuttle and spinner changed as on level 4; sizes and
+    speeds per difficulty; the theme in the course's name ("Random 3 · Speed · 48213"). The generator's version goes up; saved courses are level files and stay.
+    *Done when* a sweep of 1000 courses has no failure, two courses of a difficulty share under half of their sections, times are within the table, and
+    the user likes three courses in a row at the difficulty they play.
+
+  *For the user to decide, with a recommendation:*
+  | Question | Recommendation |
+  |---|---|
+  | Must every checkpoint be taken on random courses too, as on the others (G-119)? | Yes, once 15.4b keeps skips clear of them |
+  | Show the theme in the name, or let the player find out? | Show it |
+  | Choose the theme in the menu? | Not yet: difficulty only, one more choice if it is missed |
+  | Wait for curved track (15.3)? | No: halfpipes and banked walls exist now; curves can join as sections later |
+
+  *Risks:* longer, faster sections are harder to fit without crossing, so more layouts may fail: 15.4a gives the generator's time and tries to compare with.
+  A pipe takes many planks (about 8 per metre of a 3 m radius one), and a level may have 1000. The driver proves that a course can be finished, not that it is fun.
 
 **Later, if wanted:** best times and ghosts for saved courses; banked corners, halfpipes and kicker jumps as sections; a daily
 course; endless mode.
@@ -269,9 +326,8 @@ that jumping freely is what makes the game more fun, but too easy on courses bui
     (2026-12-26; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
   - Level 5 ✅ Halfpipe rebuilt around real halfpipes, a new level piece; approved in play
     (2026-12-26; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
-- 17.5 ⏳ **Random courses,** planned together with 15.4, which rethinks their sections anyway. `find_skip()` has to jump as well, the test driver has to
-  jump gaps, and reach limits and gap widths follow. Until then random courses can be skipped by jumping.
-  Checkpoints may be missed there (G-119): decide here whether skips must stay clear of them.
+- 17.5 ⏳ **Random courses:** part of 15.4's plan now (15.4b: the driver and the fall check jump; 15.4c and d: sections made for the jump). Until then
+  random courses can be skipped by jumping.
 
 **Decided** (user, 2026-12-25):
 
