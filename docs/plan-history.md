@@ -2980,3 +2980,14 @@ than the DualSense.
 - 17.3 ✅ (2026-12-25) **The jump for everyone,** only after 17.2 is approved: on by default (`Space`, bottom button), `--jump` removed, runs saved, all bests wiped, a hint
   on the first course. README, USAGE, GAME_DESIGN (pillar 1, the difficulty numbers, what Taw is not) and a HANDBOOK entry that supersedes G-115.
   - *As built:* the user asked for it before 17.2, as runs with `--jump` couldn't set a record. The hint and the difficulty numbers stay open in PLAN.
+- 17.2 ✅ (2026-12-25) **Level 3, The Gauntlet, reworked first,** to see how a course for the jump plays. Built (2026-12-25), approved by the user in play the same day. Files: `level3.toml`
+  (revision 8), its menu picture, GAME_DESIGN's roster.
+  - *The big skip* (user, in play): a jump off the ramp after the first descent skipped half the course, because the course turned back and its second half lay
+    straight ahead. It now carries on to the right instead. Checked with a jumping test marble: 76,000 jumps from all over the course, none from the first corner
+    gets past the landing with checkpoint 1.
+  - *Block field:* a slalom round walls the marble can't clear (1.2 m), or a lane of three low hurdles to hop in rhythm, about 3 s faster.
+  - *Wall-ride* with a gap in its floor; *hole* 3 m long with the ledge as the slow way round; *gap* 4 m, needs speed and a jump; *bridge* of low beams and gaps by
+    turns. Two checkpoints: the landing before the wall-ride, and behind the hole.
+  - *A shortcut made for jumping:* three pads from the landing to checkpoint 2, about 4 s faster.
+  - **Done when:** the user finds level 3 with the jump clearly better than without, and it isn't too easy. If not, rethink the
+    layout before the other courses.

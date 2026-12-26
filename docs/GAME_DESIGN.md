@@ -154,7 +154,8 @@ for playtests to correct, not constants:
 |---|---|---|---|---|
 | Bridge width | 2.0 m | 1.4 m | 1.1–1.2 m | 0.9–1.0 m; below that it is a plank, a section of its own |
 | Gate gap (between blocks) | 1.8 m | 1.4 m | 1.05–1.2 m | 1.0 m (zero margin) |
-| Gap to jump (drop 0.8 m) | 1.0 m (~2.5 m/s) | 1.4 m (~3.5 m/s) | 1.8 m (~4.5 m/s) | over 2.2 m needs near top speed |
+| Gap crossed with a jump (G-120; level 3's) | 1.8–2 m (3 m/s) | 3 m (4.5 m/s) | 4 m with a 0.6 m drop (5 m/s) | over 4.5 m on the flat needs near top speed |
+| Gap rolled off without a jump (drop 0.8 m) | 1.0 m (~2.5 m/s) | 1.4 m (~3.5 m/s) | 1.8 m (~4.5 m/s) | over 2.2 m needs near top speed |
 | Climb slope | 14° (level 1) | 18–21° | 26–27° | over 30°: push barely wins, rollback loops |
 | Descent slope into a question | 14° | 18–21° | 24° | steeper needs a long, clear braking zone |
 | Turning pad | 3 × 3 m | 2.2 × 2.2 m | 1.8 × 1.8 m | 1.5 × 1.5 m with an offset exit |
@@ -297,7 +298,7 @@ A short, curated set first; quantity after the pieces exist. Each course introdu
 |---|---|---|---|---|
 | 1 | First steps ✅ | Introduction: bridges narrowing 1.6 → 1.2 m, block, slalom, drop, bump, hole | ~48 m | 1 very easy |
 | 2 | Switchbacks ✅ | Gates at speed, hole, gap or side bridge, pads, bumps | ~57 m | 2 easy |
-| 3 | The Gauntlet ✅ | Block field, banked corner walls, U-channel, wall-ride, hole ledge, gap, gated bridge, climb; shortcuts: a 1.0 m lane, a 1.1 m ledge; one checkpoint, halfway | ~85 m | 2 easy |
+| 3 | The Gauntlet ✅ | The first course made for the jump (PLAN 17.2): a slalom of tall walls beside a lane of hurdles to hop, banked corner walls, a long U-channel, a wall-ride over a gap, a 3 m hole with a ledge round it, a 4 m gap, a bridge of low beams and gaps, climb; shortcuts: the hurdle lane, three pads past the wall-ride and the hole; two checkpoints | ~115 m | 2 easy |
 | 4 | Full Tilt ✅ | Speed sections (descents, chicane, hole, gap, gated bridge, banked corner, climb) with a shuttle to cross at speed and two fast one-arm spinners woven in; one checkpoint, halfway | ~95 m | 3 intermediate |
 | 5 | Halfpipe ✅ | Descending ramps and long fast sections, rows of steel pegs, two spinners, halfpipes built from opposing ramps (a trough and a dip), and a kicker-ramp jump over a gap in the finale; one checkpoint, mid-course | ~130 m | 3 intermediate |
 | 6 | The Funnel (working title) | Banked/channel/funnel ideas, combined | ~70 m | Hard |
