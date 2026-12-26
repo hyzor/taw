@@ -64,7 +64,7 @@ kiln_add_shaders(taw SOURCES
 
 # Level files are data: copied next to the executable (<build>/levels) whenever they change, so editing one and
 # rebuilding is enough; `taw --level <path>` loads a file from anywhere without a rebuild.
-set(TAW_LEVEL_SOURCES levels/benchmark.toml levels/level1.toml levels/level2.toml levels/level3.toml levels/level4.toml levels/level5.toml levels/playground.toml)
+set(TAW_LEVEL_SOURCES levels/benchmark.toml levels/level1.toml levels/level2.toml levels/level3.toml levels/level4.toml levels/level5.toml levels/playground.toml levels/tutorial.toml)
 set(TAW_LEVEL_OUTPUTS)
 foreach(level ${TAW_LEVEL_SOURCES})
     get_filename_component(name ${level} NAME)
@@ -143,7 +143,7 @@ add_dependencies(taw taw_icons)
 
 # The courses' pictures (PLAN 18.2), copied next to the executable (<build>/courses); tools/course_pictures.cmake takes them.
 set(TAW_PICTURE_SOURCES assets/courses/level1.png assets/courses/level2.png assets/courses/level3.png
-    assets/courses/level4.png assets/courses/level5.png)
+    assets/courses/level4.png assets/courses/level5.png assets/courses/tutorial.png)
 set(TAW_PICTURE_OUTPUTS)
 foreach(asset ${TAW_PICTURE_SOURCES})
     get_filename_component(name ${asset} NAME)

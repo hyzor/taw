@@ -298,7 +298,7 @@ void GameTests::test_controller()
     // The first push started the clock and the hints; restart, then the menu.
     sent = tilt({0.0f, 1.0f}, 5);
     const bool started = game.run_.state() == RunState::Running && game.input_hints_.next == "Cross" &&
-                         game.input_hints_.menu == "Options";
+                         game.input_hints_.menu == "Options" && game.input_hints_.jump == "Cross";
     sent = tilt({0.0f, 0.0f}, 1) && press(PadButton::North) && sent;
     const bool restarted = game.run_.state() == RunState::Ready;
     c.check(sent && started && restarted, "the stick starts the run, and the top button restarts it");
@@ -321,7 +321,7 @@ void GameTests::test_controller()
         sent = press(PadButton::DpadDown) && sent;
     }
     sent = press(PadButton::South) && sent;
-    const bool in_courses = game.menu_.open() && game.menu_.screen() == Menu::Screen::Courses && game.course_index_ == game.menu_.selected();
+    const bool in_courses = game.menu_.open() && game.menu_.screen() == Menu::Screen::Courses && game.menu_.selected() == game.course_index_.value_or(99) + 1;
     sent = press(PadButton::East) && sent;
     const bool in_main = game.menu_.open() && game.menu_.screen() == Menu::Screen::Main;
     sent = press(PadButton::South) && press(PadButton::Start) && sent;
@@ -427,6 +427,26 @@ void GameTests::test_controller()
     sent = press(PadButton::South);
     c.check(sent && next_open && game.course_index_ == std::size_t{1} && game.run_.state() == RunState::Ready,
             "after the finish, the bottom button loads the next course");
+
+    // The tutorial (PLAN 17.4): each control used ticks its line, a restart starts over, nothing is saved, and the bottom
+    // button goes on to the first course.
+    sent = true;
+    const auto directory = levels_directory();
+    const bool tutorial = directory && game.load_course_file(*directory / kTutorialFile, control) && game.on_tutorial() &&
+                          !game.course_index_;
+    steps(60);
+    const LessonsDone before = game.lessons_;
+    sent = press(PadButton::South) && sent;
+    const bool only_jumped = game.lessons_.jumped && !game.lessons_.rolled && !game.lessons_.turned;
+    game.restart_run();
+    c.check(sent && tutorial && !before.jumped && only_jumped && !game.lessons_.jumped,
+            "the tutorial ticks a control off once it is used, and a restart starts over");
+    game.run_.pushed();
+    (void)game.run_.finish();
+    step();
+    sent = press(PadButton::South) && sent;
+    c.check(sent && game.course_index_ == std::size_t{0} && game.run_.state() == RunState::Ready,
+            "after the tutorial, the bottom button loads the first course");
 
     // Unplugged while the keyboard is in use: play goes on. While it is itself in use: the menu pauses the run.
     sent = tilt({0.0f, 1.0f}, 2) && tilt({0.0f, 0.0f}, 1);

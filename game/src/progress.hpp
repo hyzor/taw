@@ -101,6 +101,10 @@ private:
     std::vector<UnknownCourse> unknown_courses_;
 };
 
+// The level file a plain start opens: the last course played, else the first; the tutorial if nothing was ever played
+// (`tutorial`: whether it may).
+[[nodiscard]] std::string_view starting_level(const Progress& progress, bool tutorial) noexcept;
+
 // The progress file's text (pure): `last_course`, one table per shipped course, then any unknown courses.
 [[nodiscard]] std::string serialize_progress(const Progress& progress);
 

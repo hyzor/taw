@@ -1,7 +1,5 @@
 #include "icons.hpp"
 
-#include "courses.hpp"
-
 #include <utility>
 
 namespace taw {
@@ -41,13 +39,22 @@ std::expected<std::vector<kiln::LoadedImage>, std::string> load_icons(const std:
 std::expected<std::vector<kiln::LoadedImage>, std::string> load_course_pictures(const std::filesystem::path& directory)
 {
     std::vector<kiln::LoadedImage> pictures;
-    pictures.reserve(kCourses.size());
-    for (const Course& course : kCourses) {
-        auto picture = kiln::load_png(directory / (std::string{course.id} + ".png"));
+    pictures.reserve(kCourses.size() + 1);
+    const auto load = [&](std::string_view level_file) -> std::expected<void, std::string> {
+        auto picture = kiln::load_png(directory / std::filesystem::path{level_file}.replace_extension(".png"));
         if (!picture) {
             return std::unexpected("course picture: " + picture.error());
         }
         pictures.push_back(std::move(*picture));
+        return {};
+    };
+    for (const Course& course : kCourses) {
+        if (auto loaded = load(course.file); !loaded) {
+            return std::unexpected(std::move(loaded.error()));
+        }
+    }
+    if (auto loaded = load(kTutorialFile); !loaded) {
+        return std::unexpected(std::move(loaded.error()));
     }
     return pictures;
 }

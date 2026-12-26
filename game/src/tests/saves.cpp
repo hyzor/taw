@@ -46,6 +46,11 @@ void test_progress(Checker& c)
     const bool locked = progress.unlocked(0) && !progress.unlocked(1);
     c.check(locked && progress.record_finish(0, 41.234, 2) && progress.unlocked(1) && !progress.unlocked(2),
             "only the first course starts unlocked, and finishing a course unlocks the next");
+    Progress entered{revs};
+    const bool taught = starting_level(entered, true) == kTutorialFile && starting_level(entered, false) == kCourses[0].file;
+    entered.set_last_course(0);
+    c.check(taught && starting_level(entered, true) == kCourses[0].file && starting_level(progress, true) == kCourses[0].file,
+            "the game starts in the tutorial only while nothing was ever played");
     constexpr double kBest = 241.0 / 240.0; // not a whole number of milliseconds
     c.check(!progress.record_finish(0, 42.0, 0) && !progress.record_finish(0, 41.234, 3) &&
                 progress.course(0).best_falls == 2 && progress.record_finish(0, 41.234, 1) &&
@@ -340,13 +345,13 @@ void test_menu_navigation(Checker& c)
     menu.generated().save = MenuGenerated::Save::Possible; // a random course is being played
     // The tabs, and which of them opens: the one that lists the course being played.
     menu.enter_courses(2);
-    const bool shipped_tab = menu.screen() == Screen::Courses && menu.selected() == 2;
+    const bool shipped_tab = menu.screen() == Screen::Courses && menu.selected() == 3;
     menu.change_tab(1);
     const bool second = menu.screen() == Screen::Random;
     menu.change_tab(1);
     const bool third = menu.screen() == Screen::Saved;
     menu.change_tab(1);
-    const bool round = menu.screen() == Screen::Courses && menu.selected() == 2;
+    const bool round = menu.screen() == Screen::Courses && menu.selected() == 3;
     menu.change_tab(-1);
     const bool backwards = menu.screen() == Screen::Saved;
     menu.enter(Screen::Settings);
@@ -366,9 +371,11 @@ void test_menu_navigation(Checker& c)
     const Progress fresh{menu_revisions};
     menu.enter_courses(0);
     menu.move(1, courses);
-    c.check(menu.selected() == 1 && menu.activate(courses, fresh).kind == Kind::None &&
-                menu.activate(courses, all).kind == Kind::Course,
-            "a locked course can be selected but does nothing");
+    const bool looked_at = menu.selected() == 2 && menu.activate(courses, fresh).kind == Kind::None &&
+                           menu.activate(courses, all).kind == Kind::Course && menu.activate(courses, all).index == 1;
+    menu.select(0);
+    c.check(looked_at && menu.activate(courses, fresh).kind == Kind::Tutorial,
+            "a locked course can be selected but does nothing, and the tutorial above them is always open");
 
     // The marbles' grid, four across: down and up change row, left and right go through all, a locked one can't be picked.
     menu.enter(Screen::Marbles);

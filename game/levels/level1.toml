@@ -5,18 +5,21 @@
 # Metres, Y up, -Z forward (away from the start). Sizes are full extents [x, y, z].
 # Edges are open: a marble that rolls off one falls below `kill_height` and respawns at the start.
 #
-# The introduction: easy throughout, one idea at a time. A wide start and a gentle ramp up, a block to
-# pass, bridges that narrow as you go (1.6 m, then 1.4 m, then 1.2 m), a wide slalom, a small drop onto
-# a wide landing, a speed bump, a hole you can simply roll round, and a ramp down to a wide goal
-# platform. Nothing here needs speed or timing; those arrive in level 2. About 48 m.
+# The introduction: easy throughout, one idea at a time, with the first jumps after the tutorial (PLAN 17.4). In order:
+#   1. A wide start and a gentle ramp up. A low hurdle to hop, with a way round it: missing it costs nothing.
+#   2. A 1.6 m bridge, a wide slalom, a 1.4 m bridge.
+#   3. A 1.2 m gap, downwards, with a slab under it to catch who falls short, and a ramp back up.
+#   4. A 1.5 m gap with nothing under it, and a bridge beside it for who won't jump.
+#   5. A 1.2 m bridge, a ramp down and a wide goal platform.
+# Nothing here needs speed or timing; those arrive in level 2. About 50 m.
 
 name = "First steps"
 # The layout's revision: bump it when a change makes old times incomparable (the saved best and ghost
 # are dropped; PLAN 10.9). 2: every record wiped (G-108). 3: the finish became a line (PLAN 10.8a).
 # 4: the easier handling (G-113): every record and medal time wiped.
 # 5: a lower speed bump, and the heavier marble (G-113).
-# 6: the marble can jump (G-120): every record wiped.
-revision = 6
+# 6: the marble can jump (G-120): every record wiped. 7: rebuilt to teach the jump (PLAN 17.4).
+revision = 7
 difficulty = 1 # 1 very easy, 2 easy, 3 intermediate, 4 expert, 5 insane: the user's rating (PLAN 10.10)
 kill_height = -5.0
 camera_yaw = 0.0                # degrees: the camera's fixed heading (0 looks along -Z, positive turns left)
@@ -27,7 +30,7 @@ camera_yaw = 0.0                # degrees: the camera's fixed heading (0 looks a
 position = [0.0, 0.0, 0.0]      # on the surface; the marble sits on it
 
 [goal]
-position = [0.8, 0.0, -44.5]    # the finish line's middle, on the surface
+position = [0.8, 0.0, -46.0]    # the finish line's middle, on the surface
 direction = "forward"
 
 # The start platform: top face at y = 0, from z = +1.5 to -5. Wide, to learn the push and brake.
@@ -44,89 +47,113 @@ rise = 1.0
 thickness = 0.3                 # the lip under its low edge, as thick as the platform it joins
 direction = "forward"           # the way it rises: forward | back | left | right
 
-# The top of the ramp: top face at y = 1, from z = -9 to -13.
+# The top of the ramp: top face at y = 1, from z = -9 to -14.
 [[platform]]
-position = [0.0, 1.0, -11.0]
-size = [4.0, 0.3, 4.0]
+position = [0.0, 1.0, -11.5]
+size = [4.0, 0.3, 5.0]
 
-# A walnut block in the way, on the right: pass it on the left.
+# A hurdle to hop, 0.3 m tall, with 1.4 m free on the right to roll round it.
 [[block]]
-position = [1.1, 1.0, -11.0]    # centre of its bottom face
-size = [0.8, 0.8, 0.8]
+position = [-0.7, 1.0, -11.0]   # centre of its bottom face
+size = [2.6, 0.3, 0.3]
 
-# The first bridge: 1.6 m wide, slightly left, from z = -13 to -18.
+# The first bridge: 1.6 m wide, slightly left, from z = -14 to -18.
 [[platform]]
-position = [-0.4, 1.0, -15.5]
-size = [1.6, 0.3, 5.0]
+position = [-0.4, 1.0, -16.0]
+size = [1.6, 0.3, 4.0]
 
-# A wide landing with a gentle slalom: top at y = 1, z = -18 to -22.
-# The gaps round the blocks are about 2 m; steer, don't hurry.
+# A wide landing with a gentle slalom: top at y = 1, z = -18 to -22. The gaps round the blocks are about 2 m; steer, don't
+# hurry. The blocks are 1.2 m tall, more than a jump clears.
 [[platform]]
 position = [0.6, 1.0, -20.0]
 size = [5.0, 0.3, 4.0]
 
 [[block]]
 position = [-0.6, 1.0, -19.5]
-size = [0.8, 0.8, 0.8]
+size = [0.8, 1.2, 0.8]
 
 [[block]]
 position = [1.8, 1.0, -21.0]
-size = [0.8, 0.8, 0.8]
+size = [0.8, 1.2, 0.8]
 
 # The second bridge: 1.4 m wide at x = 1.6, from z = -22 to -26.
 [[platform]]
 position = [1.6, 1.0, -24.0]
 size = [1.4, 0.3, 4.0]
 
-# A small drop onto a wide landing: top at y = 0.5, z = -26 to -30.
-# Falling half a metre is safe here; the landing is 4.5 m wide.
+# The first gap: z = -26 to -27.2 (1.2 m), onto a landing half a metre lower: top at y = 0.5, z = -27.2 to -32.5.
 [[platform]]
-position = [1.6, 0.5, -28.0]
-size = [4.5, 0.3, 4.0]
+position = [1.6, 0.5, -29.85]
+size = [4.5, 0.3, 5.3]
 
-# A speed bump across the landing: roll over it and feel the bounce. 10 cm: a taller one stops a fast marble.
-[[block]]
-position = [1.6, 0.5, -28.5]
-size = [2.5, 0.1, 0.3]
-
-# A platform with a hole in it, off to the right: top at y = 0.5, z = -30 to -35,
-# built from four slabs around a 1.2 x 1.4 m hole at x = 2.2..3.4, z = -31.8..-33.2.
-# The way through on the left is wide; the hole is there to be noticed, not feared.
+# Under the gap, a slab to catch who falls short: top at y = -0.4, z = -24.2 to -27.5. Roll left and up the ramp beside
+# the landing (0.9 m over 4 m) to a pad level with it.
 [[platform]]
-position = [1.6, 0.5, -30.9]
-size = [5.0, 0.3, 1.8]
+position = [0.8, -0.4, -25.85]
+size = [6.1, 0.3, 3.3]
 
-[[platform]]
-position = [1.6, 0.5, -34.1]
-size = [5.0, 0.3, 1.8]
+[[ramp]]
+position = [-1.45, -0.4, -27.5]
+width = 1.6
+length = 4.0
+rise = 0.9
+thickness = 0.3
+direction = "forward"
 
 [[platform]]
-position = [0.65, 0.5, -32.5]
-size = [3.1, 0.3, 1.4]
+position = [-1.45, 0.5, -32.0]
+size = [1.6, 0.3, 1.0]
 
+# The second gap: z = -32.5 to -34 (1.5 m, about 2.5 m/s and a jump), with nothing under it. The bridge beside it, on the
+# left, is 1.4 m wide.
 [[platform]]
-position = [3.75, 0.5, -32.5]
-size = [0.7, 0.3, 1.4]
+position = [0.05, 0.5, -33.25]
+size = [1.4, 0.3, 1.5]
 
-# The third bridge: 1.2 m wide at x = 0.8, from z = -35 to -39.
+# Its far side: top at y = 0.5, z = -34 to -37.
+[[platform]]
+position = [1.6, 0.5, -35.5]
+size = [4.5, 0.3, 3.0]
+
+# The third bridge: 1.2 m wide at x = 0.8, from z = -37 to -40.5.
 # This is level 2's width; here it is the last and hardest thing asked.
 [[platform]]
-position = [0.8, 0.5, -37.0]
-size = [1.2, 0.3, 4.0]
+position = [0.8, 0.5, -38.75]
+size = [1.2, 0.3, 3.5]
 
-# A gentle ramp down to the goal platform: 0.5 m over 3 m, z = -39 to -42.
+# A gentle ramp down to the goal platform: 0.5 m over 3 m, z = -40.5 to -43.5.
 [[ramp]]
-position = [0.8, 0.0, -42.0]
+position = [0.8, 0.0, -43.5]
 width = 2.0
 length = 3.0
 rise = 0.5
 thickness = 0.3
 direction = "back"
 
-# The goal platform: top face at y = 0, from z = -42 to -47. Wide, so arriving is a relief.
+# The goal platform: top face at y = 0, from z = -43.5 to -48.5. Wide, so arriving is a relief.
 [[platform]]
-position = [0.8, 0.0, -44.5]
+position = [0.8, 0.0, -46.0]
 size = [3.5, 0.3, 5.0]
+
+# ---- Views (taw --screenshots --level game/levels/level1.toml) ------------------------------------------------
+
+[[view]]
+name = "hurdle"
+camera = [0.0, 4.4, -2.0]
+target = [0.0, 1.0, -11.5]
+marble = [0.0, 1.0, -9.6]
+
+[[view]]
+name = "gaps"
+camera = [1.6, 4.6, -18.5]
+target = [1.2, 0.4, -29.0]
+marble = [1.6, 1.0, -24.5]
+
+[[view]]
+name = "catch"
+camera = [-3.5, 4.2, -20.5]
+target = [0.2, -0.2, -28.5]
+marble = [0.0, -0.4, -26.6]
 
 # The course's picture in the menu (PLAN 18.2): run tools/course_pictures.cmake after changing it or the layout.
 [[view]]

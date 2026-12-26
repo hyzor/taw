@@ -27,6 +27,12 @@ std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept
     if (name == "hud-missed") {
         return UiPreview::HudMissed;
     }
+    if (name == "tutorial") {
+        return UiPreview::Tutorial;
+    }
+    if (name == "tutorial-finish") {
+        return UiPreview::TutorialFinish;
+    }
     if (name == "finish") {
         return UiPreview::Finish;
     }
@@ -45,6 +51,9 @@ std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept
     if (name == "menu-courses") {
         return UiPreview::MenuCourses;
     }
+    if (name == "menu-tutorial") {
+        return UiPreview::MenuTutorial;
+    }
     if (name == "menu-locked") {
         return UiPreview::MenuLocked;
     }
@@ -59,6 +68,12 @@ std::optional<UiPreview> parse_ui_preview(std::string_view name) noexcept
     }
     if (name == "menu-marbles-locked") {
         return UiPreview::MenuMarblesLocked;
+    }
+    if (name == "menu-controls") {
+        return UiPreview::MenuControls;
+    }
+    if (name == "menu-controls-pad") {
+        return UiPreview::MenuControlsPad;
     }
     if (name == "menu-settings") {
         return UiPreview::MenuSettings;
@@ -98,6 +113,9 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
         const std::size_t playing = std::min<std::size_t>(1, courses.size());
         if (preview == UiPreview::MenuCourses) {
             menu.enter_courses(playing);
+        } else if (preview == UiPreview::MenuTutorial) {
+            menu.enter(Menu::Screen::Courses);
+            menu.select(0);
         } else if (preview == UiPreview::MenuLocked) {
             menu.enter_courses(courses.empty() ? 0 : courses.size() - 1);
         } else if (preview == UiPreview::MenuRandom) {
@@ -119,11 +137,17 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
                     menu.marbles()[3 + i] = {.unlocked = false, .needs = kNeeds.at(i)};
                 }
             }
+        } else if (preview == UiPreview::MenuControls || preview == UiPreview::MenuControlsPad) {
+            menu.enter(Menu::Screen::Controls);
         } else if (preview == UiPreview::MenuSettings) {
             menu.enter(Menu::Screen::Settings);
             menu.point(790.0f / ui.pixel(), 477.0f / ui.pixel()); // on the arrow back
         }
-        menu.draw(ui, {.courses = sample, .current = playing, .progress = progress, .rumble = false, .marble = 0, .keys = {}});
+        const bool pad = preview == UiPreview::MenuControlsPad; // a PlayStation controller connected and in use
+        const InputHints buttons = pad ? InputHints{.jump = "Cross", .restart = "Triangle", .next = "Cross", .menu = "Options", .back = "Circle"}
+                                       : kAnyPadHints;
+        menu.draw(ui, {.courses = sample, .current = playing, .progress = progress, .rumble = false, .marble = 0,
+                       .keys = pad ? buttons : InputHints{}, .pad = buttons});
         return;
     }
     Run run;
@@ -142,7 +166,7 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
                   .previous_best = 42.05,
                   .new_best = true,
                   .medals = kSampleMedals,
-                  .keys = {.roll = "left stick", .restart = "Triangle", .next = "Cross", .menu = "Options"}});
+                  .keys = {.roll = "Left stick", .restart = "Triangle", .next = "Cross", .menu = "Options"}});
         return;
     }
     if (preview == UiPreview::FinishCreator) {
@@ -157,6 +181,14 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
         run.tick(20.0);
         run.finish();
         draw_hud(ui, course_name, run, {.enter_next = true, .previous_best = 42.05, .medals = kSampleMedals});
+        return;
+    }
+    if (preview == UiPreview::Tutorial) {
+        draw_prompt(ui, Prompt::Lesson::Camera, {.turned = true}, {});
+        return;
+    }
+    if (preview == UiPreview::TutorialFinish) {
+        draw_tutorial_finish(ui, {});
         return;
     }
     (void)run.reach_checkpoint(0);

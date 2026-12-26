@@ -153,6 +153,15 @@ struct View {
 // or down".
 [[nodiscard]] std::expected<void, std::string> check_view_direction(glm::vec3 camera, glm::vec3 target);
 
+// A control the tutorial teaches (PLAN 17.4): the HUD names its keys within `radius` of `position`, the nearest prompt's
+// only.
+struct Prompt {
+    enum class Lesson : std::uint8_t { Roll, Camera, Jump }; // `teaches` = "roll", "camera" or "jump"
+    Lesson teaches = Lesson::Roll;
+    glm::vec3 position{0.0f};
+    float radius = 5.0f;
+};
+
 struct Level {
     std::string name;
     // The layout's revision (`revision`, PLAN 10.9): a course bumps it when a redesign makes old times incomparable,
@@ -162,6 +171,7 @@ struct Level {
     std::optional<std::uint8_t> difficulty;
     std::optional<MedalTimes> medals; // `[medals]` (PLAN 10.5); none: the level has no medals
     glm::vec3 start{0.0f}; // on the surface: the marble's centre goes one radius above
+    std::vector<Prompt> prompts; // `[[prompt]]`; a level with any is a tutorial: no clock, best or ghost
     CourseLine goal;       // the finish line (PLAN 10.8a), across the platform it sits on
     // The checkpoint lines (PLAN 10.8a), in course order, each across the platform it sits on. A fall respawns on the
     // last one reached.

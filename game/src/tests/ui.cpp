@@ -293,7 +293,8 @@ void test_menu(Checker& c, kiln::Ui& ui)
     // The arrow back to the main screen, on every screen under it: the leftmost thing to click.
     bool all_back = true;
     for (const Menu::Screen screen :
-         {Menu::Screen::Courses, Menu::Screen::Random, Menu::Screen::Saved, Menu::Screen::Marbles, Menu::Screen::Settings}) {
+         {Menu::Screen::Courses, Menu::Screen::Random, Menu::Screen::Saved, Menu::Screen::Marbles,
+          Menu::Screen::Controls, Menu::Screen::Settings}) {
         mouse_menu.enter(screen);
         (void)draw_menu();
         for (int x = 0; x < 1280 && mouse_menu.screen() == screen; x += 4) {

@@ -13,7 +13,7 @@ cmake_path(GET CMAKE_CURRENT_LIST_DIR PARENT_PATH root)
 set(pictures ${root}/game/assets/courses)
 set(shots ${root}/screenshots/course-pictures) # gitignored
 file(MAKE_DIRECTORY ${pictures})
-foreach(level level1 level2 level3 level4 level5)
+foreach(level level1 level2 level3 level4 level5 tutorial)
     execute_process(COMMAND ${TAW} --screenshots --level ${root}/game/levels/${level}.toml --view menu --shots ${shots}
                     COMMAND_ERROR_IS_FATAL ANY)
     file(GLOB shot ${shots}/${level}/latest/*-menu.png)

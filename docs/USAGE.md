@@ -26,7 +26,7 @@ Building and the game's controls are in the [README](../README.md).
 | `--self-test [topic]` | Run Kiln's and Taw's self tests, or only one topic's (`camera`, `shadows`, `saves`, `controller`, ...; an unknown name lists them all); exits with 0 on success |
 | `--benchmark` | See [Benchmark](#benchmark) |
 | `--screenshots`, `--screenshot` | See [Screenshots](#screenshots) |
-| `--ui hud\|hud-missed\|finish\|finish-creator\|finish-slow\|finish-pad\|menu\|menu-courses\|menu-locked\|menu-random\|menu-saved\|menu-marbles\|menu-marbles-locked\|menu-settings` | Draw that piece of UI with sample data over a benchmark or screenshot run |
+| `--ui hud\|hud-missed\|tutorial\|tutorial-finish\|finish\|finish-creator\|finish-slow\|finish-pad\|menu\|menu-courses\|menu-tutorial\|menu-locked\|menu-random\|menu-saved\|menu-marbles\|menu-marbles-locked\|menu-controls\|menu-controls-pad\|menu-settings` | Draw that piece of UI with sample data over a benchmark or screenshot run |
 
 ## Debug keys
 
@@ -73,6 +73,9 @@ Levels are TOML files in `game/levels/`. The format is described by the comments
 - A broken file stops the game with the file, line and key at fault.
 - A course's picture in the menu is taken from its `[[view]]` named `menu`. After changing that view or the layout, take it
   again: `cmake -D TAW=build/release/taw -P tools/course_pictures.cmake` (needs ImageMagick 7), then build.
+- `[[prompt]]` with `teaches` (`roll`, `camera` or `jump`), a `position` and a `radius` (metres) shows that control's keys near the place.
+  A level with any is a tutorial, as `tutorial.toml` is: no clock, best or ghost. The game starts in that one while there is no
+  `progress.toml` (not with `--run-for`).
 - Raise a course's `revision` when a layout change makes old times incomparable: its saved best and ghost are dropped.
 
 ### Generated courses

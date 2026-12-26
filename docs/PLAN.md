@@ -259,9 +259,11 @@ that jumping freely is what makes the game more fun, but too easy on courses bui
 - 17.1 ✅ jump and checkpoint rules: a late jump, and checkpoints taken in order (2026-12-25; HANDBOOK G-119; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
 - 17.2 ✅ level 3, The Gauntlet, rebuilt for the jump and approved in play (2026-12-25; HANDBOOK G-121; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
 - 17.3 ✅ the jump for everyone, moved ahead of 17.2 by the user (2026-12-25; HANDBOOK G-120; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
-  Open: a hint on the first course (with 17.4).
-- 17.4 ⏳ **The other four courses,** one PR each. Level 1 teaches the jump safely. Levels 4 and 5 get wider crossings for their movers. New medal times
+- 17.4 🚧 **The other four courses,** one PR each. Level 1 teaches the jump safely. Levels 4 and 5 get wider crossings for their movers. New medal times
   come after this, not before: the jump changes them all.
+  - Level 1 ✅ First steps rebuilt with three easy jumps, a tutorial before it, and a Controls screen in the menu; approved in play
+    (2026-12-26; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)). Open: changing the controls.
+  - Next: levels 2, 4 and 5, each played by the user before its PR.
 - 17.5 ⏳ **Random courses,** planned together with 15.4, which rethinks their sections anyway. `find_skip()` has to jump as well, the test driver has to
   jump gaps, and reach limits and gap widths follow. Until then random courses can be skipped by jumping.
   Checkpoints may be missed there (G-119): decide here whether skips must stay clear of them.
@@ -291,6 +293,7 @@ marble gets a screen of its own. **The course menu comes first** (user): it is w
 |---|---|
 | Main | Resume, Restart, Courses, Marbles, Settings, Quit |
 | Courses | Three tabs: the game's courses, random ones, saved ones (18.2) |
+| Controls | What the keys and buttons do, only to read for now (17.4) |
 | Marbles | The carousel: the chosen marble large and turning, its name, a neighbour on each side |
 | Settings | Ghost, rumble; later camera speed, mouse sensitivity (16.2), volume, fullscreen |
 

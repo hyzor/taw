@@ -1,0 +1,102 @@
+# The tutorial (PLAN 17.4): the controls, one stage at a time. Not a course: a level with [[prompt]]s has no clock, best or
+# ghost. It starts by itself on the very first start, and is the first entry of the menu's courses.
+#
+# Metres, Y up, -Z forward; positions are on the top surface, a block's at the middle of its bottom face.
+#   1. Roll: a wide, straight platform.
+#   2. Camera: the track turns right, then ahead again, so looking along it helps both times.
+#   3. Jump: a 0.4 m hurdle right across, then a 1.2 m gap.
+# Each stage starts at a checkpoint, so a fall repeats only that stage. About 40 m.
+
+name = "Tutorial"
+kill_height = -5.0
+camera_yaw = 0.0
+
+[start]
+position = [0.0, 0.0, 0.0]
+
+[goal]
+position = [11.0, 0.0, -28.5]
+direction = "forward"
+
+# The nearest one within its radius shows.
+[[prompt]]
+teaches = "roll"
+position = [0.0, 0.0, -1.0]
+radius = 7.0
+
+[[prompt]]
+teaches = "camera"
+position = [5.0, 0.0, -10.0]
+radius = 8.5
+
+[[prompt]]
+teaches = "jump"
+position = [11.0, 0.0, -19.0]
+radius = 8.0
+
+# 1. Roll: z 1.5 to -8.
+[[platform]]
+position = [0.0, 0.0, -3.25]
+size = [4.0, 0.3, 9.5]
+
+[[checkpoint]]
+position = [0.0, 0.0, -7.5]
+direction = "forward"
+
+# 2. Camera: a corner, 7 m to the right, a corner, 4 m ahead.
+[[platform]]
+position = [0.0, 0.0, -10.0]
+size = [4.0, 0.3, 4.0]
+
+[[platform]]
+position = [5.5, 0.0, -10.0]
+size = [7.0, 0.3, 3.0]
+
+[[platform]]
+position = [11.0, 0.0, -10.0]
+size = [4.0, 0.3, 4.0]
+
+[[platform]]
+position = [11.0, 0.0, -14.0]
+size = [3.0, 0.3, 4.0]
+
+# 3. Jump: the hurdle in the middle of z -16 to -23.5, then the gap to -24.7.
+[[platform]]
+position = [11.0, 0.0, -19.75]
+size = [4.0, 0.3, 7.5]
+
+[[checkpoint]]
+position = [11.0, 0.0, -16.8]
+direction = "forward"
+
+[[block]]
+position = [11.0, 0.0, -19.5]
+size = [4.0, 0.4, 0.3]        # 0.3 m could be rolled over at 4 m/s; a jump clears 0.5
+
+[[platform]]
+position = [11.0, 0.0, -27.95]
+size = [4.0, 0.3, 6.5]
+
+[[view]]
+name = "start"
+camera = [0.0, 4.4, 7.5]
+target = [0.0, 0.0, -2.0]
+marble = [0.0, 0.0, 0.0]
+
+[[view]]
+name = "corner"
+camera = [0.0, 4.4, -1.5]
+target = [2.0, 0.0, -11.0]
+marble = [0.0, 0.0, -9.0]
+
+[[view]]
+name = "jump"
+camera = [11.0, 4.4, -9.5]
+target = [11.0, 0.0, -19.0]
+marble = [11.0, 0.0, -17.0]
+
+[[view]]
+name = "menu" # the menu's picture of it (tools/course_pictures.cmake)
+camera = [-4.5, 5.5, 5.0]
+target = [4.0, 0.0, -9.0]
+marble = [0.0, 0.0, -2.5]
