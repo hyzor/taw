@@ -57,21 +57,27 @@ piece catalogue, open questions) before proposing or tuning anything.
    - Push the branch and open a PR to `main` with `gh pr create`: summarize what changed, how it was verified,
      and any PLAN/HANDBOOK updates. The user reviews and merges; agents don't merge their own PRs.
    - After the merge, switch back to `main` and pull before starting the next branch.
-   - **Code changes are reviewed before and after the PR opens** (HANDBOOK A-110, A-113). A change with only docs, course
-     layouts or assets gets no review: `cubic.yaml` ignores those files, and skip the CLI for it. Big or risky here means a new
-     subsystem or dependency, many files, Vulkan synchronization, resource lifetimes, threading, save files or CI logic.
+   - **Reviews are for changes that need them** (HANDBOOK A-110, A-113); small ones go in on green CI. A change with
+     only docs, course layouts or assets gets no review: `cubic.yaml` ignores those files, and skip the CLI for it.
+     Big or risky here means a new subsystem or dependency, many files, Vulkan synchronization, resource lifetimes,
+     threading, save files or CI logic.
    <!-- BEGIN SHARED: pr-reviews source=DevNotes/_shared/agent-workflow/pr-reviews.md -->
    - **How reviews run.** Say in the PR which ones ran.
-     - **CodeRabbit CLI** (local, before opening the PR): commit, then run this in the background; it can take 15 minutes.
-       Fix the valid findings before the first push, and list the declined ones in the PR.
+     - **CodeRabbit CLI** (local, before opening the PR), only for changes that earn it. The free allowance is 3 reviews an
+       hour across all repositories, so spend it on new features, non-trivial logic and anything big or risky. Skip it for
+       small or insignificant changes: docs, comments, configuration, routine version bumps and small fixes that the tests
+       or a manual check already cover. When unsure, skip it and say so in the PR.
+
+       Run it once, when the branch is complete and committed, in the background; it can take 15 minutes. Fix the valid
+       findings before the first push, and list the declined ones in the PR.
 
        ```bash
        coderabbit review --agent --committed --base origin/<base branch> -c cubic.yaml
        ```
 
-       The free allowance is 3 reviews an hour (`coderabbit usage`). Don't pass `--use-credits`, and re-run only when
-       fixing a Critical or Major finding changed a lot of code. If it asks for a login, the user signs in. If it can't
-       run, say so in the PR and ask for a Claude review instead.
+       `coderabbit usage` shows what is left. Don't pass `--use-credits`, and re-run only when fixing a Critical or Major
+       finding changed a lot of code. If it asks for a login, the user signs in. If it can't run, say so in the PR; for a
+       big or risky change the Claude review covers it.
      - **Cubic** (a GitHub app; settings and review rules in `cubic.yaml`, read from the default branch) is a bonus: it
        reviews a PR by itself when it opens, but only while its allowance lasts. If it says it has none left, note that in
        the PR and carry on. Handle what it does report: P0 and P1 count as Critical and Major, P2 and P3 as Minor.

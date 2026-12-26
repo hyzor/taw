@@ -1,6 +1,6 @@
 # A second, deeper review for big or risky PRs (HANDBOOK A-110): comment "@claude review" on the PR. The
-# CodeRabbit CLI reviews every code change (A-113); this one runs only on request, as it uses the owner's Claude plan
-# limits.
+# CodeRabbit CLI reviews non-trivial changes locally (A-113); this one runs only on request, as it uses the owner's
+# Claude plan limits.
 # It authenticates to GitHub with the workflow's own token, so the Claude GitHub App isn't needed.
 
 name: Claude review

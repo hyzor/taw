@@ -829,7 +829,8 @@ Turn it off to step through code with every variable visible. Not on clang-cl, w
 
 ### A-113 · 2026-12-26 · The CodeRabbit CLI reviews before the PR; Cubic is a bonus
 Supersedes A-110's choice of Cubic as the main reviewer. Claude stays on request for big or risky PRs.
-**Decision (user):** code changes get a local CodeRabbit CLI review before the PR opens. Cubic still reviews when it can.
+**Decision (user):** features, non-trivial logic and risky changes get a local CodeRabbit CLI review before the PR opens; small or
+insignificant changes get none, to save the allowance. Cubic still reviews when it can.
 **Why:** Cubic's allowance ran out and doesn't reset until 2026-12-31. The CLI's free allowance (3 reviews an hour) is
 separate from CodeRabbit's reviews on GitHub, which A-110 dropped as too few.
 
