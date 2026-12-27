@@ -75,6 +75,7 @@ struct GeneratedCourse {
     // to the section before it.
     std::vector<std::uint32_t> platform_sections;
     std::vector<std::uint32_t> ramp_sections;
+    std::vector<SectionKind> sections;  // in order, without the start, corners, checkpoints and finish
     std::uint32_t layouts = 1;          // how many were tried until one fitted
     std::uint32_t dropped = 0;          // sections left out to make it fit
 };

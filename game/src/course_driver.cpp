@@ -11,7 +11,9 @@
 #include <glm/vec2.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <format>
@@ -172,12 +174,61 @@ private:
     double now_ = 0.0;
 };
 
-// One recipe's outcome: empty when the course was driven to its finish and its file reads back unchanged.
-std::string check_course(const CourseRecipe& recipe, double& seconds, std::uint32_t& layouts, std::uint32_t& dropped)
+// How many times the route turns by more than 60 degrees: corner pads, and the turns inside forks and loops.
+std::uint32_t sharp_turns(std::span<const RoutePoint> route)
 {
-    const GeneratedCourse course = generate_course(recipe);
-    layouts = course.layouts;
-    dropped = course.dropped;
+    std::uint32_t turns = 0;
+    glm::vec2 heading{0.0f};
+    for (std::size_t i = 1; i < route.size(); ++i) {
+        const glm::vec2 way = ground_plane(route[i].position - route[i - 1].position);
+        const float length = glm::length(way);
+        if (length < 0.05f) {
+            continue;
+        }
+        const glm::vec2 next = way / length;
+        turns += heading != glm::vec2{0.0f} && glm::dot(heading, next) < 0.5f ? 1U : 0U;
+        heading = next;
+    }
+    return turns;
+}
+
+// The share of their sections two courses have in common, whatever the order: 1 when they hold the same ones.
+double shared_sections(std::span<const SectionKind> a, std::span<const SectionKind> b)
+{
+    std::array<int, static_cast<std::size_t>(SectionKind::Finish) + 1> left{};
+    for (const SectionKind kind : a) {
+        ++left[static_cast<std::size_t>(kind)];
+    }
+    std::size_t shared = 0;
+    for (const SectionKind kind : b) {
+        shared += left[static_cast<std::size_t>(kind)]-- > 0 ? 1U : 0U;
+    }
+    return static_cast<double>(shared) / static_cast<double>(std::max<std::size_t>({a.size(), b.size(), 1}));
+}
+
+// What the sweep keeps of one course.
+struct Outcome {
+    CourseRecipe recipe;
+    std::string failure;
+    DriveResult safe; // the drive along the safe route
+    std::vector<SectionKind> sections;
+    std::uint32_t turns = 0;
+    std::uint32_t layouts = 0;
+    std::uint32_t dropped = 0;
+    double generate_ms = 0.0;
+};
+
+// Fills in the outcome of its recipe and returns what failed: empty when the course was driven to its finish and its file
+// reads back unchanged.
+std::string check_course(Outcome& outcome)
+{
+    const auto before = std::chrono::steady_clock::now();
+    const GeneratedCourse course = generate_course(outcome.recipe);
+    outcome.generate_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count();
+    outcome.sections = course.sections;
+    outcome.turns = sharp_turns(course.safe_route);
+    outcome.layouts = course.layouts;
+    outcome.dropped = course.dropped;
     const std::string text = serialize_level(course.level, "");
     auto read = parse_level(text, "generated");
     if (!read) {
@@ -201,7 +252,7 @@ std::string check_course(const CourseRecipe& recipe, double& seconds, std::uint3
         if (!driven) {
             return driven.error();
         }
-        seconds = driven->seconds;
+        outcome.safe = *driven; // the safe route is the last one
         if (!driven->finished) {
             return std::format("{} route not finished: {} at ({:.2f}, {:.2f}, {:.2f}) after {:.1f} s",
                                bold ? "bold" : "safe", section_name(driven->section), driven->position.x,
@@ -275,6 +326,10 @@ std::expected<DriveResult, std::string> drive_course(const Level& level, std::sp
         }
         world->step(kDt);
         const glm::vec3 position = world->position(*marble);
+        const float speed = glm::length(world->linear_velocity(*marble));
+        result.metres += static_cast<double>(glm::distance(last, position));
+        result.slow_seconds += speed < kSlowSpeed ? static_cast<double>(kDt) : 0.0;
+        result.top_speed = std::max(result.top_speed, speed);
         result.seconds = end_time;
         result.section = follower.section();
         result.position = position;
@@ -466,13 +521,6 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
 
 bool sweep_courses(std::uint32_t first_seed, std::uint32_t count)
 {
-    struct Outcome {
-        CourseRecipe recipe;
-        std::string failure;
-        double seconds = 0.0;
-        std::uint32_t layouts = 0;
-        std::uint32_t dropped = 0;
-    };
     std::vector<Outcome> outcomes(count);
     for (std::uint32_t i = 0; i < count; ++i) {
         outcomes[i].recipe = {.difficulty = static_cast<std::uint8_t>((i % kMaxCourseDifficulty) + 1),
@@ -481,7 +529,7 @@ bool sweep_courses(std::uint32_t first_seed, std::uint32_t count)
     std::atomic<std::size_t> next{0};
     const auto work = [&] {
         for (std::size_t i = next++; i < outcomes.size(); i = next++) {
-            outcomes[i].failure = check_course(outcomes[i].recipe, outcomes[i].seconds, outcomes[i].layouts, outcomes[i].dropped);
+            outcomes[i].failure = check_course(outcomes[i]);
         }
     };
     {
@@ -492,32 +540,63 @@ bool sweep_courses(std::uint32_t first_seed, std::uint32_t count)
         work();
     }
     std::size_t failures = 0;
-    double total = 0.0;
     for (const Outcome& outcome : outcomes) {
-        total += outcome.seconds;
         if (!outcome.failure.empty()) {
             ++failures;
             kiln::log::error("Generated course --generate {}: {}", recipe_text(outcome.recipe), outcome.failure);
         }
     }
+    kiln::log::info("Generator sweep: {} courses, {} failed. Averages per course, over those that didn't fail:", count,
+                    failures);
+    kiln::log::info("| Difficulty | Courses | Time | Length | Average speed | Top speed (highest) | Time below {:.0f} m/s | "
+                    "Sharp turns | Sections | Shared with the next course | Generating | Layouts tried (most) | Shortened |",
+                    kSlowSpeed);
     for (std::uint8_t difficulty = 1; difficulty <= kMaxCourseDifficulty; ++difficulty) {
-        std::uint32_t courses = 0;
-        std::uint32_t most = 0;
+        DriveResult sum; // its top speed: the highest of all
+        double top_speeds = 0.0;
+        double shared = 0.0;
+        double generate_ms = 0.0;
+        std::size_t courses = 0;
+        std::size_t pairs = 0;
+        std::size_t sections = 0;
+        std::uint32_t turns = 0;
+        std::uint32_t layouts = 0;
+        std::uint32_t most_layouts = 0;
         std::uint32_t shortened = 0;
-        double seconds = 0.0;
+        const Outcome* previous = nullptr;
         for (const Outcome& outcome : outcomes) {
-            if (outcome.recipe.difficulty == difficulty) {
-                ++courses;
-                most = std::max(most, outcome.layouts);
-                shortened += outcome.dropped > 0 ? 1U : 0U;
-                seconds += outcome.seconds;
+            if (outcome.recipe.difficulty != difficulty || !outcome.failure.empty()) {
+                continue;
             }
+            ++courses;
+            sum.seconds += outcome.safe.seconds;
+            sum.metres += outcome.safe.metres;
+            sum.slow_seconds += outcome.safe.slow_seconds;
+            sum.top_speed = std::max(sum.top_speed, outcome.safe.top_speed);
+            top_speeds += static_cast<double>(outcome.safe.top_speed);
+            generate_ms += outcome.generate_ms;
+            sections += outcome.sections.size();
+            turns += outcome.turns;
+            layouts += outcome.layouts;
+            most_layouts = std::max(most_layouts, outcome.layouts);
+            shortened += outcome.dropped > 0 ? 1U : 0U;
+            if (previous != nullptr) {
+                ++pairs;
+                shared += shared_sections(previous->sections, outcome.sections);
+            }
+            previous = &outcome;
         }
-        kiln::log::info("  difficulty {}: {:.1f} s on average, at most {} layouts tried, {} of {} courses shortened",
-                        difficulty, seconds / std::max(static_cast<double>(courses), 1.0), most, shortened, courses);
+        if (courses == 0) {
+            continue;
+        }
+        const auto each = [n = static_cast<double>(courses)](auto total) { return static_cast<double>(total) / n; };
+        kiln::log::info("| {} | {} | {:.1f} s | {:.0f} m | {:.2f} m/s | {:.1f} ({:.1f}) m/s | {:.0f}% | {:.1f} | {:.1f} | {} | "
+                        "{:.0f} ms | {:.1f} ({}) | {} |",
+                        difficulty, courses, each(sum.seconds), each(sum.metres), sum.metres / sum.seconds, each(top_speeds),
+                        sum.top_speed, 100.0 * sum.slow_seconds / sum.seconds, each(turns), each(sections),
+                        pairs > 0 ? std::format("{:.0f}%", 100.0 * shared / static_cast<double>(pairs)) : "-",
+                        each(generate_ms), each(layouts), most_layouts, shortened);
     }
-    kiln::log::info("Generator sweep: {} courses, {} failed; {:.1f} s of course time on average", count, failures,
-                    total / std::max(static_cast<double>(count), 1.0));
     return failures == 0;
 }
 

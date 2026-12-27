@@ -292,7 +292,7 @@ public:
     [[nodiscard]] std::size_t watched() const noexcept { return sizes_[1]; }
 
 private:
-    static constexpr std::size_t kLists = 15;
+    static constexpr std::size_t kLists = 16;
 
     template <class AnyState, class Visit>
     static void each_list(AnyState& s, const Visit& visit)
@@ -303,6 +303,7 @@ private:
         visit(s.course.bold_route);
         visit(s.course.platform_sections);
         visit(s.course.ramp_sections);
+        visit(s.course.sections);
         visit(s.course.level.platforms);
         visit(s.course.level.ramps);
         visit(s.course.level.blocks);
@@ -610,6 +611,9 @@ private:
         ++s_.units;
         if (kind != SectionKind::Corner && kind != SectionKind::Checkpoint) {
             ++s_.sections;
+            if (kind != SectionKind::Finish) {
+                s_.course.sections.push_back(kind);
+            }
         }
         if (kind != SectionKind::Corner) {
             // A view of every section, from where the player's camera is as they get there.

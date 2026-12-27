@@ -16,11 +16,16 @@
 
 namespace taw {
 
+inline constexpr float kSlowSpeed = 3.0f; // m/s: below it a course feels like crawling (PLAN 15.4)
+
 struct DriveResult {
     bool finished = false;
     double seconds = 0.0;
     SectionKind section = SectionKind::Start; // where it first fell, or got stuck
     glm::vec3 position{0.0f};                 // there
+    double metres = 0.0;                      // how far the marble went
+    double slow_seconds = 0.0;                // the time it spent below kSlowSpeed, waits included
+    float top_speed = 0.0f;                   // m/s
 };
 
 // Drives `level` along `route`, waiting for its movers and spinners; an error when the physics world can't be built. Stops at the finish, the first fall, or after
@@ -41,8 +46,8 @@ struct Skip {
 [[nodiscard]] std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse& course);
 
 // Generates and drives `count` courses, seeds from `first_seed` on, difficulties in turn, both routes, on all cores.
-// Checks too that each reads back from its file text unchanged and that no fall skips a section. Logs every failure and a
-// summary; true when none failed.
+// Checks too that each reads back from its file text unchanged and that no fall skips a section. Logs every failure and,
+// per difficulty, how long, fast and varied the courses are, as table rows for docs/PERF.md; true when none failed.
 [[nodiscard]] bool sweep_courses(std::uint32_t first_seed, std::uint32_t count);
 
 } // namespace taw
