@@ -256,6 +256,20 @@ seconds each. Frame work = the line's `work avg` (CPU per frame).
 | 2026-12-10 | Step 5.2 | Environment cube generation 0.39 ms GPU (Debug), 0.17 ms GPU (Release) | 256², 9 mips; CPU 1.1 ms incl. pipeline creation (Release, cache hit) |
 | 2026-12-10 | Step 5.3 | IBL generation 5.5 ms GPU (Release and Debug alike) | 13 ms CPU for environment + IBL, incl. pipeline creation (Release) |
 
+## Generated courses
+
+What `taw --generator-sweep 1000` logs (PLAN 15.4a), Release build. The test driver takes each course the safe way round its forks, keeping to the
+route's careful speeds and waiting for movers: compare rows with each other, not with a player's times. All but "Generating" (measured with
+every core busy: a Ryzen 7 8845HS here) should come out the same on any machine.
+
+| Date | Commit / step | Difficulty | Courses | Time | Length | Average speed | Top speed (highest) | Time below 3 m/s | Sharp turns | Sections | Shared with the next course | Generating | Layouts tried (most) | Shortened |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-27 | Step 15.4a, generator version 2 (baseline) | 1 | 200 | 58.8 s | 133 m | 2.27 m/s | 5.7 (6.1) m/s | 89% | 10.9 | 9.0 | 100% | 22 ms | 21.2 (36) | 0 |
+| 2026-12-27 | Step 15.4a, generator version 2 (baseline) | 2 | 200 | 91.2 s | 184 m | 2.02 m/s | 5.9 (6.3) m/s | 91% | 16.1 | 12.0 | 100% | 32 ms | 18.2 (31) | 0 |
+| 2026-12-27 | Step 15.4a, generator version 2 (baseline) | 3 | 200 | 122.2 s | 229 m | 1.87 m/s | 6.1 (6.4) m/s | 92% | 20.2 | 16.0 | 100% | 40 ms | 16.1 (30) | 0 |
+| 2026-12-27 | Step 15.4a, generator version 2 (baseline) | 4 | 200 | 129.1 s | 248 m | 1.92 m/s | 6.2 (6.2) m/s | 91% | 22.0 | 18.0 | 100% | 52 ms | 18.2 (34) | 0 |
+| 2026-12-27 | Step 15.4a, generator version 2 (baseline) | 5 | 200 | 154.8 s | 310 m | 2.00 m/s | 6.2 (6.2) m/s | 90% | 28.6 | 22.0 | 100% | 67 ms | 18.7 (35) | 0 |
+
 ## CI job times
 
 GitHub-hosted `ubuntu-latest` (4 cores), wall time of each step from the run's job data. Hosted runners vary

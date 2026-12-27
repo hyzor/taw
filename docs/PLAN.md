@@ -12,7 +12,7 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Now:** next is the course generator, for speed, variety and jumps: 15.4 has a plan waiting for the user's review. New medal times for the five courses
+**Now:** next is the course generator, for speed, variety and jumps: 15.4's plan is approved and 15.4a (measuring) done; 15.4b, the driver and the fall check jump, is next. New medal times for the five courses
 wait for the user's best times (17.4). Also open are 15.2 and 15.3, the mouse camera
 (16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17): the marble jumps by default and all five courses are rebuilt for it. Runs on Windows are collected under
 [Open checks](#open-checks).
@@ -210,13 +210,13 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
   machine. New level pieces first (a swept mesh with matching collision, smooth to roll on), for hand-made courses too, then sections of the
   generator. Needs a plan of its own: the generator checks space in upright boxes, so a curve is laid as several.
 
-- 15.4 ⏳ **variety, speed and length** (user, 2026-12-25, to be planned with the user before any code). Verdict: courses are long and tedious at
+- 15.4 🚧 **variety, speed and length** (user, 2026-12-25). Verdict: courses are long and tedious at
   every difficulty, all feel alike (loops, holes to fall down), and the marble hardly gains speed.
   **Causes in the generator:** a difficulty's sections are a fixed list, shuffled, so every course of it holds the same ones, always with the
   forks and loops; three sections in four start with a corner, taken at a crawl; descents are 5 to 9 m and end on a short landing; the square
   a course must fit in rewards turning; and #156 made the lists 2 to 6 sections longer (9 at difficulty 1, 22 at 5).
 
-  **Plan** (written 2026-12-26, ⏳ waiting for the user's review; covers 17.5 too). Goal: a random course of 30 to 90 s that is fast, asks for the jump,
+  **Plan** (written 2026-12-26, approved by the user 2026-12-27; covers 17.5 too). Goal: a random course of 30 to 90 s that is fast, asks for the jump,
   and differs from the last one.
 
   *The idea: runs instead of a shuffled list.* A course is 2 to 5 **runs**. A run is a way in that builds speed, two to four sections taken at that
@@ -248,9 +248,10 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
   - A halfpipe's missing floor is 12 m or more. Don't turn back in front of a banked wall after a fast run (G-121).
 
   *Sub-steps, one PR each; the user plays each from b on before its PR:*
-  - **15.4a Measure first.** `--generator-sweep` also reports, per difficulty: time, length, average and top speed, the share of the time below 3 m/s, corners,
-    and how many sections two courses share. Its numbers for today's generator are the baseline. No course changes.
-    Files: `course_driver.*`. *Done when* the baseline is in PERF.
+  - **15.4a Measure first** ✅ (2026-12-27; [archived](plan-history.md#step-15-course-generator-completed-sub-steps)). Today's generator at difficulty 3:
+    122 s, 1.87 m/s on average, 92% of the time below 3 m/s, 20 sharp turns, and every course with the same sections ([PERF](PERF.md#generated-courses)).
+    The test driver is a careful one that keeps to the route's speeds, so compare its numbers with each other, not with a player's; 15.4c must
+    say so where it raises a route speed.
   - **15.4b The driver and the fall check jump** (was 17.5). A route point can ask for a jump; the driver uses the game's own jump rules, moved out of
     `TawGame::tick()` so both share them. `find_skip()` also jumps off the track in every direction, at 5, 8 and 11 m/s, and the generator's own
     check (`can_fall_onto()`) reaches as far. No skip may pass a checkpoint. Files: `course_driver.*`, `course_generator.*`, `taw_game.cpp`, `marble.*`,
@@ -265,13 +266,9 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
     *Done when* a sweep of 1000 courses has no failure, two courses of a difficulty share under half of their sections, times are within the table, and
     the user likes three courses in a row at the difficulty they play.
 
-  *For the user to decide, with a recommendation:*
-  | Question | Recommendation |
-  |---|---|
-  | Must every checkpoint be taken on random courses too, as on the others (G-119)? | Yes, once 15.4b keeps skips clear of them |
-  | Show the theme in the name, or let the player find out? | Show it |
-  | Choose the theme in the menu? | Not yet: difficulty only, one more choice if it is missed |
-  | Wait for curved track (15.3)? | No: halfpipes and banked walls exist now; curves can join as sections later |
+  *Decided* (user, 2026-12-27): every checkpoint must be taken on random courses too, as on the others (G-119), once 15.4b keeps skips clear of
+  them; the theme shows in the course's name; the menu offers the difficulty only, not the theme; curved track (15.3) is not waited for: curves can
+  join as sections later.
 
   *Risks:* longer, faster sections are harder to fit without crossing, so more layouts may fail: 15.4a gives the generator's time and tries to compare with.
   A pipe takes many planks (about 8 per metre of a 3 m radius one), and a level may have 1000. The driver proves that a course can be finished, not that it is fun.
