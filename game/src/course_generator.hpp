@@ -18,7 +18,9 @@
 namespace taw {
 
 // Bump it when a change makes the same recipe give another course.
-inline constexpr std::uint32_t kGeneratorVersion = 2;
+inline constexpr std::uint32_t kGeneratorVersion = 3;
+// From this version on no fall or jump gets past a checkpoint, so all of them must be taken (HANDBOOK G-124).
+inline constexpr std::uint32_t kCheckpointsKeptVersion = 3;
 
 inline constexpr std::uint8_t kMaxCourseDifficulty = 5; // 1 to 5, as difficulty_name()
 
@@ -63,8 +65,10 @@ struct RoutePoint {
     glm::vec3 position{0.0f};
     float speed = 0.0f; // m/s
     SectionKind section = SectionKind::Start;
+    float fastest = 0.0f; // m/s, the most a marble can have here along the course: after a descent more than on the flat
     Wait wait = Wait::None;
     std::uint32_t piece = 0;
+    bool jump = false; // press the jump button there
 };
 
 struct GeneratedCourse {
@@ -75,6 +79,9 @@ struct GeneratedCourse {
     // to the section before it.
     std::vector<std::uint32_t> platform_sections;
     std::vector<std::uint32_t> ramp_sections;
+    // How many checkpoints come before each (a checkpoint's own platform isn't behind it).
+    std::vector<std::uint32_t> platform_legs;
+    std::vector<std::uint32_t> ramp_legs;
     std::vector<SectionKind> sections;  // in order, without the start, corners, checkpoints and finish
     std::uint32_t layouts = 1;          // how many were tried until one fitted
     std::uint32_t dropped = 0;          // sections left out to make it fit

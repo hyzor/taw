@@ -658,6 +658,7 @@ void Menu::draw_controls(kiln::Ui& ui, const View& view)
         Control{.does = "Camera back to the course", .keys = "C", .pad = "Click the right stick", .group_end = true},
         Control{.does = "Restart", .keys = "R", .pad = view.pad.restart},
         Control{.does = "Next course, after the finish", .keys = "Enter", .pad = view.pad.next},
+        Control{.does = "New random course, while on one", .keys = "N", .pad = "Back or View"},
         Control{.does = "Menu", .keys = "Esc", .pad = view.pad.menu, .group_end = true},
         Control{.does = "Fullscreen", .keys = "F11", .pad = "-"},
         Control{.does = "Screenshot", .keys = "F12", .pad = "-"},

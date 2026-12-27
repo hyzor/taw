@@ -28,21 +28,25 @@ struct DriveResult {
     float top_speed = 0.0f;                   // m/s
 };
 
-// Drives `level` along `route`, waiting for its movers and spinners; an error when the physics world can't be built. Stops at the finish, the first fall, or after
+// Drives `level` along `route`, waiting for its movers and spinners and jumping where the route says; an error when the physics world can't be built. Stops at the finish, the first fall, or after
 // four minutes of course time.
 [[nodiscard]] std::expected<DriveResult, std::string> drive_course(const Level& level,
                                                                     std::span<const RoutePoint> route);
 
-// A fall that skips part of a course: where the marble left the route, and the later piece it came down on.
+// A fall or jump that skips part of a course: where the marble left the route, and the later piece it came down on.
 struct Skip {
     glm::vec3 from{0.0f};
     glm::vec3 to{0.0f};
     std::uint32_t from_section = 0;
     std::uint32_t to_section = 0;
+    bool checkpoint = false; // it passes a checkpoint without taking it
+    float speed = 0.0f;      // m/s it set off at
+    bool jumped = false;
 };
 
-// Rolls a marble at full speed off the track in every direction, from all along both routes, and returns the first one
-// that comes down further on than most_skipped() allows; none when no fall skips that much. Movers are left out.
+// Rolls a marble at full speed off the track in every direction, from all along both routes, and jumps it at several
+// speeds, at once or at the edge. Returns the first one that comes down further on than most_skipped() allows, or past a
+// checkpoint it didn't take; none when nothing skips that much. Movers are left out.
 [[nodiscard]] std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse& course);
 
 // Generates and drives `count` courses, seeds from `first_seed` on, difficulties in turn, both routes, on all cores.

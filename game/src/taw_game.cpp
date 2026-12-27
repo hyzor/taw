@@ -191,6 +191,7 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::RollRight, kiln::Key::D);
     actions_.bind(Action::Jump, kiln::Key::Space);
     actions_.bind(Action::Reset, kiln::Key::R);
+    actions_.bind(Action::NewCourse, kiln::Key::N);
     actions_.bind(Action::TurnLeft, kiln::Key::Left);
     actions_.bind(Action::TurnRight, kiln::Key::Right);
     actions_.bind(Action::LookUp, kiln::Key::Up);
@@ -232,6 +233,7 @@ TawGame::TawGame(kiln::Renderer& renderer, kiln::Window& window, GameOptions opt
     actions_.bind(Action::FlyLookUp, kiln::PadButton::DpadUp);
     actions_.bind(Action::FlyLookDown, kiln::PadButton::DpadDown);
     actions_.bind(Action::Reset, kiln::PadButton::North);
+    actions_.bind(Action::NewCourse, kiln::PadButton::Back); // out of the way: it ends the run
     actions_.bind(Action::Menu, kiln::PadButton::Start);
     actions_.bind(Action::MenuUp, kiln::PadButton::DpadUp);
     actions_.bind(Action::MenuUp, kiln::PadButton::StickUp);
@@ -617,6 +619,7 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
     const std::uint32_t wood_material = materials_.wood;
     const std::filesystem::path& path = prepared.file;
     level_file_ = path;
+    generated_version_ = generated_version(path);
     course_shot_.reset(); // the previous course's
     course_shot_wait_ = kCourseShotFrames;
     if (capture_for_ == CaptureFor::Course) {
@@ -827,6 +830,7 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     marble_mass_ = physics().mass(marble_body_);
     scene_.teleport(marble_, kiln::Transform{.position = spawn_position_, .scale = glm::vec3{kMarbleRadius}});
     last_marble_centre_ = spawn_position_; // the first tick is swept from the start (review of PR #116)
+    jump_ = {}; // a press may still wait for the old course's ground
     follow_camera_.place(spawn_position_);
     flying_ = false; // the follow camera is placed for the new course; a fly camera from the old one would keep its pose
     probe_anchor_.place(spawn_position_, follow_camera_.settings().yaw);
@@ -941,6 +945,15 @@ bool TawGame::generate_new_course(kiln::LoopControl& control)
         return false;
     }
     return load_course_file(*file, control);
+}
+
+bool TawGame::generate_another_course(kiln::LoopControl& control)
+{
+    // Its own difficulty, not the menu's: it may be a saved course.
+    if (const auto recipe = recipe_of_file_name(kiln::to_utf8(level_file_.filename()))) {
+        menu_.generated().difficulty = recipe->difficulty;
+    }
+    return generate_new_course(control);
 }
 
 bool TawGame::on_generated_course() const
@@ -1658,10 +1671,7 @@ void TawGame::respawn(const glm::vec3& position)
     const glm::quat upright{1.0f, 0.0f, 0.0f, 0.0f};
     physics().reset(marble_body_, position, upright);
     parked_marble_.reset();
-    jump_wanted_ = 0.0f;
-    late_jump_ = 0.0f;
-    jumping_ = false;
-    landed_ = false;
+    jump_ = {};
     scene_.teleport(marble_, kiln::Transform{.position = position, .scale = glm::vec3{kMarbleRadius}});
     follow_camera_.place(position); // a cut, not a sweep across the level
     probe_anchor_.place(position, follow_camera_.settings().yaw); // likewise: no sweep, fresh capture
@@ -1902,10 +1912,11 @@ void TawGame::tick(const kiln::TickContext& ctx)
         }
         return;
     }
-    // After a generated course, another one.
-    if (!view_run && run_.state() == RunState::Finished && actions_.pressed(in, Action::Confirm) &&
-        !ctx.keyboard.alt_enter_pressed() && on_generated_course()) {
-        if (!generate_new_course(ctx.control)) {
+    // On a generated course, another one: at any time with its own key, after the finish with Enter too.
+    const bool enter_next = run_.state() == RunState::Finished && actions_.pressed(in, Action::Confirm) &&
+                            !ctx.keyboard.alt_enter_pressed();
+    if (!view_run && on_generated_course() && (enter_next || actions_.pressed(in, Action::NewCourse))) {
+        if (!generate_another_course(ctx.control)) {
             menu_.open_keep_error(Menu::Screen::Random);
             refresh_menu(ctx.control);
         }
@@ -1998,42 +2009,11 @@ void TawGame::tick(const kiln::TickContext& ctx)
     }
     // A press waits only while jumping is possible: flying, or with the jump off, drops it.
     if (flying_ || !input || finished || marble_tuning_.jump_height <= 0.0f) {
-        jump_wanted_ = 0.0f;
-        late_jump_ = 0.0f;
-        landed_ = false;
-    } else {
-        const auto dt = static_cast<float>(ctx.dt);
-        jump_wanted_ = actions_.pressed(in, Action::Jump) ? kJumpBuffer : std::max(jump_wanted_ - dt, 0.0f);
-        const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
-        const glm::vec3 up = ground ? ground->normal : glm::vec3{0.0f, 1.0f, 0.0f};
-        const float leaving = glm::dot(relative_velocity(physics(), marble_body_, ground), up);
-        // Rising off a jump, it can't jump again; once it has come down it can, however hard it bounces.
-        jumping_ = jumping_ && leaving >= (ground ? kLateJumpMaxLeaving : 0.0f);
-        std::optional<Ground> from = ground;
-        if (ground) {
-            jump_ground_ = *ground;
-            late_jump_ = jumping_ ? 0.0f : kLateJump;
-            landed_ = !jumping_;
-        } else {
-            late_jump_ = std::max(late_jump_ - dt, 0.0f);
-            if (landed_) { // on its rebound
-                from = ground_contact(physics(), marble_body_, kReboundJumpGap);
-                landed_ = from.has_value();
-            }
-            if (!from && late_jump_ > 0.0f) {
-                from = jump_ground_;
-            }
-        }
-        const bool landing = ground && leaving < -kLandFirstSpeed; // the impact comes in this tick's step or the next
-        if (jump_wanted_ > 0.0f && from && !landing && !jumping_) {
-            run_.pushed();
-            jump(physics(), marble_body_, *from, marble_tuning_.jump_height);
-            jumping_ = true;
-            landed_ = false;
-            lessons_.jumped = true;
-            jump_wanted_ = 0.0f;
-            late_jump_ = 0.0f;
-        }
+        jump_.block();
+    } else if (jump_.update(physics(), marble_body_, actions_.pressed(in, Action::Jump), static_cast<float>(ctx.dt),
+                            marble_tuning_.jump_height)) {
+        run_.pushed();
+        lessons_.jumped = true;
     }
 
     // Letting go brakes the marble on the flat (G-013).

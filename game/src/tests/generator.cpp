@@ -7,6 +7,7 @@
 #include "course_generator.hpp"
 #include "hash.hpp"
 #include "level.hpp"
+#include "marble.hpp"
 
 #include <kiln/core/log.hpp>
 #include <kiln/platform/platform.hpp>
@@ -45,7 +46,7 @@ void test_course_generator(Checker& c)
     for (const char ch : text) {
         digest = hash32(digest ^ static_cast<unsigned char>(ch));
     }
-    constexpr std::uint32_t kPinned = 0x1224378b;
+    constexpr std::uint32_t kPinned = 0xeeff2065;
     c.check(digest == kPinned, std::format("the pinned recipe gives the pinned course (digest {:#010x})", digest));
     c.check(course_name(recipe) == "Random 3 · 48213" && recipe_text(recipe) == "3-48213" &&
                 parse_recipe("3-48213").has_value() && !parse_recipe("6-1") && !parse_recipe("3-") && !parse_recipe("3-01"),
@@ -68,6 +69,38 @@ void test_course_generator(Checker& c)
     c.check(none && !*none && skip && *skip && (*skip)->from_section == 0 &&
                 (*skip)->to_section == folded.platform_sections.back(),
             "a fall onto a later section below is found, and the generator leaves none");
+
+    // Jumping (PLAN 15.4b): the driver clears a gap it can't roll over where the route says so.
+    auto gap = parse_level("[[platform]]\nposition = [0, 0, -6]\nsize = [3, 0.3, 16]\n"
+                                 "[[platform]]\nposition = [0, 0, -22.5]\nsize = [3, 0.3, 10]\n"
+                                 "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, -25]\n",
+                                 "gap.toml");
+    if (c.expect(gap, "a level with a wide gap parses")) {
+        std::vector<RoutePoint> route{{.position = {0.0f, 0.0f, 0.0f}, .speed = 7.0f},
+                                      {.position = {0.0f, 0.0f, -13.6f}, .speed = 7.0f},
+                                      {.position = {0.0f, 0.0f, -27.0f}, .speed = 7.0f}};
+        const auto rolled = drive_course(*gap, route);
+        route[1].jump = true;
+        const auto jumped = drive_course(*gap, route);
+        c.check(rolled && !rolled->finished && jumped && jumped->finished,
+                "the test driver jumps a gap it can't roll over");
+    }
+    // A platform level with the first and 4 m beside it, on from a checkpoint: only a jump gets there past the line.
+    auto beside = parse_level("[[platform]]\nposition = [0, 0, -2]\nsize = [3, 0.3, 10]\n"
+                                    "[[platform]]\nposition = [0, 0, -9]\nsize = [3, 0.3, 4]\n"
+                                    "[[platform]]\nposition = [7, 0, 0]\nsize = [3, 0.3, 8]\n"
+                                    "[[checkpoint]]\nposition = [0, 0, -9]\ndirection = \"forward\"\n"
+                                    "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [7, 0, 2]\n",
+                                    "beside.toml");
+    if (c.expect(beside, "a level with a checkpoint to jump round parses")) {
+        GeneratedCourse course;
+        course.level = *beside;
+        course.safe_route = {{.position = {0.0f, 0.0f, 0.0f}, .speed = 4.0f, .fastest = kPushTopSpeed}};
+        course.platform_sections = {0, 0, 1};
+        course.platform_legs = {0, 0, 1};
+        const auto past = find_skip(course);
+        c.check(past && *past && (*past)->checkpoint && (*past)->jumped, "a jump past a checkpoint is found");
+    }
 
     const std::filesystem::path root =
         std::filesystem::temp_directory_path() /

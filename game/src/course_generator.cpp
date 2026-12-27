@@ -76,19 +76,19 @@ struct Sizes {
 constexpr std::array<Sizes, kMaxCourseDifficulty> kSizes{{
     {.track = 3.2f, .bridge = 1.8f, .plank = 0.9f, .gate = 1.7f, .slope = 0.25f, .gap = 1.0f, .obstacle_step = 3.6f,
      .corner = 3.4f, .shuttle_width = 2.8f, .shuttle_dwell = 1.4f, .shuttle_leg = 2.2f, .ride_dwell = 1.8f, .ride_leg = 2.6f,
-     .spinner_speed = 50.0f, .checkpoints = 1, .area = 31.0f},
+     .spinner_speed = 50.0f, .checkpoints = 1, .area = 46.0f},
     {.track = 2.8f, .bridge = 1.5f, .plank = 0.7f, .gate = 1.45f, .slope = 0.30f, .gap = 1.3f, .obstacle_step = 3.2f,
      .corner = 3.0f, .shuttle_width = 2.6f, .shuttle_dwell = 1.2f, .shuttle_leg = 1.9f, .ride_dwell = 1.7f, .ride_leg = 2.5f,
-     .spinner_speed = 55.0f, .checkpoints = 1, .area = 38.0f},
+     .spinner_speed = 55.0f, .checkpoints = 1, .area = 57.0f},
     {.track = 2.4f, .bridge = 1.25f, .plank = 0.55f, .gate = 1.25f, .slope = 0.36f, .gap = 1.7f, .obstacle_step = 2.9f,
      .corner = 2.6f, .shuttle_width = 2.3f, .shuttle_dwell = 0.9f, .shuttle_leg = 1.7f, .ride_dwell = 1.6f, .ride_leg = 2.4f,
-     .spinner_speed = 65.0f, .checkpoints = 2, .area = 42.0f},
+     .spinner_speed = 65.0f, .checkpoints = 2, .area = 63.0f},
     {.track = 2.2f, .bridge = 1.1f, .plank = 0.45f, .gate = 1.15f, .slope = 0.42f, .gap = 2.0f, .obstacle_step = 2.6f,
      .corner = 2.4f, .shuttle_width = 2.0f, .shuttle_dwell = 0.7f, .shuttle_leg = 1.5f, .ride_dwell = 1.4f, .ride_leg = 2.3f,
-     .spinner_speed = 80.0f, .checkpoints = 2, .area = 45.0f},
+     .spinner_speed = 80.0f, .checkpoints = 2, .area = 68.0f},
     {.track = 2.0f, .bridge = 1.0f, .plank = 0.38f, .gate = 1.1f, .slope = 0.46f, .gap = 2.2f, .obstacle_step = 2.4f,
      .corner = 2.2f, .shuttle_width = 1.8f, .shuttle_dwell = 0.55f, .shuttle_leg = 1.4f, .ride_dwell = 1.3f, .ride_leg = 2.2f,
-     .spinner_speed = 95.0f, .checkpoints = 3, .area = 48.0f},
+     .spinner_speed = 95.0f, .checkpoints = 3, .area = 72.0f},
 }};
 
 // What a course of each difficulty is made of, in a random order: difficulty is mostly this, not widths, since static
@@ -136,10 +136,17 @@ constexpr float kAbove = 2.1f;
 // A course folds, so later track lies below or beside older track, in reach of a fall. How much one may skip is limited
 // (most_skipped(), HANDBOOK G-116): beyond that a piece stays out of reach of a marble leaving at kLeaveSpeed.
 constexpr float kLeaveSpeed = kPushTopSpeed;
+// A jump lifts it at this speed on top of a climb's, which slows it down to kClimbLeaveSpeed at most (as find_skip() launches it).
+constexpr float kJumpRise = 3.14f;       // m/s, sqrt(2 g kJumpHeight) rounded up
+constexpr float kClimbLeaveSpeed = 7.6f; // m/s
+constexpr float kDownhill = 14.02f;      // m/s^2, twice what a slope gives a rolling marble per metre down (5/7 g)
 constexpr float kHop = 0.25f;        // m, how much higher than the edge it may be: a bump, or its round underside
 // A peg or block on its own section throws it steeper still: seen onto track 1.4 m higher.
 constexpr float kThrowRise = 5.2f;  // m/s
 constexpr float kThrowSpeed = 5.1f; // m/s, across: what is left of its full speed
+// Thrown up like that and jumping right away, it gets higher and further still.
+constexpr float kThrowJumpRise = 6.0f;  // m/s
+constexpr float kThrowJumpSpeed = 6.5f; // m/s, across
 constexpr float kLandingEdge = 0.5f; // m, how far short of a piece its middle can be and still climb onto its edge
 // It can also clip the next section's edge, which throws it up, a little slower: up to 3.1 m/s seen in find_skip(). It is a
 // section further then, so this counts from one section more on.
@@ -180,6 +187,11 @@ struct Space {
     std::size_t unit = 0;      // the section it belongs to, counting corners
     std::uint32_t section = 0; // the same, not counting corners and checkpoints
     float climb = 0.0f;        // the slope of a ramp the course goes up: a fast marble flies off its top as off a jump
+    float speed = kLeaveSpeed; // the fastest a marble gets here along `way`: more than kLeaveSpeed after a descent
+    glm::vec3 way{0.0f};       // the course's direction here
+    std::uint32_t leg = 0;     // the checkpoints before it
+    bool checkpoint = false;   // a checkpoint's own platform
+    bool throws = false;       // pegs, blocks or walls stand on it
     bool moving = false;       // a mover's whole travel: kept clear, but not a wall in front of the camera
 
     [[nodiscard]] float top_at(float x, float z) const noexcept
@@ -211,42 +223,101 @@ Bounds top_part(const Space& space, int index, int count) noexcept
     return {.min = low, .max = high};
 }
 
-// Whether a marble rolling off `from` at kLeaveSpeed, steering on in the air, can come down on `to`; with `clipping`, off
-// an edge of the track between them too. Track that would stop it is ignored.
-bool can_fall_onto(const Space& from, const Space& to, bool clipping) noexcept
+// Whether a marble going up at `rise` and on at `speed`, straight from `from` to `to`, crosses `line` where it takes it: not
+// past its end, nor too high.
+bool passes_line(const CourseLine& line, const glm::vec3& from, const glm::vec3& to, float rise, float speed, bool slower) noexcept
+{
+    const glm::vec3 normal{-line.across.z, 0.0f, line.across.x};
+    const float before = glm::dot(from - line.position, normal);
+    const float after = glm::dot(to - line.position, normal);
+    if (before * after >= 0.0f) {
+        return false;
+    }
+    const glm::vec3 at = from + ((to - from) * (before / (before - after)));
+    float seconds = glm::distance(glm::vec2{at.x, at.z}, glm::vec2{from.x, from.z}) / speed;
+    if (slower) { // it may be at its highest there: a slower one takes longer to get there
+        seconds = std::max(seconds, rise / 9.81f);
+    }
+    const float above = from.y + (rise * seconds) - (0.5f * 9.81f * seconds * seconds) - line.position.y;
+    constexpr float kSafely = 0.2f; // m, below the highest that still counts
+    return std::abs(glm::dot(at - line.position, line.across)) < line.half_length && above < kLineHeight - kSafely;
+}
+
+// Whether some straight way of at most `reach` from `a` to `b`, seen from above, misses `line`: tried between a few places
+// on each.
+bool gets_round(const Bounds& a, const Bounds& b, const CourseLine& line, float reach, float rise, float speed,
+                bool throws) noexcept
+{
+    constexpr int kPlaces = 4;
+    const auto place = [](const Bounds& box, int index) {
+        const auto part = [](int i) { return static_cast<float>(i) / static_cast<float>(kPlaces - 1); };
+        const glm::vec3 share{part(index % kPlaces), 1.0f, part(index / kPlaces)};
+        return box.min + ((box.max - box.min) * share);
+    };
+    for (int i = 0; i < kPlaces * kPlaces; ++i) {
+        for (int j = 0; j < kPlaces * kPlaces; ++j) {
+            const glm::vec3 from = place(a, i);
+            const glm::vec3 to = place(b, j);
+            const float x = to.x - from.x;
+            const float z = to.z - from.z;
+            if ((x * x) + (z * z) < reach * reach &&
+                (!passes_line(line, from, to, rise, speed, true) ||
+                 (throws && !passes_line(line, from, to, kThrowJumpRise, kThrowJumpSpeed, false)))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Whether a marble leaving `from` at its fastest, rolling or jumping and steering on in the air, can come down on `to`;
+// with `clipping`, off an edge of the track between them too. Track that would stop it is ignored. With `line`, only
+// ways that miss that checkpoint count.
+bool can_reach(const Space& from, const Space& to, bool clipping, const CourseLine* line = nullptr) noexcept
 {
     // How far it gets in the air.
     const auto flight = [](float speed, float seconds) {
         return (speed * seconds) + (0.5f * kAssistAcceleration * seconds * seconds);
     };
-    const auto reaches = [&](const Bounds& a, const Bounds& b) {
+    const auto reaches = [&](const Bounds& a, const Bounds& b, const CourseLine* past) {
         const float drop = a.max.y - b.min.y;
         // Thrown up at `up`, moving on at `speed`: how far it is when it comes down on `b`; 0 when that is too high.
-        const auto thrown = [&](float up, float speed) {
-            const float falling = (up * up) + (2.0f * 9.81f * (drop + kHop)); // its speed there, squared
+        const auto thrown = [&](float up, float speed, float higher = 0.0f) { // from `higher` above `a`
+            const float falling = (up * up) + (2.0f * 9.81f * (drop + kHop + higher)); // its speed there, squared
             return falling > 0.0f ? flight(speed, (up + std::sqrt(falling)) / 9.81f) : 0.0f;
         };
-        float reach = thrown(kLeaveSpeed * from.climb, kLeaveSpeed);
+        const float x = std::max({a.min.x - b.max.x, b.min.x - a.max.x, 0.0f});
+        const float z = std::max({a.min.z - b.max.z, b.min.z - a.max.z, 0.0f});
+        // It is faster than kLeaveSpeed only the way the course goes.
+        const bool along_x = from.way.x != 0.0f;
+        const bool ahead = along_x ? (from.way.x > 0.0f ? b.max.x > a.min.x : b.min.x < a.max.x) && x >= z
+                                   : (from.way.z > 0.0f ? b.max.z > a.min.z : b.min.z < a.max.z) && z >= x;
+        const float speed = ahead ? from.speed : kLeaveSpeed;
+        const float jump_speed = from.climb > 0.0f ? kClimbLeaveSpeed : speed;
+        const float jump_rise = (jump_speed * from.climb) + kJumpRise;
+        float reach = std::max(thrown(speed * from.climb, speed), thrown(jump_rise, jump_speed));
         if (clipping) {
             const float clipped = thrown(kClipRise, kClipSpeed);
             reach = std::max({reach, clipped > 0.0f ? kClipAway + clipped : 0.0f, thrown(kThrowRise, kThrowSpeed)});
+        }
+        if (from.throws) {
+            reach = std::max(reach, thrown(kThrowJumpRise, kThrowJumpSpeed, kBlockHeight)); // off a block's top
         }
         if (reach <= 0.0f) {
             return false; // `to` is too high
         }
         reach += kLandingEdge;
-        const float x = std::max({a.min.x - b.max.x, b.min.x - a.max.x, 0.0f});
-        const float z = std::max({a.min.z - b.max.z, b.min.z - a.max.z, 0.0f});
-        return (x * x) + (z * z) < reach * reach;
+        return (x * x) + (z * z) < reach * reach &&
+               (past == nullptr || gets_round(a, b, *past, reach, jump_rise, jump_speed, from.throws));
     };
     const auto parts = [](const Space& space) { return space.rise == glm::vec3{0.0f} ? 1 : 8; };
     // The whole pieces first: most are far apart.
-    if (!reaches({.min = from.low, .max = from.high}, {.min = to.low, .max = to.high})) {
+    if (!reaches({.min = from.low, .max = from.high}, {.min = to.low, .max = to.high}, nullptr)) {
         return false;
     }
     for (int i = 0; i < parts(from); ++i) {
         for (int j = 0; j < parts(to); ++j) {
-            if (reaches(top_part(from, i, parts(from)), top_part(to, j, parts(to)))) {
+            if (reaches(top_part(from, i, parts(from)), top_part(to, j, parts(to)), line)) {
                 return true;
             }
         }
@@ -264,6 +335,7 @@ struct State {
     Direction heading = Direction::Forward;
     std::size_t units = 0;
     std::uint32_t sections = 0;
+    float speed = kLeaveSpeed; // the fastest a marble gets here
     // For each section, the most sections all falls on the way to it can skip together.
     std::vector<std::uint32_t> skipped{0};
 };
@@ -274,7 +346,7 @@ class Mark {
 public:
     explicit Mark(const State& s)
         : sizes_{sizes(s)}, area_{s.area}, cursor_{s.cursor}, heading_{s.heading}, units_{s.units}, sections_{s.sections},
-          skipped_{s.skipped}
+          speed_{s.speed}, skipped_{s.skipped}
     {
     }
     void restore(State& s) const
@@ -286,13 +358,14 @@ public:
         s.heading = heading_;
         s.units = units_;
         s.sections = sections_;
+        s.speed = speed_;
         s.skipped = skipped_;
     }
     [[nodiscard]] std::size_t spaces() const noexcept { return sizes_[0]; }
     [[nodiscard]] std::size_t watched() const noexcept { return sizes_[1]; }
 
 private:
-    static constexpr std::size_t kLists = 16;
+    static constexpr std::size_t kLists = 18;
 
     template <class AnyState, class Visit>
     static void each_list(AnyState& s, const Visit& visit)
@@ -303,6 +376,8 @@ private:
         visit(s.course.bold_route);
         visit(s.course.platform_sections);
         visit(s.course.ramp_sections);
+        visit(s.course.platform_legs);
+        visit(s.course.ramp_legs);
         visit(s.course.sections);
         visit(s.course.level.platforms);
         visit(s.course.level.ramps);
@@ -328,6 +403,7 @@ private:
     Direction heading_;
     std::size_t units_;
     std::uint32_t sections_;
+    float speed_;
     std::vector<std::uint32_t> skipped_;
 };
 
@@ -411,6 +487,8 @@ private:
             !attempt([&] { checkpoint(); })) {
             return std::nullopt;
         }
+        // Straight on after a checkpoint: a turn could be jumped to from before it, past the end of its line.
+        const bool checkpointed = s_.course.level.checkpoints.size() > checkpoints;
         for (int tries = 0; tries < 30; ++tries) {
             const std::size_t pick = random_.below(static_cast<std::uint32_t>(from.left.size()));
             const SectionKind kind = from.left[pick];
@@ -418,7 +496,7 @@ private:
             if (repeated || (from.last == SectionKind::Start && !gentle(kind))) {
                 continue;
             }
-            const bool turn = laid > 0 && (from.straight >= 2 || random_.below(4) != 0);
+            const bool turn = laid > 0 && !checkpointed && (from.straight >= 2 || random_.below(4) != 0);
             const float side = random_.sign();
             if (attempt([&] {
                     if (turn) {
@@ -456,18 +534,26 @@ private:
         return false;
     }
 
-    // Whether a fall from `from` onto the new `to` can't happen or skips little; if it can, adds what it skips.
+    // Whether a fall or jump from `from` onto the new `to` can't happen or skips little, and no checkpoint; if it can, adds
+    // what it skips.
     [[nodiscard]] bool allow_fall(const Space& from, const Space& to)
     {
+        if (const std::uint32_t taken = from.leg + (from.checkpoint ? 1U : 0U); to.leg > taken) {
+            // Over the next checkpoint's line is the way on; past two never is.
+            const CourseLine* line = to.leg == taken + 1 ? &s_.course.level.checkpoints[taken] : nullptr;
+            if (can_reach(from, to, to.section > from.section + 1, line)) {
+                return false;
+            }
+        }
         if (to.section < from.section + 2) {
             return true;
         }
         const std::uint32_t skips = to.section - from.section - 1;
         const std::uint32_t most = most_skipped(to.section, sections_);
         if (skips > most) {
-            return !can_fall_onto(from, to, skips > most + 1);
+            return !can_reach(from, to, skips > most + 1);
         }
-        if (can_fall_onto(from, to, false)) {
+        if (can_reach(from, to, false)) {
             std::uint32_t& skipped = s_.skipped[to.section];
             skipped = std::max(skipped, s_.skipped[from.section] + skips);
             return skipped <= static_cast<std::uint32_t>(kMostSkippedShare * static_cast<float>(sections_));
@@ -640,6 +726,12 @@ private:
         return along_z ? glm::vec3{width, height, length} : glm::vec3{length, height, width};
     }
 
+    // How many checkpoints are laid.
+    [[nodiscard]] std::uint32_t leg() const noexcept
+    {
+        return static_cast<std::uint32_t>(s_.course.level.checkpoints.size());
+    }
+
     enum class Way : std::uint8_t { Both, Safe, Bold };
 
     // A point of the route; `seen`: the camera must see the marble there. Between two points
@@ -647,7 +739,7 @@ private:
     void via(const glm::vec3& position, float speed, Way way = Way::Both, bool seen = true, Wait wait = Wait::None,
              std::size_t piece = 0)
     {
-        const RoutePoint point{.position = position, .speed = speed, .section = section_, .wait = wait,
+        const RoutePoint point{.position = position, .speed = speed, .section = section_, .fastest = s_.speed, .wait = wait,
                                .piece = static_cast<std::uint32_t>(piece)};
         std::vector<RoutePoint>& route = way == Way::Bold ? s_.course.bold_route : s_.course.safe_route;
         if (seen) {
@@ -659,13 +751,27 @@ private:
         }
     }
 
+    // A new piece's space, with what its place on the course says about it.
+    void add_space(Space space)
+    {
+        space.unit = s_.units;
+        space.section = s_.sections;
+        space.speed = s_.speed;
+        space.way = ahead_axis();
+        space.leg = leg();
+        space.throws = section_ == SectionKind::PegDescent || section_ == SectionKind::Gate ||
+                       section_ == SectionKind::Slalom || section_ == SectionKind::Pegs || section_ == SectionKind::Bump ||
+                       (difficulty_ <= 3 && (section_ == SectionKind::Corner || section_ == SectionKind::Loop)); // walls round pads
+        space.checkpoint = section_ == SectionKind::Checkpoint;
+        s_.spaces.push_back(space);
+    }
+
     void take_space(const glm::vec3& top_centre, const glm::vec3& size, const glm::vec3& travel = {})
     {
         const glm::vec3 half{size.x * 0.5f, 0.0f, size.z * 0.5f};
         const glm::vec3 low = top_centre - half - glm::vec3{0.0f, size.y, 0.0f};
         const glm::vec3 high = top_centre + half;
-        s_.spaces.push_back({.low = glm::min(low, low + travel), .high = glm::max(high, high + travel), .unit = s_.units,
-                             .section = s_.sections, .moving = travel != glm::vec3{0.0f}});
+        add_space({.low = glm::min(low, low + travel), .high = glm::max(high, high + travel), .moving = travel != glm::vec3{0.0f}});
     }
 
     // A platform whose near edge is `ahead` of the cursor.
@@ -675,6 +781,7 @@ private:
         const glm::vec3 position = at(ahead + (length * 0.5f), side, up);
         s_.course.level.platforms.push_back({.position = position, .size = size});
         s_.course.platform_sections.push_back(s_.sections);
+        s_.course.platform_legs.push_back(leg());
         take_space(position, size);
     }
 
@@ -689,12 +796,13 @@ private:
                                          .thickness = kThickness,
                                          .direction = turned(turned(s_.heading, 1.0f), 1.0f)});
         s_.course.ramp_sections.push_back(s_.sections);
+        s_.course.ramp_legs.push_back(leg());
         const glm::vec3 half = extents(width, 0.0f, length) * 0.5f;
         const glm::vec3 centre = at(ahead + (length * 0.5f), side, up);
-        s_.spaces.push_back({.low = centre - half - glm::vec3{0.0f, drop + kThickness, 0.0f},
-                             .high = centre + half,
-                             .rise = ahead_axis() * (-drop / length),
-                             .unit = s_.units, .section = s_.sections});
+        s_.speed = std::sqrt((s_.speed * s_.speed) + (kDownhill * drop));
+        add_space({.low = centre - half - glm::vec3{0.0f, drop + kThickness, 0.0f},
+                   .high = centre + half,
+                   .rise = ahead_axis() * (-drop / length)});
     }
 
     // A ramp up by `rise`, from the cursor on.
@@ -707,12 +815,14 @@ private:
                                          .thickness = kThickness,
                                          .direction = s_.heading});
         s_.course.ramp_sections.push_back(s_.sections);
+        s_.course.ramp_legs.push_back(leg());
         const glm::vec3 half = extents(width, 0.0f, length) * 0.5f;
         const glm::vec3 centre = at(length * 0.5f);
-        s_.spaces.push_back({.low = centre - half - glm::vec3{0.0f, kThickness, 0.0f},
-                             .high = centre + half + glm::vec3{0.0f, rise, 0.0f},
-                             .rise = ahead_axis() * (rise / length),
-                             .unit = s_.units, .section = s_.sections, .climb = rise / length});
+        add_space({.low = centre - half - glm::vec3{0.0f, kThickness, 0.0f},
+                   .high = centre + half + glm::vec3{0.0f, rise, 0.0f},
+                   .rise = ahead_axis() * (rise / length),
+                   .climb = rise / length});
+        s_.speed = std::sqrt(std::max((s_.speed * s_.speed) - (kDownhill * rise), kLeaveSpeed * kLeaveSpeed));
     }
 
     void block(float ahead, float side, float width, float height, float depth)
@@ -802,15 +912,18 @@ private:
         via(at(pad * 0.5f), kCorner);
         s_.cursor = at(pad * 0.5f, side * pad * 0.5f);
         s_.heading = turned(s_.heading, side);
+        s_.speed = kLeaveSpeed; // no faster round a corner
     }
 
     void checkpoint()
     {
         begin(SectionKind::Checkpoint);
-        slab(0.0f, 3.4f, sizes_.track + 0.6f);
+        // Long enough that a marble thrown up by a block before it, and jumping too, comes down on it.
+        constexpr float kPad = 7.0f;
+        slab(0.0f, kPad, sizes_.track + 0.6f);
         s_.course.level.checkpoints.push_back(line());
-        via(at(1.7f), kCruise);
-        advance(3.4f);
+        via(at(kPad * 0.5f), kCruise);
+        advance(kPad);
         via(at(0.0f), kCruise);
     }
 
@@ -857,8 +970,8 @@ private:
     {
         const float length = random_.between(5.0f, 7.0f);
         const float rise = cm(length * std::min(sizes_.slope, kClimbSlope));
+        via(at(0.0f), kCruise); // before the ramp slows it down
         ramp_up(length, rise, sizes_.track);
-        via(at(0.0f), kCruise);
         advance(length, rise);
         via(at(0.0f), kCruise);
         slab(0.0f, 1.8f, sizes_.track);
@@ -1065,6 +1178,7 @@ private:
         // The ramp aside, laid from the first corner's side.
         s_.cursor = at(corners + (pad * 0.5f), side * pad * 0.5f);
         s_.heading = turned(heading, side);
+        s_.speed = kLeaveSpeed;
         const float ramp_width = std::min(sizes_.track, pad);
         ramp_down(0.0f, aside, drop_aside, ramp_width);
         via(at(aside, 0.0f, -drop_aside), kCorner, Way::Safe);
@@ -1073,9 +1187,11 @@ private:
         // And back.
         s_.cursor = at(aside + (pad * 0.5f), side * pad * 0.5f, -drop_aside);
         s_.heading = turned(s_.heading, side);
+        s_.speed = kLeaveSpeed;
         ramp_down(0.0f, back_length, drop_back, ramp_width);
         via(at(back_length, 0.0f, -drop_back), kCorner, Way::Safe);
         // On from the meeting pad, away from the hole.
+        s_.speed = kLeaveSpeed;
         s_.cursor = entry;
         s_.heading = heading;
         s_.cursor = at(hole_along, side * meeting, -kForkDrop);
@@ -1209,15 +1325,22 @@ GeneratedCourse generate_course(const CourseRecipe& recipe)
                              .seed = recipe.seed};
     // A layout that ran into itself is dropped and the next one tried, with a section fewer after every kTries, so a
     // course always comes out of it.
-    constexpr std::uint32_t kTries = 200;
+    constexpr std::uint32_t kTries = 30;
+    // Courses of a difficulty differ in length: from about half of its sections to all of them (user, 2026-12-28).
+    const auto most = static_cast<std::uint32_t>(kContents[valid.difficulty - 1U].size());
+    const std::uint32_t least = (most / 2U) + 1U;
+    const std::uint32_t left_out = Random{hash32(valid.seed) ^ valid.difficulty}.below(most - least + 1U);
     for (std::uint32_t layout = 0;; ++layout) {
         const std::uint32_t seed = hash32(valid.seed ^ (std::uint32_t{valid.difficulty} << 24U)) + (layout * 0x632be5abU);
-        const float room = 1.0f + (kMoreRoom * static_cast<float>(layout % kTries));
-        if (std::optional<GeneratedCourse> course = Builder{valid, seed, layout / kTries, room}.build()) {
+        // Once it is as short as it should get, it gets more room instead, and shorter still only if that doesn't help.
+        const std::uint32_t drop = left_out + (layout / kTries);
+        const std::uint32_t too_many = drop > most - least ? drop - (most - least) : 0U;
+        const float room = 1.0f + (kMoreRoom * static_cast<float>(layout % kTries)) + (0.25f * static_cast<float>(too_many));
+        if (std::optional<GeneratedCourse> course = Builder{valid, seed, drop - too_many + (too_many / 5U), room}.build()) {
             course->level.name = course_name(valid);
             course->level.difficulty = valid.difficulty;
             course->layouts = layout + 1;
-            course->dropped = layout / kTries;
+            course->dropped = std::min(drop - too_many + (too_many / 5U), most - 1U) - left_out;
             return std::move(*course);
         }
     }

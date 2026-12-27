@@ -122,6 +122,48 @@ void jump(kiln::physics::World& world, kiln::physics::BodyId marble, const Groun
     world.set_linear_velocity(marble, velocity);
 }
 
+bool JumpControl::update(kiln::physics::World& world, kiln::physics::BodyId marble, bool pressed, float dt, float height)
+{
+    wanted_ = pressed ? kJumpBuffer : std::max(wanted_ - dt, 0.0f);
+    const std::optional<Ground> ground = ground_contact(world, marble);
+    const glm::vec3 up = ground ? ground->normal : glm::vec3{0.0f, 1.0f, 0.0f};
+    const float leaving = glm::dot(relative_velocity(world, marble, ground), up);
+    // Rising off a jump, it can't jump again; once it has come down it can, however hard it bounces.
+    jumping_ = jumping_ && leaving >= (ground ? kLateJumpMaxLeaving : 0.0f);
+    std::optional<Ground> from = ground;
+    if (ground) {
+        last_ground_ = *ground;
+        late_ = jumping_ ? 0.0f : kLateJump;
+        landed_ = !jumping_;
+    } else {
+        late_ = std::max(late_ - dt, 0.0f);
+        if (landed_) { // on its rebound
+            from = ground_contact(world, marble, kReboundJumpGap);
+            landed_ = from.has_value();
+        }
+        if (!from && late_ > 0.0f) {
+            from = last_ground_;
+        }
+    }
+    const bool landing = ground && leaving < -kLandFirstSpeed; // the impact comes in this tick's step or the next
+    if (wanted_ <= 0.0f || !from || landing || jumping_) {
+        return false;
+    }
+    jump(world, marble, *from, height);
+    jumping_ = true;
+    landed_ = false;
+    wanted_ = 0.0f;
+    late_ = 0.0f;
+    return true;
+}
+
+void JumpControl::block() noexcept
+{
+    wanted_ = 0.0f;
+    late_ = 0.0f;
+    landed_ = false;
+}
+
 glm::vec2 camera_relative(const glm::vec2& input, float yaw)
 {
     // The camera's right and forward, flattened: at yaw 0 they are +X and -Z.
