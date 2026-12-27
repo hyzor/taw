@@ -42,7 +42,7 @@ camera_yaw = 0.0
 gold = 21.0
 silver = 23.0
 bronze = 31.5
-creator = 19.437
+creator = 18.862
 
 [start]
 position = [0.0, 4.0, 0.0]
