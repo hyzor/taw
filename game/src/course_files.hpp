@@ -6,8 +6,10 @@
 #include "course_generator.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -19,6 +21,11 @@ inline constexpr std::size_t kGeneratedCoursesKept = 10;
 [[nodiscard]] std::string generated_file_name(const CourseRecipe& recipe);
 // Whether `name` is shaped like one: the only files ever deleted from the directory.
 [[nodiscard]] bool is_generated_file_name(std::string_view name);
+// The recipe in such a name; none for any other.
+[[nodiscard]] std::optional<CourseRecipe> recipe_of_file_name(std::string_view name);
+
+// The generator version in the first line of the course file `path`; 0 when it names none.
+[[nodiscard]] std::uint32_t generated_version(const std::filesystem::path& path);
 
 // Generates `recipe`'s course into `directory` (created if missing), deletes the oldest generated files beyond
 // kGeneratedCoursesKept, and returns the new file's path.

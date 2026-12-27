@@ -331,6 +331,17 @@ void GameTests::test_generated_courses()
                 game.level_file_.parent_path() == root / "generated" &&
                 !game.course_index_.has_value() && !game.ghost_path().has_value() &&
                 game.physics().active(game.marble_body_) && !control.quit_requested();
+    c.check(generated && !game.may_skip_checkpoints(), "a random course wants every checkpoint, as a made one does");
+    // N: another of the difficulty being played, whatever the menu shows.
+    const std::filesystem::path unwanted = game.level_file_;
+    const std::uint8_t difficulty = game.options_.recipe.difficulty;
+    game.menu_.generated().difficulty = difficulty == 1 ? 2 : 1;
+    keyboard.set_key(static_cast<std::uint16_t>(kiln::Key::N), true);
+    run_ticks(1);
+    keyboard.set_key(static_cast<std::uint16_t>(kiln::Key::N), false);
+    run_ticks(1);
+    c.check(game.level_file_ != unwanted && game.on_generated_course() && game.options_.recipe.difficulty == difficulty,
+            "N on a random course makes another of the same difficulty");
     game.refresh_menu(control);
     const bool can_save = game.menu_.generated().save == MenuGenerated::Save::Possible;
     // Its picture is a frame of the game soon after loading (sooner here), and may come after the course is saved.

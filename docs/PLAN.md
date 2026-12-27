@@ -12,7 +12,7 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Now:** next is the course generator, for speed, variety and jumps: 15.4's plan is approved and 15.4a (measuring) done; 15.4b, the driver and the fall check jump, is next. The five courses have
+**Now:** next is the course generator, for speed, variety and jumps: 15.4's plan is approved and 15.4a (measuring) done; 15.4b (jumping can't skip a checkpoint) too; 15.4c, runs as a trial at difficulty 3, is next. The five courses have
 their new medal times (17.4). Also open are 15.2 and 15.3, the mouse camera
 (16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17): the marble jumps by default and all five courses are rebuilt for it. Runs on Windows are collected under
 [Open checks](#open-checks).
@@ -191,7 +191,7 @@ stuck goes back a few sections, or starts over with a little more room. Its own 
 whole centimetres keep it the same on Linux and Windows.
 
 **Always finishable: a test driver** (`course_driver.*`) rolls a real marble (Jolt, the game's push) along both routes, waiting for
-shuttles, lifts and spinners, and rolls it off the track at full speed in every direction: no fall may skip more than G-116 allows. The self
+shuttles, lifts and spinners, and rolls and jumps it off the track in every direction: nothing may skip more than G-116 allows, nor a checkpoint (G-124). The self
 test drives a few courses, `--generator-sweep <n>` many. It proves that a course can be
 finished, not that it is fun: that stays with the user's playtests.
 
@@ -252,10 +252,8 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
     122 s, 1.87 m/s on average, 92% of the time below 3 m/s, 20 sharp turns, and every course with the same sections ([PERF](PERF.md#generated-courses)).
     The test driver is a careful one that keeps to the route's speeds, so compare its numbers with each other, not with a player's; 15.4c must
     say so where it raises a route speed.
-  - **15.4b The driver and the fall check jump** (was 17.5). A route point can ask for a jump; the driver uses the game's own jump rules, moved out of
-    `TawGame::tick()` so both share them. `find_skip()` also jumps off the track in every direction, at 5, 8 and 11 m/s, and the generator's own
-    check (`can_fall_onto()`) reaches as far. No skip may pass a checkpoint. Files: `course_driver.*`, `course_generator.*`, `taw_game.cpp`, `marble.*`,
-    the generator's self tests. *Done when* a sweep shows no jump that skips more than G-116 allows, and none past a checkpoint.
+  - **15.4b The driver and the fall check jump** ✅ (2026-12-28; HANDBOOK G-124; [archived](plan-history.md#step-15-course-generator-completed-sub-steps)).
+    Every checkpoint counts on random courses, their lengths differ, and `N` makes another one.
   - **15.4c Runs, at difficulty 3 only, as a trial.** The Speed and Jumps themes: long descents (15 to 25 m), a halfpipe, a kicker with a gap, a hole right across,
     hurdles. Speed is carried from one section to the next, so a section knows how fast the marble arrives. The square a course must fit in goes: a
     halfpipe of 30 m hardly fits its 42 m; runs turn back beside or under each other instead, so a course still isn't a straight line.
@@ -332,8 +330,8 @@ that jumping freely is what makes the game more fun, but too easy on courses bui
     | 3 The Gauntlet | 18.862 | 21.0 | 23.0 | 31.5 |
     | 4 Full Tilt | 17.124 | 19.0 | 21.0 | 28.5 |
     | 5 Halfpipe | 26.829 | 28.0 | 30.0 | 43.0 |
-- 17.5 ⏳ **Random courses:** part of 15.4's plan now (15.4b: the driver and the fall check jump; 15.4c and d: sections made for the jump). Until then
-  random courses can be skipped by jumping.
+- 17.5 ⏳ **Random courses:** part of 15.4's plan now (15.4b: the driver and the fall check jump; 15.4c and d: sections made for the jump). Since 15.4b
+  jumping can't skip a checkpoint there.
 
 **Decided** (user, 2026-12-25):
 

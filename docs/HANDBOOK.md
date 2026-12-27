@@ -318,6 +318,13 @@ the air: pushing back in a jump then no longer brakes on landing.
 **Decision:** it can jump within 0.3 m of the ground if it hasn't jumped since touching it, always to 0.5 m, and hits the ground before it jumps, so
 the landing is heard and felt.
 
+### G-124 · 2026-12-28 · Random courses keep every checkpoint
+**Decision (user):** from generator version 3 on, all checkpoints must be taken on random courses too, as G-119 says of the others; courses saved
+from an older version still may skip. The generator keeps every piece after a checkpoint out of a jump's reach from before it.
+**What reach means with a jump:** at 8 m/s it carries 6 m on the level, 11 m when landing 3 m lower. A peg, block or wall kicks the marble up and a
+jump adds to that: up to 2 m high. So obstacles need distance before a checkpoint, its platform is 7 m long (3.4 and 5.2 m were flown over), and
+the course goes straight on after it, as a turn can be cut past the line's end. Landing on that platform beyond the line is fine: roll back.
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform

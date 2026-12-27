@@ -2858,6 +2858,15 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   - *As built:* one table row per difficulty, over the courses that didn't fail, driven the safe way. "Corners" are the route's turns of more than 60
     degrees, so the ones inside forks and loops count too. Shared sections are counted between each course and the next of its difficulty, whatever
     their order. The generator now lists a course's sections (`GeneratedCourse::sections`); the courses themselves are unchanged.
+- **15.4b The driver and the fall check jump** ✅ done (2026-12-28) (was 17.5). A route point can ask for a jump; the driver uses the game's own jump rules, moved out of
+  `TawGame::tick()` so both share them. `find_skip()` also jumps off the track in every direction, at 5, 8 and 11 m/s, and the generator's own
+  check (`can_fall_onto()`) reaches as far. No skip may pass a checkpoint. Files: `course_driver.*`, `course_generator.*`, `taw_game.cpp`, `marble.*`,
+  the generator's self tests. *Done when* a sweep shows no jump that skips more than G-116 allows, and none past a checkpoint.
+  *Built* (2026-12-28; the first version "plays fine", user): a sweep of 1500 has no failure. Of today's courses, a jump at 8 m/s skipped too much
+  in 85 of 100 and a plain fall got past a checkpoint in 32 of 100 (HANDBOOK G-124). Not 11 m/s in every direction, as planned: each route point
+  knows the fastest a marble gets there, and the check uses that along the course. The price: more room to fit in.
+  Added after that playtest: a course draws how many of its difficulty's sections it holds, from half to all, so lengths differ (at difficulty 3 the
+  driver takes 47 to 120 s) and two courses share about three quarters of their sections, not all; `N` on a random course makes another of its difficulty.
 
 ### Step 16: A camera the player turns (completed sub-steps)
 

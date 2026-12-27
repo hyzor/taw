@@ -258,7 +258,7 @@ seconds each. Frame work = the line's `work avg` (CPU per frame).
 
 ## Generated courses
 
-What `taw --generator-sweep 1000` logs (PLAN 15.4a), Release build. The test driver takes each course the safe way round its forks, keeping to the
+What `taw --generator-sweep 1000` logs (PLAN 15.4a), Release build. From 15.4b on, Time also gives the shortest and longest course. The test driver takes each course the safe way round its forks, keeping to the
 route's careful speeds and waiting for movers: compare rows with each other, not with a player's times. All but "Generating" (measured with
 every core busy: a Ryzen 7 8845HS here) should come out the same on any machine.
 
@@ -269,6 +269,11 @@ every core busy: a Ryzen 7 8845HS here) should come out the same on any machine.
 | 2026-12-27 | Step 15.4a, generator version 2 (baseline) | 3 | 200 | 122.2 s | 229 m | 1.87 m/s | 6.1 (6.4) m/s | 92% | 20.2 | 16.0 | 100% | 40 ms | 16.1 (30) | 0 |
 | 2026-12-27 | Step 15.4a, generator version 2 (baseline) | 4 | 200 | 129.1 s | 248 m | 1.92 m/s | 6.2 (6.2) m/s | 91% | 22.0 | 18.0 | 100% | 52 ms | 18.2 (34) | 0 |
 | 2026-12-27 | Step 15.4a, generator version 2 (baseline) | 5 | 200 | 154.8 s | 310 m | 2.00 m/s | 6.2 (6.2) m/s | 90% | 28.6 | 22.0 | 100% | 67 ms | 18.7 (35) | 0 |
+| 2026-12-28 | Step 15.4b, generator version 3, seeds 1 to 1500 | 1 | 300 | 33.3 (16 to 59) s | 84 m | 2.52 m/s | 5.2 (6.2) m/s | 80% | 4.6 | 5.9 | 66% | 87 ms | 78.8 (274) | 167 |
+| 2026-12-28 | Step 15.4b, generator version 3, seeds 1 to 1500 | 2 | 300 | 59.2 (31 to 94) s | 125 m | 2.12 m/s | 5.8 (6.3) m/s | 86% | 8.0 | 9.2 | 79% | 46 ms | 15.7 (90) | 65 |
+| 2026-12-28 | Step 15.4b, generator version 3, seeds 1 to 1500 | 3 | 300 | 83.0 (47 to 120) s | 158 m | 1.91 m/s | 6.1 (6.4) m/s | 87% | 10.0 | 12.1 | 77% | 82 ms | 21.9 (110) | 79 |
+| 2026-12-28 | Step 15.4b, generator version 3, seeds 1 to 1500 | 4 | 300 | 94.0 (48 to 138) s | 185 m | 1.97 m/s | 6.1 (6.2) m/s | 87% | 13.4 | 14.0 | 77% | 39 ms | 8.3 (75) | 27 |
+| 2026-12-28 | Step 15.4b, generator version 3, seeds 1 to 1500 | 5 | 300 | 111.3 (62 to 161) s | 229 m | 2.06 m/s | 6.1 (6.2) m/s | 85% | 17.2 | 16.8 | 75% | 50 ms | 9.1 (73) | 31 |
 
 ## CI job times
 

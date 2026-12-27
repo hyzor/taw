@@ -86,8 +86,8 @@ long as the generator's version (in the file's first line) is the same.
 
 Each is written as an ordinary level file, `generated/random-<difficulty>-<seed>.toml` in the folder of
 [saved files](#saved-files). Only the newest 10 are kept: "Save this course", on the same tab, copies the one being played to
-`courses/`, and the "Saved" tab lists those, to play or delete (it asks first). Generated
-courses save no best times or ghosts.
+`courses/`, and the "Saved" tab lists those, to play or delete (it asks first). `N` while playing one
+makes another of the same difficulty. Generated courses save no best times or ghosts.
 
 ## Marbles
 

@@ -133,6 +133,26 @@ struct Ground {
 // or lift it keeps that upward speed too, but never a rebound's; on a falling one the jump is as strong as on the flat.
 void jump(kiln::physics::World& world, kiln::physics::BodyId marble, const Ground& ground, float height);
 
+// When a press of the jump button makes the marble jump (the k... times and speeds above): the rules the game and the test
+// driver of generated courses share.
+class JumpControl {
+public:
+    // Once per tick of `dt` seconds, before the step; `pressed`: the button went down this tick. True when it jumps.
+    bool update(kiln::physics::World& world, kiln::physics::BodyId marble, bool pressed, float dt, float height);
+    // Instead of update() while it can't jump: a press doesn't wait for later.
+    void block() noexcept;
+
+    // Whether a press still waits for the ground.
+    [[nodiscard]] bool waiting() const noexcept { return wanted_ > 0.0f; }
+
+private:
+    float wanted_ = 0.0f;  // seconds a press in the air still waits for the ground
+    float late_ = 0.0f;    // seconds the marble may still jump off last_ground_ after leaving it
+    Ground last_ground_;   // what it last stood on
+    bool jumping_ = false; // it jumped, and hasn't come down yet
+    bool landed_ = false;  // it touched the ground since its last jump, and is still close above it
+};
+
 // The push's direction in the level, (x, z), from arrow-key input (x right, y forward, each -1 to 1) seen by a camera
 // with heading `yaw` (kiln::yaw_pitch_orientation's convention). Diagonals are no stronger than straight pushes.
 [[nodiscard]] glm::vec2 camera_relative(const glm::vec2& input, float yaw);

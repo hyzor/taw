@@ -257,10 +257,10 @@ void GameTests::test_controller()
     game.restart_run();
     game.respawn(game.spawn_position_ + glm::vec3{0.0f, 0.3f, 0.0f});
     sent = press(PadButton::South) && sent;
-    const bool waiting = game.jump_wanted_ > 0.0f;
+    const bool waiting = game.jump_.waiting();
     game.flying_ = true;
     step();
-    const bool dropped = waiting && game.jump_wanted_ == 0.0f;
+    const bool dropped = waiting && !game.jump_.waiting();
     game.flying_ = false;
     const float once = highest(kJumpHeight, false);
     const bool counts = game.run_.state() == RunState::Running && !game.run_tuned_;
@@ -286,7 +286,7 @@ void GameTests::test_controller()
             float most = 0.0f;
             for (int i = 0; i < 120; ++i) {
                 step();
-                if (game.jump_wanted_ == 0.0f) {
+                if (!game.jump_.waiting()) {
                     most = std::max(most, game.physics().position(game.marble_body_).y - rest);
                 }
             }

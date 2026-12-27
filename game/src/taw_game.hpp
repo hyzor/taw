@@ -64,6 +64,7 @@ enum class Action {
     RollRight,
     Jump,
     Reset,
+    NewCourse, // on a random course: another one of its difficulty
     TurnLeft, // the camera round the marble while held (camera_turn.hpp); the right stick and the mouse too, in tick()
     TurnRight,
     LookUp, // tilts the camera while held; the right stick too
@@ -186,12 +187,17 @@ private:
     bool load_course_file(const std::filesystem::path& file, kiln::LoopControl& control);
     // Generates a course of the menu's difficulty with a new seed and loads it ("Random course", Enter after its finish).
     bool generate_new_course(kiln::LoopControl& control);
+    // The same, of the difficulty of the generated course being played.
+    bool generate_another_course(kiln::LoopControl& control);
     // Whether the course being played is a generated one, saved or not.
     [[nodiscard]] bool on_generated_course() const;
     [[nodiscard]] bool on_tutorial() const noexcept { return !prompts_.empty(); }
-    // A random course may be laid so that a fall skips a checkpoint (HANDBOOK G-116), and the tutorial never holds anyone
-    // up; a made course is played in full.
-    [[nodiscard]] bool may_skip_checkpoints() const { return on_generated_course() || on_tutorial(); }
+    // A random course saved from an older generator may let a fall skip a checkpoint (HANDBOOK G-124), and the tutorial
+    // never holds anyone up; every other course is played in full.
+    [[nodiscard]] bool may_skip_checkpoints() const
+    {
+        return (on_generated_course() && generated_version_ < kCheckpointsKeptVersion) || on_tutorial();
+    }
     void draw_tutorial(glm::vec3 marble); // its HUD
     // Lists the saved courses for the menu, and whether the one being played can be saved. Call as the menu opens.
     void refresh_menu(kiln::LoopControl& control);
@@ -483,11 +489,8 @@ private:
     std::unique_ptr<kiln::DebugUi> debug_ui_;
     std::array<kiln::OverlayDraw, 1> overlays_{};
     MarbleTuning marble_tuning_;
-    float jump_wanted_ = 0.0f; // seconds a jump pressed in the air still waits for the ground
-    float late_jump_ = 0.0f;   // seconds the marble may still jump off jump_ground_ after leaving it
-    Ground jump_ground_;       // what it last stood on
-    bool jumping_ = false;     // it jumped, and hasn't come down yet
-    bool landed_ = false;      // it touched the ground since its last jump, and is still close above it
+    JumpControl jump_;
+    std::uint32_t generated_version_ = 0; // of the generator that made the course file, 0 for made courses
     LessonsDone lessons_;         // this run
     std::vector<Prompt> prompts_; // the level's
     SoundTuning sound_tuning_;
