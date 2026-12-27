@@ -36,7 +36,13 @@ difficulty = 2 # 1 very easy, 2 easy, 3 intermediate, 4 expert, 5 insane: the us
 kill_height = -7.0
 camera_yaw = 0.0
 
-# No [medals] yet: new times come from the user's bests with the new handling (PLAN Step 15).
+# Seconds (PLAN 17.4). creator: the user's best of 2026-12-27, cut to the millisecond; beat it for the hidden medal.
+# A layout change that bumps the revision needs new times.
+[medals]
+gold = 21.0
+silver = 23.0
+bronze = 31.5
+creator = 19.437
 
 [start]
 position = [0.0, 4.0, 0.0]
