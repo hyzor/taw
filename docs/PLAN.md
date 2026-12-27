@@ -327,11 +327,11 @@ that jumping freely is what makes the game more fun, but too easy on courses bui
 
     | Course | Creator | Gold | Silver | Bronze |
     |---|---|---|---|---|
-    | 1 First steps | 8.404 | 9.0 | 10.0 | 16.0 |
-    | 2 Switchbacks | 14.883 | 16.0 | 17.5 | 25.5 |
-    | 3 The Gauntlet | 19.437 | 21.0 | 23.0 | 31.5 |
-    | 4 Full Tilt | 17.633 | 19.0 | 21.0 | 28.5 |
-    | 5 Halfpipe | 27.349 | 28.0 | 30.0 | 43.0 |
+    | 1 First steps | 8.349 | 9.0 | 10.0 | 16.0 |
+    | 2 Switchbacks | 14.874 | 16.0 | 17.5 | 25.5 |
+    | 3 The Gauntlet | 18.862 | 21.0 | 23.0 | 31.5 |
+    | 4 Full Tilt | 17.124 | 19.0 | 21.0 | 28.5 |
+    | 5 Halfpipe | 26.829 | 28.0 | 30.0 | 43.0 |
 - 17.5 ⏳ **Random courses:** part of 15.4's plan now (15.4b: the driver and the fall check jump; 15.4c and d: sections made for the jump). Until then
   random courses can be skipped by jumping.
 
