@@ -12,8 +12,8 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Now:** next is the course generator, for speed, variety and jumps: 15.4's plan is approved and 15.4a (measuring) done; 15.4b, the driver and the fall check jump, is next. New medal times for the five courses
-wait for the user's best times (17.4). Also open are 15.2 and 15.3, the mouse camera
+**Now:** next is the course generator, for speed, variety and jumps: 15.4's plan is approved and 15.4a (measuring) done; 15.4b, the driver and the fall check jump, is next. The five courses have
+their new medal times (17.4). Also open are 15.2 and 15.3, the mouse camera
 (16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17): the marble jumps by default and all five courses are rebuilt for it. Runs on Windows are collected under
 [Open checks](#open-checks).
 
@@ -323,6 +323,15 @@ that jumping freely is what makes the game more fun, but too easy on courses bui
     (2026-12-26; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
   - Level 5 ✅ Halfpipe rebuilt around real halfpipes, a new level piece; approved in play
     (2026-12-26; [archived](plan-history.md#step-17-a-free-jump-and-courses-made-for-it-completed-sub-steps)).
+  - Medal times ✅ (2026-12-27): the golds are the user's, the creator times the user's bests, silver and bronze follow the old gaps.
+
+    | Course | Creator | Gold | Silver | Bronze |
+    |---|---|---|---|---|
+    | 1 First steps | 8.404 | 9.0 | 10.0 | 16.0 |
+    | 2 Switchbacks | 14.883 | 16.0 | 17.5 | 25.5 |
+    | 3 The Gauntlet | 19.437 | 21.0 | 23.0 | 31.5 |
+    | 4 Full Tilt | 17.633 | 19.0 | 21.0 | 28.5 |
+    | 5 Halfpipe | 27.349 | 28.0 | 30.0 | 43.0 |
 - 17.5 ⏳ **Random courses:** part of 15.4's plan now (15.4b: the driver and the fall check jump; 15.4c and d: sections made for the jump). Until then
   random courses can be skipped by jumping.
 
@@ -393,7 +402,7 @@ its selection. The keys, stick, D-pad and mouse work on all of them, and the hin
   gold medals or with collectibles found on the courses (Step 19). The finish card says when one is earned. Both counts only ever grow and
   nothing is spent, so there is no currency. Proposed: 1 to 5 golds, or as many steps of collectibles once those exist; to decide then.
   A marble in play when the locks arrive must not be taken away silently: decide whether it stays earned.
-  **Needs first:** medal times, wiped for the new handling (G-113), or Step 19's collectibles. The special marble for every hidden medal
+  **Needs first:** medal times (set 2026-12-27, 17.4) or Step 19's collectibles. The special marble for every hidden medal
   stays a later idea.
 
 **Our own UI, not a library:** Kiln's `ui` already has the look, scales with the window and draws in one call. RmlUi (HTML-like screens) would replace

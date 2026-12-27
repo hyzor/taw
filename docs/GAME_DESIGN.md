@@ -7,8 +7,8 @@
 > playtest wins and this document is updated in the same change.
 
 **Status:** five courses ship, with movers, spinners, pegs, rails, banks, checkpoints, a menu and saved bests
-(PLAN Step 10), and random courses (Step 15). The look pass is done. Levels 1–5 were retuned for the new handling (G-113): their
-playtest, difficulty ratings and new medal times are open. From here
+(PLAN Step 10), and random courses (Step 15). The look pass is done. Levels 1–5 were rebuilt for the jump and
+have new medal times (PLAN 17.4). From here
 the work is mostly game design, level design and aesthetics, with engine work in service of those.
 
 ---
@@ -381,7 +381,7 @@ with wood texture applied.
 - **Score is time, then falls.** Falls break ties but are shown nowhere in the
   UI (user, 2026-12-22). Best per course stored locally. Par times and medals (bronze/silver/
   gold) are set from playtest times once a course is stable, never guessed in advance.
-- **Medals** (G-099, PLAN 10.5): every course gets a gold, silver and bronze time (none now: wiped for the new handling, G-113). **Gold** is hard: reached
+- **Medals** (G-099, PLAN 10.5): every course gets a gold, silver and bronze time (set 2026-12-27 for the rebuilt courses, PLAN 17.4). **Gold** is hard: reached
   by taking the shortcuts, or by a near-perfect run without them. It rewards kept momentum and tight
   manoeuvres, and is never expected on a first try (user direction 2026-12-21). **Silver** is a fast, clean run.
   **Bronze** is what most players reach on a first finish or two, without the shortcuts, a fall included: its time allows
