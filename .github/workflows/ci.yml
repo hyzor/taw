@@ -196,7 +196,7 @@ jobs:
         if: env.RUN_CODE == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Dependency sources (FetchContent) only change when cmake/KilnDependencies.cmake changes. With CMP0168
+      # Dependency sources (FetchContent) only change when the two files in the key do. With CMP0168
       # (CMake 4), population stamps live in CMakeFiles/fc-stamp and fc-tmp; without them the sources are recloned.
       - name: Restore dependency sources
         if: env.RUN_CODE == 'true'
@@ -206,7 +206,7 @@ jobs:
             ${{ env.BUILD_DIR }}/_deps/*-src
             ${{ env.BUILD_DIR }}/CMakeFiles/fc-stamp
             ${{ env.BUILD_DIR }}/CMakeFiles/fc-tmp
-          key: deps-v2-${{ matrix.cc }}-${{ matrix.preset }}-${{ hashFiles('cmake/KilnDependencies.cmake') }}
+          key: deps-v2-${{ matrix.cc }}-${{ matrix.preset }}-${{ hashFiles('kiln/cmake/KilnDependencies.cmake', 'cmake/TawDependencies.cmake') }}
 
       - name: Restore compiler cache
         if: env.RUN_CODE == 'true'
@@ -241,7 +241,9 @@ jobs:
         env:
           SDL_VIDEO_DRIVER: offscreen
           VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.json
-        run: '"$BUILD_DIR/taw" --self-test'
+        run: |
+          "$BUILD_DIR/kiln-tests"
+          "$BUILD_DIR/taw" --self-test
 
   # Static analysis with clang-tidy (.clang-tidy, tools/tidy.sh): Clang Static Analyzer (leaks, use-after-free,
   # use-after-move, null dereference), bugprone, performance, modernize and naming checks. Configure only; no build.
@@ -275,7 +277,7 @@ jobs:
             build/ci/_deps/*-src
             build/ci/CMakeFiles/fc-stamp
             build/ci/CMakeFiles/fc-tmp
-          key: deps-v2-clang-debug-${{ hashFiles('cmake/KilnDependencies.cmake') }}
+          key: deps-v2-clang-debug-${{ hashFiles('kiln/cmake/KilnDependencies.cmake', 'cmake/TawDependencies.cmake') }}
 
       - name: Configure
         run: cmake --preset debug -B build/ci
@@ -324,7 +326,7 @@ jobs:
             build/debug/_deps/*-src
             build/debug/CMakeFiles/fc-stamp
             build/debug/CMakeFiles/fc-tmp
-          key: deps-v2-runtime-${{ hashFiles('cmake/KilnDependencies.cmake') }}
+          key: deps-v2-runtime-${{ hashFiles('kiln/cmake/KilnDependencies.cmake', 'cmake/TawDependencies.cmake') }}
 
       - name: Restore compiler cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -438,7 +440,7 @@ jobs:
             build/windows-debug/_deps/*-src
             build/windows-debug/CMakeFiles/fc-stamp
             build/windows-debug/CMakeFiles/fc-tmp
-          key: deps-v2-windows-windows-debug-${{ hashFiles('cmake/KilnDependencies.cmake') }}
+          key: deps-v2-windows-windows-debug-${{ hashFiles('kiln/cmake/KilnDependencies.cmake', 'cmake/TawDependencies.cmake') }}
 
       - name: Restore compiler cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -562,7 +564,7 @@ jobs:
             build/${{ matrix.preset }}/_deps/*-src
             build/${{ matrix.preset }}/CMakeFiles/fc-stamp
             build/${{ matrix.preset }}/CMakeFiles/fc-tmp
-          key: deps-v2-windows-${{ matrix.preset }}-${{ hashFiles('cmake/KilnDependencies.cmake') }}
+          key: deps-v2-windows-${{ matrix.preset }}-${{ hashFiles('kiln/cmake/KilnDependencies.cmake', 'cmake/TawDependencies.cmake') }}
 
       - name: Restore compiler cache
         if: env.RUN_CODE == 'true'

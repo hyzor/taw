@@ -1,4 +1,4 @@
-#include "kiln/audio/self_test.hpp"
+#include "topics.hpp"
 
 #include "kiln/audio/audio.hpp"
 #include "kiln/core/alloc_tracker.hpp"

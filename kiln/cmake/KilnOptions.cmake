@@ -1,15 +1,23 @@
-# Build options, toolchain tweaks and per-target settings for Kiln and Taw.
+# Build options, toolchain settings and per-target settings for Kiln and the game on it.
+#
+# Included at the top level, before any target: by Kiln itself when it builds alone, else by the game before it adds
+# Kiln (kiln/CMakeLists.txt checks). The settings are directory-wide, so they must sit above both.
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# We use headers, not C++20 modules (HANDBOOK A-001). Without this, CMake scans every C++23 file for modules,
+# which adds a step per file and puts build-time .modmap files into compile_commands.json (breaks clang-tidy).
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 option(KILN_PROFILE "Enable Tracy profiling" OFF)
 option(KILN_SANITIZE "Enable AddressSanitizer + UndefinedBehaviorSanitizer (Debug only)" ON)
-option(KILN_WARNINGS_AS_ERRORS "Treat compiler warnings as errors in Kiln/Taw code" ON)
+option(KILN_WARNINGS_AS_ERRORS "Treat compiler warnings as errors in Kiln and the game" ON)
 option(KILN_NATIVE_ARCH "Optimize for the build machine's CPU (not for distributed builds)" OFF)
 # Counts every C++ heap allocation to catch allocations in the frame loop (HANDBOOK A-032). Not in sanitizer
 # builds: ASan provides its own operator new.
 option(KILN_TRACK_ALLOCATIONS "Count heap allocations (all builds except Debug with sanitizers)" ON)
-# Seconds each `taw --run-for` verification test (ctest, PLAN Track X.1) runs the game for. tools/verify.sh and
-# tools/verify.ps1 pass their seconds argument here.
-set(KILN_VERIFY_RUN_SECONDS "5" CACHE STRING "Seconds the ctest run/playground-run tests run the game for")
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
@@ -92,7 +100,7 @@ if(kiln_frontend_is_msvc AND kiln_compiler_is_clang AND KILN_SANITIZE)
     # The thunk archive provides __asan_shadow_memory_dynamic_address & friends; the driver links both.
     find_library(KILN_ASAN_RUNTIME_THUNK NAMES clang_rt.asan_dynamic_runtime_thunk-x86_64
         PATHS "${kiln_clang_resource_dir}/lib/windows" NO_DEFAULT_PATH REQUIRED)
-    # The DLL itself: game/CMakeLists.txt copies it next to the executable on Debug builds.
+    # The DLL itself: kiln/CMakeLists.txt copies it next to the executables on Debug builds.
     find_file(KILN_ASAN_RUNTIME_DLL NAMES clang_rt.asan_dynamic-x86_64.dll
         PATHS "${kiln_clang_resource_dir}/lib/windows" NO_DEFAULT_PATH REQUIRED)
     add_link_options($<$<CONFIG:Debug>:${KILN_ASAN_RUNTIME}> $<$<CONFIG:Debug>:${KILN_ASAN_RUNTIME_THUNK}> $<$<CONFIG:Debug>:/INCREMENTAL:NO>)
@@ -186,5 +194,13 @@ function(kiln_configure_target target)
             target_link_options(${target} PRIVATE $<$<CONFIG:Debug>:${san_flags}>)
             target_compile_definitions(${target} PRIVATE $<$<CONFIG:Debug>:KILN_SANITIZE>)
         endif()
+    endif()
+endfunction()
+
+# kiln_configure_target() for an executable: it also gets the ASan runtime DLL beside it where one is needed.
+function(kiln_configure_executable target)
+    kiln_configure_target(${target})
+    if(TARGET kiln_asan_runtime)
+        add_dependencies(${target} kiln_asan_runtime)
     endif()
 endfunction()

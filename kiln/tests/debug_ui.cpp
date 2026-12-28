@@ -1,6 +1,6 @@
 // Debug UI self test (PLAN 10.3b): ImGui drawn over real frames, open and closed, across a swapchain rebuild.
 
-#include "kiln/debug_ui/self_test.hpp"
+#include "topics.hpp"
 
 #include "kiln/core/log.hpp"
 #include "kiln/debug_ui/debug_ui.hpp"

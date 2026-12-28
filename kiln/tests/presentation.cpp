@@ -1,5 +1,7 @@
 // Presentation self test (PLAN 10.2l): a FIFO swapchain on the real window, driven the way the game loop drives it.
 
+#include "topics.hpp"
+
 #include "kiln/core/log.hpp"
 #include "kiln/platform/events.hpp"
 #include "kiln/platform/keyboard.hpp"
@@ -7,7 +9,6 @@
 #include "kiln/render/camera.hpp"
 #include "kiln/render/gpu_context.hpp"
 #include "kiln/render/renderer.hpp"
-#include "kiln/render/self_test.hpp"
 #include "kiln/render/test_support.hpp"
 
 #include <algorithm>

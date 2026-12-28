@@ -1,6 +1,6 @@
 // Platform self test (PLAN 14.1): the controller's state per tick, from SDL's virtual controllers.
 
-#include "kiln/platform/self_test.hpp"
+#include "topics.hpp"
 
 #include "kiln/core/action_map.hpp"
 #include "kiln/core/log.hpp"

@@ -45,7 +45,7 @@ if (-not (Test-Path "$BuildDir/compile_commands.json")) {
 
 # Only our translation units (the compile database also contains every dependency's sources).
 # sanitizer_support.cpp overrides libc symbols on purpose and is excluded.
-$filterPattern = '/(kiln|game)/src/.*\.cpp$'
+$filterPattern = '/(kiln/(src|tests)|game/src)/.*\.cpp$'
 $changedFiles = $null
 if ($Changed) {
     # A failing git diff (e.g. no origin/main) must not look like "nothing changed".
@@ -59,7 +59,7 @@ if ($Changed) {
         Write-Host "tidy: headers changed, analyzing everything"
         $changedFiles = $null
     } else {
-        $files = @($changedFiles | Where-Object { $_ -match '^(kiln|game)/src/.*\.cpp$' -and $_ -notmatch 'sanitizer_support\.cpp' })
+        $files = @($changedFiles | Where-Object { $_ -match '^(kiln/(src|tests)|game/src)/.*\.cpp$' -and $_ -notmatch 'sanitizer_support\.cpp' })
         if ($files.Count -eq 0) {
             Write-Host "tidy: no changed sources"
             exit 0
