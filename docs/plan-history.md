@@ -2879,6 +2879,8 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
 - **15.4d1 Timing and Precision, at difficulty 3.** ✅ done (2026-12-28) Runs as now, with these sections; a slow run may start with a shorter descent. The theme goes into the
   course's name. The driver learns to hop an arm and to jump onto and off a moving deck, and the skip check to set off from a deck, which it leaves out today.
   *Done when* 200 courses at difficulty 3 are finished on both routes, two in a row share under half their sections (54% now), and the user finds both themes fun.
+- **15.4d2 Height, at difficulty 3.** ✅ done (2026-12-28) The fork becomes rarer and wider, for a marble that arrives at speed. *Done when* as above, and each theme is told apart from
+  its first run without reading the name.
 
 ### Step 16: A camera the player turns (completed sub-steps)
 

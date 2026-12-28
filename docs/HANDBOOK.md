@@ -335,6 +335,11 @@ lowest point; with 0.15 m allowed for that many gaps were still crossed, with 0.
 **Obstacles after a slope** need about 6 m of track first: the marble flies in and can't steer until it has landed.
 **Length** is limited by the level's 1000 planks (`kMaxLevelPieces`), about 350 m of 3 m wide track, not by finding room.
 
+### G-126 · 2026-12-28 · A spiral goes up, and a fork's short lane is the hard one
+Playtest of the Height theme (PLAN 15.4d2). A spiral going down was skipped by dropping from its way in: its lower half always lies within a drop. Going up
+and over the way in, a fall only leads back; nothing may jump past a whole spiral (`allow_fall()`, `find_skip()`). A fork whose short lane was easy left
+no reason to take the long one: the short lane now has a plank and two gaps, the long one rails.
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform

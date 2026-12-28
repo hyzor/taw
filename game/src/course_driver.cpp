@@ -515,9 +515,16 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
                                    Launch{.speed = kPushTopSpeed, .jump = Jump::AtOnce},
                                    Launch{.speed = kPushTopSpeed, .jump = Jump::AtEdge}};
     constexpr std::array kJumps{Jump::None, Jump::AtOnce, Jump::AtEdge};
+    // Whether a whole spiral lies between two sections: none may be jumped past. Section n is sections[n - 1].
+    const auto past_spiral = [&](std::uint32_t from, std::uint32_t to) {
+        const std::span<const SectionKind> kinds{course.sections};
+        const std::size_t end = std::min<std::size_t>(std::max(to, 1U) - 1U, kinds.size());
+        return from < end && std::ranges::contains(kinds.subspan(from, end - from), SectionKind::Spiral);
+    };
     // Whether a marble from `section`, with `leg` checkpoints taken, mustn't come down on `piece`.
     const auto forbidden = [&](std::uint32_t section, std::uint32_t leg, std::size_t piece) {
-        return leg_of(piece) > leg || skips_too_much(section, section_of(piece));
+        const std::uint32_t to = section_of(piece);
+        return leg_of(piece) > leg || skips_too_much(section, to) || past_spiral(section, to);
     };
     // The lowest underside of those pieces, for each section and leg.
     const std::size_t legs = course.level.checkpoints.size() + 1;

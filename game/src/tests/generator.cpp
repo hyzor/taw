@@ -67,7 +67,7 @@ void test_kickers_need_a_jump(Checker& c)
 {
     int kickers = 0;
     std::string crossed;
-    for (std::uint32_t seed = 1; seed <= 40; ++seed) {
+    for (std::uint32_t seed = 1; seed <= 60; ++seed) {
         const GeneratedCourse course = generate_course({.difficulty = 3, .seed = seed});
         const LevelGeometry geometry = build_level(course.level);
         auto world = kiln::physics::World::create();
@@ -86,7 +86,7 @@ void test_kickers_need_a_jump(Checker& c)
                 continue;
             }
             ++kickers;
-            for (const float speed : {5.0f, 8.0f, 11.0f, lip.fastest}) {
+            for (const float speed : {5.0f, 8.0f, lip.fastest, lip.fastest + 0.5f}) { // the last to spare
                 const glm::vec3 way = lip.position - course.safe_route[i - 1].position;
                 if (rolls_across(*world, *marble, lip.position, way, speed)) {
                     crossed += std::format(" {} at {:.1f} m/s", recipe_text({.difficulty = 3, .seed = seed}), speed);
@@ -113,12 +113,14 @@ void test_course_generator(Checker& c)
     for (const char ch : text) {
         digest = hash32(digest ^ static_cast<unsigned char>(ch));
     }
-    constexpr std::uint32_t kPinned = 0x7db257c5;
+    constexpr std::uint32_t kPinned = 0x9cd1d428;
     c.check(digest == kPinned, std::format("the pinned recipe gives the pinned course (digest {:#010x})", digest));
     c.check(course_name(recipe, 5) == "Random 3 · 48213" && course_name({.difficulty = 4, .seed = 7}) == "Random 4 · 7" &&
+                course_name({.difficulty = 3, .seed = 1}, 6) == "Random 3 · Speed · 1" &&
+                course_name({.difficulty = 3, .seed = 1}, 7) == "Random 3 · Height · 1" &&
                 course_name(recipe) == std::format("Random 3 · {} · 48213", theme_name(course_theme(recipe).value_or(CourseTheme::Speed))) && recipe_text(recipe) == "3-48213" &&
                 parse_recipe("3-48213").has_value() && !parse_recipe("6-1") && !parse_recipe("3-") && !parse_recipe("3-01"),
-            "a generated course is named by its recipe, and its theme from version 6 on");
+            "a generated course is named by its recipe, and by the theme its version gives it");
 
     // Two of every difficulty, both ways through, on seeds of their own (--generator-sweep runs as many as asked).
     c.check(sweep_courses(1, 10), "the test driver finishes every generated course, read back from its file");
