@@ -2867,6 +2867,15 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   knows the fastest a marble gets there, and the check uses that along the course. The price: more room to fit in.
   Added after that playtest: a course draws how many of its difficulty's sections it holds, from half to all, so lengths differ (at difficulty 3 the
   driver takes 47 to 120 s) and two courses share about three quarters of their sections, not all; `N` on a random course makes another of its difficulty.
+- **15.4c Runs, at difficulty 3 only, as a trial.** ✅ done (2026-12-28) The Speed and Jumps themes: long descents (15 to 25 m), a halfpipe, a kicker with a gap, a hole right across,
+  hurdles. Speed is carried from one section to the next, so a section knows how fast the marble arrives. The square a course must fit in goes: a
+  halfpipe of 30 m hardly fits its 42 m; runs turn back beside or under each other instead, so a course still isn't a straight line.
+  *Done when* average speed is at least half again the baseline, the driver finishes 200 courses on both routes, and the user finds it fun.
+  First playtest (user, 2026-12-28): the right direction, but not the only type of course (the other themes are 15.4d); wider gaps behind ramps,
+  so that they take the jump button; more shapes of platform (S, C, smooth hills) and more obstacles, as long plain platforms were just rolled
+  along. Second round (2026-12-28; the user: "pretty good"): descents and flats are made of stretches that each have a shape or an obstacle (pegs,
+  gates, lanes round a hole or wall, notches, plates that step aside, narrows, breaks); new sections weave, hills, chute and curve, with two new level pieces,
+  `[[bend]]` and `[[hill]]`; no marble crosses a kicker's gap without a jump, however fast (self test).
 
 ### Step 16: A camera the player turns (completed sub-steps)
 

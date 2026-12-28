@@ -263,6 +263,8 @@ Status: ✅ exists · 🚧 Step 10 · ⏳ later. Cost is engine work, not level 
 | Finish line ✅ | End of the run; the last split | `[goal]` position, direction; a line like a checkpoint's: three rows of black and cream squares with a checkered flag on a thin wooden pole at each end | Swept line trigger (10.8a; a round pad before), look 11.4 |
 | Banked platform ✅ | Banked turn, camber, funnel wall | bank ±45° about the long axis, through the top's centre line; pulls to the low side at 5/7 g sin(bank) | Rotated box (10.2e) |
 | Halfpipe ✅ | Builds speed; walls to swing between | `position` (the bottom of its upper end), `radius` (3 m), `length`, `drop`, `direction`, and the angles its planks span, `from` and `to` (±80°): two pieces make walls without a floor. A missing floor must be longer than a downhill jump, or nobody rides the wall: 12 m at 8 m/s, 16 to 18 m at 9 to 10 m/s (level 5) | One tilted box per plank row, crossing its neighbours (17.4) |
+| Bend ✅ | Curved track: an S, a C, a quarter turn | `position` (the middle of its near edge), `radius` (to the middle of the track), `angle` (degrees, positive to the right), `width`, `yaw` (its heading at the start). The push holds about √(5 × radius) m/s round it: 5.5 at 6 m; a rail round the outside lets it go faster | Wedge boards laid across, one hull each, reaching past the seams so no groove is felt |
+| Hill ✅ | A smooth hump; a fast marble leaves its top | `position`, `width`, `length`, `rise`, `direction`; level at both ends. Random courses: 7–11 m long, 0.09–0.13 of that high | Boards along a cosine, one hull each |
 
 Mover design rules:
 - Motion is a deterministic function of tick time, with a dwell at each end so boarding is readable.

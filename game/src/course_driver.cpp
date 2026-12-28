@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstddef>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <span>
 #include <thread>
@@ -179,6 +180,44 @@ private:
     double now_ = 0.0;
     bool jump_ = false;
 };
+
+// Round all of its planks' insides.
+Bounds halfpipe_bounds(const Halfpipe& pipe)
+{
+    const auto side = [&](float angle) { return pipe.radius * std::sin(angle); };
+    const auto up = [&](float angle) { return pipe.radius * (1.0f - std::cos(angle)); };
+    const float reach = std::max(std::abs(side(pipe.from)), std::abs(side(pipe.to)));
+    const bool along_x = pipe.direction == Direction::Left || pipe.direction == Direction::Right;
+    const float ahead = pipe.direction == Direction::Forward || pipe.direction == Direction::Left ? -pipe.length : pipe.length;
+    const glm::vec3 end = pipe.position + (along_x ? glm::vec3{ahead, -pipe.drop, 0.0f} : glm::vec3{0.0f, -pipe.drop, ahead});
+    const glm::vec3 half = along_x ? glm::vec3{0.0f, 0.0f, reach} : glm::vec3{reach, 0.0f, 0.0f};
+    return {.min = glm::min(pipe.position, end) - half,
+            .max = glm::max(pipe.position, end) + half + glm::vec3{0.0f, std::max(up(pipe.from), up(pipe.to)), 0.0f}};
+}
+
+// Round all of its boards.
+Bounds bend_bounds(const Bend& bend)
+{
+    Bounds bounds = kEmptyBounds;
+    constexpr int kParts = 24;
+    for (int i = 0; i <= kParts; ++i) {
+        for (const float side : {-0.5f, 0.5f}) {
+            const glm::vec3 edge =
+                bend_place(bend, bend.angle * static_cast<float>(i) / static_cast<float>(kParts), side * bend.width).position;
+            bounds = {.min = glm::min(bounds.min, edge - glm::vec3{0.0f, kCurvedThickness, 0.0f}), .max = glm::max(bounds.max, edge)};
+        }
+    }
+    return bounds;
+}
+Bounds hill_bounds(const Hill& hill)
+{
+    const Halfpipe along{.position = hill.position, .radius = hill.width * 0.5f, .length = hill.length, .drop = 0.0f,
+                         .from = glm::radians(-90.0f), .to = glm::radians(90.0f), .direction = hill.direction};
+    Bounds bounds = halfpipe_bounds(along);
+    bounds.min.y = hill.position.y - kCurvedThickness;
+    bounds.max.y = hill.position.y + hill.rise;
+    return bounds;
+}
 
 // How many times the route turns by more than 60 degrees: corner pads, and the turns inside forks and loops.
 std::uint32_t sharp_turns(std::span<const RoutePoint> route)
@@ -379,15 +418,30 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
         return std::unexpected("marble: " + marble.error());
     }
     const float mass = world->mass(*marble);
-    const std::size_t pieces = course.platform_sections.size() + course.ramp_sections.size(); // the level's first ones
-    const auto section_of = [&](std::size_t piece) {
-        const std::size_t platforms = course.platform_sections.size();
-        return piece < platforms ? course.platform_sections[piece] : course.ramp_sections[piece - platforms];
-    };
-    const auto leg_of = [&](std::size_t piece) {
-        const std::size_t platforms = course.platform_legs.size();
-        return piece < platforms ? course.platform_legs[piece] : course.ramp_legs[piece - platforms];
-    };
+    // Platforms and ramps, which the level has first, then halfpipes, bends and hills.
+    const std::size_t flat_pieces = course.platform_sections.size() + course.ramp_sections.size();
+    const std::size_t first_bend = flat_pieces + course.pipe_sections.size();
+    const std::size_t first_hill = first_bend + course.bend_sections.size();
+    const std::size_t pieces = first_hill + course.hill_sections.size();
+    std::vector<Bounds> piece_bounds{geometry.piece_bounds.begin(),
+                                     geometry.piece_bounds.begin() + static_cast<std::ptrdiff_t>(flat_pieces)};
+    std::vector<std::uint32_t> sections = course.platform_sections;
+    std::vector<std::uint32_t> piece_legs = course.platform_legs;
+    sections.append_range(course.ramp_sections);
+    sections.append_range(course.pipe_sections);
+    sections.append_range(course.bend_sections);
+    sections.append_range(course.hill_sections);
+    piece_legs.append_range(course.ramp_legs);
+    piece_legs.append_range(course.pipe_legs);
+    piece_legs.append_range(course.bend_legs);
+    piece_legs.append_range(course.hill_legs);
+    for (std::size_t i = 0; i < course.pipe_sections.size(); ++i) {
+        piece_bounds.push_back(halfpipe_bounds(course.level.halfpipes[i]));
+    }
+    std::ranges::transform(course.level.bends, std::back_inserter(piece_bounds), bend_bounds);
+    std::ranges::transform(course.level.hills, std::back_inserter(piece_bounds), hill_bounds);
+    const auto section_of = [&](std::size_t piece) { return sections[piece]; };
+    const auto leg_of = [&](std::size_t piece) { return piece_legs[piece]; };
     const auto is_checkpoint = [&](std::size_t piece) {
         return piece < course.level.platforms.size() &&
                std::ranges::contains(course.level.checkpoints, course.level.platforms[piece].position, &CourseLine::position);
@@ -400,10 +454,26 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
         std::optional<std::size_t> piece;
         float nearest = kNear;
         for (std::size_t i = 0; i < pieces; ++i) {
-            const Bounds& bounds = geometry.piece_bounds[i];
+            const Bounds& bounds = piece_bounds[i];
             glm::vec3 low = bounds.min;
             glm::vec3 high = bounds.max;
-            if (const std::size_t platforms = course.platform_sections.size(); i >= platforms) {
+            if (i >= first_hill) {
+                const Hill& hill = course.level.hills[i - first_hill];
+                const bool along_x = hill.direction == Direction::Left || hill.direction == Direction::Right;
+                const float along = along_x ? std::abs(point.x - hill.position.x) : std::abs(point.z - hill.position.z);
+                high.y = hill.position.y + hill_height(hill, std::min(along, hill.length));
+                low.y = high.y - kCurvedThickness;
+            } else if (i >= first_bend) {
+                // All at one height, and no other track lies inside its box.
+            } else if (i >= flat_pieces) {
+                // Between its floor at `point` and its rim there.
+                const Halfpipe& pipe = course.level.halfpipes[i - flat_pieces];
+                const bool along_x = pipe.direction == Direction::Left || pipe.direction == Direction::Right;
+                const float along = along_x ? std::abs(point.x - pipe.position.x) : std::abs(point.z - pipe.position.z);
+                const float fallen = pipe.drop * std::min(along / pipe.length, 1.0f);
+                low.y = pipe.position.y - fallen;
+                high.y = bounds.max.y - fallen;
+            } else if (const std::size_t platforms = course.platform_sections.size(); i >= platforms) {
                 // A ramp's own height at `point`: track may pass over its low end.
                 const Ramp& ramp = course.level.ramps[i - platforms];
                 const bool along_x = ramp.direction == Direction::Left || ramp.direction == Direction::Right;
@@ -447,7 +517,7 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
             for (std::size_t i = 0; i < pieces; ++i) {
                 if (forbidden(section, leg, i)) {
                     float& low = lowest[(section * legs) + leg];
-                    low = std::min(low, geometry.piece_bounds[i].min.y);
+                    low = std::min(low, piece_bounds[i].min.y);
                 }
             }
         }
@@ -545,8 +615,8 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
             if (!forbidden(section, leg, i)) {
                 continue;
             }
-            const glm::vec2 middle = ground_plane((geometry.piece_bounds[i].min + geometry.piece_bounds[i].max) * 0.5f);
-            const glm::vec2 half = ground_plane(geometry.piece_bounds[i].max - geometry.piece_bounds[i].min) * 0.5f;
+            const glm::vec2 middle = ground_plane((piece_bounds[i].min + piece_bounds[i].max) * 0.5f);
+            const glm::vec2 half = ground_plane(piece_bounds[i].max - piece_bounds[i].min) * 0.5f;
             const glm::vec2 way = middle - ground_plane(from);
             const float ahead = glm::dot(way, direction);
             const float aside = std::abs((way.x * direction.y) - (way.y * direction.x));

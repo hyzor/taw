@@ -274,6 +274,11 @@ every core busy: a Ryzen 7 8845HS here) should come out the same on any machine.
 | 2026-12-28 | Step 15.4b, generator version 3, seeds 1 to 1500 | 3 | 300 | 83.0 (47 to 120) s | 158 m | 1.91 m/s | 6.1 (6.4) m/s | 87% | 10.0 | 12.1 | 77% | 82 ms | 21.9 (110) | 79 |
 | 2026-12-28 | Step 15.4b, generator version 3, seeds 1 to 1500 | 4 | 300 | 94.0 (48 to 138) s | 185 m | 1.97 m/s | 6.1 (6.2) m/s | 87% | 13.4 | 14.0 | 77% | 39 ms | 8.3 (75) | 27 |
 | 2026-12-28 | Step 15.4b, generator version 3, seeds 1 to 1500 | 5 | 300 | 111.3 (62 to 161) s | 229 m | 2.06 m/s | 6.1 (6.2) m/s | 85% | 17.2 | 16.8 | 75% | 50 ms | 9.1 (73) | 31 |
+| 2026-12-28 | Step 15.4c, generator version 5, seeds 1 to 1000 | 1 | 200 | 33.1 (16 to 59) s | 83 m | 2.52 m/s | 5.1 (6.2) m/s | 80% | 4.5 | 5.9 | 66% | 86 ms | 81.6 (245) | 124 |
+| 2026-12-28 | Step 15.4c, generator version 5, seeds 1 to 1000 | 2 | 200 | 59.1 (33 to 94) s | 125 m | 2.12 m/s | 5.8 (6.3) m/s | 86% | 8.0 | 9.3 | 80% | 44 ms | 15.6 (80) | 44 |
+| 2026-12-28 | Step 15.4c, generator version 5, seeds 1 to 1000 | 3 | 200 | 55.4 (29 to 72) s | 327 m | 5.89 m/s | 11.1 (12.9) m/s | 14% | 2.0 | 9.9 | 54% | 16 ms | 7.2 (65) | 27 |
+| 2026-12-28 | Step 15.4c, generator version 5, seeds 1 to 1000 | 4 | 200 | 93.6 (48 to 138) s | 184 m | 1.97 m/s | 6.1 (6.2) m/s | 87% | 13.3 | 13.9 | 77% | 33 ms | 7.5 (75) | 16 |
+| 2026-12-28 | Step 15.4c, generator version 5, seeds 1 to 1000 | 5 | 200 | 110.8 (62 to 161) s | 228 m | 2.06 m/s | 6.1 (6.2) m/s | 85% | 17.0 | 16.7 | 75% | 48 ms | 9.3 (73) | 22 |
 
 ## CI job times
 

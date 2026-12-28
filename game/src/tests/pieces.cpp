@@ -508,6 +508,41 @@ void test_piece_limits(Checker& c)
             "a peg are rejected");
 }
 
+// Curved track (PLAN 15.4c): an S of two bends ends where it should, a hill is level at its ends, both read back from
+// their file, and their boards' tops lie on the curve.
+void test_curves(Checker& c)
+{
+    auto level = parse_level("[[platform]]\nposition = [0, 0, 1]\nsize = [3, 0.3, 2]\n"
+                             "[start]\nposition = [0, 0, 1]\n[goal]\nposition = [0, 0, 1]\n"
+                             "[[bend]]\nposition = [0, 0, 0]\nradius = 6\nangle = 60\nwidth = 3\n"
+                             "[[hill]]\nposition = [20, 0, 0]\nwidth = 3\nlength = 8\nrise = 1\ndirection = \"left\"\n",
+                             "curves");
+    if (!c.expect(level, "a level with a bend and a hill parses")) {
+        return;
+    }
+    const BendPlace half = bend_place(level->bends[0], 60.0f);
+    const BendPlace end = bend_place({.position = half.position, .radius = 6.0f, .angle = -60.0f, .width = 3.0f, .yaw = half.yaw}, -60.0f);
+    c.check(close(end.position, {6.0f, 0.0f, -10.3923f}, 1e-3f) && std::abs(end.yaw) < 1e-3f, "two bends make an S");
+    const std::string text = serialize_level(*level, "");
+    const auto read = parse_level(text, "curves again");
+    c.check(read && serialize_level(*read, "") == text, "a bend and a hill read back as written");
+    const LevelGeometry geometry = build_level(*level);
+    Bounds bounds = kEmptyBounds; // of the hill: the pieces behind the platform and the bend
+    int bend_boards = 0;
+    bool bend_level = true;
+    for (const Bounds& piece : geometry.piece_bounds) {
+        if (piece.max.x > 10.0f) {
+            bounds = {.min = glm::min(bounds.min, piece.min), .max = glm::max(bounds.max, piece.max)};
+        } else if (piece.max.z < 1.0f) { // not the platform
+            ++bend_boards;
+            bend_level = bend_level && std::abs(piece.max.y) < 1e-3f;
+        }
+    }
+    c.check(bend_boards > 5 && bend_level && std::abs(bounds.max.y - 1.0f) < 0.02f && std::abs(bounds.min.x - 12.0f) < 0.01f &&
+                std::abs(bounds.max.x - 20.0f) < 0.01f,
+            "a bend is level and a hill as high and long as it says");
+}
+
 } // namespace
 
 void pieces_tests(Checker& c)
@@ -518,6 +553,7 @@ void pieces_tests(Checker& c)
     test_spinners(c);
     test_pegs(c);
     test_halfpipes(c);
+    test_curves(c);
 }
 
 } // namespace taw::tests

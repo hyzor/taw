@@ -254,11 +254,8 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
     say so where it raises a route speed.
   - **15.4b The driver and the fall check jump** ✅ (2026-12-28; HANDBOOK G-124; [archived](plan-history.md#step-15-course-generator-completed-sub-steps)).
     Every checkpoint counts on random courses, their lengths differ, and `N` makes another one.
-  - **15.4c Runs, at difficulty 3 only, as a trial.** The Speed and Jumps themes: long descents (15 to 25 m), a halfpipe, a kicker with a gap, a hole right across,
-    hurdles. Speed is carried from one section to the next, so a section knows how fast the marble arrives. The square a course must fit in goes: a
-    halfpipe of 30 m hardly fits its 42 m; runs turn back beside or under each other instead, so a course still isn't a straight line.
-    *Done when* average speed is at least half again the baseline, the driver finishes 200 courses on both routes, and the user finds it fun.
-    If not, the idea of runs is what to rethink, before the other themes are built.
+  - **15.4c Runs, at difficulty 3 only** ✅ (2026-12-28; HANDBOOK G-125; [archived](plan-history.md#step-15-course-generator-completed-sub-steps)).
+    The user liked them after a second round; new level pieces `[[bend]]` and `[[hill]]`. Runs stay one kind of course among the themes of 15.4d.
   - **15.4d All themes and difficulties.** Timing, Precision and Height from the existing sections, with the shuttle and spinner changed as on level 4; sizes and
     speeds per difficulty; the theme in the course's name ("Random 3 · Speed · 48213"). The generator's version goes up; saved courses are level files and stay.
     *Done when* a sweep of 1000 courses has no failure, two courses of a difficulty share under half of their sections, times are within the table, and

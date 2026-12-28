@@ -325,6 +325,16 @@ from an older version still may skip. The generator keeps every piece after a ch
 jump adds to that: up to 2 m high. So obstacles need distance before a checkpoint, its platform is 7 m long (3.4 and 5.2 m were flown over), and
 the course goes straight on after it, as a turn can be cut past the line's end. Landing on that platform beyond the line is fine: roll back.
 
+### G-125 · 2026-12-28 · Random courses are made of runs, and a run needs something to do all along it
+**Decision (user, after two playtests):** at difficulty 3 a course is made of runs: a long descent, then sections taken at that speed, then a walled
+pad, a turn and a checkpoint (PLAN 15.4c). Average speed went from 1.9 to 5.9 m/s. Runs are one kind of course, not the only one. Long plain track is
+dull however fast: every stretch gets a shape or an obstacle.
+**Gaps that take the jump button:** at speed a wider gap isn't enough, as the fastest marble rolls off about as far as a careful one jumps. The
+landing also stands up to 0.7 m above the ramp's lip. A marble rolls up over an edge above its
+lowest point; with 0.15 m allowed for that many gaps were still crossed, with 0.4 m none.
+**Obstacles after a slope** need about 6 m of track first: the marble flies in and can't steer until it has landed.
+**Length** is limited by the level's 1000 planks (`kMaxLevelPieces`), about 350 m of 3 m wide track, not by finding room.
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform
