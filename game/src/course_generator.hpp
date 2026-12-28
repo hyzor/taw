@@ -18,12 +18,14 @@
 namespace taw {
 
 // Bump it when a change makes the same recipe give another course.
-inline constexpr std::uint32_t kGeneratorVersion = 6;
+inline constexpr std::uint32_t kGeneratorVersion = 7;
 // From this version on no fall or jump gets past a checkpoint, so all of them must be taken (HANDBOOK G-124).
 inline constexpr std::uint32_t kCheckpointsKeptVersion = 3;
 
 // From this version on a course of runs has a theme.
 inline constexpr std::uint32_t kThemesVersion = 6;
+// And one of them may be Height.
+inline constexpr std::uint32_t kHeightVersion = 7;
 
 inline constexpr std::uint8_t kMaxCourseDifficulty = 5; // 1 to 5, as difficulty_name()
 
@@ -69,6 +71,10 @@ enum class SectionKind : std::uint8_t {
     NarrowS,
     Walls,        // tall, from one side and then the other
     PegField,     // rows of pegs, each with one way through
+    RollingClimb, // crests, each higher than the last
+    Spiral,       // down round a middle
+    BigDrop,      // off an edge onto a wide pad far below
+    WideFork,     // at speed: straight down and over a hole, or the long way round
     Finish,
 };
 
@@ -125,9 +131,9 @@ struct GeneratedCourse {
 [[nodiscard]] std::string_view section_name(SectionKind section) noexcept;
 
 // What most runs of a course are about (PLAN 15.4d).
-enum class CourseTheme : std::uint8_t { Speed, Jumps, Timing, Precision };
-// None for a difficulty without runs.
-[[nodiscard]] std::optional<CourseTheme> course_theme(const CourseRecipe& recipe);
+enum class CourseTheme : std::uint8_t { Speed, Jumps, Timing, Precision, Height };
+// As generator `version` draws it; none for a difficulty without runs.
+[[nodiscard]] std::optional<CourseTheme> course_theme(const CourseRecipe& recipe, std::uint32_t version = kGeneratorVersion);
 [[nodiscard]] std::string_view theme_name(CourseTheme theme) noexcept;
 
 // The course's name in the game, as generator `version` makes it: "Random 3 · Speed · 48213", or "Random 4 · 48213" without

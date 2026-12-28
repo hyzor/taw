@@ -12,7 +12,7 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Now:** next is the course generator, for speed, variety and jumps: 15.4's plan is approved and 15.4a (measuring) done; 15.4b (jumping can't skip a checkpoint) too; 15.4c (runs at difficulty 3) is done as well; 15.4d, all themes and difficulties, is in progress (15.4d1, Timing and Precision, is done; 15.4d2, Height, is next). The five courses have
+**Now:** next is the course generator, for speed, variety and jumps: 15.4's plan is approved and 15.4a (measuring) done; 15.4b (jumping can't skip a checkpoint) too; 15.4c (runs at difficulty 3) is done as well; 15.4d, all themes and difficulties, is in progress (15.4d1 and 15.4d2, the themes at difficulty 3, are done; 15.4d3, all five difficulties, is next). The five courses have
 their new medal times (17.4). Also open are 15.2 and 15.3, the mouse camera
 (16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17): the marble jumps by default and all five courses are rebuilt for it. Runs on Windows are collected under
 [Open checks](#open-checks).
@@ -266,12 +266,13 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
     | Jumps | hole, hurdles, pads, kicker, hills, curve, weave (as built) |
     | Timing | **shuttle hop** (a gap no jump crosses, a deck sliding aside in it: jump on, jump off), **skipping rope** (a spinner's post beside a 2.4 m lane, its 0.3 m arm hopped), **sweeper** (a tall arm on a wide pad, passed behind), ferry, lift |
     | Precision | **plank run** (planks at speed: straight, downhill, stepping aside), **narrow S** (a bend 1.4 m wide), gates and slalom at speed, **peg field** (rows of three, the gap moves) |
-    | Height | **climb** (hills that end higher), **spiral** (C-curves down round a middle, joined by ramps), **big drop** (off an edge onto a wide pad 3 m lower), fork, lift |
+    | Height | **climb** (crests, each higher than the last), **spiral** (a C-curve, a ramp and a quarter turn, up and over the way in), **big drop** (off an edge onto a wide pad 3 m lower), fork (a short hard lane, a long railed one), lift |
 
     - **15.4d1 Timing and Precision, at difficulty 3** ✅ (2026-12-28; [archived](plan-history.md#step-15-course-generator-completed-sub-steps)). The user liked both.
       Neighbouring courses share 41% of their sections. Times run from 31 to 93 s (60 s on average), so 15.4d3 must shorten the longest ones.
-    - **15.4d2 Height, at difficulty 3.** The fork becomes rarer and wider, for a marble that arrives at speed. *Done when* as above, and each theme is told apart from
-      its first run without reading the name.
+    - **15.4d2 Height, at difficulty 3** ✅ (2026-12-28; HANDBOOK G-126; [archived](plan-history.md#step-15-course-generator-completed-sub-steps)). "Fine for now" (user):
+      the spiral goes up instead of down, and the fork's short lane is the hard one, both after a playtest. Times run from 31 to 102 s (62 s on average); one course in
+      ten loses sections that find no place.
     - **15.4d3 All five difficulties.** The table below; the old shuffled layout (`kContents`, `kSizes` and what only it uses) goes. *Done when* a sweep of 1000 courses has no
       failure, times are within the table above, and the user likes three courses in a row at the difficulty they play.
 
