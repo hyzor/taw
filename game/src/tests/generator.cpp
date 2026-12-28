@@ -10,7 +10,11 @@
 #include "marble.hpp"
 
 #include <kiln/core/log.hpp>
+#include <kiln/physics/physics.hpp>
 #include <kiln/platform/platform.hpp>
+
+#include <glm/geometric.hpp>
+#include <glm/vec2.hpp>
 
 #include <chrono>
 #include <cstddef>
@@ -30,6 +34,69 @@
 namespace taw::tests {
 namespace {
 
+// Whether a marble that rolls over the last of a ramp at `from` towards `way` at `speed`, pushing on and not jumping, comes
+// down beyond the gap.
+bool rolls_across(kiln::physics::World& world, kiln::physics::BodyId marble, const glm::vec3& from, const glm::vec3& way, float speed)
+{
+    world.reset(marble, from + glm::vec3{0.0f, kMarbleRadius + 0.02f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f});
+    const glm::vec3 along = glm::normalize(way);
+    world.set_linear_velocity(marble, along * speed);
+    world.set_angular_velocity(marble, glm::cross(glm::vec3{0.0f, 1.0f, 0.0f}, along) * (speed / kMarbleRadius));
+    const glm::vec2 ahead = glm::normalize(glm::vec2{along.x, along.z});
+    const float mass = world.mass(marble);
+    constexpr float kDt = 1.0f / 240.0f;
+    for (int tick = 0; tick < 480; ++tick) {
+        const std::optional<Ground> ground = ground_contact(world, marble);
+        const glm::vec3 position = world.position(marble);
+        if (position.y < from.y - 3.0f) {
+            return false;
+        }
+        if (ground && glm::dot(glm::vec2{position.x - from.x, position.z - from.z}, ahead) > 3.0f) {
+            return true;
+        }
+        const Push p = push(ahead, mass, world.linear_velocity(marble), world.angular_velocity(marble), ground.has_value());
+        world.add_force(marble, p.force);
+        world.add_torque(marble, p.torque);
+        world.step(kDt);
+    }
+    return false;
+}
+
+// No marble gets over a kicker's gap without the jump button, however fast the track before it made it (user, 2026-12-28).
+void test_kickers_need_a_jump(Checker& c)
+{
+    int kickers = 0;
+    std::string crossed;
+    for (std::uint32_t seed = 1; seed <= 40; ++seed) {
+        const GeneratedCourse course = generate_course({.difficulty = 3, .seed = seed});
+        const LevelGeometry geometry = build_level(course.level);
+        auto world = kiln::physics::World::create();
+        if (!world || !add_level_body(*world, geometry)) {
+            c.check(false, "a generated course's physics");
+            return;
+        }
+        auto marble = add_marble(*world, course.level.start);
+        if (!marble) {
+            c.check(false, "a marble on a generated course");
+            return;
+        }
+        for (std::size_t i = 1; i < course.safe_route.size(); ++i) {
+            const RoutePoint& lip = course.safe_route[i];
+            if (lip.section != SectionKind::Kicker || !lip.jump) {
+                continue;
+            }
+            ++kickers;
+            for (const float speed : {5.0f, 8.0f, 11.0f, lip.fastest}) {
+                const glm::vec3 way = lip.position - course.safe_route[i - 1].position;
+                if (rolls_across(*world, *marble, lip.position, way, speed)) {
+                    crossed += std::format(" {} at {:.1f} m/s", recipe_text({.difficulty = 3, .seed = seed}), speed);
+                }
+            }
+        }
+    }
+    c.check(kickers > 10 && crossed.empty(), std::format("{} kickers' gaps take a jump; rolled over:{}", kickers, crossed));
+}
+
 // Generated courses (PLAN Step 15): the same everywhere, finishable by the test driver, kept as a few temporary files.
 void test_course_generator(Checker& c)
 {
@@ -46,7 +113,7 @@ void test_course_generator(Checker& c)
     for (const char ch : text) {
         digest = hash32(digest ^ static_cast<unsigned char>(ch));
     }
-    constexpr std::uint32_t kPinned = 0xeeff2065;
+    constexpr std::uint32_t kPinned = 0xe00613e4;
     c.check(digest == kPinned, std::format("the pinned recipe gives the pinned course (digest {:#010x})", digest));
     c.check(course_name(recipe) == "Random 3 · 48213" && recipe_text(recipe) == "3-48213" &&
                 parse_recipe("3-48213").has_value() && !parse_recipe("6-1") && !parse_recipe("3-") && !parse_recipe("3-01"),
@@ -148,6 +215,7 @@ void test_course_generator(Checker& c)
 void generator_tests(Checker& c)
 {
     test_course_generator(c);
+    test_kickers_need_a_jump(c);
 }
 
 } // namespace taw::tests

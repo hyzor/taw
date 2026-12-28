@@ -18,7 +18,7 @@
 namespace taw {
 
 // Bump it when a change makes the same recipe give another course.
-inline constexpr std::uint32_t kGeneratorVersion = 3;
+inline constexpr std::uint32_t kGeneratorVersion = 5;
 // From this version on no fall or jump gets past a checkpoint, so all of them must be taken (HANDBOOK G-124).
 inline constexpr std::uint32_t kCheckpointsKeptVersion = 3;
 
@@ -49,6 +49,17 @@ enum class SectionKind : std::uint8_t {
     Ferry,   // rides sideways
     Lift,    // rides up
     Spinner,
+    // The sections of runs (PLAN 15.4c), rolled and jumped at speed.
+    LongDescent,
+    Pipe,    // a halfpipe, with a stretch without a floor now and then
+    Kicker,  // a short ramp up and a wide gap
+    Hole,    // right across the track: jump it
+    Hurdles, // low beams right across
+    Pads,    // small platforms with gaps between
+    Weave,  // stretches of track with pieces missing or pegs on them
+    Hills,   // smooth ones
+    Chute,  // a V of banked planks
+    Curve,   // an S, a C or a quarter turn
     Finish,
 };
 
@@ -75,13 +86,19 @@ struct GeneratedCourse {
     Level level;
     std::vector<RoutePoint> safe_route; // from the start to past the finish line, the long way round at every fork
     std::vector<RoutePoint> bold_route; // the same, through every hole
-    // The section each platform and ramp of the level belongs to, counted from the start; a corner or checkpoint belongs
+    // The section each platform, ramp and halfpipe of the level belongs to, counted from the start; a corner or checkpoint belongs
     // to the section before it.
     std::vector<std::uint32_t> platform_sections;
     std::vector<std::uint32_t> ramp_sections;
+    std::vector<std::uint32_t> pipe_sections;
     // How many checkpoints come before each (a checkpoint's own platform isn't behind it).
     std::vector<std::uint32_t> platform_legs;
     std::vector<std::uint32_t> ramp_legs;
+    std::vector<std::uint32_t> pipe_legs;
+    std::vector<std::uint32_t> bend_sections;
+    std::vector<std::uint32_t> bend_legs;
+    std::vector<std::uint32_t> hill_sections;
+    std::vector<std::uint32_t> hill_legs;
     std::vector<SectionKind> sections;  // in order, without the start, corners, checkpoints and finish
     std::uint32_t layouts = 1;          // how many were tried until one fitted
     std::uint32_t dropped = 0;          // sections left out to make it fit

@@ -50,9 +50,6 @@ constexpr std::size_t kMaxViews = 64;
 constexpr double kMaxSize = 200.0;
 // The steepest bank (degrees) a platform may have.
 constexpr double kMaxBank = 45.0;
-// Most planks and blocks in a level: ~600 indices and ~110 vertices each, so 1000 fit the renderer's mesh pool
-// (1 Mi indices, 256 Ki vertices) next to the marble. Level 1 has 45.
-constexpr std::int64_t kMaxLevelPieces = 1000;
 
 // Wood pieces (HANDBOOK A-041, G-006): bevel radii, plank sizes.
 constexpr float kPlankBevel = 0.015f;
@@ -391,6 +388,64 @@ std::expected<Halfpipe, std::string> parse_halfpipe(const Parser& p, const toml:
     pipe.drop = *drop;
     pipe.direction = *direction;
     return pipe;
+}
+
+std::expected<Bend, std::string> parse_bend(const Parser& p, const toml::table& t)
+{
+    constexpr std::string_view kWhat = "a [[bend]]";
+    if (auto ok = p.check_keys(t, {"position", "radius", "angle", "width", "yaw"}, kWhat); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
+    auto radius = p.number(t, "radius", kWhat, 1.0, kMaxSize);
+    auto angle = p.number(t, "angle", kWhat, -270.0, 270.0);
+    auto width = p.number(t, "width", kWhat, 0.5, 20.0);
+    if (!position || !radius || !angle || !width) {
+        return std::unexpected(!position ? position.error()
+                               : !radius ? radius.error()
+                               : !angle  ? angle.error()
+                                         : width.error());
+    }
+    if (std::abs(*angle) < 5.0f) {
+        return std::unexpected(p.error_at(t.source(), "a bend must turn by at least 5 degrees"));
+    }
+    // Its boards narrow towards the inside, where they still need room for their bevels.
+    if (*radius < (*width * 0.5f) + 0.5f) {
+        return std::unexpected(p.error_at(t.source(), "a bend's 'radius' must be at least half its 'width' plus 0.5 m"));
+    }
+    Bend bend{.position = *position, .radius = *radius, .angle = *angle, .width = *width};
+    if (const toml::node* yaw = t.get("yaw"); yaw != nullptr) {
+        auto value = p.number(*yaw, "yaw", -360.0, 360.0);
+        if (!value) {
+            return std::unexpected(std::move(value.error()));
+        }
+        bend.yaw = *value;
+    }
+    return bend;
+}
+
+std::expected<Hill, std::string> parse_hill(const Parser& p, const toml::table& t)
+{
+    constexpr std::string_view kWhat = "a [[hill]]";
+    if (auto ok = p.check_keys(t, {"position", "width", "length", "rise", "direction"}, kWhat); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
+    auto width = p.number(t, "width", kWhat, 0.2, kMaxSize);
+    auto length = p.number(t, "length", kWhat, 1.0, kMaxSize);
+    if (!position || !width || !length) {
+        return std::unexpected(!position ? position.error() : !width ? width.error() : length.error());
+    }
+    // At its steepest a hill rises pi x rise / length: up to 57 degrees.
+    auto rise = p.number(t, "rise", kWhat, 0.05, 0.5 * static_cast<double>(*length));
+    if (!rise) {
+        return std::unexpected(std::move(rise.error()));
+    }
+    auto direction = parse_direction(p, t);
+    if (!direction) {
+        return std::unexpected(std::move(direction.error()));
+    }
+    return Hill{.position = *position, .width = *width, .length = *length, .rise = *rise, .direction = *direction};
 }
 
 std::expected<Block, std::string> parse_block(const Parser& p, const toml::table& t)
@@ -1009,6 +1064,123 @@ void build_halfpipe(Builder& b, const Halfpipe& pipe)
     }
 }
 
+// A bend's boards: about as wide as a platform's planks along its outside.
+int bend_board_count(const Bend& bend)
+{
+    const float outside = glm::radians(std::abs(bend.angle)) * (bend.radius + (bend.width * 0.5f));
+    return std::max(1, static_cast<int>(std::ceil((outside / kTargetPlankWidth) - 1e-3f)));
+}
+
+// A hill's: as wide, and none turns further from the one before than a halfpipe's.
+int hill_board_count(const Hill& hill)
+{
+    constexpr float kPi = std::numbers::pi_v<float>;
+    const float sharpest = 2.0f * kPi * kPi * hill.rise / (hill.length * hill.length); // per metre, at its top and ends
+    const float board = std::min(kTargetPlankWidth, kMaxStaveTurn / sharpest);
+    return std::max(4, static_cast<int>(std::ceil((hill.length / board) - 1e-3f)));
+}
+
+// Neighbours of a bend's or hill's boards collide as one surface: each hull reaches past the seam by its rounding, so the
+// marble doesn't feel the grooves. Not where a hill bends down: the end of one board would stand up over the next.
+void build_bend(Builder& b, const Bend& bend)
+{
+    const int count = bend_board_count(bend);
+    const float step = bend.angle / static_cast<float>(count);
+    const float half_width = bend.width * 0.5f;
+    const float inside = bend.radius - half_width;
+    // `metres` on the inside of the bend, in degrees of its turn, the way it turns.
+    const auto degrees_of = [&](float metres) { return std::copysign(glm::degrees(metres / inside), bend.angle); };
+    for (int i = 0; i < count; ++i) {
+        const float from = step * static_cast<float>(i);
+        const float to = i + 1 == count ? bend.angle : step * static_cast<float>(i + 1);
+        const BendPlace middle = bend_place(bend, (from + to) * 0.5f);
+        const glm::vec3 centre = middle.position - glm::vec3{0.0f, kCurvedThickness * 0.5f, 0.0f};
+        // Left and right at the near end, then right and left at the far one, reaching `metres` past the seams.
+        const auto outline = [&](float metres) {
+            // Never past the bend's ends, however short its inside is.
+            const float low = std::min(bend.angle, 0.0f);
+            const float high = std::max(bend.angle, 0.0f);
+            const float near = i > 0 ? std::clamp(from - degrees_of(metres), low, high) : from;
+            const float far = i + 1 < count ? std::clamp(to + degrees_of(metres), low, high) : to;
+            std::array<glm::vec3, 4> out{bend_place(bend, near, -half_width).position, bend_place(bend, near, half_width).position,
+                                         bend_place(bend, far, half_width).position, bend_place(bend, far, -half_width).position};
+            for (glm::vec3& corner : out) {
+                corner -= middle.position;
+            }
+            return out;
+        };
+        CollisionShape shape{.kind = CollisionShape::Kind::Hull, .centre = centre, .convex_radius = kPlankBevel};
+        const std::array<glm::vec3, 4> hull = outline(kPlankBevel);
+        for (std::size_t corner = 0; corner < hull.size(); ++corner) {
+            shape.corners[corner] = hull[corner] - glm::vec3{0.0f, kCurvedThickness * 0.5f, 0.0f};
+            shape.corners[corner + hull.size()] = hull[corner] + glm::vec3{0.0f, kCurvedThickness * 0.5f, 0.0f};
+        }
+        b.begin_shape(shape);
+        // The outline as the prism's profile, then turned to lie down: (x, y, z) to (x, z, -y).
+        std::array<glm::vec2, 4> profile{};
+        std::ranges::transform(outline(kSeamOverlap), profile.begin(), [](const glm::vec3& v) { return glm::vec2{v.x, -v.z}; });
+        kiln::MeshData board =
+            kiln::procgen::rounded_prism(profile, kCurvedThickness, kPlankBevel, kiln::procgen::kDefaultBevelSegments);
+        for (kiln::Vertex& v : board.vertices) {
+            v.position = {v.position.x, v.position.z, -v.position.y};
+            v.normal = {v.normal.x, v.normal.z, -v.normal.y};
+        }
+        b.add(std::move(board), WoodSpecies::Maple, GrainAxis::X, glm::translate(glm::mat4{1.0f}, centre), glm::radians(middle.yaw));
+    }
+}
+
+void build_hill(Builder& b, const Hill& hill)
+{
+    const int count = hill_board_count(hill);
+    const float step = hill.length / static_cast<float>(count);
+    const glm::quat rotation = glm::angleAxis(yaw(hill.direction), glm::vec3{0.0f, 1.0f, 0.0f});
+    const bool along_z = hill.direction == Direction::Forward || hill.direction == Direction::Back;
+    const glm::vec3 ahead = rotation * -kAxisZ;
+    const float sign = ahead.x + ahead.z > 0.0f ? 1.0f : -1.0f; // whether it runs towards the level's positive axis
+    for (int i = 0; i < count; ++i) {
+        const float from = step * static_cast<float>(i);
+        const float to = i + 1 == count ? hill.length : step * static_cast<float>(i + 1);
+        const float low = hill_height(hill, from);
+        const float high = hill_height(hill, to);
+        const float slope = (high - low) / (to - from);
+        const glm::vec2 middle{(from + to) * 0.5f, ((low + high) * 0.5f) - (kCurvedThickness * 0.5f)};
+        // Its side, x ahead and y up from its middle, reaching past the seams.
+        const auto side = [&](float before, float after) {
+            const float x0 = from - before - middle.x;
+            const float x1 = to + after - middle.x;
+            const float y0 = low - (slope * before) - middle.y;
+            const float y1 = high + (slope * after) - middle.y;
+            return std::array<glm::vec2, 4>{glm::vec2{x0, y0 - kCurvedThickness}, glm::vec2{x1, y1 - kCurvedThickness},
+                                            glm::vec2{x1, y1}, glm::vec2{x0, y0}};
+        };
+        const auto hollow = [&](float along) { // whether the hill bends up there
+            return along < hill.length * 0.25f || along > hill.length * 0.75f;
+        };
+        const glm::vec3 centre = hill.position + (ahead * middle.x) + glm::vec3{0.0f, middle.y, 0.0f};
+        CollisionShape shape{.kind = CollisionShape::Kind::Hull, .centre = centre, .convex_radius = kPlankBevel};
+        const std::array<glm::vec2, 4> hull = side(i > 0 && hollow(from) ? kPlankBevel : 0.0f,
+                                                   i + 1 < count && hollow(to) ? kPlankBevel : 0.0f);
+        for (std::size_t corner = 0; corner < hull.size(); ++corner) {
+            const float half_width = hill.width * 0.5f;
+            shape.corners[corner] = rotation * glm::vec3{-half_width, hull[corner].y, -hull[corner].x};
+            shape.corners[corner + hull.size()] = rotation * glm::vec3{half_width, hull[corner].y, -hull[corner].x};
+        }
+        b.begin_shape(shape);
+        kiln::MeshData board = kiln::procgen::rounded_prism(side(i > 0 ? kSeamOverlap : 0.0f, i + 1 < count ? kSeamOverlap : 0.0f),
+                                                            hill.width, kPlankBevel, kiln::procgen::kDefaultBevelSegments);
+        for (kiln::Vertex& v : board.vertices) { // as procgen::ramp()
+            v.position = {v.position.z, v.position.y, -v.position.x};
+            v.normal = {v.normal.z, v.normal.y, -v.normal.x};
+        }
+        b.add(std::move(board), WoodSpecies::Maple, along_z ? GrainAxis::X : GrainAxis::Z,
+              glm::translate(glm::mat4{1.0f}, centre) * glm::mat4_cast(rotation), 0.0f,
+              {.across_low = sign > 0.0f ? i > 0 : i + 1 < count,
+               .across_high = sign > 0.0f ? i + 1 < count : i > 0,
+               .bank = std::atan(slope) * sign,
+               .across = kAxisZ * (-2.0f * sign / (to - from))});
+    }
+}
+
 void build_block(Builder& b, const Block& block)
 {
     const glm::vec3 half = block.size * 0.5f;
@@ -1128,7 +1300,8 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     if (auto ok = p.check_keys(root,
                                {"name", "revision", "difficulty", "medals", "kill_height", "camera_yaw",
                                 "start", "prompt", "goal", "checkpoint",
-                                "platform", "ramp", "halfpipe", "block", "rail", "mover", "spinner", "peg", "view"},
+                                "platform", "ramp", "halfpipe", "bend", "hill", "block", "rail", "mover", "spinner", "peg",
+                                "view"},
                                "the level");
         !ok) {
         return std::unexpected(std::move(ok.error()));
@@ -1227,6 +1400,28 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     });
     if (!halfpipes) {
         return std::unexpected(std::move(halfpipes.error()));
+    }
+    auto bends = p.each(root, "bend", [&](const toml::table& t) -> std::expected<void, std::string> {
+        auto bend = parse_bend(p, t);
+        if (!bend) {
+            return std::unexpected(std::move(bend.error()));
+        }
+        level.bends.push_back(*bend);
+        return {};
+    });
+    if (!bends) {
+        return std::unexpected(std::move(bends.error()));
+    }
+    auto hills = p.each(root, "hill", [&](const toml::table& t) -> std::expected<void, std::string> {
+        auto hill = parse_hill(p, t);
+        if (!hill) {
+            return std::unexpected(std::move(hill.error()));
+        }
+        level.hills.push_back(*hill);
+        return {};
+    });
+    if (!hills) {
+        return std::unexpected(std::move(hills.error()));
     }
     auto blocks = p.each(root, "block", [&](const toml::table& t) -> std::expected<void, std::string> {
         auto block = parse_block(p, t);
@@ -1334,6 +1529,18 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     // Bound the generated geometry before building it: a few huge platforms would otherwise generate millions of
     // planks before the mesh pool could reject them.
     // A spinner is two pieces (arm and hub); a peg's mesh is about as large as four planks.
+    const std::int64_t pieces = level_pieces(level);
+    if (pieces > kMaxLevelPieces) {
+        return std::unexpected(
+            p.error_at(root.source(), std::format("the level is too large: {} planks, blocks, rails and pegs "
+                                                  "(at most {})",
+                                                  pieces, kMaxLevelPieces)));
+    }
+    return level;
+}
+
+std::int64_t level_pieces(const Level& level)
+{
     auto pieces = static_cast<std::int64_t>(level.blocks.size() + level.rails.size() + (2 * level.spinners.size()) +
                                             (4 * level.pegs.size()));
     for (const Platform& platform : level.platforms) {
@@ -1345,16 +1552,16 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     for (const Halfpipe& pipe : level.halfpipes) {
         pieces += halfpipe_plank_count(pipe);
     }
+    for (const Bend& bend : level.bends) {
+        pieces += bend_board_count(bend);
+    }
+    for (const Hill& hill : level.hills) {
+        pieces += hill_board_count(hill);
+    }
     for (const Mover& mover : level.movers) {
         pieces += platform_plank_count(mover.size);
     }
-    if (pieces > kMaxLevelPieces) {
-        return std::unexpected(
-            p.error_at(root.source(), std::format("the level is too large: {} planks, blocks, rails and pegs "
-                                                  "(at most {})",
-                                                  pieces, kMaxLevelPieces)));
-    }
-    return level;
+    return pieces;
 }
 
 std::string serialize_level(const Level& level, std::string_view comment)
@@ -1426,6 +1633,14 @@ std::string serialize_level(const Level& level, std::string_view comment)
             vec3(h.position), h.radius, h.length, h.drop, glm::degrees(h.from), glm::degrees(h.to),
             kNames[static_cast<std::size_t>(h.direction)]);
     }
+    for (const Bend& b : level.bends) {
+        add("\n[[bend]]\nposition = {}\nradius = {}\nangle = {}\nwidth = {}\nyaw = {}\n", vec3(b.position), b.radius, b.angle,
+            b.width, b.yaw);
+    }
+    for (const Hill& h : level.hills) {
+        add("\n[[hill]]\nposition = {}\nwidth = {}\nlength = {}\nrise = {}\ndirection = \"{}\"\n", vec3(h.position), h.width,
+            h.length, h.rise, kNames[static_cast<std::size_t>(h.direction)]);
+    }
     for (const Block& b : level.blocks) {
         add("\n[[block]]\nposition = {}\nsize = {}\n", vec3(b.position), vec3(b.size));
     }
@@ -1489,8 +1704,15 @@ LevelGeometry build_level(const Level& level)
     for (const Rail& rail : level.rails) {
         build_rail(b, rail);
     }
-    for (const Halfpipe& pipe : level.halfpipes) { // last: the course driver counts on the pieces before it
+    // Last: the course driver counts on the pieces before these.
+    for (const Halfpipe& pipe : level.halfpipes) {
         build_halfpipe(b, pipe);
+    }
+    for (const Bend& bend : level.bends) {
+        build_bend(b, bend);
+    }
+    for (const Hill& hill : level.hills) {
+        build_hill(b, hill);
     }
     b.end_shape();
     // Each mover is its own mesh and body, built like a platform at the origin in cherry.
@@ -1576,6 +1798,9 @@ std::expected<kiln::physics::BodyId, std::string> add_level_body(kiln::physics::
         if (shape.kind == CollisionShape::Kind::Box) {
             body_shape.kind = StaticShape::Kind::Box;
             body_shape.half_extents = shape.half_extents;
+        } else if (shape.kind == CollisionShape::Kind::Hull) {
+            body_shape.kind = StaticShape::Kind::ConvexHull;
+            body_shape.points = shape.corners;
         } else {
             body_shape.kind = StaticShape::Kind::ConvexHull;
             body_shape.points = ramp_corners.emplace_back(kiln::procgen::ramp_corners(shape.ramp));
@@ -1583,6 +1808,22 @@ std::expected<kiln::physics::BodyId, std::string> add_level_body(kiln::physics::
         shapes.push_back(body_shape);
     }
     return world.add_static_body(shapes, kWoodMaterial);
+}
+
+BendPlace bend_place(const Bend& bend, float angle, float side) noexcept
+{
+    const float turned = glm::radians(angle);
+    const float right = std::copysign(1.0f, bend.angle); // the side the bend's middle point lies on
+    const float reach = bend.radius - (right * side);
+    // Heading along -Z, the point it turns about is `radius` to the right (or left).
+    const glm::vec3 local{right * (bend.radius - (reach * std::cos(turned))), 0.0f, -reach * std::sin(turned * right)};
+    const glm::quat entry = glm::angleAxis(glm::radians(bend.yaw), glm::vec3{0.0f, 1.0f, 0.0f});
+    return {.position = bend.position + (entry * local), .yaw = bend.yaw - angle};
+}
+
+float hill_height(const Hill& hill, float along) noexcept
+{
+    return hill.rise * 0.5f * (1.0f - std::cos(2.0f * std::numbers::pi_v<float> * along / hill.length));
 }
 
 glm::vec3 mover_offset(const Mover& mover, double seconds) noexcept
