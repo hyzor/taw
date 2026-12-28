@@ -983,7 +983,7 @@ void TawGame::refresh_menu(kiln::LoopControl& control)
         const std::string stem = kiln::to_utf8(saved_courses_[i].stem());
         constexpr std::string_view kPrefix = "random-";
         const auto recipe = stem.starts_with(kPrefix) ? parse_recipe(std::string_view{stem}.substr(kPrefix.size())) : std::nullopt;
-        generated.saved.push_back({.name = recipe ? course_name(*recipe) : stem,
+        generated.saved.push_back({.name = recipe ? course_name(*recipe, generated_version(saved_courses_[i])) : stem,
                                    .difficulty = recipe ? std::optional{recipe->difficulty} : std::nullopt});
         if (saved_courses_[i] == level_file_) {
             generated.playing = i;

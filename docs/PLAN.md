@@ -12,7 +12,7 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Now:** next is the course generator, for speed, variety and jumps: 15.4's plan is approved and 15.4a (measuring) done; 15.4b (jumping can't skip a checkpoint) too; 15.4c, runs as a trial at difficulty 3, is next. The five courses have
+**Now:** next is the course generator, for speed, variety and jumps: 15.4's plan is approved and 15.4a (measuring) done; 15.4b (jumping can't skip a checkpoint) too; 15.4c (runs at difficulty 3) is done as well; 15.4d, all themes and difficulties, is in progress (15.4d1, Timing and Precision, is done; 15.4d2, Height, is next). The five courses have
 their new medal times (17.4). Also open are 15.2 and 15.3, the mouse camera
 (16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17): the marble jumps by default and all five courses are rebuilt for it. Runs on Windows are collected under
 [Open checks](#open-checks).
@@ -256,10 +256,40 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
     Every checkpoint counts on random courses, their lengths differ, and `N` makes another one.
   - **15.4c Runs, at difficulty 3 only** ✅ (2026-12-28; HANDBOOK G-125; [archived](plan-history.md#step-15-course-generator-completed-sub-steps)).
     The user liked them after a second round; new level pieces `[[bend]]` and `[[hill]]`. Runs stay one kind of course among the themes of 15.4d.
-  - **15.4d All themes and difficulties.** Timing, Precision and Height from the existing sections, with the shuttle and spinner changed as on level 4; sizes and
-    speeds per difficulty; the theme in the course's name ("Random 3 · Speed · 48213"). The generator's version goes up; saved courses are level files and stay.
-    *Done when* a sweep of 1000 courses has no failure, two courses of a difficulty share under half of their sections, times are within the table, and
-    the user likes three courses in a row at the difficulty they play.
+  - **15.4d All themes and difficulties.** 🚧 (plan approved by the user 2026-12-28) Three parts, one PR each, each played by the user before its PR.
+    Themes first, at difficulty 3, as runs shouldn't be the only kind of course; then the other difficulties, once every section has its final form.
+    *For every section:* no long plain track (G-125), 6 m free after a slope or a jump, and it can be passed without stopping by who arrives right.
+
+    | Theme | Sections (new ones in bold) |
+    |---|---|
+    | Speed | long descent, halfpipe, kicker, hills, chute, curve, weave (as built) |
+    | Jumps | hole, hurdles, pads, kicker, hills, curve, weave (as built) |
+    | Timing | **shuttle hop** (a gap no jump crosses, a deck sliding aside in it: jump on, jump off), **skipping rope** (a spinner's post beside a 2.4 m lane, its 0.3 m arm hopped), **sweeper** (a tall arm on a wide pad, passed behind), ferry, lift |
+    | Precision | **plank run** (planks at speed: straight, downhill, stepping aside), **narrow S** (a bend 1.4 m wide), gates and slalom at speed, **peg field** (rows of three, the gap moves) |
+    | Height | **climb** (hills that end higher), **spiral** (C-curves down round a middle, joined by ramps), **big drop** (off an edge onto a wide pad 3 m lower), fork, lift |
+
+    - **15.4d1 Timing and Precision, at difficulty 3** ✅ (2026-12-28; [archived](plan-history.md#step-15-course-generator-completed-sub-steps)). The user liked both.
+      Neighbouring courses share 41% of their sections. Times run from 31 to 93 s (60 s on average), so 15.4d3 must shorten the longest ones.
+    - **15.4d2 Height, at difficulty 3.** The fork becomes rarer and wider, for a marble that arrives at speed. *Done when* as above, and each theme is told apart from
+      its first run without reading the name.
+    - **15.4d3 All five difficulties.** The table below; the old shuffled layout (`kContents`, `kSizes` and what only it uses) goes. *Done when* a sweep of 1000 courses has no
+      failure, times are within the table above, and the user likes three courses in a row at the difficulty they play.
+
+    | Difficulty | 1 | 2 | 3 (today's) | 4 | 5 |
+    |---|---|---|---|---|---|
+    | Track width | 3.6 m | 3.3 m | 3.0 m | 2.6 m | 2.3 m |
+    | Slope of descents | 0.16–0.20 | 0.22–0.28 | 0.28–0.36 | 0.30–0.38 | 0.32–0.40 |
+    | Pace to steer at | 4.5 m/s | 5.5 m/s | 6.5 m/s | 7 m/s | 7.5 m/s |
+    | Gap, share of a careful player's jump | 0.50 | 0.65 | 0.82 | 0.82 | 0.82 |
+    | Push that jump counts on (kickers: 0.9 throughout) | 0.4 | 0.5 | 0.6 | 0.75 | 0.9 |
+    | Narrowest plank | – | 1.1 m | 0.9 m | 0.7 m | 0.55 m |
+    | Rails | both sides of descents and curves | outside of curves | outside of wide curves | none | none |
+    | Themes | Speed, Jumps | all | all | all | all |
+
+    The numbers are first guesses, for playtests to change. Over 0.84 of a jump the test driver misses some, so harder gaps ask for more speed instead. On difficulty 1 a gap is short enough to be caught by a slab below, as on level 1.
+    *Length:* 1000 planks are about 350 m of 3 m track, and difficulty 5 needs 400 m or more. Narrower track takes fewer planks (2.3 m: about 450 m);
+    if that isn't enough, measure the mesh pool and raise the limit, rather than cut runs.
+    *Files:* `course_generator`, `course_driver`, their self test, the course's name in the menu and HUD, PERF, GAME_DESIGN. No new level piece is planned.
 
   *Decided* (user, 2026-12-27): every checkpoint must be taken on random courses too, as on the others (G-119), once 15.4b keeps skips clear of
   them; the theme shows in the course's name; the menu offers the difficulty only, not the theme; curved track (15.3) is not waited for: curves can

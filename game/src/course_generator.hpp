@@ -18,9 +18,12 @@
 namespace taw {
 
 // Bump it when a change makes the same recipe give another course.
-inline constexpr std::uint32_t kGeneratorVersion = 5;
+inline constexpr std::uint32_t kGeneratorVersion = 6;
 // From this version on no fall or jump gets past a checkpoint, so all of them must be taken (HANDBOOK G-124).
 inline constexpr std::uint32_t kCheckpointsKeptVersion = 3;
+
+// From this version on a course of runs has a theme.
+inline constexpr std::uint32_t kThemesVersion = 6;
 
 inline constexpr std::uint8_t kMaxCourseDifficulty = 5; // 1 to 5, as difficulty_name()
 
@@ -60,6 +63,12 @@ enum class SectionKind : std::uint8_t {
     Hills,   // smooth ones
     Chute,  // a V of banked planks
     Curve,   // an S, a C or a quarter turn
+    ShuttleHop,   // a deck sliding aside in a gap too wide to jump: onto it and off again
+    SkippingRope, // low arms coming along a lane: hop them
+    PlankRun,     // planks narrower than the marble, at speed
+    NarrowS,
+    Walls,        // tall, from one side and then the other
+    PegField,     // rows of pegs, each with one way through
     Finish,
 };
 
@@ -115,7 +124,14 @@ struct GeneratedCourse {
 [[nodiscard]] std::optional<CourseRecipe> parse_recipe(std::string_view text);
 [[nodiscard]] std::string_view section_name(SectionKind section) noexcept;
 
-// The course's name in the game: "Random 4 · 48213".
-[[nodiscard]] std::string course_name(const CourseRecipe& recipe);
+// What most runs of a course are about (PLAN 15.4d).
+enum class CourseTheme : std::uint8_t { Speed, Jumps, Timing, Precision };
+// None for a difficulty without runs.
+[[nodiscard]] std::optional<CourseTheme> course_theme(const CourseRecipe& recipe);
+[[nodiscard]] std::string_view theme_name(CourseTheme theme) noexcept;
+
+// The course's name in the game, as generator `version` makes it: "Random 3 · Speed · 48213", or "Random 4 · 48213" without
+// a theme.
+[[nodiscard]] std::string course_name(const CourseRecipe& recipe, std::uint32_t version = kGeneratorVersion);
 
 } // namespace taw

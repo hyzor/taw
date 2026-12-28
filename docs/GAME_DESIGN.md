@@ -287,7 +287,7 @@ Mover design rules:
 | Bumper peg | Elastic deflection, pinball energy | Material variant of peg; chaos must stay fair |
 | Door / timed gate | Opens and closes a route | Spinner machinery covers most of this |
 | Pickups | Optional collectibles for completionists; a key that opens the finish | Ideas (user, 2026-12-24), PLAN Step 19 |
-| Seeded generation 🚧 | A new course from the menu, by difficulty and seed (PLAN Step 15); endless / daily later | Turns, doubles back and stacks in layers; forks with a hole to a lower path; difficulty decides which pieces a course has; a test driver proves both ways can be finished |
+| Seeded generation 🚧 | A new course from the menu, by difficulty and seed (PLAN Step 15); endless / daily later | Turns, doubles back and stacks in layers; forks with a hole to a lower path; difficulty decides which pieces a course has; at difficulty 3 a theme decides two runs in three (Speed, Jumps, Timing or Precision) and shows in the course's name; a test driver proves both ways can be finished |
 
 ---
 
