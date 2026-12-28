@@ -175,6 +175,10 @@ constexpr float kJumpPace = 8.5f;      // m/s: the gaps are made for this at mos
 constexpr float kPadsPace = 7.0f;
 constexpr float kKickerPace = 10.5f;
 constexpr float kKickerPush = 0.9f; // a ramp ahead asks for speed
+constexpr float kWallsPace = 4.5f;
+constexpr float kPegFieldPace = 5.0f;
+constexpr float kPlankRunPace = 4.5f;
+constexpr float kTimingPace = 4.8f; // onto a moving deck, over an arm
 constexpr float kShapePace = 6.5f; // steering round what a stretch of track misses or has standing on it
 
 // How far from rest, pushing on the flat, the marble needs to reach `speed` (push(), rolling resistance).
@@ -229,6 +233,8 @@ struct Space {
     bool checkpoint = false;   // a checkpoint's own platform
     bool throws = false;       // pegs, blocks or walls stand on it
     bool moving = false;       // a mover's whole travel: kept clear, but not a wall in front of the camera
+    float lift = 0.0f;         // a mover's fastest, up and across: a jump off it takes that along
+    float drift = 0.0f;
 
     [[nodiscard]] float top_at(float x, float z) const noexcept
     {
@@ -328,11 +334,11 @@ bool can_reach(const Space& from, const Space& to, bool clipping, const CourseLi
         const bool along_x = from.way.x != 0.0f;
         const bool ahead = along_x ? (from.way.x > 0.0f ? b.max.x > a.min.x : b.min.x < a.max.x) && x >= z
                                    : (from.way.z > 0.0f ? b.max.z > a.min.z : b.min.z < a.max.z) && z >= x;
-        const float speed = ahead ? from.speed : kLeaveSpeed;
+        const float speed = (ahead ? from.speed : kLeaveSpeed) + from.drift;
         // Up a kicker it loses what the climb takes.
         const float lost = kDownhill * (from.high.y - from.low.y - kThickness);
         const float jump_speed = from.climb > 0.0f ? std::max(kClimbLeaveSpeed, std::sqrt(std::max((speed * speed) - lost, 0.0f))) : speed;
-        const float jump_rise = (jump_speed * from.climb) + kJumpRise;
+        const float jump_rise = (jump_speed * from.climb) + kJumpRise + from.lift;
         float reach = std::max(thrown(speed * from.climb, speed), thrown(jump_rise, jump_speed));
         if (clipping) {
             const float clipped = thrown(kClipRise, kClipSpeed);
@@ -386,38 +392,55 @@ struct State {
 struct RunSection {
     SectionKind kind;
     bool new_run = false; // behind a pad to settle on, a turn and a checkpoint
+    float descent = 18.0f; // m, how long a long descent is at least
+};
+
+struct RunPlan {
+    CourseTheme theme;
+    std::vector<RunSection> sections;
 };
 
 // Which runs a course of runs holds (PLAN 15.4): its theme decides two in three of them.
-std::vector<RunSection> plan_runs(Random random)
+RunPlan plan_runs(Random random)
 {
-    constexpr std::array kSpeedRun{SectionKind::Pipe,  SectionKind::Kicker, SectionKind::LongDescent, SectionKind::Pipe,
-                                   SectionKind::Hills, SectionKind::Chute,  SectionKind::Weave,  SectionKind::Curve};
-    constexpr std::array kJumpsRun{SectionKind::Hole,   SectionKind::Hurdles, SectionKind::Pads,
-                                   SectionKind::Kicker, SectionKind::Weave,   SectionKind::Hills,
-                                   SectionKind::Curve};
-    const bool speed_theme = random.below(2) == 0;
+    using enum SectionKind;
+    static constexpr std::array kSpeedRun{Pipe, Kicker, LongDescent, Pipe, Hills, Chute, Weave, Curve};
+    static constexpr std::array kJumpsRun{Hole, Hurdles, Pads, Kicker, Weave, Hills, Curve};
+    static constexpr std::array kTimingRun{ShuttleHop, SkippingRope, Spinner, ShuttleHop, SkippingRope, Ferry, Lift};
+    static constexpr std::array kPrecisionRun{PlankRun, NarrowS, Walls, PegField, PlankRun, Weave};
+    static constexpr std::array<std::span<const SectionKind>, 4> kRuns{kSpeedRun, kJumpsRun, kTimingRun, kPrecisionRun}; // CourseTheme's order
+    const std::uint32_t theme = random.below(std::uint32_t{kRuns.size()});
     const std::uint32_t runs = 2 + random.below(3);
     std::vector<RunSection> plan;
     std::uint32_t pipes = 0; // hundreds of planks each
     for (std::uint32_t run = 0; run < runs; ++run) {
         // The first run always shows the theme.
         const bool themed = run == 0 || random.below(3) != 0;
-        const std::span<const SectionKind> kinds =
-            speed_theme == themed ? std::span<const SectionKind>{kSpeedRun} : std::span<const SectionKind>{kJumpsRun};
-        plan.push_back({.kind = SectionKind::LongDescent, .new_run = run > 0});
+        const std::uint32_t others = random.below(std::uint32_t{kRuns.size()} - 1);
+        const std::span<const SectionKind> kinds = kRuns[themed ? theme : (theme + 1 + others) % kRuns.size()];
+        // Slower sections need no long way down to them.
+        const bool slow = kinds.data() == kTimingRun.data() || kinds.data() == kPrecisionRun.data();
+        plan.push_back({.kind = LongDescent, .new_run = run > 0, .descent = slow ? 9.0f : 18.0f});
         const std::uint32_t count = 2 + random.below(5 - runs); // more runs, shorter ones: a level has at most kMaxLevelPieces
+        const auto rides = [](SectionKind kind) { return kind == Ferry || kind == Lift; };
+        bool ridden = false; // a ride stops the run: at most one
         for (std::uint32_t laid = 0; laid < count;) {
             const SectionKind kind = kinds[random.below(static_cast<std::uint32_t>(kinds.size()))];
-            if (kind == plan.back().kind || (kind == SectionKind::Pipe && pipes == (runs > 2 ? 1U : 2U))) {
+            if (kind == plan.back().kind || (kind == Pipe && pipes == (runs > 2 ? 1U : 2U)) || (ridden && rides(kind))) {
                 continue;
             }
-            pipes += kind == SectionKind::Pipe ? 1U : 0U;
+            pipes += kind == Pipe ? 1U : 0U;
+            ridden = ridden || rides(kind);
             plan.push_back({.kind = kind});
             ++laid;
         }
     }
-    return plan;
+    return {.theme = static_cast<CourseTheme>(theme), .sections = std::move(plan)};
+}
+
+Random plan_random(const CourseRecipe& recipe) noexcept
+{
+    return Random{hash32(recipe.seed) ^ recipe.difficulty};
 }
 
 // A State to go back to. Laying only adds to the lists, so cutting them short again is enough; copying a whole course for
@@ -606,6 +629,7 @@ private:
                         checkpoint(rolled(s_.pace, 3.5f, 0.0f, kCarefulPush), rolled(s_.pace, 7.0f, 0.0f, kCarefulPush));
                         s_.pace = rolled(s_.pace, 7.0f, 0.0f, kCarefulPush);
                     }
+                    descent_ = section.descent;
                     lay(section.kind);
                 })) {
                 return true;
@@ -819,12 +843,15 @@ private:
             shuttle();
             break;
         case SectionKind::Ferry:
+            slow_down();
             ride(random_.sign() * random_.between(2.6f, 3.4f), 0.0f);
             break;
         case SectionKind::Lift:
+            slow_down();
             ride(0.0f, random_.between(2.9f, 3.6f)); // high enough to pass over older track
             break;
         case SectionKind::Spinner:
+            slow_down();
             spinner();
             break;
         case SectionKind::LongDescent:
@@ -853,6 +880,24 @@ private:
             break;
         case SectionKind::Curve:
             curve();
+            break;
+        case SectionKind::ShuttleHop:
+            shuttle_hop();
+            break;
+        case SectionKind::SkippingRope:
+            skipping_rope();
+            break;
+        case SectionKind::PlankRun:
+            plank_run();
+            break;
+        case SectionKind::NarrowS:
+            narrow_s();
+            break;
+        case SectionKind::Walls:
+            stretch(Shape::Walls, 0.0f);
+            break;
+        case SectionKind::PegField:
+            peg_field();
             break;
         case SectionKind::Chute:
             chute();
@@ -939,6 +984,8 @@ private:
                        section_ == SectionKind::Slalom || section_ == SectionKind::Pegs || section_ == SectionKind::Bump ||
                        section_ == SectionKind::Hurdles || section_ == SectionKind::LongDescent ||
                        section_ == SectionKind::Weave || section_ == SectionKind::Chute ||
+                       section_ == SectionKind::SkippingRope || section_ == SectionKind::Walls ||
+                       section_ == SectionKind::PegField ||
                        (difficulty_ <= 3 && (section_ == SectionKind::Corner || section_ == SectionKind::Loop)); // walls round pads
         space.throws = space.throws && (difficulty_ != kRunsDifficulty || section_ != SectionKind::Corner); // tall ones don't
         space.checkpoint = section_ == SectionKind::Checkpoint;
@@ -1277,13 +1324,15 @@ private:
         Offset,  // plates that step aside
         Narrow,
         Break,   // a gap in a slope
+        Walls,   // on the flat: taller than a jump, open on one side and then the other
     };
 
     // Lays one, falling by `slope` per metre, and returns its length.
     float stretch(Shape shape, float slope)
     {
         const float fastest = s_.speed;
-        const float pace = std::min(s_.pace, kShapePace);
+        const float cap = shape == Shape::Walls ? kWallsPace : kShapePace;
+        const float pace = std::min(s_.pace, cap);
         const auto down = [&](float along) { return cm(along * slope); };
         const auto piece = [&](float along, float length, float width, float side = 0.0f) {
             s_.speed = std::sqrt((fastest * fastest) + (kDownhill * down(along)));
@@ -1294,7 +1343,7 @@ private:
             }
         };
         const auto pass = [&](float along, float side) {
-            via(at(along, side, -down(along)), std::min(rolled(pace, along, down(along), kCarefulPush), kShapePace));
+            via(at(along, side, -down(along)), std::min(rolled(pace, along, down(along), kCarefulPush), cap));
         };
         float length = 0.0f;
         float aside = 0.0f;
@@ -1388,6 +1437,23 @@ private:
             length = narrow + 5.0f;
             break;
         }
+        case Shape::Walls: {
+            constexpr float kWide = 3.8f;
+            constexpr float kOpen = 1.7f;
+            constexpr float kApart = 6.0f;
+            constexpr float kFirst = 6.0f;
+            const std::uint32_t rows = 3 + random_.below(2);
+            length = kFirst + (static_cast<float>(rows - 1) * kApart) + 3.0f;
+            piece(0.0f, length, kWide);
+            for (std::uint32_t i = 0; i < rows; ++i) {
+                const float along = kFirst + (static_cast<float>(i) * kApart);
+                block(along, -turn * kOpen * 0.5f, kWide - kOpen, 1.2f, kBlockDepth);
+                pass(along - 0.6f, turn * (kWide - kOpen) * 0.5f);
+                pass(along + 0.6f, turn * (kWide - kOpen) * 0.5f);
+                turn = -turn;
+            }
+            break;
+        }
         case Shape::Break: {
             constexpr float kBefore = 7.5f; // it may have flown onto the slope
             constexpr float kSeconds = 2.0f * kJumpRise / 9.81f; // in the air, seen from the slope
@@ -1418,7 +1484,7 @@ private:
         std::vector<Shape> left{Shape::Pegs, Shape::Gates, Shape::Lanes, Shape::Notches, Shape::Offset, Shape::Narrow};
         const float slope = static_cast<float>(28U + random_.below(9)) / 100.0f;
         bool broken = false;
-        for (float length = 0.0f; length < 18.0f;) {
+        for (float length = 0.0f; length < descent_;) {
             if (length > 0.0f && !broken && random_.below(3) == 0) {
                 // Only where it rolls down the slope already: it may fly in onto the first stretch and past the edge.
                 broken = true;
@@ -1488,9 +1554,9 @@ private:
 
     // A bend from the cursor on, `angle` degrees to the right or, negative, to the left. The cursor is at its end after, still
     // in the old heading. `railed`: with a rail round its outside to lean on.
-    void bend(float radius, float angle, float yaw, bool railed, float pace)
+    void bend(float radius, float angle, float yaw, bool railed, float pace, float width = kRunWidth)
     {
-        const Bend piece{.position = s_.cursor, .radius = radius, .angle = angle, .width = kRunWidth, .yaw = yaw};
+        const Bend piece{.position = s_.cursor, .radius = radius, .angle = angle, .width = width, .yaw = yaw};
         s_.course.level.bends.push_back(piece);
         s_.course.bend_sections.push_back(s_.sections);
         s_.course.bend_legs.push_back(leg());
@@ -1498,19 +1564,19 @@ private:
         glm::vec3 high = s_.cursor;
         const auto parts = static_cast<int>(std::ceil(std::abs(angle) / 15.0f));
         const float step = angle / static_cast<float>(parts);
-        const float outside = std::copysign((kRunWidth * 0.5f) - 0.06f, -angle);
+        const float outside = std::copysign((width * 0.5f) - 0.06f, -angle);
         for (int i = 0; i < parts; ++i) {
             const float to = step * static_cast<float>(i + 1);
             for (const float side : {-0.5f, 0.5f}) {
                 for (const float along : {to - step, to - (step * 0.5f), to}) {
-                    const glm::vec3 edge = bend_place(piece, along, side * kRunWidth).position;
+                    const glm::vec3 edge = bend_place(piece, along, side * width).position;
                     low = glm::min(low, edge);
                     high = glm::max(high, edge);
                 }
             }
             if (railed) {
                 const BendPlace middle = bend_place(piece, to - (step * 0.5f), outside);
-                const float length = cm(2.0f * (radius + (kRunWidth * 0.5f)) * std::tan(glm::radians(std::abs(step) * 0.5f)));
+                const float length = cm(2.0f * (radius + (width * 0.5f)) * std::tan(glm::radians(std::abs(step) * 0.5f)));
                 s_.course.level.rails.push_back({.position = mm(middle.position), .length = length, .height = 0.7f, .width = 0.12f,
                                                  .yaw = glm::radians(middle.yaw)});
             }
@@ -1545,6 +1611,143 @@ private:
         s_.cursor = {cm(s_.cursor.x), s_.cursor.y, cm(s_.cursor.z)};
         s_.pace = pace;
         run_flat(3.0f);
+    }
+
+    // Room to slow down in before something to wait for.
+    void slow_down()
+    {
+        if (difficulty_ == kRunsDifficulty) {
+            slab(0.0f, 5.0f, kRunWidth);
+            advance(5.0f);
+            s_.pace = kCareful;
+        }
+    }
+
+    // A gap wider than a jump with a deck sliding from side to side in it (level 4's): jump onto it and off again.
+    void shuttle_hop()
+    {
+        constexpr float kBefore = 5.0f;
+        constexpr float kGap = 6.5f;
+        constexpr float kDeck = 2.4f; // along the course
+        constexpr float kAside = 1.8f;
+        constexpr float kAfter = 5.0f;
+        const float side = random_.sign();
+        slab(0.0f, kBefore, kRunWidth);
+        const glm::vec3 size = extents(2.6f, kThickness, kDeck);
+        const std::size_t deck = add_mover(at(kBefore + (kGap * 0.5f), -side * kAside), size, 2.0f * kAside * side * side_axis(), 0.4f, 2.4f);
+        via(at(1.5f), kCareful, Way::Both, true, Wait::Cross, deck);
+        advance(kBefore);
+        s_.pace = kTimingPace;
+        jump_at(at(-0.25f));
+        jump_at(at(((kGap + kDeck) * 0.5f) - 0.3f));
+        advance(kGap);
+        slab(0.0f, kAfter, 4.0f); // wide: the deck is still sliding when the marble leaves it
+        via(at(kAfter * 0.5f), s_.pace);
+        advance(kAfter);
+        via(at(0.0f), s_.pace);
+    }
+
+    // Two low arms on a post beside a lane, coming along it at the marble (level 4's): hop them.
+    void skipping_rope()
+    {
+        constexpr float kBefore = 5.0f;
+        constexpr float kLane = 5.0f;
+        constexpr float kPost = 1.8f; // from the lane's middle
+        const float side = random_.sign();
+        slab(0.0f, kBefore, kRunWidth);
+        slab(kBefore, kLane, 2.4f);
+        slab(kBefore + ((kLane - 1.2f) * 0.5f), 1.2f, 1.2f, side * kPost);
+        std::vector<Spinner>& spinners = s_.course.level.spinners;
+        spinners.push_back({.position = at(kBefore + (kLane * 0.5f), side * kPost),
+                            .length = 3.0f,
+                            .width = 0.3f,
+                            .height = 0.3f,
+                            .speed = static_cast<float>(90U + (10U * random_.below(4))),
+                            .clockwise = side < 0.0f,
+                            .angle = static_cast<float>(random_.below(360)),
+                            .arms = 2});
+        via(at(1.5f), kCareful, Way::Both, true, Wait::Cross, spinners.size() - 1);
+        s_.pace = kTimingPace;
+        jump_at(at(kBefore + (kLane * 0.5f) - 1.5f));
+        advance(kBefore + kLane);
+        via(at(0.0f), s_.pace);
+        run_flat(3.0f);
+    }
+
+    // Planks narrower than the marble, taken at speed: straight on, downhill, and stepping aside between two.
+    void plank_run()
+    {
+        constexpr float kPlank = 0.9f;
+        run_flat(3.0f);
+        s_.pace = std::min(s_.pace, kPlankRunPace);
+        const std::uint32_t planks = 2 + random_.below(2);
+        for (std::uint32_t i = 0; i < planks; ++i) {
+            const float length = std::round(random_.between(4.0f, 7.0f));
+            const float drop = random_.below(2) == 0 ? cm(length * 0.12f) : 0.0f;
+            const float fastest = s_.speed;
+            if (drop > 0.0f) {
+                ramp_down(0.0f, length, drop, kPlank);
+            } else {
+                slab(0.0f, length, kPlank);
+            }
+            s_.speed = fastest;
+            via(at(0.0f), s_.pace);
+            advance(length, -drop);
+            keep_rolling(length, drop);
+            s_.pace = std::min(s_.pace, kPlankRunPace);
+            const float aside = i + 1 < planks ? cm(random_.sign() * random_.between(0.4f, 0.8f)) : 0.0f;
+            constexpr float kPad = 3.5f;
+            slab(0.0f, kPad, 2.6f, aside * 0.5f);
+            advance(kPad, 0.0f, aside);
+        }
+        via(at(0.0f), s_.pace);
+        run_flat(2.0f);
+    }
+
+    // An S little wider than the marble.
+    void narrow_s()
+    {
+        constexpr float kWidth = 1.4f;
+        run_flat(5.0f);
+        const float angle = random_.sign() * static_cast<float>(30U + (5U * random_.below(4)));
+        const float yaw = yaw_of(s_.heading);
+        const auto radius = static_cast<float>(7U + random_.below(3));
+        const float pace = std::min(s_.pace, kPlankRunPace);
+        bend(radius, angle, yaw, false, pace, kWidth);
+        bend(radius, -angle, yaw - angle, false, pace, kWidth);
+        s_.cursor = {cm(s_.cursor.x), s_.cursor.y, cm(s_.cursor.z)};
+        s_.pace = pace;
+        run_flat(3.0f);
+    }
+
+    // Rows of pegs right across, each with one way through, a place further aside each time.
+    void peg_field()
+    {
+        constexpr std::uint32_t kPlaces = 4;
+        constexpr float kPlace = 1.1f; // from one to the next: too narrow to pass between
+        constexpr float kFirst = 6.0f;
+        constexpr float kApart = 5.0f;
+        const auto side_of = [](std::uint32_t place) { return (static_cast<float>(place) - (static_cast<float>(kPlaces - 1) * 0.5f)) * kPlace; };
+        const std::uint32_t rows = 3 + random_.below(2);
+        const float length = kFirst + (static_cast<float>(rows - 1) * kApart) + 3.0f;
+        slab(0.0f, length, 4.4f);
+        s_.pace = std::min(s_.pace, kPegFieldPace);
+        std::uint32_t open = 1 + random_.below(2);
+        for (std::uint32_t row = 0; row < rows; ++row) {
+            const float along = kFirst + (static_cast<float>(row) * kApart);
+            for (std::uint32_t place = 0; place < kPlaces; ++place) {
+                if (place != open) {
+                    peg(along, side_of(place));
+                }
+            }
+            via(at(along - 0.4f, side_of(open)), s_.pace);
+            via(at(along + 0.4f, side_of(open)), s_.pace);
+            const bool up = open == 0 || (open + 1 < kPlaces && random_.below(2) == 0);
+            open = up ? open + 1 : open - 1;
+        }
+        advance(length);
+        s_.speed = std::max(rolled(s_.speed, length, 0.0f, 1.0f), kLeaveSpeed);
+        via(at(0.0f), s_.pace);
     }
 
     // A V of two banked planks, with pegs down its middle: ride its sides.
@@ -1992,6 +2195,9 @@ private:
                           .dwell = dwell,
                           .phase = random_.between(0.0f, period)});
         take_space(position, size, travel);
+        const glm::vec3 fastest = glm::abs(glm::normalize(travel)) * mover_peaks(movers.back()).speed;
+        s_.spaces.back().lift = fastest.y;
+        s_.spaces.back().drift = std::max(fastest.x, fastest.z);
         return movers.size() - 1;
     }
 
@@ -2055,6 +2261,7 @@ private:
     std::uint32_t sections_ = 0; // in the whole course, the finish included
     State s_;
     SectionKind section_ = SectionKind::Start;
+    float descent_ = 18.0f; // m, how long the next long descent is at least
     float push_ = kCarefulPush; // of the full push, by a careful player here
 };
 
@@ -2080,7 +2287,7 @@ GeneratedCourse generate_course(const CourseRecipe& recipe)
     std::uint32_t runs_dropped = 0;
     std::vector<RunSection> plan; // the same for every layout, so hard ones to fit aren't rarer
     if (valid.difficulty == kRunsDifficulty) {
-        plan = plan_runs(Random{hash32(valid.seed) ^ valid.difficulty});
+        plan = plan_runs(plan_random(valid)).sections;
     }
     for (std::uint32_t layout = 0;; ++layout) {
         const std::uint32_t seed = hash32(valid.seed ^ (std::uint32_t{valid.difficulty} << 24U)) + (layout * 0x632be5abU);
@@ -2138,15 +2345,30 @@ std::optional<CourseRecipe> parse_recipe(std::string_view text)
 
 std::string_view section_name(SectionKind section) noexcept
 {
-    constexpr std::array<std::string_view, 30> kNames{
+    constexpr std::array<std::string_view, 36> kNames{
         "start",  "corner", "checkpoint", "descent", "peg-descent", "climb",   "loop",   "bridge", "plank",   "gate",  "slalom",
         "pegs",   "gap",    "bump",       "fork",    "shuttle",     "ferry",   "lift",   "spinner",
-        "long-descent", "halfpipe", "kicker", "hole", "hurdles", "pads", "weave", "hills", "chute", "curve", "finish"};
+        "long-descent", "halfpipe", "kicker", "hole", "hurdles", "pads", "weave", "hills", "chute", "curve",
+        "shuttle-hop", "skipping-rope", "plank-run", "narrow-s", "walls", "peg-field", "finish"};
     return kNames[static_cast<std::size_t>(section)];
 }
 
-std::string course_name(const CourseRecipe& recipe)
+std::optional<CourseTheme> course_theme(const CourseRecipe& recipe)
 {
+    return recipe.difficulty == kRunsDifficulty ? std::optional{plan_runs(plan_random(recipe)).theme} : std::nullopt;
+}
+
+std::string_view theme_name(CourseTheme theme) noexcept
+{
+    constexpr std::array<std::string_view, 4> kNames{"Speed", "Jumps", "Timing", "Precision"};
+    return kNames[static_cast<std::size_t>(theme)];
+}
+
+std::string course_name(const CourseRecipe& recipe, std::uint32_t version)
+{
+    if (const auto theme = version >= kThemesVersion ? course_theme(recipe) : std::nullopt) {
+        return std::format("Random {} · {} · {}", recipe.difficulty, theme_name(*theme), recipe.seed);
+    }
     return std::format("Random {} · {}", recipe.difficulty, recipe.seed);
 }
 

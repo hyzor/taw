@@ -113,11 +113,12 @@ void test_course_generator(Checker& c)
     for (const char ch : text) {
         digest = hash32(digest ^ static_cast<unsigned char>(ch));
     }
-    constexpr std::uint32_t kPinned = 0xe00613e4;
+    constexpr std::uint32_t kPinned = 0x7db257c5;
     c.check(digest == kPinned, std::format("the pinned recipe gives the pinned course (digest {:#010x})", digest));
-    c.check(course_name(recipe) == "Random 3 · 48213" && recipe_text(recipe) == "3-48213" &&
+    c.check(course_name(recipe, 5) == "Random 3 · 48213" && course_name({.difficulty = 4, .seed = 7}) == "Random 4 · 7" &&
+                course_name(recipe) == std::format("Random 3 · {} · 48213", theme_name(course_theme(recipe).value_or(CourseTheme::Speed))) && recipe_text(recipe) == "3-48213" &&
                 parse_recipe("3-48213").has_value() && !parse_recipe("6-1") && !parse_recipe("3-") && !parse_recipe("3-01"),
-            "a generated course is named by its recipe");
+            "a generated course is named by its recipe, and its theme from version 6 on");
 
     // Two of every difficulty, both ways through, on seeds of their own (--generator-sweep runs as many as asked).
     c.check(sweep_courses(1, 10), "the test driver finishes every generated course, read back from its file");
@@ -167,6 +168,27 @@ void test_course_generator(Checker& c)
         course.platform_legs = {0, 0, 1};
         const auto past = find_skip(course);
         c.check(past && *past && (*past)->checkpoint && (*past)->jumped, "a jump past a checkpoint is found");
+    }
+    // The same platform out of reach of the track, but not of a deck that slides towards it.
+    auto deck = parse_level("[[platform]]\nposition = [0, 0, -2]\nsize = [3, 0.3, 10]\n"
+                            "[[platform]]\nposition = [0, 0, -9]\nsize = [3, 0.3, 4]\n"
+                            "[[platform]]\nposition = [20, 0, 0]\nsize = [3, 0.3, 8]\n"
+                            "[[mover]]\nposition = [4, 0, 0]\nsize = [2.4, 0.3, 2.4]\ntravel = [10, 0, 0]\nperiod = 20\n"
+                            "[[checkpoint]]\nposition = [0, 0, -9]\ndirection = \"forward\"\n"
+                            "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [20, 0, 2]\n",
+                            "deck.toml");
+    if (c.expect(deck, "a level with a deck to jump off parses")) {
+        GeneratedCourse course;
+        course.level = *deck;
+        course.safe_route = {{.position = {0.0f, 0.0f, 0.0f}, .speed = 4.0f, .fastest = kPushTopSpeed}};
+        course.platform_sections = {0, 0, 1};
+        course.platform_legs = {0, 0, 1};
+        const auto from_track = find_skip(course);
+        course.safe_route.front().wait = Wait::Cross;
+        course.safe_route.front().section = SectionKind::ShuttleHop;
+        const auto from_deck = find_skip(course);
+        c.check(from_track && !*from_track && from_deck && *from_deck && (*from_deck)->checkpoint,
+                "a jump past a checkpoint off a moving deck is found");
     }
 
     const std::filesystem::path root =

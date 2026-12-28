@@ -2876,6 +2876,9 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   along. Second round (2026-12-28; the user: "pretty good"): descents and flats are made of stretches that each have a shape or an obstacle (pegs,
   gates, lanes round a hole or wall, notches, plates that step aside, narrows, breaks); new sections weave, hills, chute and curve, with two new level pieces,
   `[[bend]]` and `[[hill]]`; no marble crosses a kicker's gap without a jump, however fast (self test).
+- **15.4d1 Timing and Precision, at difficulty 3.** ✅ done (2026-12-28) Runs as now, with these sections; a slow run may start with a shorter descent. The theme goes into the
+  course's name. The driver learns to hop an arm and to jump onto and off a moving deck, and the skip check to set off from a deck, which it leaves out today.
+  *Done when* 200 courses at difficulty 3 are finished on both routes, two in a row share under half their sections (54% now), and the user finds both themes fun.
 
 ### Step 16: A camera the player turns (completed sub-steps)
 

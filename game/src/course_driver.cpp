@@ -135,28 +135,38 @@ private:
         glm::vec2 position = ground_plane(point.position);
         float speed = 0.0f;
         double seconds = 0.0;
+        float airborne = -1.0f; // s since it jumped
         for (std::size_t next = i + 1; next < route_.size() && route_[next].section == point.section;) {
             constexpr float kStep = 0.02f;
             const glm::vec2 way = ground_plane(route_[next].position) - position;
             const float distance = glm::length(way);
             speed = std::min(speed + (kSetOff * kStep), route_[next].speed);
             if (distance <= speed * kStep) {
+                airborne = route_[next].jump ? 0.0f : airborne;
                 ++next;
                 continue;
             }
             position += way * (speed * kStep / distance);
             seconds += static_cast<double>(kStep);
-            if (blocked(point, position, now_ + seconds)) {
+            float height = 0.0f; // under the marble
+            if (airborne >= 0.0f) {
+                airborne += kStep;
+                height = std::max((std::sqrt(2.0f * 9.81f * kJumpHeight) * airborne) - (0.5f * 9.81f * airborne * airborne), 0.0f);
+            }
+            if (blocked(point, position, height, now_ + seconds)) {
                 return false;
             }
         }
         return true;
     }
 
-    [[nodiscard]] bool blocked(const RoutePoint& point, const glm::vec2& position, double seconds) const
+    [[nodiscard]] bool blocked(const RoutePoint& point, const glm::vec2& position, float height, double seconds) const
     {
-        if (point.section == SectionKind::Spinner) {
+        if (point.section == SectionKind::Spinner || point.section == SectionKind::SkippingRope) {
             const Spinner& spinner = level_.spinners[point.piece];
+            if (height > kSpinnerClearance + spinner.height + 0.05f) {
+                return false; // over it
+            }
             const glm::vec2 arm =
                 ground_plane(spinner_rotation(spinner, seconds) * glm::vec3{1.0f, 0.0f, 0.0f});
             const glm::vec2 from_hub = position - ground_plane(spinner.position);
@@ -165,12 +175,11 @@ private:
         }
         // A shuttle: over the gap, the marble's middle must be well inside its deck.
         const Mover& mover = level_.movers[point.piece];
-        const glm::vec2 from_rest = glm::abs(position - ground_plane(mover.position));
+        const glm::vec2 from_deck = glm::abs(position - ground_plane(mover.position + mover_offset(mover, seconds)));
         const glm::vec2 half = ground_plane(mover.size) * 0.5f;
-        const glm::vec2 travel = glm::abs(ground_plane(mover.travel));
-        const bool over_gap = travel.x > travel.y ? from_rest.y < half.y + 0.1f : from_rest.x < half.x + 0.1f;
-        const float inside = (travel.x > travel.y ? half.x : half.y) - 0.25f;
-        return over_gap && glm::length(mover_offset(mover, seconds)) > inside;
+        const bool slides_along_x = std::abs(mover.travel.x) > std::abs(mover.travel.z);
+        const bool over_gap = slides_along_x ? from_deck.y < half.y + 0.1f : from_deck.x < half.x + 0.1f;
+        return over_gap && (slides_along_x ? from_deck.x > half.x - 0.25f : from_deck.y > half.y - 0.25f);
     }
 
     const Level& level_;
@@ -494,10 +503,11 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
         return to > from + 1 + most_skipped(to, last);
     };
     // How a marble sets off: rolling on at the flat's top speed, or jumping, slow or as fast as the push gets it.
-    enum class Jump : std::uint8_t { None, AtOnce, AtEdge };
+    enum class Jump : std::uint8_t { None, AtOnce, AtEdge, Already };
     struct Launch {
         float speed;
         Jump jump;
+        glm::vec3 carried{0.0f}; // the velocity of the deck it leaves
     };
     constexpr std::array kLaunches{Launch{.speed = kFullSpeed, .jump = Jump::None},
                                    Launch{.speed = 5.0f, .jump = Jump::AtOnce},
@@ -538,6 +548,11 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
             const glm::vec3 along = ahead - (below->normal * glm::dot(ahead, below->normal));
             velocity_along = glm::normalize(along) * how.speed;
         }
+        if (how.jump == Jump::Already) { // off a deck, which isn't in this world
+            velocity_along = (ahead * how.speed) + glm::vec3{0.0f, std::sqrt(2.0f * 9.81f * kJumpHeight), 0.0f};
+            jumped = true;
+        }
+        velocity_along += how.carried;
         world->set_linear_velocity(*marble, velocity_along);
         world->set_angular_velocity(*marble,
                                     glm::cross(glm::vec3{0.0f, 1.0f, 0.0f}, ahead) * (how.speed / kMarbleRadius));
@@ -629,12 +644,50 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
     };
     for (const std::vector<RoutePoint>* route : {&course.safe_route, &course.bold_route}) {
         glm::vec3 previous = course.level.start;
+        std::uint32_t deck_section = 0;
+        std::uint32_t deck_leg = 0;
         for (const RoutePoint& point : *route) {
             const glm::vec2 come = ground_plane(point.position - std::exchange(previous, point.position));
             const glm::vec2 way = come / std::max(glm::length(come), 1e-3f);
             const bool shared = route == &course.bold_route &&
                                 std::ranges::contains(course.safe_route, point.position, &RoutePoint::position);
             const auto piece = piece_at(point.position);
+            if (piece) {
+                deck_section = section_of(*piece);
+                deck_leg = std::min(leg_of(*piece) + (is_checkpoint(*piece) ? 1U : 0U), static_cast<std::uint32_t>(legs - 1));
+            }
+            const bool rope = point.section == SectionKind::Spinner || point.section == SectionKind::SkippingRope;
+            if (!shared && !rope && (point.wait == Wait::Cross || point.wait == Wait::Leave)) {
+                // Off the moving deck itself, wherever it is on its way.
+                const Mover& mover = course.level.movers[point.piece];
+                struct Place {
+                    float along; // its way
+                    float speed; // share of its peak, there or back
+                };
+                constexpr std::array kPlaces{
+                    Place{.along = 0.0f, .speed = 0.0f},  Place{.along = 0.25f, .speed = 0.9f}, Place{.along = 0.25f, .speed = -0.9f},
+                    Place{.along = 0.5f, .speed = 1.0f},  Place{.along = 0.5f, .speed = -1.0f}, Place{.along = 0.75f, .speed = 0.9f},
+                    Place{.along = 0.75f, .speed = -0.9f}, Place{.along = 1.0f, .speed = 0.0f}};
+                const glm::vec3 peak = glm::normalize(mover.travel) * mover_peaks(mover).speed;
+                for (const Place& place : kPlaces) {
+                    const glm::vec3 middle = mover.position + (mover.travel * place.along);
+                    for (int i = 0; i < kDirections; ++i) {
+                        const float angle = glm::radians(360.0f * static_cast<float>(i) / static_cast<float>(kDirections));
+                        const glm::vec2 direction{std::cos(angle), std::sin(angle)};
+                        const glm::vec3 edge = middle + (glm::vec3{direction.x, 0.0f, direction.y} * mover.size * 0.5f);
+                        if (!worth_it(edge, deck_section, deck_leg, direction)) {
+                            continue;
+                        }
+                        for (const Jump jump : {Jump::None, Jump::Already}) {
+                            for (const float speed : {5.0f, kPushTopSpeed}) {
+                                if (auto skip = launch(edge, deck_section, deck_leg, direction, {.speed = speed, .jump = jump, .carried = peak * place.speed})) {
+                                    return skip;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if (shared || !piece || point.wait == Wait::Leave) {
                 continue; // launched from already, over a hole, or on a mover
             }
