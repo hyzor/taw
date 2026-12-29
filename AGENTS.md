@@ -328,13 +328,13 @@ PowerShell 7, which the documented setup doesn't require).
   `// NOLINT(check-name)` or `// NOLINTNEXTLINE(check-name)` and a reason on the line above. Disabling a check in
   `.clang-tidy` needs a one-line reason in that file.
 - **CI** runs on every PR: builds (clang Debug/Release, GCC Release, Windows), clang-tidy and runtime checks
-  (lavapipe). Docs-only PRs (only `*.md`/`docs/`, course layouts `game/levels/*.toml`, A-101, modified course pictures
+  (lavapipe). Docs-only PRs (only `*.md`/`docs/`/`kiln/docs/`, course layouts `game/levels/*.toml`, A-101, modified course pictures
   `game/assets/courses/*.png`, A-114, and
   files CI doesn't read: `cubic.yaml`, `.github/workflows/` except `ci.yml`, `.github/codeql/`, `.editorconfig` and
   `.gitignore`, A-111) skip the
   build/tidy/runtime jobs (A-060; skipped required
-  checks pass), and so does a docs-only push that fast-forwards a head whose run succeeded (A-087); a
-  force-push, or a docs push on a failed or cancelled run, runs everything. All must be green before asking the
+  checks pass), and so does a docs-only push that fast-forwards a head whose run succeeded (A-087), on a PR or on `main`; a
+  force-push, or a docs push on a failed or cancelled run, runs everything. Kiln is built by itself only when a PR changes `kiln/` or `ci.yml`. All must be green before asking the
   user to merge (`main`'s ruleset enforces it). Required checks: `build (clang debug)`, `build (clang release)`,
   `build (gcc release)`, `build (windows release)`, `clang-tidy`, `runtime (lavapipe, sanitizers)` and
   `runtime (windows, lavapipe)` (also builds Windows Debug with warnings as errors); the reviews aren't required.
