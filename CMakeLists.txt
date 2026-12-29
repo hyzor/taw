@@ -21,8 +21,10 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
 
 include(cmake/TawDependencies.cmake)
 
-# Until Kiln has its own repository and CI (PLAN 20.4).
+# Kiln is developed here (HANDBOOK A-116), so its tests and examples are part of this build.
 set(KILN_BUILD_TESTS ON)
 set(KILN_BUILD_EXAMPLES ON)
 add_subdirectory(kiln)
 add_subdirectory(game)
+
+add_test(NAME kiln-neutral COMMAND ${CMAKE_COMMAND} -P ${PROJECT_SOURCE_DIR}/tools/check_kiln_neutral.cmake)
