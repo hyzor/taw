@@ -14,7 +14,7 @@ The marble and the levels are procedurally generated.
 
 **Now:** next is the course generator, for speed, variety and jumps: 15.4's plan is approved and 15.4a (measuring) done; 15.4b (jumping can't skip a checkpoint) too; 15.4c (runs at difficulty 3) is done as well; 15.4d, all themes and difficulties, is in progress (15.4d1 and 15.4d2, the themes at difficulty 3, are done; 15.4d3, all five difficulties, is next). The five courses have
 their new medal times (17.4). Also open are 15.2 and 15.3, the mouse camera
-(16.2), the menu and marble collection (18, in progress), pickups (19, plan to be approved) and publishing Kiln for other games (20, in progress, before 15.4d3). The free jump (17): the marble jumps by default and all five courses are rebuilt for it. Runs on Windows are collected under
+(16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17): the marble jumps by default and all five courses are rebuilt for it. Runs on Windows are collected under
 [Open checks](#open-checks).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
@@ -493,32 +493,10 @@ burst when taken.
 **Order:** 19.1 with 19.2 on one course as a trial, judged by the user; then the other courses and saving; then the key on a new course.
 After 18.5, since collectibles unlock marbles. **Done when:** the user finds that they make a finished course worth another run.
 
-### Step 20: Kiln, an engine for other games too · 🚧 in progress (plan approved 2026-12-29, revised the same day)
-Goal: Kiln stays an engine any game can use while Taw is developed on it. It is developed here, in `kiln/`, and published with its history to
-[hyzor/kiln](https://github.com/hyzor/kiln) after each merge (user decision, HANDBOOK A-116; the first plan was a submodule).
-
-**Why not its own repository yet:** of the 22 commits that touched Kiln since 2026-12-20, 21 touched the game too, and each would be two PRs. Nothing is
-lost by waiting: 20.1 and 20.2 are what a split needs, and the published history is what it would start from.
-
-**How Kiln stays agnostic:** the rules are in AGENTS.md ("Kiln stays agnostic"); 20.3's checks cover what a machine can.
-
-- 20.1 ✅ **Kiln stands alone, still in this repository** (2026-12-29; [archived](plan-history.md#step-20-kiln-in-its-own-repository-completed-sub-steps)).
-  `kiln/` is a CMake project of its own, with its presets, licence and tests (`kiln-tests`); no change to the game.
-- 20.2 ✅ **Nothing of Taw in the engine** (2026-12-29; [archived](plan-history.md#step-20-kiln-in-its-own-repository-completed-sub-steps)).
-  UI materials are parameters with plain defaults, dynamic bodies take any shape, `kiln/examples/falling_boxes` is a small game without a marble.
-- 20.3 🚧 **Published to `hyzor/kiln`, and checked to stand alone** (built 2026-12-29; the first publish comes with its merge).
-  - *Publishing:* `.github/workflows/publish-kiln.yml`, on a push to `main` that changes `kiln/`, and by hand: `git subtree split`, then a plain push, never
-    forced. Its deploy key can only write to `hyzor/kiln` and is a secret of the `publish-kiln` environment, which only `main` may use. Commits from before
-    20.1 lack the CMake files, which were outside `kiln/`.
-  - *Alone in CI:* `build (clang release)` also builds a copy of `kiln/` outside the repository and runs its tests (35 s in CI's container on the desktop PC,
-    without a compiler cache).
-  - *Words:* the ctest test `kiln-neutral` (`tools/check_kiln_neutral.cmake`) fails on Taw, a marble, a course, PLAN or a path into `game/`.
-  - *`kiln/README.md`:* what Kiln is, building it, starting a game from the example, and that changes and issues go to `hyzor/taw`.
-  - **Still open:** after the merge, see that `hyzor/kiln` fills by itself, and that a fresh clone of it builds, tests and runs its example on Linux.
-- **Later: the real split,** when a second game changes Kiln, or others want to contribute to it. Then `hyzor/kiln` becomes the source and Taw takes it
-  as a submodule at `kiln/`, at the hash already published. It needs its own CI, review settings, AGENTS.md and handbook.
-
-**Not in this step:** releases or packages of Kiln, a stable API, engine features Taw doesn't need.
+### Step 20: Kiln, an engine for other games too · ✅ done (2026-12-29)
+Kiln is developed here, in `kiln/`, builds and tests by itself, has nothing of Taw in it, and is published with its history to
+[hyzor/kiln](https://github.com/hyzor/kiln) after each merge that changes it (HANDBOOK A-116; [archived](plan-history.md#step-20-kiln-in-its-own-repository-completed-sub-steps)).
+The rules that keep it agnostic are in AGENTS.md ("Kiln stays agnostic"). **Open:** the real split, under [Later](#later-not-in-the-first-pass).
 
 ### Track A: Audio
 A.1 rolling, A.2 impacts and A.3 checkpoint and finish sounds are built and tuned by ear on Linux
@@ -526,6 +504,8 @@ A.1 rolling, A.2 impacts and A.3 checkpoint and finish sounds are built and tune
 same pattern: a recorded or generated clip with minimal live changes, two or three variants compared by ear before coding.
 
 ### Later (not in the first pass)
+- **Kiln's real split,** when a second game changes Kiln, or others want to contribute to it: `hyzor/kiln` becomes the source and Taw takes it as a
+  submodule at `kiln/`, at the hash already published. It needs its own CI, review settings, AGENTS.md and handbook (HANDBOOK A-116).
 - Brushed brass edge strip on the movers (split from 10.2e, user decision 2026-12-18): `brushed_steel.frag` with a
   brass colour and marks along an object axis, so moving pieces read as fitted.
 - Bloom, fake caustics under the marble. (MSAA is the fallback if TAA ever loses a
