@@ -493,33 +493,28 @@ burst when taken.
 **Order:** 19.1 with 19.2 on one course as a trial, judged by the user; then the other courses and saving; then the key on a new course.
 After 18.5, since collectibles unlock marbles. **Done when:** the user finds that they make a finished course worth another run.
 
-### Step 20: Kiln, an engine for other games too · 🚧 in progress (plan approved 2026-12-29, revised the same day; 20.3 to be approved)
+### Step 20: Kiln, an engine for other games too · 🚧 in progress (plan approved 2026-12-29, revised the same day)
 Goal: Kiln stays an engine any game can use while Taw is developed on it. It is developed here, in `kiln/`, and published with its history to
 [hyzor/kiln](https://github.com/hyzor/kiln) after each merge (user decision, HANDBOOK A-116; the first plan was a submodule).
 
 **Why not its own repository yet:** of the 22 commits that touched Kiln since 2026-12-20, 21 touched the game too, and each would be two PRs. Nothing is
 lost by waiting: 20.1 and 20.2 are what a split needs, and the published history is what it would start from.
 
-**How Kiln stays agnostic:** the rules are in AGENTS.md ("Kiln stays agnostic"); 20.3 makes CI check what a machine can.
+**How Kiln stays agnostic:** the rules are in AGENTS.md ("Kiln stays agnostic"); 20.3's checks cover what a machine can.
 
 - 20.1 ✅ **Kiln stands alone, still in this repository** (2026-12-29; [archived](plan-history.md#step-20-kiln-in-its-own-repository-completed-sub-steps)).
   `kiln/` is a CMake project of its own, with its presets, licence and tests (`kiln-tests`); no change to the game.
 - 20.2 ✅ **Nothing of Taw in the engine** (2026-12-29; [archived](plan-history.md#step-20-kiln-in-its-own-repository-completed-sub-steps)).
   UI materials are parameters with plain defaults, dynamic bodies take any shape, `kiln/examples/falling_boxes` is a small game without a marble.
-- 20.3 ⏳ **Published to `hyzor/kiln`, and checked to stand alone.** One PR.
-  - *Publishing:* `.github/workflows/publish-kiln.yml`, on a push to `main` that changes `kiln/`, and by hand. `git subtree split --prefix=kiln`, then a plain
-    push to `hyzor/kiln`'s `main`, never forced: if someone pushed there, it fails and says so. Tried in clones: 1 s, 119 commits, the same hashes each time,
-    and `main`'s split is an ancestor of the 20.2 branch's. Commits from before 20.1 lack the CMake files, which were outside `kiln/`.
-  - *Access:* a deploy key that can only write to `hyzor/kiln`, as a secret of this repository that only `main` can use. The user approves it first.
-  - *Alone in CI:* `build (clang release)` also builds `kiln/` by itself and runs `kiln-tests` and the example. A step, not a job, so the required checks
-    keep their names. Measure what it adds to the job.
-  - *Words:* a `ctest` test (`tools/check_kiln_neutral.cmake`, the same on both systems) fails when a file in `kiln/` other than its README names Taw, a marble,
-    a course or PLAN, or includes a game header.
-  - *`kiln/README.md`:* what Kiln is, how to build it and start from the example, that it may break between commits, that it is developed in
-    `hyzor/taw` (changes and issues go there), and where the HANDBOOK entries its comments cite are.
-  - *Root `CMakeLists.txt`:* Kiln's tests and examples stay on in Taw's build; its comment still says until 20.4, which is gone.
-  - **Done when:** a merge here shows up in `hyzor/kiln` by itself; a fresh clone of it builds, tests and runs its example on Linux; CI fails on a
-    game word put into `kiln/` on purpose.
+- 20.3 🚧 **Published to `hyzor/kiln`, and checked to stand alone** (built 2026-12-29; the first publish comes with its merge).
+  - *Publishing:* `.github/workflows/publish-kiln.yml`, on a push to `main` that changes `kiln/`, and by hand: `git subtree split`, then a plain push, never
+    forced. Its deploy key can only write to `hyzor/kiln` and is a secret of the `publish-kiln` environment, which only `main` may use. Commits from before
+    20.1 lack the CMake files, which were outside `kiln/`.
+  - *Alone in CI:* `build (clang release)` also builds a copy of `kiln/` outside the repository and runs its tests (35 s in CI's container on the desktop PC,
+    without a compiler cache).
+  - *Words:* the ctest test `kiln-neutral` (`tools/check_kiln_neutral.cmake`) fails on Taw, a marble, a course, PLAN or a path into `game/`.
+  - *`kiln/README.md`:* what Kiln is, building it, starting a game from the example, and that changes and issues go to `hyzor/taw`.
+  - **Still open:** after the merge, see that `hyzor/kiln` fills by itself, and that a fresh clone of it builds, tests and runs its example on Linux.
 - **Later: the real split,** when a second game changes Kiln, or others want to contribute to it. Then `hyzor/kiln` becomes the source and Taw takes it
   as a submodule at `kiln/`, at the hash already published. It needs its own CI, review settings, AGENTS.md and handbook.
 
