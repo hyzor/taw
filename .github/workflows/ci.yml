@@ -4,14 +4,15 @@
 # GitHub's Ubuntu images ship an older clang that cannot build our C++23 code. Warnings are errors in our
 # code, so a warning fails the build.
 #
-# Docs-only PRs (only *.md, docs/, course layouts game/levels/*.toml (A-101), changed course pictures
+# Docs-only PRs (only *.md, docs/, kiln/docs/, course layouts game/levels/*.toml (A-101), changed course pictures
 # game/assets/courses/*.png (A-114) or files no job here reads: cubic.yaml,
 # the other workflows, .github/codeql/, .editorconfig and .gitignore (A-111)) skip the build, tidy, runtime and Windows jobs, and so does a docs-only push to a PR whose previous head passed this workflow
 # (HANDBOOK A-087): the `changes` job below classifies the PR or push (renames count both paths) and the rest
 # carry a status-aware condition that skips only when `changes` succeeded with code=false. Skipped jobs are
 # reported as skipped, which branch protection treats as passing a required check; a workflow-level paths filter
 # would instead leave required checks unreported and block the merge. Any hiccup — API error, 300-file compare
-# limit, or the `changes` job itself failing — defaults to running everything. Pushes to main always run.
+# limit, or the `changes` job itself failing — defaults to running everything. A push to main runs everything too
+# (it also fills the caches that PRs start from), unless it only merges docs onto a commit whose own run passed.
 
 name: CI
 
@@ -30,10 +31,11 @@ concurrency:
 jobs:
   # Classifies PRs for the jobs below. Runs no repository code (no checkout): it only asks the API which
   # files changed, and for a push to a PR, how the previous head's run of this workflow ended. `code=false`
-  # when every changed file of the PR, or of a qualifying push (A-087), is documentation (*.md or docs/), a file
+  # when every changed file of the PR, or of a qualifying push (A-087), is documentation (*.md, docs/ or kiln/docs/), a file
   # no job here reads (A-111; .github/scripts/ and this workflow are read, so they count as code)
   # or a course layout (game/levels/*.toml: checked by the local self test and in playtest, HANDBOOK A-101)
   # or its menu picture (game/assets/courses/*.png, only when modified: the build lists them by name, A-114).
+  # `kiln=false` when nothing in kiln/ changed: building Kiln by itself would repeat what main already did.
   changes:
     name: changes
     runs-on: ubuntu-latest
@@ -44,6 +46,7 @@ jobs:
       pull-requests: read
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      kiln: ${{ steps.filter.outputs.kiln }}
     steps:
       - name: Classify changed files
         id: filter
@@ -58,11 +61,6 @@ jobs:
           AFTER_SHA: ${{ github.event.after }}
           WORKFLOW_FILE: ci.yml
         run: |
-          if [ "$EVENT_NAME" != "pull_request" ]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          # A later push reads this line back from the log: the base commit this run tested the PR merged with.
-          echo "changes: base commit $BASE_SHA"
           # Classify complete filename strings in jq (startswith/endswith on .filename and any
           # .previous_filename): line-based checks would let a crafted filename containing a newline
           # slip through as docs-only. The 300-file compare limit also counts as code.
@@ -70,12 +68,39 @@ jobs:
           # game/levels/ (*.toml). The check of main's movement since the previous run passes false: a layout change on
           # main must still re-test a code PR against it (review of PR #120). A course's picture goes with its layout, but only a
           # modified one: adding, removing or renaming one can break the build, which lists them by name (A-114).
-          classify='def docs: startswith("docs/") or endswith(".md") or
+          classify='def docs: startswith("docs/") or startswith("kiln/docs/") or endswith(".md") or
                       IN("cubic.yaml", ".editorconfig", ".gitignore") or startswith(".github/codeql/") or
                       (startswith(".github/workflows/") and . != ".github/workflows/ci.yml") or
                       ($levels and startswith("game/levels/") and endswith(".toml") and (ltrimstr("game/levels/") | contains("/") | not));
                     def picture: $levels and .status == "modified" and (.filename | startswith("game/assets/courses/") and endswith(".png"));
                     .files | if length >= 300 then "true" else (if any(.[]; ((.filename | docs | not) and (picture | not)) or (.previous_filename != null and (.previous_filename | docs | not))) then "true" else "false" end) end'
+
+          # Whether Kiln by itself has to be built again: a file in kiln/ changed, or this workflow. Like above, true from 300 files.
+          kiln='.files | length >= 300 or any(.[] | .filename, (.previous_filename // empty);
+                                              startswith("kiln/") or . == ".github/workflows/ci.yml")'
+
+          # The last run of this workflow for commit $2, on event $1: its id if it succeeded, else nothing.
+          passed_run() {
+            gh api "repos/$REPO/actions/workflows/$WORKFLOW_FILE/runs" -X GET -f event="$1" -f head_sha="$2" -f per_page=1 \
+              --jq '.workflow_runs[0] | select(.conclusion == "success") | .id'
+          }
+
+          # A push to main skips when it only changes docs and the commit before it passed its own run. Without the second
+          # condition a docs merge would show main as green after a failed run, or one cancelled in the queue.
+          if [ "$EVENT_NAME" = "push" ]; then
+            if json=$(gh api "repos/$REPO/compare/$BEFORE_SHA...$AFTER_SHA") &&
+               [ "$(printf '%s' "$json" | jq -r '.status')" = "ahead" ] &&
+               [ "$(printf '%s' "$json" | jq -r --argjson levels true "$classify")" = "false" ] &&
+               [ -n "$(passed_run push "$BEFORE_SHA")" ]; then
+              echo "docs-only push onto $BEFORE_SHA, whose run succeeded: code changes: false"
+              echo "code=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # A later push reads this line back from the log: the base commit this run tested the PR merged with.
+          echo "changes: base commit $BASE_SHA"
 
           # A push to an open PR (HANDBOOK A-087) skips when its own commits only change docs, it fast-forwards
           # the old head, this workflow's run on the old head succeeded (skipped jobs count as passing, so
@@ -92,9 +117,7 @@ jobs:
             [ "$(printf '%s' "$push" | jq -r '.total_commits == (.commits | length) and
                                                all(.commits[]; (.parents | length) == 1)')" = "true" ] ||
               { echo "push: holds a merge commit (or too many commits to list)"; return 1; }
-            run_id=$(gh api "repos/$REPO/actions/workflows/$WORKFLOW_FILE/runs" -X GET -f event=pull_request \
-                       -f head_sha="$BEFORE_SHA" -f per_page=1 \
-                       --jq '.workflow_runs[0] | select(.conclusion == "success") | .id') || return 1
+            run_id=$(passed_run pull_request "$BEFORE_SHA") || return 1
             [ -n "$run_id" ] || { echo "push: the previous head's run did not succeed"; return 1; }
             job_id=$(gh api "repos/$REPO/actions/runs/$run_id/jobs" \
                        --jq '.jobs[] | select(.name == "changes") | .id') || return 1
@@ -129,8 +152,9 @@ jobs:
           fi
           code=$(printf '%s' "$json" | jq -r --argjson levels true "$classify") || code=true
           echo "changed files:"; printf '%s' "$json" | jq '.files[] | .filename, (.previous_filename // empty)'
-          echo "code changes: $code"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+          kiln_changed=$(printf '%s' "$json" | jq -r "$kiln") || kiln_changed=true
+          echo "code changes: $code; in kiln/: $kiln_changed"
+          { echo "code=$code"; echo "kiln=$kiln_changed"; } >> "$GITHUB_OUTPUT"
 
   build:
     name: build (${{ matrix.name }})
@@ -248,9 +272,9 @@ jobs:
 
       # Kiln is published on its own (publish-kiln.yml, HANDBOOK A-116), so it must build and pass its tests without the
       # rest of this repository: a copy of kiln/ outside it, with only the dependency sources reused. A step rather than
-      # a job, so the required checks keep their names.
+      # a job, so the required checks keep their names. Skipped only when `changes` said that nothing in kiln/ changed.
       - name: Kiln by itself (lavapipe)
-        if: (matrix.kiln_alone) && env.RUN_CODE == 'true'
+        if: (matrix.kiln_alone) && env.RUN_CODE == 'true' && needs.changes.outputs.kiln != 'false'
         shell: bash
         env:
           SDL_VIDEO_DRIVER: offscreen
