@@ -18,14 +18,16 @@
 namespace taw {
 
 // Bump it when a change makes the same recipe give another course.
-inline constexpr std::uint32_t kGeneratorVersion = 7;
+inline constexpr std::uint32_t kGeneratorVersion = 8;
 // From this version on no fall or jump gets past a checkpoint, so all of them must be taken (HANDBOOK G-124).
 inline constexpr std::uint32_t kCheckpointsKeptVersion = 3;
 
-// From this version on a course of runs has a theme.
+// From this version on a course of difficulty 3 has a theme.
 inline constexpr std::uint32_t kThemesVersion = 6;
 // And one of them may be Height.
 inline constexpr std::uint32_t kHeightVersion = 7;
+// From this one on courses of every difficulty are made of runs and have a theme, not only difficulty 3's.
+inline constexpr std::uint32_t kRunsVersion = 8;
 
 inline constexpr std::uint8_t kMaxCourseDifficulty = 5; // 1 to 5, as difficulty_name()
 
@@ -36,25 +38,12 @@ struct CourseRecipe {
 
 enum class SectionKind : std::uint8_t {
     Start,
-    Corner,
     Checkpoint,
-    Descent,
-    PegDescent,
-    Climb,
-    Loop, // three turns the same way, out under or over the way in
-    Bridge,
-    Plank, // narrower than the marble
-    Gate,
-    Slalom,
-    Pegs,
-    Gap,
-    Bump,
-    Fork,    // a hole to a path below, or the long way round
-    Shuttle, // slides aside over a gap: cross while it is in line
     Ferry,   // rides sideways
     Lift,    // rides up
     Spinner,
-    // The sections of runs (PLAN 15.4c), rolled and jumped at speed.
+    SpinnerRow, // one-armed ones, one after another
+    // Rolled and jumped at speed (PLAN 15.4c).
     LongDescent,
     Pipe,    // a halfpipe, with a stretch without a floor now and then
     Kicker,  // a short ramp up and a wide gap
@@ -64,7 +53,7 @@ enum class SectionKind : std::uint8_t {
     Weave,  // stretches of track with pieces missing or pegs on them
     Hills,   // smooth ones
     Chute,  // a V of banked planks
-    Curve,   // an S, a C or a quarter turn
+    Curve,   // a few turns, one after another
     ShuttleHop,   // a deck sliding aside in a gap too wide to jump: onto it and off again
     SkippingRope, // low arms coming along a lane: hop them
     PlankRun,     // planks narrower than the marble, at speed
@@ -72,9 +61,9 @@ enum class SectionKind : std::uint8_t {
     Walls,        // tall, from one side and then the other
     PegField,     // rows of pegs, each with one way through
     RollingClimb, // crests, each higher than the last
-    Spiral,       // down round a middle
+    Spiral,       // up, over the way in
     BigDrop,      // off an edge onto a wide pad far below
-    WideFork,     // at speed: straight down and over a hole, or the long way round
+    WideFork,     // a short hard lane, or the long way round
     Finish,
 };
 
@@ -94,6 +83,7 @@ struct RoutePoint {
     float fastest = 0.0f; // m/s, the most a marble can have here along the course: after a descent more than on the flat
     Wait wait = Wait::None;
     std::uint32_t piece = 0;
+    std::uint32_t pieces = 1; // how many from that one on: a row of spinners
     bool jump = false; // press the jump button there
 };
 
@@ -101,8 +91,8 @@ struct GeneratedCourse {
     Level level;
     std::vector<RoutePoint> safe_route; // from the start to past the finish line, the long way round at every fork
     std::vector<RoutePoint> bold_route; // the same, through every hole
-    // The section each platform, ramp and halfpipe of the level belongs to, counted from the start; a corner or checkpoint belongs
-    // to the section before it.
+    // The section each platform, ramp and halfpipe of the level belongs to, counted from the start; a checkpoint and the turns round
+    // it belong to the section before it.
     std::vector<std::uint32_t> platform_sections;
     std::vector<std::uint32_t> ramp_sections;
     std::vector<std::uint32_t> pipe_sections;
@@ -114,7 +104,8 @@ struct GeneratedCourse {
     std::vector<std::uint32_t> bend_legs;
     std::vector<std::uint32_t> hill_sections;
     std::vector<std::uint32_t> hill_legs;
-    std::vector<SectionKind> sections;  // in order, without the start, corners, checkpoints and finish
+    std::vector<SectionKind> sections;  // in order, without the start, checkpoints and finish
+    float seconds = 0.0f;               // about how long the test driver takes the safe way
     std::uint32_t layouts = 1;          // how many were tried until one fitted
     std::uint32_t dropped = 0;          // sections left out to make it fit
 };
@@ -132,12 +123,12 @@ struct GeneratedCourse {
 
 // What most runs of a course are about (PLAN 15.4d).
 enum class CourseTheme : std::uint8_t { Speed, Jumps, Timing, Precision, Height };
-// As generator `version` draws it; none for a difficulty without runs.
+// As generator `version` draws it; none for a difficulty that had no runs then.
 [[nodiscard]] std::optional<CourseTheme> course_theme(const CourseRecipe& recipe, std::uint32_t version = kGeneratorVersion);
 [[nodiscard]] std::string_view theme_name(CourseTheme theme) noexcept;
 
 // The course's name in the game, as generator `version` makes it: "Random 3 · Speed · 48213", or "Random 4 · 48213" without
-// a theme.
+// a theme (older versions).
 [[nodiscard]] std::string course_name(const CourseRecipe& recipe, std::uint32_t version = kGeneratorVersion);
 
 } // namespace taw

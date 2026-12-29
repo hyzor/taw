@@ -393,7 +393,7 @@ std::expected<Halfpipe, std::string> parse_halfpipe(const Parser& p, const toml:
 std::expected<Bend, std::string> parse_bend(const Parser& p, const toml::table& t)
 {
     constexpr std::string_view kWhat = "a [[bend]]";
-    if (auto ok = p.check_keys(t, {"position", "radius", "angle", "width", "yaw"}, kWhat); !ok) {
+    if (auto ok = p.check_keys(t, {"position", "radius", "angle", "width", "yaw", "drop", "bank"}, kWhat); !ok) {
         return std::unexpected(std::move(ok.error()));
     }
     auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
@@ -414,12 +414,16 @@ std::expected<Bend, std::string> parse_bend(const Parser& p, const toml::table& 
         return std::unexpected(p.error_at(t.source(), "a bend's 'radius' must be at least half its 'width' plus 0.5 m"));
     }
     Bend bend{.position = *position, .radius = *radius, .angle = *angle, .width = *width};
-    if (const toml::node* yaw = t.get("yaw"); yaw != nullptr) {
-        auto value = p.number(*yaw, "yaw", -360.0, 360.0);
-        if (!value) {
-            return std::unexpected(std::move(value.error()));
+    for (const auto& [key, min, max, value] : {std::tuple{std::string_view{"yaw"}, -360.0, 360.0, &bend.yaw},
+                                               std::tuple{std::string_view{"drop"}, 0.0, 100.0, &bend.drop},
+                                               std::tuple{std::string_view{"bank"}, 0.0, kMaxBank, &bend.bank}}) {
+        if (const toml::node* node = t.get(key); node != nullptr) {
+            auto number = p.number(*node, key, min, max);
+            if (!number) {
+                return std::unexpected(std::move(number.error()));
+            }
+            *value = *number;
         }
-        bend.yaw = *value;
     }
     return bend;
 }
@@ -468,7 +472,7 @@ std::expected<Block, std::string> parse_block(const Parser& p, const toml::table
 std::expected<Rail, std::string> parse_rail(const Parser& p, const toml::table& t)
 {
     constexpr std::string_view kWhat = "a [[rail]]";
-    if (auto ok = p.check_keys(t, {"position", "length", "height", "width", "yaw"}, kWhat); !ok) {
+    if (auto ok = p.check_keys(t, {"position", "length", "height", "width", "yaw", "rise"}, kWhat); !ok) {
         return std::unexpected(std::move(ok.error()));
     }
     auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
@@ -484,6 +488,7 @@ std::expected<Rail, std::string> parse_rail(const Parser& p, const toml::table& 
     float yaw_degrees = 0.0f;
     for (const auto& [key, min, max, value] : {std::tuple{std::string_view{"height"}, 0.05, 1.0, &rail.height},
                                                std::tuple{std::string_view{"width"}, 0.05, 1.0, &rail.width},
+                                               std::tuple{std::string_view{"rise"}, -100.0, 100.0, &rail.rise},
                                                std::tuple{std::string_view{"yaw"}, -360.0, 360.0, &yaw_degrees}}) {
         if (const toml::node* node = t.get(key); node != nullptr) {
             auto number = p.number(*node, key, min, max);
@@ -1094,7 +1099,8 @@ void build_bend(Builder& b, const Bend& bend)
         const float from = step * static_cast<float>(i);
         const float to = i + 1 == count ? bend.angle : step * static_cast<float>(i + 1);
         const BendPlace middle = bend_place(bend, (from + to) * 0.5f);
-        const glm::vec3 centre = middle.position - glm::vec3{0.0f, kCurvedThickness * 0.5f, 0.0f};
+        const glm::vec3 half_down{0.0f, kCurvedThickness * 0.5f, 0.0f};
+        const glm::vec3 centre = middle.position - half_down;
         // Left and right at the near end, then right and left at the far one, reaching `metres` past the seams.
         const auto outline = [&](float metres) {
             // Never past the bend's ends, however short its inside is.
@@ -1112,11 +1118,12 @@ void build_bend(Builder& b, const Bend& bend)
         CollisionShape shape{.kind = CollisionShape::Kind::Hull, .centre = centre, .convex_radius = kPlankBevel};
         const std::array<glm::vec3, 4> hull = outline(kPlankBevel);
         for (std::size_t corner = 0; corner < hull.size(); ++corner) {
-            shape.corners[corner] = hull[corner] - glm::vec3{0.0f, kCurvedThickness * 0.5f, 0.0f};
-            shape.corners[corner + hull.size()] = hull[corner] + glm::vec3{0.0f, kCurvedThickness * 0.5f, 0.0f};
+            shape.corners[corner] = hull[corner] - half_down;
+            shape.corners[corner + hull.size()] = hull[corner] + half_down;
         }
         b.begin_shape(shape);
-        // The outline as the prism's profile, then turned to lie down: (x, y, z) to (x, z, -y).
+        // The outline as the prism's profile, then turned to lie down, (x, y, z) to (x, z, -y), and every vertex moved up or
+        // down to where a falling or banked track is there.
         std::array<glm::vec2, 4> profile{};
         std::ranges::transform(outline(kSeamOverlap), profile.begin(), [](const glm::vec3& v) { return glm::vec2{v.x, -v.z}; });
         kiln::MeshData board =
@@ -1124,6 +1131,16 @@ void build_bend(Builder& b, const Bend& bend)
         for (kiln::Vertex& v : board.vertices) {
             v.position = {v.position.x, v.position.z, -v.position.y};
             v.normal = {v.normal.x, v.normal.z, -v.normal.y};
+            if (bend.drop != 0.0f || bend.bank != 0.0f) {
+                constexpr float kNear = 0.05f; // m, to measure the slope over
+                const auto height = [&](float x, float z) {
+                    return nearest_on_bend(bend, middle.position + v.position + glm::vec3{x, 0.0f, z}).y - middle.position.y;
+                };
+                const glm::vec2 slope{(height(kNear, 0.0f) - height(-kNear, 0.0f)) / (2.0f * kNear),
+                                      (height(0.0f, kNear) - height(0.0f, -kNear)) / (2.0f * kNear)};
+                v.position.y += height(0.0f, 0.0f);
+                v.normal = glm::normalize(v.normal - (glm::vec3{slope.x, 0.0f, slope.y} * v.normal.y));
+            }
         }
         b.add(std::move(board), WoodSpecies::Maple, GrainAxis::X, glm::translate(glm::mat4{1.0f}, centre), glm::radians(middle.yaw));
     }
@@ -1191,12 +1208,37 @@ void build_block(Builder& b, const Block& block)
           glm::translate(glm::mat4{1.0f}, centre));
 }
 
-// A rail: one walnut board along its length, standing on its bottom face's centre, turned by its yaw.
+// A rail: one walnut board along its length, standing on its bottom face's centre, turned by its yaw. On a slope it is that
+// board pushed up at one end, not tilted.
 void build_rail(Builder& b, const Rail& rail)
 {
     const glm::vec3 half{rail.width * 0.5f, rail.height * 0.5f, rail.length * 0.5f};
     const glm::quat rotation = glm::angleAxis(rail.yaw, glm::vec3{0.0f, 1.0f, 0.0f});
     const glm::vec3 centre = rail.position + glm::vec3{0.0f, half.y, 0.0f};
+    if (rail.rise != 0.0f) {
+        const float up = rail.rise * 0.5f;
+        const float along = std::hypot(half.z, up); // half its length, up the slope
+        CollisionShape shape{.kind = CollisionShape::Kind::Hull, .centre = centre,
+                             .rotation = rotation * glm::angleAxis(std::atan2(up, half.z), kAxisX),
+                             .half_extents = {half.x, half.y * half.z / along, along}, .convex_radius = kRailBevel, .walnut = true};
+        // Its side, x ahead and y up from its middle.
+        const std::array<glm::vec2, 4> side{glm::vec2{-half.z, -up - half.y}, glm::vec2{half.z, up - half.y},
+                                            glm::vec2{half.z, up + half.y}, glm::vec2{-half.z, -up + half.y}};
+        const glm::quat to_shape = glm::conjugate(shape.rotation) * rotation;
+        for (std::size_t corner = 0; corner < side.size(); ++corner) {
+            shape.corners[corner] = to_shape * glm::vec3{-half.x, side[corner].y, -side[corner].x};
+            shape.corners[corner + side.size()] = to_shape * glm::vec3{half.x, side[corner].y, -side[corner].x};
+        }
+        b.begin_shape(shape);
+        kiln::MeshData board = kiln::procgen::rounded_prism(side, rail.width, kRailBevel, kiln::procgen::kDefaultBevelSegments);
+        for (kiln::Vertex& v : board.vertices) { // as procgen::ramp()
+            v.position = {v.position.z, v.position.y, -v.position.x};
+            v.normal = {v.normal.z, v.normal.y, -v.normal.x};
+        }
+        b.add(std::move(board), WoodSpecies::Walnut, GrainAxis::Z, glm::translate(glm::mat4{1.0f}, centre) * glm::mat4_cast(rotation),
+              rail.yaw);
+        return;
+    }
     b.begin_shape({.kind = CollisionShape::Kind::Box, .centre = centre, .rotation = rotation, .half_extents = half,
                    .convex_radius = kRailBevel, .walnut = true});
     b.add(kiln::procgen::bevelled_box(half, kRailBevel), WoodSpecies::Walnut, GrainAxis::Z,
@@ -1634,8 +1676,8 @@ std::string serialize_level(const Level& level, std::string_view comment)
             kNames[static_cast<std::size_t>(h.direction)]);
     }
     for (const Bend& b : level.bends) {
-        add("\n[[bend]]\nposition = {}\nradius = {}\nangle = {}\nwidth = {}\nyaw = {}\n", vec3(b.position), b.radius, b.angle,
-            b.width, b.yaw);
+        add("\n[[bend]]\nposition = {}\nradius = {}\nangle = {}\nwidth = {}\nyaw = {}\ndrop = {}\nbank = {}\n", vec3(b.position),
+            b.radius, b.angle, b.width, b.yaw, b.drop, b.bank);
     }
     for (const Hill& h : level.hills) {
         add("\n[[hill]]\nposition = {}\nwidth = {}\nlength = {}\nrise = {}\ndirection = \"{}\"\n", vec3(h.position), h.width,
@@ -1644,9 +1686,11 @@ std::string serialize_level(const Level& level, std::string_view comment)
     for (const Block& b : level.blocks) {
         add("\n[[block]]\nposition = {}\nsize = {}\n", vec3(b.position), vec3(b.size));
     }
+    // Without the rounding of a turn into degrees and back, so a file read and written again stays the same.
+    const auto degrees = [](float radians) { return std::round(glm::degrees(radians) * 1e4f) / 1e4f; };
     for (const Rail& r : level.rails) {
-        add("\n[[rail]]\nposition = {}\nlength = {}\nheight = {}\nwidth = {}\nyaw = {}\n", vec3(r.position), r.length,
-            r.height, r.width, glm::degrees(r.yaw));
+        add("\n[[rail]]\nposition = {}\nlength = {}\nheight = {}\nwidth = {}\nyaw = {}\nrise = {}\n", vec3(r.position), r.length,
+            r.height, r.width, degrees(r.yaw), r.rise);
     }
     for (const Mover& m : level.movers) {
         add("\n[[mover]]\nposition = {}\nsize = {}\ntravel = {}\nperiod = {}\ndwell = {}\nphase = {}\n",
@@ -1818,7 +1862,33 @@ BendPlace bend_place(const Bend& bend, float angle, float side) noexcept
     // Heading along -Z, the point it turns about is `radius` to the right (or left).
     const glm::vec3 local{right * (bend.radius - (reach * std::cos(turned))), 0.0f, -reach * std::sin(turned * right)};
     const glm::quat entry = glm::angleAxis(glm::radians(bend.yaw), glm::vec3{0.0f, 1.0f, 0.0f});
-    return {.position = bend.position + (entry * local), .yaw = bend.yaw - angle};
+    glm::vec3 position = bend.position + (entry * local);
+    if (bend.drop != 0.0f || bend.bank != 0.0f) {
+        constexpr float kEase = 3.5f; // m, from level to fully banked
+        const float share = angle / bend.angle;
+        const float length = glm::radians(std::abs(bend.angle)) * bend.radius;
+        const float to_end = std::min(share, 1.0f - share) * length;
+        const float banked = std::tan(glm::radians(bend.bank)) * glm::smoothstep(0.0f, std::min(kEase, length * 0.5f), to_end);
+        position.y -= (bend.drop * share) + (right * side * banked);
+    }
+    return {.position = position, .yaw = bend.yaw - angle};
+}
+
+glm::vec3 nearest_on_bend(const Bend& bend, const glm::vec3& point) noexcept
+{
+    const float right = std::copysign(1.0f, bend.angle);
+    const glm::quat entry = glm::angleAxis(glm::radians(bend.yaw), glm::vec3{0.0f, 1.0f, 0.0f});
+    const glm::vec3 local = glm::conjugate(entry) * (point - bend.position);
+    // From the point it turns about: `angle` is 0 on the near edge and grows the way the bend turns.
+    const float out = bend.radius - (right * local.x);
+    float angle = glm::degrees(std::atan2(-local.z, out));
+    const float turn = std::abs(bend.angle);
+    if (angle < (turn - 360.0f) * 0.5f) { // nearer to the far edge, the long way round
+        angle += 360.0f;
+    }
+    const float reach = std::hypot(local.z, out);
+    const float side = std::clamp(right * (bend.radius - reach), -bend.width * 0.5f, bend.width * 0.5f);
+    return bend_place(bend, right * std::clamp(angle, 0.0f, turn), side).position;
 }
 
 float hill_height(const Hill& hill, float along) noexcept

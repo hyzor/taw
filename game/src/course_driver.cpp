@@ -32,11 +32,15 @@ constexpr double kTimeLimit = 240.0;
 // How hard the driver counts on braking (m/s^2): well below what the marble can do, on a descent too.
 constexpr float kBraking = 2.0f;
 constexpr float kSteering = 2.5f; // push per m/s of wrong velocity
-constexpr float kSetOff = 4.0f;   // m/s^2 it counts on from rest (kPushAcceleration is 5), when timing a crossing
 
 glm::vec2 ground_plane(const glm::vec3& v) noexcept
 {
     return {v.x, v.z};
+}
+
+bool is_spinner(SectionKind section) noexcept
+{
+    return section == SectionKind::Spinner || section == SectionKind::SpinnerRow || section == SectionKind::SkippingRope;
 }
 
 // The route as the driver follows it: which leg it is on, where to go and how fast from there, and when to wait.
@@ -136,34 +140,44 @@ private:
         float speed = 0.0f;
         double seconds = 0.0;
         float airborne = -1.0f; // s since it jumped
+        float reach = 5.0f; // m from here, past all of it: the way may come back beside it later
+        for (std::uint32_t piece = point.piece; piece < point.piece + point.pieces; ++piece) {
+            const glm::vec3& place = is_spinner(point.section) ? level_.spinners[piece].position : level_.movers[piece].position;
+            reach = std::max(reach, glm::distance(ground_plane(place), position) + 5.0f);
+        }
         for (std::size_t next = i + 1; next < route_.size() && route_[next].section == point.section;) {
             constexpr float kStep = 0.02f;
             const glm::vec2 way = ground_plane(route_[next].position) - position;
             const float distance = glm::length(way);
-            speed = std::min(speed + (kSetOff * kStep), route_[next].speed);
+            speed = std::min(speed + (push_gain(speed) * kStep), route_[next].speed);
             if (distance <= speed * kStep) {
                 airborne = route_[next].jump ? 0.0f : airborne;
                 ++next;
                 continue;
             }
             position += way * (speed * kStep / distance);
+            if (glm::distance(position, ground_plane(point.position)) > reach) {
+                break;
+            }
             seconds += static_cast<double>(kStep);
             float height = 0.0f; // under the marble
             if (airborne >= 0.0f) {
                 airborne += kStep;
                 height = std::max((std::sqrt(2.0f * 9.81f * kJumpHeight) * airborne) - (0.5f * 9.81f * airborne * airborne), 0.0f);
             }
-            if (blocked(point, position, height, now_ + seconds)) {
-                return false;
+            for (std::uint32_t piece = point.piece; piece < point.piece + point.pieces; ++piece) {
+                if (blocked(point.section, piece, position, height, now_ + seconds)) {
+                    return false;
+                }
             }
         }
         return true;
     }
 
-    [[nodiscard]] bool blocked(const RoutePoint& point, const glm::vec2& position, float height, double seconds) const
+    [[nodiscard]] bool blocked(SectionKind section, std::uint32_t piece, const glm::vec2& position, float height, double seconds) const
     {
-        if (point.section == SectionKind::Spinner || point.section == SectionKind::SkippingRope) {
-            const Spinner& spinner = level_.spinners[point.piece];
+        if (is_spinner(section)) {
+            const Spinner& spinner = level_.spinners[piece];
             if (height > kSpinnerClearance + spinner.height + 0.05f) {
                 return false; // over it
             }
@@ -171,10 +185,13 @@ private:
                 ground_plane(spinner_rotation(spinner, seconds) * glm::vec3{1.0f, 0.0f, 0.0f});
             const glm::vec2 from_hub = position - ground_plane(spinner.position);
             const float reach = std::clamp(glm::dot(from_hub, arm), spinner.arms == 2 ? -spinner.length : 0.0f, spinner.length);
-            return glm::distance(from_hub, arm * reach) < kMarbleRadius + (spinner.width * 0.5f) + 0.2f;
+            // The faster the arm is there, the further off: the marble may be a little early or late.
+            constexpr float kEarly = 0.04f; // s
+            const float moves = spinner.arms == 1 ? glm::radians(spinner.speed) * std::abs(reach) * kEarly : 0.0f; // a rope leaves no time to spare
+            return glm::distance(from_hub, arm * reach) < kMarbleRadius + (spinner.width * 0.5f) + std::max(0.2f, moves);
         }
         // A shuttle: over the gap, the marble's middle must be well inside its deck.
-        const Mover& mover = level_.movers[point.piece];
+        const Mover& mover = level_.movers[piece];
         const glm::vec2 from_deck = glm::abs(position - ground_plane(mover.position + mover_offset(mover, seconds)));
         const glm::vec2 half = ground_plane(mover.size) * 0.5f;
         const bool slides_along_x = std::abs(mover.travel.x) > std::abs(mover.travel.z);
@@ -267,6 +284,7 @@ struct Outcome {
     DriveResult safe; // the drive along the safe route
     std::vector<SectionKind> sections;
     std::uint32_t turns = 0;
+    float away = 0.0f; // m, from the start to the finish as the crow flies
     std::uint32_t layouts = 0;
     std::uint32_t dropped = 0;
     double generate_ms = 0.0;
@@ -281,6 +299,7 @@ std::string check_course(Outcome& outcome)
     outcome.generate_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count();
     outcome.sections = course.sections;
     outcome.turns = sharp_turns(course.safe_route);
+    outcome.away = glm::distance(ground_plane(course.level.start), ground_plane(course.level.goal.position));
     outcome.layouts = course.layouts;
     outcome.dropped = course.dropped;
     const std::string text = serialize_level(course.level, "");
@@ -387,8 +406,10 @@ std::expected<DriveResult, std::string> drive_course(const Level& level, std::sp
         result.slow_seconds += speed < kSlowSpeed ? static_cast<double>(kDt) : 0.0;
         result.top_speed = std::max(result.top_speed, speed);
         result.seconds = end_time;
-        result.section = follower.section();
-        result.position = position;
+        if (ground) { // where a fall began, not where it ended
+            result.section = follower.section();
+            result.position = position;
+        }
         if (crosses_line(level.goal, last, position, kMarbleRadius)) {
             result.finished = true;
             break;
@@ -473,7 +494,8 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
                 high.y = hill.position.y + hill_height(hill, std::min(along, hill.length));
                 low.y = high.y - kCurvedThickness;
             } else if (i >= first_bend) {
-                // All at one height, and no other track lies inside its box.
+                high = nearest_on_bend(course.level.bends[i - first_bend], point);
+                low = high - glm::vec3{0.0f, kCurvedThickness, 0.0f};
             } else if (i >= flat_pieces) {
                 // Between its floor at `point` and its rim there.
                 const Halfpipe& pipe = course.level.halfpipes[i - flat_pieces];
@@ -663,8 +685,7 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
                 deck_section = section_of(*piece);
                 deck_leg = std::min(leg_of(*piece) + (is_checkpoint(*piece) ? 1U : 0U), static_cast<std::uint32_t>(legs - 1));
             }
-            const bool rope = point.section == SectionKind::Spinner || point.section == SectionKind::SkippingRope;
-            if (!shared && !rope && (point.wait == Wait::Cross || point.wait == Wait::Leave)) {
+            if (!shared && !is_spinner(point.section) && (point.wait == Wait::Cross || point.wait == Wait::Leave)) {
                 // Off the moving deck itself, wherever it is on its way.
                 const Mover& mover = course.level.movers[point.piece];
                 struct Place {
@@ -756,7 +777,7 @@ bool sweep_courses(std::uint32_t first_seed, std::uint32_t count)
     kiln::log::info("Generator sweep: {} courses, {} failed. Averages per course, over those that didn't fail:", count,
                     failures);
     kiln::log::info("| Difficulty | Courses | Time (shortest to longest) | Length | Average speed | Top speed (highest) | Time below {:.0f} m/s | "
-                    "Sharp turns | Sections | Shared with the next course | Generating | Layouts tried (most) | Shortened |",
+                    "Sharp turns | Start to finish (furthest) | Sections | Shared with the next course | Generating | Layouts tried (most) | Shortened |",
                     kSlowSpeed);
     for (std::uint8_t difficulty = 1; difficulty <= kMaxCourseDifficulty; ++difficulty) {
         DriveResult sum; // its top speed: the highest of all
@@ -769,6 +790,8 @@ bool sweep_courses(std::uint32_t first_seed, std::uint32_t count)
         std::size_t pairs = 0;
         std::size_t sections = 0;
         std::uint32_t turns = 0;
+        double away = 0.0;
+        float furthest = 0.0f;
         std::uint32_t layouts = 0;
         std::uint32_t most_layouts = 0;
         std::uint32_t shortened = 0;
@@ -788,6 +811,8 @@ bool sweep_courses(std::uint32_t first_seed, std::uint32_t count)
             generate_ms += outcome.generate_ms;
             sections += outcome.sections.size();
             turns += outcome.turns;
+            away += static_cast<double>(outcome.away);
+            furthest = std::max(furthest, outcome.away);
             layouts += outcome.layouts;
             most_layouts = std::max(most_layouts, outcome.layouts);
             shortened += outcome.dropped > 0 ? 1U : 0U;
@@ -801,10 +826,10 @@ bool sweep_courses(std::uint32_t first_seed, std::uint32_t count)
             continue;
         }
         const auto each = [n = static_cast<double>(courses)](auto total) { return static_cast<double>(total) / n; };
-        kiln::log::info("| {} | {} | {:.1f} ({:.0f} to {:.0f}) s | {:.0f} m | {:.2f} m/s | {:.1f} ({:.1f}) m/s | {:.0f}% | {:.1f} | {:.1f} | {} | "
+        kiln::log::info("| {} | {} | {:.1f} ({:.0f} to {:.0f}) s | {:.0f} m | {:.2f} m/s | {:.1f} ({:.1f}) m/s | {:.0f}% | {:.1f} | {:.0f} ({:.0f}) m | {:.1f} | {} | "
                         "{:.0f} ms | {:.1f} ({}) | {} |",
                         difficulty, courses, each(sum.seconds), shortest, longest, each(sum.metres), sum.metres / sum.seconds, each(top_speeds),
-                        sum.top_speed, 100.0 * sum.slow_seconds / sum.seconds, each(turns), each(sections),
+                        sum.top_speed, 100.0 * sum.slow_seconds / sum.seconds, each(turns), each(away), furthest, each(sections),
                         pairs > 0 ? std::format("{:.0f}%", 100.0 * shared / static_cast<double>(pairs)) : "-",
                         each(generate_ms), each(layouts), most_layouts, shortened);
     }

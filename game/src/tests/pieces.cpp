@@ -515,6 +515,8 @@ void test_curves(Checker& c)
     auto level = parse_level("[[platform]]\nposition = [0, 0, 1]\nsize = [3, 0.3, 2]\n"
                              "[start]\nposition = [0, 0, 1]\n[goal]\nposition = [0, 0, 1]\n"
                              "[[bend]]\nposition = [0, 0, 0]\nradius = 6\nangle = 60\nwidth = 3\n"
+                             "[[bend]]\nposition = [-20, 0, 0]\nradius = 6\nangle = -180\nwidth = 3\ndrop = 2\nbank = 20\n"
+                             "[[rail]]\nposition = [-40, 1, 0]\nlength = 4\nheight = 0.5\nrise = 2\n"
                              "[[hill]]\nposition = [20, 0, 0]\nwidth = 3\nlength = 8\nrise = 1\ndirection = \"left\"\n",
                              "curves");
     if (!c.expect(level, "a level with a bend and a hill parses")) {
@@ -527,20 +529,40 @@ void test_curves(Checker& c)
     const auto read = parse_level(text, "curves again");
     c.check(read && serialize_level(*read, "") == text, "a bend and a hill read back as written");
     const LevelGeometry geometry = build_level(*level);
-    Bounds bounds = kEmptyBounds; // of the hill: the pieces behind the platform and the bend
+    Bounds hill = kEmptyBounds;
+    Bounds falling = kEmptyBounds; // the falling bend
+    Bounds rail = kEmptyBounds;
     int bend_boards = 0;
     bool bend_level = true;
+    const auto grow = [](Bounds& bounds, const Bounds& piece) {
+        bounds = {.min = glm::min(bounds.min, piece.min), .max = glm::max(bounds.max, piece.max)};
+    };
     for (const Bounds& piece : geometry.piece_bounds) {
         if (piece.max.x > 10.0f) {
-            bounds = {.min = glm::min(bounds.min, piece.min), .max = glm::max(bounds.max, piece.max)};
+            grow(hill, piece);
+        } else if (piece.max.x < -36.0f) {
+            grow(rail, piece);
+        } else if (piece.max.x < -10.0f) {
+            grow(falling, piece);
         } else if (piece.max.z < 1.0f) { // not the platform
             ++bend_boards;
             bend_level = bend_level && std::abs(piece.max.y) < 1e-3f;
         }
     }
-    c.check(bend_boards > 5 && bend_level && std::abs(bounds.max.y - 1.0f) < 0.02f && std::abs(bounds.min.x - 12.0f) < 0.01f &&
-                std::abs(bounds.max.x - 20.0f) < 0.01f,
+    c.check(bend_boards > 5 && bend_level && std::abs(hill.max.y - 1.0f) < 0.02f && std::abs(hill.min.x - 12.0f) < 0.01f &&
+                std::abs(hill.max.x - 20.0f) < 0.01f,
             "a bend is level and a hill as high and long as it says");
+    // The falling bend is level across at its ends, and its outside is up halfway round.
+    const Bend& down = level->bends[1];
+    const float up = 1.5f * std::tan(glm::radians(20.0f)); // half its width
+    c.check(close(bend_place(down, -180.0f, 1.5f).position, {-33.5f, -2.0f, 0.0f}, 1e-3f) &&
+                close(bend_place(down, -90.0f, 1.5f).position, {-26.0f, -1.0f + up, -7.5f}, 1e-3f) &&
+                close(bend_place(down, -90.0f, -1.5f).position, {-26.0f, -1.0f - up, -4.5f}, 1e-3f) &&
+                close(nearest_on_bend(down, {-31.0f, 5.0f, -5.0f}), bend_place(down, -135.0f, 1.071f).position, 0.02f) &&
+                falling.min.y < -2.29f && falling.max.y > 0.1f && falling.max.y < up,
+            "a bend falls evenly and is banked between its ends");
+    c.check(std::abs(rail.min.y) < 0.02f && std::abs(rail.max.y - 2.5f) < 0.02f && std::abs(rail.max.z - 2.0f) < 1e-3f,
+            "a rail follows a slope, upright at its ends");
 }
 
 } // namespace

@@ -68,7 +68,8 @@ void test_kickers_need_a_jump(Checker& c)
     int kickers = 0;
     std::string crossed;
     for (std::uint32_t seed = 1; seed <= 60; ++seed) {
-        const GeneratedCourse course = generate_course({.difficulty = 3, .seed = seed});
+        const CourseRecipe recipe{.difficulty = static_cast<std::uint8_t>(2 + (seed % 4)), .seed = seed}; // 1 has none
+        const GeneratedCourse course = generate_course(recipe);
         const LevelGeometry geometry = build_level(course.level);
         auto world = kiln::physics::World::create();
         if (!world || !add_level_body(*world, geometry)) {
@@ -89,12 +90,12 @@ void test_kickers_need_a_jump(Checker& c)
             for (const float speed : {5.0f, 8.0f, lip.fastest, lip.fastest + 0.5f}) { // the last to spare
                 const glm::vec3 way = lip.position - course.safe_route[i - 1].position;
                 if (rolls_across(*world, *marble, lip.position, way, speed)) {
-                    crossed += std::format(" {} at {:.1f} m/s", recipe_text({.difficulty = 3, .seed = seed}), speed);
+                    crossed += std::format(" {} at {:.1f} m/s", recipe_text(recipe), speed);
                 }
             }
         }
     }
-    c.check(kickers > 10 && crossed.empty(), std::format("{} kickers' gaps take a jump; rolled over:{}", kickers, crossed));
+    c.check(kickers > 5 && crossed.empty(), std::format("{} kickers' gaps take a jump; rolled over:{}", kickers, crossed));
 }
 
 // Generated courses (PLAN Step 15): the same everywhere, finishable by the test driver, kept as a few temporary files.
@@ -113,12 +114,12 @@ void test_course_generator(Checker& c)
     for (const char ch : text) {
         digest = hash32(digest ^ static_cast<unsigned char>(ch));
     }
-    constexpr std::uint32_t kPinned = 0x9cd1d428;
+    constexpr std::uint32_t kPinned = 0x8d508fcb;
     c.check(digest == kPinned, std::format("the pinned recipe gives the pinned course (digest {:#010x})", digest));
-    c.check(course_name(recipe, 5) == "Random 3 · 48213" && course_name({.difficulty = 4, .seed = 7}) == "Random 4 · 7" &&
+    c.check(course_name(recipe, 5) == "Random 3 · 48213" && course_name({.difficulty = 4, .seed = 7}, 7) == "Random 4 · 7" &&
                 course_name({.difficulty = 3, .seed = 1}, 6) == "Random 3 · Speed · 1" &&
                 course_name({.difficulty = 3, .seed = 1}, 7) == "Random 3 · Height · 1" &&
-                course_name(recipe) == std::format("Random 3 · {} · 48213", theme_name(course_theme(recipe).value_or(CourseTheme::Speed))) && recipe_text(recipe) == "3-48213" &&
+                course_name({.difficulty = 4, .seed = 7}, 8) == "Random 4 · Height · 7" && recipe_text(recipe) == "3-48213" &&
                 parse_recipe("3-48213").has_value() && !parse_recipe("6-1") && !parse_recipe("3-") && !parse_recipe("3-01"),
             "a generated course is named by its recipe, and by the theme its version gives it");
 

@@ -47,13 +47,15 @@ struct Platform {
 
 // A walnut rail (PLAN Step 10.2e, GAME_DESIGN §6): a low lip along a track's edge that catches a slow marble, while a
 // fast one can hop it. `position` is the centre of its bottom face, on the surface it stands on; it runs `length`
-// along Z turned by `yaw` radians about +Y (positive turns its -Z end towards -X, like the camera's yaw).
+// along Z turned by `yaw` radians about +Y (positive turns its -Z end towards -X, like the camera's yaw). On a slope its
+// -Z end is `rise` higher than the other, both ends still upright: rails that share an end make one fence.
 struct Rail {
     glm::vec3 position{0.0f};
     float length = 1.0f;
     float height = 0.15f;
     float width = 0.08f;
     float yaw = 0.0f;
+    float rise = 0.0f;
 };
 
 // A maple ramp. `position` is the centre of its low edge, on the surface it starts from; it rises by `rise` over
@@ -82,15 +84,19 @@ struct Halfpipe {
     Direction direction = Direction::Forward;
 };
 
-// A level curve of maple boards laid across it, each a wedge (PLAN 15.4c). `position` is the middle of its near edge, on the
+// A curve of maple boards laid across it, each a wedge (PLAN 15.4c). `position` is the middle of its near edge, on the
 // surface; it sets off along -Z turned by `yaw` degrees about +Y (positive towards -X, like a rail's) and turns by `angle`
 // degrees, positive to the right, `radius` from the middle of the track to the point it turns about. Two make an S.
+// It falls evenly by `drop` on the way. With `bank` its outside is raised and its inside lowered by that many degrees, about
+// the middle of the track: not at its ends, which join level track, but easing in over the first few metres and out again.
 struct Bend {
     glm::vec3 position{0.0f};
     float radius = 6.0f;
     float angle = 90.0f;
     float width = 3.0f;
     float yaw = 0.0f;
+    float drop = 0.0f;
+    float bank = 0.0f;
 };
 
 // Where a bend's track is after `angle` degrees of its turn, `side` metres right of its middle, and its heading there (a
@@ -100,6 +106,8 @@ struct BendPlace {
     float yaw = 0.0f;
 };
 [[nodiscard]] BendPlace bend_place(const Bend& bend, float angle, float side = 0.0f) noexcept;
+// The other way round: the place on a bend's track nearest to `point`, seen from above.
+[[nodiscard]] glm::vec3 nearest_on_bend(const Bend& bend, const glm::vec3& point) noexcept;
 
 // A smooth hill of maple boards laid across it (PLAN 15.4c): up by `rise` and down again over `length` towards `direction`,
 // level at both ends. `position` is the middle of its near edge, on the surface.
@@ -250,9 +258,9 @@ struct Level {
 // A `difficulty` rating's name: "very easy", "easy", "intermediate", "expert" or "insane"; empty outside 1..5.
 [[nodiscard]] std::string_view difficulty_name(std::uint8_t difficulty) noexcept;
 
-// Most planks and blocks in a level: ~600 indices and ~110 vertices each, so 1000 fit the renderer's mesh pool
-// (1 Mi indices, 256 Ki vertices) next to the marble. Level 1 has 45.
-inline constexpr std::int64_t kMaxLevelPieces = 1000;
+// Most planks and blocks in a level: at most ~620 indices and ~115 vertices each, so 1400 fit the renderer's mesh pool
+// (1 Mi indices, 256 Ki vertices) next to the marble (61 Ki indices). Level 1 has 45.
+inline constexpr std::int64_t kMaxLevelPieces = 1400;
 [[nodiscard]] std::int64_t level_pieces(const Level& level);
 
 // Reads and parses a level file.
@@ -262,14 +270,14 @@ inline constexpr std::int64_t kMaxLevelPieces = 1000;
 [[nodiscard]] std::expected<std::filesystem::path, std::string> levels_directory();
 
 // A static collision shape: a box, a ramp (procgen::ramp()'s shape, rising towards local -Z), a cylinder along
-// local Y or the hull of eight corners (a bend's or hill's board), rounded by `convex_radius`, centred on `centre` and rotated by `rotation`. Its sharp extents are exactly its
+// local Y or the hull of eight corners (a bend's or hill's board, a sloping rail), rounded by `convex_radius`, centred on `centre` and rotated by `rotation`. Its sharp extents are exactly its
 // render piece's.
 struct CollisionShape {
     enum class Kind : std::uint8_t { Box, Ramp, Cylinder, Hull };
     Kind kind = Kind::Box;
     glm::vec3 centre{0.0f};
     glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
-    glm::vec3 half_extents{0.0f};      // Box
+    glm::vec3 half_extents{0.0f};      // Box; a sloping rail's too, where its box would be along the slope
     kiln::procgen::RampDesc ramp{};    // Ramp (its radius is convex_radius)
     float radius = 0.0f;               // Cylinder
     float half_height = 0.0f;          // Cylinder
