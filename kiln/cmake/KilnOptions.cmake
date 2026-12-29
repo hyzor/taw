@@ -46,11 +46,14 @@ if(kiln_frontend_is_msvc AND kiln_compiler_is_clang AND KILN_SANITIZE)
 endif()
 
 # Debug at -O1, dependencies included: the sanitizers check the same things as at -O0, and the self test took 7 s instead of
-# 115 (HANDBOOK A-112). To step through code with every variable visible: -DKILN_DEBUG_OPTIMIZE=OFF. GNU-style front
-# ends only: clang-cl keeps CMake's /Od.
+# 115 (HANDBOOK A-112). To step through code with every variable visible: -DKILN_DEBUG_OPTIMIZE=OFF.
+# clang-cl gets it through /clang:, which puts it after CMake's own /Ob0 /Od; without -finline, /Ob0 would still keep every
+# small function a call. cl.exe keeps /Od: its /RTC1 doesn't go with optimization.
 option(KILN_DEBUG_OPTIMIZE "Compile Debug at -O1 instead of -O0" ON)
 if(KILN_DEBUG_OPTIMIZE AND NOT kiln_frontend_is_msvc)
     add_compile_options($<$<CONFIG:Debug>:-O1>)
+elseif(KILN_DEBUG_OPTIMIZE AND kiln_compiler_is_clang)
+    add_compile_options("$<$<AND:$<CONFIG:Debug>,$<COMPILE_LANGUAGE:C,CXX>>:/clang:-O1;/clang:-finline>")
 endif()
 
 # Compiler cache: a launcher given by the caller (-DCMAKE_<LANG>_COMPILER_LAUNCHER, or the environment variable of that

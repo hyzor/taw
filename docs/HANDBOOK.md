@@ -799,6 +799,11 @@ While Taw is developed, Kiln stays agnostic of it (AGENTS.md, "Kiln stays agnost
 from it. `git subtree split` gives the same hashes every time, so a later split can start from the published history.
 **Cost, accepted:** `hyzor/kiln` is read-only; a fix from another game comes in through Taw. **Reconsider** when a second game starts changing Kiln.
 
+### A-117 · 2026-12-29 · Windows Debug compiles at -O1 too
+**Decision (user):** `KILN_DEBUG_OPTIMIZE` now covers clang-cl, which A-112 left at `/Od`. In CI (lavapipe, ASan) all Debug tests take 139 s instead of 314.
+**Quirk:** `-O1` alone is not enough: CMake's Debug flags hold `/Ob0`, which keeps every small function a call even at `-O1`. `/clang:-finline` undoes it.
+`/clang:` options come last on the command line, so they win over CMake's. cl.exe keeps `/Od` (its `/RTC1` can't be combined with optimization).
+
 ## Findings
 
 ### F-003 · 2026-12-10 · Dependency build quirks: Jolt and SDL
