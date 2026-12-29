@@ -5,12 +5,13 @@
 // so the pattern stays fixed to the piece. Works per vertex, so one draw of a merged level mesh can hold many planks
 // (Step 7):
 //   - vertex color rgb (times the draw's color): the species' base albedo, linear;
-//   - vertex color alpha: grain axis (bits 0-1: 0 = X, 1 = Y, 2 = Z) and a plank seed (bits 2-7), packed by
+//   - vertex color alpha: grain axis (bits 0-1: 0 = X, 1 = Y, 2 = Z, 3 = along a bent board) and a plank seed (bits 2-7), packed by
 //     taw::wood_vertex_color() (game/src/wood.hpp);
 //   - vertex uv: for a piece without seams, (cos, sin) of its turn about +Y (taw::paint_wood()), so a piece merged into
 //     the level mesh at an angle (a rail) has its grain along its own axis rather than the level's. For a plank with
 //     neighbours, its own coordinates across and along the grain (-1..1 edge to edge), plus 4 times whole numbers >= 1
-//     that say which sides have a neighbour and how the plank is banked (taw::seam_offset());
+//     that say which sides have a neighbour and how the plank is banked (taw::seam_offset()). For a bent board, metres
+//     back along it and to the right;
 //   - pc.params: x = per-draw seed (combined with the plank seed, so draws sharing a mesh differ), y = varnish
 //     strength (0..1), z = varnish perceptual roughness (w unused).
 // Rings: contours of a smooth, repeating field across the grain that wanders along it, bent round a few knots, with a
@@ -103,10 +104,27 @@ void main()
 
     // Plank space: `along` the grain axis, `across` it (the other two axes, right-handed order), with the plank's turn
     // about +Y undone (identity for pieces on the level's axes). A rotation, so the derivatives below stay exact.
-    const bool seamed = in_uv.x > 2.0;
-    const vec2 yaw = seamed ? vec2(1.0, 0.0) : in_uv;
+    const bool bent = (packed & 3u) == 3u;
+    const bool seamed = !bent && in_uv.x > 2.0;
     const vec3 o = in_object_position;
-    const vec3 p = vec3((yaw.x * o.x) - (yaw.y * o.z), o.y, (yaw.y * o.x) + (yaw.x * o.z));
+    vec2 yaw = seamed ? vec2(1.0, 0.0) : in_uv;
+    if (bent) {
+        // Its turn here: the way its coordinates along it and to the right grow over the surface. A side face shows only
+        // the first, the end only the second; both together always give a direction.
+        const vec3 ox = dFdx(o);
+        const vec3 oy = dFdy(o);
+        const vec3 facing_out = cross(ox, oy);
+        // Divided by the pixel's area, squared, or the test below would depend on how far away the board is.
+        const float area = 1.0 / max(dot(facing_out, facing_out), 1e-30);
+        const vec3 gx = cross(oy, facing_out) * area;
+        const vec3 gy = cross(facing_out, ox) * area;
+        const vec3 back = gx * dFdx(in_uv.x) + gy * dFdy(in_uv.x);
+        const vec3 right = gx * dFdx(in_uv.y) + gy * dFdy(in_uv.y);
+        const vec2 turn = vec2(back.z + right.x, back.x - right.z);
+        yaw = dot(turn, turn) > 1e-6 ? normalize(turn) : vec2(1.0, 0.0);
+    }
+    const vec3 p = bent ? vec3(in_uv.y, o.y, in_uv.x)
+                        : vec3((yaw.x * o.x) - (yaw.y * o.z), o.y, (yaw.y * o.x) + (yaw.x * o.z));
     const float along = p[axis];
     vec2 across = vec2(p[(axis + 1u) % 3u], p[(axis + 2u) % 3u]);
 

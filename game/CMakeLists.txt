@@ -3,6 +3,7 @@ add_executable(taw
     src/course_driver.cpp
     src/course_files.cpp
     src/course_generator.cpp
+    src/holed_track.cpp
     src/course_line.cpp
     src/courses.cpp
     src/debug_panel.cpp
@@ -20,6 +21,7 @@ add_executable(taw
     src/run.cpp
     src/shots.cpp
     src/taw_game.cpp
+    src/wire_rail.cpp
     src/tests/camera.cpp
     src/tests/controller.cpp
     src/tests/game.cpp
@@ -50,6 +52,7 @@ kiln_add_shaders(taw SOURCES
     shaders/glass_backdrop_test.frag
     shaders/glass_shadow.frag
     shaders/line.frag
+    shaders/polished_steel.frag
     shaders/wood.frag
     INCLUDE_DIRS ${KILN_SHADER_INCLUDE_DIR})
 

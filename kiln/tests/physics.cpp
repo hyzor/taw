@@ -124,6 +124,43 @@ void test_resting_and_bounce(Checker& c)
     c.check(speed < 0.001f, std::format("it comes to rest ({:.5f} m/s after 4 s)", speed));
 }
 
+// A deadening body takes the bounce out of an elastic ball too, where a restitution of 0 leaves the ball's own.
+void test_deadening(Checker& c)
+{
+    constexpr float kRadius = 0.5f;
+    // How high it comes back up; none if it hasn't come to lie on the floor by the end.
+    const auto bounce = [&](const BodyMaterial& floor) -> std::optional<float> {
+        auto world = make_world(c, "physics world created");
+        const Shape box{.kind = Shape::Kind::Box, .position = {0.0f, -0.1f, 0.0f}, .half_extents = {3.0f, 0.1f, 3.0f},
+                        .convex_radius = 0.02f};
+        if (!world) {
+            return std::nullopt;
+        }
+        auto body = world->add_static_body(std::span{&box, 1}, floor);
+        if (!c.expect(body, "floor added")) {
+            return std::nullopt;
+        }
+        auto ball = add_ball(*world, kRadius, {.position = {0.0f, kRadius + 1.0f, 0.0f}, .density = kGlassDensity,
+                                               .material = {.friction = 0.5f, .restitution = 0.8f}});
+        if (!c.expect(ball, "ball added")) {
+            return std::nullopt;
+        }
+        bool landed = false;
+        float highest = 0.0f;
+        for (int tick = 0; tick < 240; ++tick) {
+            world->step(kDt);
+            const float height = world->position(*ball).y - kRadius;
+            landed = landed || height < 0.03f; // it falls 2 cm a tick
+            highest = landed ? std::max(highest, height) : highest;
+        }
+        const float rest = world->position(*ball).y - kRadius;
+        return landed && std::abs(rest) < (floor.deadening ? 0.02f : 1.0f) ? std::optional{highest} : std::nullopt;
+    };
+    const auto plain = bounce({.friction = 0.5f, .restitution = 0.0f});
+    const auto dead = bounce({.friction = 0.5f, .deadening = true});
+    c.check(plain && dead && *plain > 0.5f && *dead < 0.04f, "nothing bounces off a deadening body");
+}
+
 // A solid sphere rolling without slipping down a slope of angle θ accelerates at 5/7 g sin θ (its rotational inertia,
 // 2/5 m r², takes 2/7 of the energy), and spins at v / r.
 void test_rolling_on_slope(Checker& c)
@@ -785,6 +822,7 @@ bool run_physics_self_test()
 {
     Checker checker;
     test_resting_and_bounce(checker);
+    test_deadening(checker);
     test_rolling_on_slope(checker);
     test_dynamic_shapes(checker);
     test_rounded_shapes_match_meshes(checker);

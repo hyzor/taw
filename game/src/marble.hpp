@@ -48,6 +48,11 @@ inline constexpr float kSpinDeceleration = 3.0f; // rad/s²
 // it would skid.
 inline constexpr float kPushAcceleration = 5.0f; // m/s²
 inline constexpr float kPushTopSpeed = 8.0f;      // m/s
+// How fast a marble gathers speed at `speed` on the flat, fully pushed (m/s²).
+[[nodiscard]] constexpr float push_gain(float speed) noexcept
+{
+    return (kPushAcceleration * (1.0f - (speed / kPushTopSpeed))) - kRollingResistance - (kRollingDrag * speed);
+}
 // The assist: this much of the push is a force at the centre, spinning the marble only as much as rolling needs, so it
 // uses no grip. On the ground it changes nothing (the total stays kPushAcceleration); in the air it is all the
 // steering there is, while the torque part only spins the marble.

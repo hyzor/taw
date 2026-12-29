@@ -161,6 +161,7 @@ private:
     struct Materials {
         std::uint32_t wood = 0;
         std::uint32_t brushed_steel = 0;
+        std::uint32_t polished_steel = 0;
         std::uint32_t line = 0;
     };
     // Scene contents, after the materials exist: the level file's merged mesh, or the lighting test scene.
@@ -244,6 +245,9 @@ private:
     // peg's own axis, and one body.
     [[nodiscard]] std::expected<void, std::string> load_pegs(kiln::UploadBatch& upload, const Level& level,
                                                              const LevelGeometry& geometry, std::uint32_t steel);
+    // The level's wire rails: an entity each, and one body.
+    [[nodiscard]] std::expected<void, std::string> load_wires(kiln::UploadBatch& upload, const Level& level,
+                                                              const LevelGeometry& geometry);
     // The test scene's floor, blocks, ramp and spheres as one static body (its pegs are their own, steel).
     [[nodiscard]] std::expected<void, std::string> add_test_scene_body();
     // The physics world (exists after load()).
@@ -421,7 +425,21 @@ private:
         kiln::Entity entity;
         kiln::physics::BodyId body;
         std::vector<CollisionShape> shapes; // body space: the arm(s) and the hub, for impact sounds
+        // On a disk: the pegs that turn with it, one body for all.
+        struct RidingPeg {
+            kiln::Entity entity;
+            glm::vec3 place{0.0f}; // its foot in the disk's body space
+            std::size_t index = 0; // in pegs_
+        };
+        std::vector<RidingPeg> pegs;
+        std::optional<kiln::physics::BodyId> peg_body;
     };
+    // Where a disk's peg is with the disk turned by `rotation`.
+    [[nodiscard]] static kiln::Transform riding_pose(const ActiveSpinner& disk, const ActiveSpinner::RidingPeg& peg,
+                                                     const glm::quat& rotation) noexcept
+    {
+        return {.position = disk.spinner.position + (rotation * peg.place), .rotation = rotation};
+    }
     std::vector<ActiveSpinner> spinners_;
     std::uint64_t mover_ticks_ = 0; // ticks of mover and spinner time: reset by R, not by a fall
     // Physics step time, logged every kStepReportTicks ticks.
@@ -452,6 +470,7 @@ private:
     // Plays a cue once; nothing without a device or its clip.
     void play_cue(std::optional<kiln::SoundId> cue, float gain) noexcept;
     ImpactDetector impact_detector_;
+    std::vector<WireRail> wires_; // the level's, for the same
     std::vector<Peg> pegs_; // the level's (or test scene's) steel pegs: an impact against one knocks in steel
     // Walnut an impact knocks on, not floor: the level's blocks, then each spinner's boxes posed every tick (the
     // capacity is reserved at load, so the per-tick refill doesn't allocate).
@@ -480,6 +499,7 @@ private:
     std::filesystem::path pictured_course_;          // the saved course load_saved_picture() last looked at
     bool manual_shot_wanted_ = false;       // F12 pressed: ask for a capture in the next frame
     std::filesystem::path level_file_;      // the level file loaded (empty in the test scene), for the pose log
+    bool generated_file_ = false; // level_file_ has a random course's name; asked every frame, so kept
     std::string level_id_;                  // the shots directory name: shot_directory_name(level stem), or "test-scene"
     std::filesystem::path view_shots_dir_;  // view runs: <root>/<level>/latest/, or <root>/<level>/ for `shot`
     std::uint32_t shots_written_ = 0;

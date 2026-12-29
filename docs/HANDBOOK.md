@@ -340,6 +340,17 @@ Playtest of the Height theme (PLAN 15.4d2). A spiral going down was skipped by d
 and over the way in, a fall only leads back; nothing may jump past a whole spiral (`allow_fall()`, `find_skip()`). A fork whose short lane was easy left
 no reason to take the long one: the short lane now has a plank and two gaps, the long one rails.
 
+### G-127 · 2026-12-29 · Random courses wind back to the start, and the marble steers itself where nobody can
+**Decision (user, after three playtests of PLAN 15.4d3):** every difficulty is made of runs (G-125) with leaning, winding track, a finish near the start, and
+obstacles all along; Insane has no fences. New pieces are welcome when variety needs them. Narrower, faster and steeper alone didn't make Insane hard
+enough, three times over: it needs other obstacles, not smaller numbers.
+**Loops:** pushing takes ground underneath, so nobody can steer in a loop, and one that moves over sideways dropped every marble that came in
+straight. Its way up leans (`loop_up()`), more than the path bends, as a rolling ball goes along with a slope only partly; its way down is level.
+**Wire rails:** a sideways push climbs a wire and leaves it, so on a rail only the part along it counts (`guided_push()`). They bank for the speed the marble
+leaves at, not the one it comes in with, and take the bounce out of it (`BodyMaterial::deadening`: a restitution of 0 leaves the marble's own).
+A convex hull of a twisted piece has a ridge along its diagonal, 9 mm on 0.8 m, and the marble hops on it: split such pieces across.
+**Holes** in leaning track: over 24° the marble slides into them whatever the player does.
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform

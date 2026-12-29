@@ -57,10 +57,11 @@ struct BodyId {
 };
 
 // Surface response. Jolt combines two bodies' values as the geometric mean of their frictions and the larger
-// restitution.
+// restitution, or none where either is `deadening`.
 struct BodyMaterial {
     float friction = 0.5f;    // Coulomb coefficient, >= 0
     float restitution = 0.0f; // 0 = no bounce, 1 = elastic
+    bool deadening = false;   // nothing bounces off it, however elastic: 0 above only keeps it from adding a bounce
 };
 
 // Largest convex radius: Jolt clamps larger ones to it (its cDefaultConvexRadius), which would make the collision

@@ -138,6 +138,9 @@ constexpr std::array kTestPegs{
 // Pegs: dark brushed steel (brushed_steel.frag), which stands out against the planks and the sky.
 constexpr glm::vec3 kPegAlbedo{0.05f, 0.05f, 0.052f};
 constexpr float kPegRoughness = 0.27f;
+// Wire rails: bright polished steel (polished_steel.frag), its reflectance head on.
+constexpr glm::vec3 kWireF0{0.62f, 0.615f, 0.605f};
+constexpr float kWireRoughness = 0.07f;
 // The shadow map also covers this much around the level's bounds, so a marble on an edge still casts its shadow.
 constexpr float kShadowMargin = 1.0f;
 // Around the marble the shadows come from a view of their own (kiln::NearShadow), 1 cm a texel on every course; the
@@ -288,11 +291,16 @@ std::expected<void, std::string> TawGame::load()
     if (!brushed_steel) {
         return std::unexpected("brushed steel material: " + brushed_steel.error());
     }
+    auto polished_steel = renderer_.add_material({.fragment_shader = "polished_steel.frag", .debug_name = "polished steel"});
+    if (!polished_steel) {
+        return std::unexpected("polished steel material: " + polished_steel.error());
+    }
     auto line = renderer_.add_material({.fragment_shader = "line.frag", .debug_name = "line"});
     if (!line) {
         return std::unexpected("line material: " + line.error());
     }
-    const Materials materials{.wood = *wood, .brushed_steel = *brushed_steel, .line = *line};
+    const Materials materials{.wood = *wood, .brushed_steel = *brushed_steel, .polished_steel = *polished_steel,
+                              .line = *line};
     materials_ = materials; // course switching rebuilds scenes with these (PLAN 10.3d)
     // Glass casts no shadow map shadow: it shades the sun as a SunOccluder (render()).
     // Dynamic: it moves, so TAA reprojects it by its own motion (PLAN 10.2k slice 3).
@@ -478,7 +486,10 @@ void TawGame::update_impact(const glm::vec3& velocity_before, float dt)
     const glm::vec3 after = physics().linear_velocity(marble_body_);
     const glm::vec3 gravity = kiln::physics::WorldConfig{}.gravity;
     const glm::vec3 impulse = after - velocity_before - (gravity * dt);
-    const ImpactHit hit = impact_surface(position, kMarbleRadius, impulse, pegs_, walnut_);
+    ImpactHit hit = impact_surface(position, kMarbleRadius, impulse, pegs_, walnut_);
+    if (hit.surface == ImpactSurface::Floor && on_wires(wires_, position)) {
+        hit = {.surface = ImpactSurface::Steel, .size = 2.0f * kWireRadius};
+    }
     const ImpactSurface surface = hit.surface;
     const bool steel = surface == ImpactSurface::Steel;
     // Felt from a lower strength than heard (rumble.hpp), so it has a detector of its own.
@@ -619,6 +630,7 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
     const std::uint32_t wood_material = materials_.wood;
     const std::filesystem::path& path = prepared.file;
     level_file_ = path;
+    generated_file_ = is_generated_file_name(kiln::to_utf8(level_file_.filename()));
     generated_version_ = generated_version(path);
     course_shot_.reset(); // the previous course's
     course_shot_wait_ = kCourseShotFrames;
@@ -705,13 +717,17 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
         scene_.set_mesh_renderer(spinner_entity, kiln::MeshRenderer{.mesh = *spinner_mesh, .material = wood_material,
                                                                     .params = wood_params(seed), .dynamic = true});
         spinners_.push_back(
-            {.spinner = spinner, .entity = spinner_entity, .body = *body, .shapes = spinner_geometry.shapes});
+            {.spinner = spinner, .entity = spinner_entity, .body = *body, .shapes = spinner_geometry.shapes, .pegs = {},
+             .peg_body = {}});
         const SpinnerPeaks peaks = spinner_peaks(spinner);
         kiln::log::info("  spinner {}: {} arm(s) of {:.1f} m at {:.0f} deg/s: tip {:.2f} m/s, a pass every {:.2f} s", i,
                         spinner.arms, spinner.length, spinner.speed, peaks.tip_speed, peaks.pass_interval);
     }
     if (auto pegs = load_pegs(upload, *level, geometry, materials_.brushed_steel); !pegs) {
         return pegs;
+    }
+    if (auto wires = load_wires(upload, *level, geometry); !wires) {
+        return wires;
     }
     spawn_position_ = level->start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
     views_ = level->views;
@@ -789,6 +805,7 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     checkpoint_draws_.clear();
     last_marble_centre_.reset();
     pegs_.clear();
+    wires_.clear();
     walnut_.clear();
     walnut_blocks_ = 0;
     scene_.clear();
@@ -958,7 +975,7 @@ bool TawGame::generate_another_course(kiln::LoopControl& control)
 
 bool TawGame::on_generated_course() const
 {
-    return !course_index_.has_value() && is_generated_file_name(kiln::to_utf8(level_file_.filename()));
+    return !course_index_.has_value() && generated_file_;
 }
 
 void TawGame::refresh_menu(kiln::LoopControl& control)
@@ -1073,7 +1090,7 @@ void TawGame::delete_saved_course(std::size_t index, kiln::LoopControl& control)
             std::filesystem::rename(file, temporary, error);
         }
         if (!error) {
-            level_file_ = temporary;
+            level_file_ = temporary; // the same name, so generated_file_ holds
         }
     } else {
         std::filesystem::remove(file, error);
@@ -1511,12 +1528,51 @@ std::expected<void, std::string> TawGame::load_pegs(kiln::UploadBatch& upload, c
         if (!mesh) {
             return std::unexpected(std::format("peg {} mesh: {}", i, mesh.error()));
         }
+        const std::optional<std::size_t> disk = geometry.pegs[i].disk;
         const kiln::Entity entity = scene_.create(kiln::Transform{.position = level.pegs[i].position});
         scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = *mesh,
                                                             .color = glm::vec4{kPegAlbedo, 1.0f},
                                                             .roughness = kPegRoughness,
                                                             .material = steel,
-                                                            .params = {static_cast<float>(i), 0.0f, 0.0f, 0.0f}});
+                                                            .params = {static_cast<float>(i), 0.0f, 0.0f, 0.0f},
+                                                            .dynamic = disk.has_value()});
+        if (disk) {
+            ActiveSpinner& under = spinners_[*disk];
+            under.pegs.push_back(
+                {.entity = entity, .place = place_on_disk(under.spinner, level.pegs[i].position), .index = i});
+            scene_.teleport(entity, riding_pose(under, under.pegs.back(), spinner_rotation(under.spinner, 0.0)));
+        }
+    }
+    for (std::size_t i = 0; i < spinners_.size(); ++i) {
+        auto riding = add_disk_peg_body(physics(), spinners_[i].spinner, i, geometry);
+        if (!riding) {
+            return std::unexpected("collision of the pegs on a disk: " + riding.error());
+        }
+        spinners_[i].peg_body = *riding;
+    }
+    return {};
+}
+
+std::expected<void, std::string> TawGame::load_wires(kiln::UploadBatch& upload, const Level& level,
+                                                     const LevelGeometry& geometry)
+{
+    wires_ = level.wires;
+    if (level.wires.empty()) {
+        return {};
+    }
+    if (auto body = add_wire_body(physics(), level.wires); !body) {
+        return std::unexpected("wire rail collision: " + body.error());
+    }
+    for (std::size_t i = 0; i < geometry.wires.size(); ++i) {
+        auto mesh = renderer_.meshes().add(upload, geometry.wires[i]);
+        if (!mesh) {
+            return std::unexpected(std::format("wire rail {} mesh: {}", i, mesh.error()));
+        }
+        const kiln::Entity entity = scene_.create(kiln::Transform{});
+        scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = *mesh,
+                                                            .color = glm::vec4{kWireF0, 1.0f},
+                                                            .roughness = kWireRoughness,
+                                                            .material = materials_.polished_steel});
     }
     return {};
 }
@@ -1695,6 +1751,14 @@ void TawGame::move_movers(double dt)
         const glm::quat rotation = spinner_rotation(s.spinner, end_time);
         physics().move_kinematic(s.body, s.spinner.position, rotation, static_cast<float>(dt));
         scene_.transform(s.entity).rotation = rotation;
+        if (s.peg_body) {
+            physics().move_kinematic(*s.peg_body, s.spinner.position, rotation, static_cast<float>(dt));
+        }
+        for (const ActiveSpinner::RidingPeg& peg : s.pegs) {
+            const kiln::Transform pose = riding_pose(s, peg, rotation);
+            scene_.transform(peg.entity) = pose;
+            pegs_[peg.index].position = pose.position; // for the sound of an impact
+        }
     }
     ++mover_ticks_;
 }
@@ -1711,6 +1775,14 @@ void TawGame::reset_movers()
         const glm::quat start = spinner_rotation(s.spinner, 0.0);
         physics().reset(s.body, s.spinner.position, start);
         scene_.teleport(s.entity, kiln::Transform{.position = s.spinner.position, .rotation = start});
+        if (s.peg_body) {
+            physics().reset(*s.peg_body, s.spinner.position, start);
+        }
+        for (const ActiveSpinner::RidingPeg& peg : s.pegs) {
+            const kiln::Transform pose = riding_pose(s, peg, start);
+            scene_.teleport(peg.entity, pose);
+            pegs_[peg.index].position = pose.position;
+        }
     }
 }
 
@@ -1999,7 +2071,8 @@ void TawGame::tick(const kiln::TickContext& ctx)
             constexpr float kRolled = 1.5f; // metres
             lessons_.rolled =
                 lessons_.rolled || glm::distance(physics().position(marble_body_), spawn_position_) > kRolled;
-            const glm::vec2 direction = camera_relative(roll, follow_camera_.settings().yaw);
+            const glm::vec2 direction =
+                guided_push(wires_, physics().position(marble_body_), camera_relative(roll, follow_camera_.settings().yaw));
             const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
             const Push p = push(direction, marble_mass_, relative_velocity(physics(), marble_body_, ground),
                                 physics().angular_velocity(marble_body_), ground.has_value(), marble_tuning_);

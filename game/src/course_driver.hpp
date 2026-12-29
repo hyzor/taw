@@ -22,7 +22,7 @@ struct DriveResult {
     bool finished = false;
     double seconds = 0.0;
     SectionKind section = SectionKind::Start; // where it first fell, or got stuck
-    glm::vec3 position{0.0f};                 // there
+    glm::vec3 position{0.0f};                 // there, the last it touched
     double metres = 0.0;                      // how far the marble went
     double slow_seconds = 0.0;                // the time it spent below kSlowSpeed, waits included
     float top_speed = 0.0f;                   // m/s

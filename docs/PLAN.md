@@ -12,7 +12,7 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Now:** next is the course generator, for speed, variety and jumps: 15.4's plan is approved and 15.4a (measuring) done; 15.4b (jumping can't skip a checkpoint) too; 15.4c (runs at difficulty 3) is done as well; 15.4d, all themes and difficulties, is in progress (15.4d1 and 15.4d2, the themes at difficulty 3, are done; 15.4d3, all five difficulties, is next). The five courses have
+**Now:** next is the course generator, for speed, variety and jumps: 15.4's plan is approved and 15.4a (measuring) done; 15.4b (jumping can't skip a checkpoint) too; 15.4c (runs at difficulty 3) is done as well; 15.4d, all themes and difficulties, is in progress (15.4d1 and 15.4d2, the themes at difficulty 3, are done; 15.4d3, all five difficulties, is built and liked, but Insane is still too easy: next are more speed and a sense of rush, and a sound for the wire rails). The five courses have
 their new medal times (17.4). Also open are 15.2 and 15.3, the mouse camera
 (16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17): the marble jumps by default and all five courses are rebuilt for it. Runs on Windows are collected under
 [Open checks](#open-checks).
@@ -276,24 +276,59 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
     - **15.4d2 Height, at difficulty 3** ✅ (2026-12-28; HANDBOOK G-126; [archived](plan-history.md#step-15-course-generator-completed-sub-steps)). "Fine for now" (user):
       the spiral goes up instead of down, and the fork's short lane is the hard one, both after a playtest. Times run from 31 to 102 s (62 s on average); one course in
       ten loses sections that find no place.
-    - **15.4d3 All five difficulties.** The table below; the old shuffled layout (`kContents`, `kSizes` and what only it uses) goes. *Done when* a sweep of 1000 courses has no
+    - **15.4d3 All five difficulties.** 🚧 (three playtests, 2026-12-29: liked, but Insane is still too easy; HANDBOOK G-127) The table below; the old shuffled layout (`kContents`, `kSizes` and what only it uses) goes. *Done when* a sweep of 1000 courses has no
       failure, times are within the table above, and the user likes three courses in a row at the difficulty they play.
 
     | Difficulty | 1 | 2 | 3 (today's) | 4 | 5 |
     |---|---|---|---|---|---|
-    | Track width | 3.6 m | 3.3 m | 3.0 m | 2.6 m | 2.3 m |
-    | Slope of descents | 0.16–0.20 | 0.22–0.28 | 0.28–0.36 | 0.30–0.38 | 0.32–0.40 |
-    | Pace to steer at | 4.5 m/s | 5.5 m/s | 6.5 m/s | 7 m/s | 7.5 m/s |
+    | Track width | 3.6 m | 3.3 m | 3.0 m | 2.1 m | 1.6 m |
+    | Slope of descents | 0.16–0.20 | 0.22–0.28 | 0.28–0.36 | 0.36–0.46 | 0.44–0.58 |
+    | Pace to steer at | 4.5 m/s | 5.5 m/s | 6.5 m/s | 8.2 m/s | 9 m/s |
     | Gap, share of a careful player's jump | 0.50 | 0.65 | 0.82 | 0.82 | 0.82 |
-    | Push that jump counts on (kickers: 0.9 throughout) | 0.4 | 0.5 | 0.6 | 0.75 | 0.9 |
-    | Narrowest plank | – | 1.1 m | 0.9 m | 0.7 m | 0.55 m |
+    | Push that jump counts on (kickers: 0.9 throughout) | 0.4 | 0.5 | 0.6 | 0.9 | 0.95 |
+    | Narrowest plank | 1.3 m | 1.1 m | 0.9 m | 0.42 m | 0.3 m |
     | Rails | both sides of descents and curves | outside of curves | outside of wide curves | none | none |
     | Themes | Speed, Jumps | all | all | all | all |
 
     The numbers are first guesses, for playtests to change. Over 0.84 of a jump the test driver misses some, so harder gaps ask for more speed instead. On difficulty 1 a gap is short enough to be caught by a slab below, as on level 1.
     *Length:* 1000 planks are about 350 m of 3 m track, and difficulty 5 needs 400 m or more. Narrower track takes fewer planks (2.3 m: about 450 m);
     if that isn't enough, measure the mesh pool and raise the limit, rather than cut runs.
-    *Files:* `course_generator`, `course_driver`, their self test, the course's name in the menu and HUD, PERF, GAME_DESIGN. No new level piece is planned.
+    *As built* (2026-12-29): the limit is 1400 planks now, as difficulty 5 needed more than 1000. That is what the mesh pool holds next to the marble; wire
+    rails, pegs, disks, loops and holes count as the planks their meshes are worth (`level_pieces()`). A course
+    draws the time it aims for from its difficulty's range above, and gets a section more or fewer until an estimate of the test driver's time is near it.
+    Difficulties 4 and 5 have more free track before and after everything taken at speed, as a faster marble flies and bounces further.
+    *First playtest* (user, 2026-12-29): the stepped rails of difficulty 1 flickered and looked like a saw; Insane wasn't hard enough (no fences, narrower
+    bridges, tighter corners, faster, more pegs in trickier places); courses were straight lines between walled right angles, and the goal was far away: more
+    curves, more back and forth, more spinners, one-armed ones in a row, faster with difficulty. New pieces are fine.
+    *Changed for it*: a rail can slope (`rise`) and a bend can fall and bank (`drop`, `bank`); the walled pads are gone; curves
+    (quarter, half, S, zigzag) come inside descents, after most sections and round the checkpoints, each drawn to head back to the start; of the layouts that
+    fit, one whose finish is near its start is taken (33 to 100 m away on average, from difficulty 1 to 5; it was 104 to 203); a row of spinners is a section
+    of its own at every difficulty, 48°/s at the easiest and 135°/s at the hardest. The table above has Insane's new numbers.
+    *Second playtest* (user, 2026-12-29): "very big improvement". More of the angled curves, almost corkscrews; Insane still played like Expert: tighter,
+    narrower, faster, more extreme angles, loops, faster spinners; too much empty track, so new obstacles: holes as in a wooden labyrinth game (in any
+    platform, on the hardest with pegs among them), turning disks of the shuttles' cherry, very fast on Insane; fences must curve with the track; and steel
+    rails to guide the marble, as in a pinball machine, of a shinier steel.
+    *Changed for it*. New track: `[[twist]]` (leans one way, then the other), `[[board]]` and holes in it, in bends and in
+    twists, `[[loop]]` (moves over sideways, and leans to carry the marble there: nobody can steer in it), `[[wire]]` (two polished steel wires: ramp, S, bend
+    or spiral), a `[[spinner]]` with no arms (a disk), and smooth fences on bends. New sections: sliders, gates, disks, labyrinth, loop, wires; pegs in
+    curves, on crests and plates. Insane: 1.6 m track, curves of 3.5 to 5 m leaning 38 to 50°, disks at 220°/s.
+    *Measured* (sweep of 1000 with the third playtest's changes, 2026-12-29): 3 courses the test driver doesn't finish, two on difficulty 4 and one on 5
+    (two on a long descent, one at a hole), and no skips. Average times 35 / 40 / 54 / 67 / 76 s from difficulty 1 to 5, but the ranges are wider
+    than the table's (50–82 s on 4, 56–104 s on 5). Track with nothing on it: 28% on 1, 38% on 5. A course for Insane takes about 0.6 s to generate on average,
+    against 0.05 s for the easiest.
+    *Third playtest* (user, 2026-12-29): liked, with more variation and more creative; but Insane is still too easy, and these obstacles and courses aren't
+    enough for it. Two pegs exactly next to each other, and pegs in the air beside the track, looked wrong: fixed, and the self test looks for both now.
+    From the same playtest: the wire rails are the favourite, so there are more, with snakes, hairpins, eights and double spirals; a loop is one smooth band,
+    not flat staves; a peg on a disk turns with it.
+    *Next, in another session* (user, 2026-12-29), for difficulty and fun, Insane above all; needs a plan first:
+    - more speed and a sense of rush;
+    - the marble's physics tuned for random courses: faster, a higher top speed, a bit easier to manoeuvre. The generator's jumps, gaps, curves and paces are
+      worked out from today's push and speed, so all of them follow from it;
+    - with that, everything that moves sped up: disks, shuttles, lifts and the rest;
+    - a sound of its own for rolling along the wire rails.
+    *Still to do:* the courses that can't be finished, the times' spread, the empty track and the generating time
+    on Insane; a run on Windows. Once version 8 is merged, a change to the courses needs a version bump, the self test's pinned digest and a new sweep.
+    *Files:* `course_generator`, `course_driver`, their self test, the course's name in the menu and HUD, PERF, GAME_DESIGN.
 
   *Decided* (user, 2026-12-27): every checkpoint must be taken on random courses too, as on the others (G-119), once 15.4b keeps skips clear of
   them; the theme shows in the course's name; the menu offers the difficulty only, not the theme; curved track (15.3) is not waited for: curves can

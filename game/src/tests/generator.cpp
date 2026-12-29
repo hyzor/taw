@@ -12,10 +12,13 @@
 #include <kiln/core/log.hpp>
 #include <kiln/physics/physics.hpp>
 #include <kiln/platform/platform.hpp>
+#include <kiln/render/renderer.hpp>
 
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -29,6 +32,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 namespace taw::tests {
@@ -48,7 +52,7 @@ bool rolls_across(kiln::physics::World& world, kiln::physics::BodyId marble, con
     for (int tick = 0; tick < 480; ++tick) {
         const std::optional<Ground> ground = ground_contact(world, marble);
         const glm::vec3 position = world.position(marble);
-        if (position.y < from.y - 3.0f) {
+        if (position.y < from.y - 1.0f) { // lower than any landing: other track may pass under the gap
             return false;
         }
         if (ground && glm::dot(glm::vec2{position.x - from.x, position.z - from.z}, ahead) > 3.0f) {
@@ -62,39 +66,129 @@ bool rolls_across(kiln::physics::World& world, kiln::physics::BodyId marble, con
     return false;
 }
 
-// No marble gets over a kicker's gap without the jump button, however fast the track before it made it (user, 2026-12-28).
-void test_kickers_need_a_jump(Checker& c)
+// The pegs that stand partly on nothing, and those that nearly touch another (both seen by the user, 2026-12-29). `world`
+// holds the course's track, without its pegs.
+std::string misplaced_pegs(const kiln::physics::World& world, const Level& level)
 {
-    int kickers = 0;
-    std::string crossed;
-    for (std::uint32_t seed = 1; seed <= 60; ++seed) {
-        const GeneratedCourse course = generate_course({.difficulty = 3, .seed = seed});
+    std::string result;
+    for (std::size_t i = 0; i < level.pegs.size(); ++i) {
+        const Peg& peg = level.pegs[i];
+        const auto close = [&](const Peg& other) { return glm::distance(peg.position, other.position) < 0.9f; };
+        if (std::ranges::any_of(level.pegs.begin(), level.pegs.begin() + static_cast<std::ptrdiff_t>(i), close)) {
+            result += std::format(" two at {:.1f}, {:.1f}, {:.1f}", peg.position.x, peg.position.y, peg.position.z);
+        }
+        const auto on = [&](const Spinner& each) { return glm::distance(peg.position, each.position) < each.length; };
+        if (std::ranges::any_of(level.spinners, on)) {
+            continue; // on a disk, which isn't in `world`
+        }
+        // Not straight along the track: a ray right down the seam of a chute's two boards would meet neither.
+        for (const glm::vec2 rim : {glm::vec2{0.8f, 0.6f}, {-0.6f, 0.8f}, {-0.8f, -0.6f}, {0.6f, -0.8f}}) {
+            const glm::vec3 above = peg.position + glm::vec3{rim.x * peg.radius, 0.5f, rim.y * peg.radius};
+            if (!world.cast_ray(above, {0.0f, -0.53f, 0.0f})) {
+                result += std::format(" floating at {:.1f}, {:.1f}, {:.1f}", peg.position.x, peg.position.y, peg.position.z);
+                break;
+            }
+        }
+    }
+    return result;
+}
+
+// No marble gets over a kicker's gap without the jump button, however fast the track before it made it (user, 2026-12-28);
+// and every peg stands on the track, clear of the others.
+void test_kickers_and_pegs(Checker& c)
+{
+    struct Found {
+        int kickers = 0;
+        std::string crossed;
+        std::string misplaced;
+        bool built = true;
+        std::string oversized;
+    };
+    std::vector<Found> found(100);
+    const auto test = [](std::uint32_t seed) -> Found {
+        const CourseRecipe recipe{.difficulty = static_cast<std::uint8_t>(2 + (seed % 4)), .seed = seed}; // 1 has none
+        const GeneratedCourse course = generate_course(recipe);
+        // As the game does it: written to a file and read again, with all of a level's limits.
+        if (!parse_level(serialize_level(course.level, ""), recipe_text(recipe))) {
+            return {.built = false};
+        }
         const LevelGeometry geometry = build_level(course.level);
         auto world = kiln::physics::World::create();
         if (!world || !add_level_body(*world, geometry)) {
-            c.check(false, "a generated course's physics");
-            return;
+            return {.built = false};
+        }
+        Found result;
+        std::size_t vertices = geometry.mesh.vertices.size();
+        std::size_t indices = geometry.mesh.indices.size();
+        const auto count = [&](const kiln::MeshData& mesh) {
+            vertices += mesh.vertices.size();
+            indices += mesh.indices.size();
+        };
+        std::ranges::for_each(geometry.movers, count, &MoverGeometry::mesh);
+        std::ranges::for_each(geometry.spinners, count, &SpinnerGeometry::mesh);
+        std::ranges::for_each(geometry.pegs, count, &PegGeometry::mesh);
+        std::ranges::for_each(geometry.wires, count);
+        const auto pieces = static_cast<std::size_t>(level_pieces(course.level));
+        if (vertices > pieces * kPieceVertices || indices > pieces * kPieceIndices) {
+            result.oversized = std::format(" {} ({} pieces, {} vertices, {} indices)", recipe_text(recipe), pieces, vertices, indices);
+        }
+        if (const std::string pegs = misplaced_pegs(*world, course.level); !pegs.empty()) {
+            result.misplaced = std::format(" {}:{}", recipe_text(recipe), pegs);
         }
         auto marble = add_marble(*world, course.level.start);
         if (!marble) {
-            c.check(false, "a marble on a generated course");
-            return;
+            return {.built = false};
         }
         for (std::size_t i = 1; i < course.safe_route.size(); ++i) {
             const RoutePoint& lip = course.safe_route[i];
             if (lip.section != SectionKind::Kicker || !lip.jump) {
                 continue;
             }
-            ++kickers;
+            ++result.kickers;
             for (const float speed : {5.0f, 8.0f, lip.fastest, lip.fastest + 0.5f}) { // the last to spare
                 const glm::vec3 way = lip.position - course.safe_route[i - 1].position;
                 if (rolls_across(*world, *marble, lip.position, way, speed)) {
-                    crossed += std::format(" {} at {:.1f} m/s", recipe_text({.difficulty = 3, .seed = seed}), speed);
+                    result.crossed += std::format(" {} at {:.1f} m/s", recipe_text(recipe), speed);
                 }
             }
         }
+        return result;
+    };
+    // On every core, as the sweep: generating them takes most of the time.
+    std::atomic<std::uint32_t> next{0};
+    const auto work = [&] {
+        for (std::uint32_t i = next++; i < found.size(); i = next++) {
+            found[i] = test(i + 1);
+        }
+    };
+    {
+        std::vector<std::jthread> threads;
+        for (unsigned i = 1; i < std::thread::hardware_concurrency(); ++i) {
+            threads.emplace_back(work);
+        }
+        work();
     }
-    c.check(kickers > 10 && crossed.empty(), std::format("{} kickers' gaps take a jump; rolled over:{}", kickers, crossed));
+    int kickers = 0;
+    std::string crossed;
+    std::string misplaced;
+    std::string oversized;
+    bool built = true;
+    for (const Found& one : found) {
+        kickers += one.kickers;
+        crossed += one.crossed;
+        misplaced += one.misplaced;
+        oversized += one.oversized;
+        built = built && one.built;
+    }
+    c.check(built, "generated courses can be read as levels, and their physics built");
+    c.check(kickers > 5 && crossed.empty(), std::format("{} kickers' gaps take a jump; rolled over:{}", kickers, crossed));
+    // Or a course within the limit might not load.
+    constexpr std::int64_t kBesides = (20 * 1024 * 3) + 8192; // indices of the marble, and of flags and lines
+    const kiln::MeshPoolDesc pool = kiln::RendererDesc{}.mesh_pool;
+    c.check(oversized.empty() && (kMaxLevelPieces * kPieceIndices) + kBesides < pool.max_indices &&
+                (kMaxLevelPieces * kPieceVertices) + (kBesides / 5) < pool.max_vertices,
+            "a course's meshes are no larger than its pieces count for, and the most of those fit the mesh pool;" + oversized);
+    c.check(misplaced.empty(), "every peg stands on the track, clear of the others;" + misplaced);
 }
 
 // Generated courses (PLAN Step 15): the same everywhere, finishable by the test driver, kept as a few temporary files.
@@ -113,12 +207,12 @@ void test_course_generator(Checker& c)
     for (const char ch : text) {
         digest = hash32(digest ^ static_cast<unsigned char>(ch));
     }
-    constexpr std::uint32_t kPinned = 0x9cd1d428;
+    constexpr std::uint32_t kPinned = 0xc9ec1312;
     c.check(digest == kPinned, std::format("the pinned recipe gives the pinned course (digest {:#010x})", digest));
-    c.check(course_name(recipe, 5) == "Random 3 · 48213" && course_name({.difficulty = 4, .seed = 7}) == "Random 4 · 7" &&
+    c.check(course_name(recipe, 5) == "Random 3 · 48213" && course_name({.difficulty = 4, .seed = 7}, 7) == "Random 4 · 7" &&
                 course_name({.difficulty = 3, .seed = 1}, 6) == "Random 3 · Speed · 1" &&
                 course_name({.difficulty = 3, .seed = 1}, 7) == "Random 3 · Height · 1" &&
-                course_name(recipe) == std::format("Random 3 · {} · 48213", theme_name(course_theme(recipe).value_or(CourseTheme::Speed))) && recipe_text(recipe) == "3-48213" &&
+                course_name({.difficulty = 4, .seed = 7}, 8) == "Random 4 · Height · 7" && recipe_text(recipe) == "3-48213" &&
                 parse_recipe("3-48213").has_value() && !parse_recipe("6-1") && !parse_recipe("3-") && !parse_recipe("3-01"),
             "a generated course is named by its recipe, and by the theme its version gives it");
 
@@ -239,7 +333,7 @@ void test_course_generator(Checker& c)
 void generator_tests(Checker& c)
 {
     test_course_generator(c);
-    test_kickers_need_a_jump(c);
+    test_kickers_and_pegs(c);
 }
 
 } // namespace taw::tests

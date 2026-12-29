@@ -25,8 +25,9 @@ enum class WoodSpecies : std::uint8_t {
     Cherry, // red-brown: moving pieces, so motion is readable before it is seen (GAME_DESIGN §8)
 };
 
-// The axis of the object's space that the grain runs along (usually the piece's longest).
-enum class GrainAxis : std::uint8_t { X = 0, Y = 1, Z = 2 };
+// The axis of the object's space that the grain runs along (usually the piece's longest). Bent: along a board bent round a
+// curve, whose vertices say in their uv where they are on it, in metres: back along it, and to the right.
+enum class GrainAxis : std::uint8_t { X = 0, Y = 1, Z = 2, Bent = 3 };
 
 // Base albedo (linear) of a species' early wood; wood.frag darkens it towards late wood.
 [[nodiscard]] constexpr glm::vec3 species_albedo(WoodSpecies species) noexcept
@@ -85,7 +86,7 @@ struct PlankSeams {
 // Paints every vertex of `mesh` as one plank. wood.frag generates the grain in object space along `axis`; a piece
 // turned about +Y by `grain_yaw` radians (a rail at an angle, merged into the level mesh in level space) turns its grain
 // with it: the vertex uv carries (cos, sin) of the yaw, so wood.frag turns the position back before it picks the axis.
-// A plank with seams has no yaw; its uv carries them and the place on the plank instead.
+// A plank with seams has no yaw; its uv carries them and the place on the plank instead. A bent board keeps its uv.
 inline void paint_wood(kiln::MeshData& mesh, WoodSpecies species, GrainAxis axis, std::uint32_t plank_seed,
                        float grain_yaw = 0.0f, const PlankSeams& seams = {})
 {
@@ -95,6 +96,9 @@ inline void paint_wood(kiln::MeshData& mesh, WoodSpecies species, GrainAxis axis
     const glm::vec2 offset = seam_offset(seams);
     for (kiln::Vertex& vertex : mesh.vertices) {
         vertex.color = color;
+        if (axis == GrainAxis::Bent) {
+            continue;
+        }
         vertex.uv = seamed ? offset + glm::vec2{glm::dot(vertex.position, seams.across),
                                                 glm::dot(vertex.position, seams.along)}
                            : yaw;
