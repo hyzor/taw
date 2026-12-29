@@ -49,6 +49,10 @@ trap '[[ $failures -eq 0 ]] && rm -rf "$logs"' EXIT
 pass() { printf '  \033[32mpass\033[0m %s\n' "$1"; }
 fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; failures=$((failures + 1)); }
 
+# Copies stdin to the log $1 and shows only the progress in it: every 100th build step, and each test's result and time.
+# Without it a slow step looks stuck: the output is otherwise shown only when something fails.
+progress() { tee "$1" | awk '/^\[[0-9]*00\/[0-9]+\]/ { print "  " $1; fflush() } /[0-9]+\/[0-9]+ Test +#/ { print "  " $0; fflush() }'; }
+
 # Force the checks on: a build directory configured earlier with them disabled would otherwise keep the cached
 # values, and a build without sanitizers would "pass" the sanitizer check.
 for preset in "${presets[@]}"; do
@@ -56,7 +60,7 @@ for preset in "${presets[@]}"; do
     if cmake --preset "$preset" -DKILN_SANITIZE=ON -DKILN_WARNINGS_AS_ERRORS=ON -DKILN_TRACK_ALLOCATIONS=ON \
             -DKILN_VERIFY_RUN_SECONDS="$run_seconds" \
             >"$logs/configure-$preset.log" 2>&1 \
-        && cmake --build --preset "$preset" >"$logs/build-$preset.log" 2>&1; then
+        && cmake --build --preset "$preset" 2>&1 | progress "$logs/build-$preset.log"; then
         pass "$preset builds without warnings"
     else
         fail "$preset build (full log: $logs/build-$preset.log)"
@@ -91,7 +95,7 @@ fi
 
 echo "== Run"
 for preset in "${presets[@]}"; do
-    if ctest --preset "$preset" --output-on-failure >"$logs/ctest-$preset.log" 2>&1; then
+    if ctest --preset "$preset" --output-on-failure 2>&1 | progress "$logs/ctest-$preset.log"; then
         pass "$preset ctest: self tests, game, playground and screenshot runs clean"
     else
         fail "$preset ctest (full log: $logs/ctest-$preset.log)"

@@ -55,6 +55,12 @@ function Test-NativeOk {
     $ok = $?
     return $ok -and ($LASTEXITCODE -eq 0)
 }
+# Copies its input to the log and shows only the progress in it: every 100th build step, and each test's result and time.
+# Without it a slow step looks stuck: the output is otherwise shown only when something fails.
+filter Show-Progress {
+    if ("$_" -match '^(\[\d*00/\d+\])') { Write-Host "  $($Matches[1])" }
+    elseif ("$_" -match '\d+/\d+ Test +#') { Write-Host "  $_" }
+}
 foreach ($required in 'cmake', 'ctest') {
     if (-not (Get-Command $required -ErrorAction SilentlyContinue)) {
         Fail "$required not found on PATH"
@@ -71,7 +77,7 @@ try {
                 "-DKILN_VERIFY_RUN_SECONDS=$RunSeconds" *> "$logs/configure-$preset.log"
         $configureOk = Test-NativeOk
         if ($configureOk) {
-            cmake --build --preset $preset *> "$logs/build-$preset.log"
+            cmake --build --preset $preset 2>&1 | Tee-Object "$logs/build-$preset.log" | Show-Progress
             $configureOk = Test-NativeOk
         }
         if ($configureOk) {
@@ -130,7 +136,7 @@ try {
 
     Write-Host "== Run"
     foreach ($preset in $presets) {
-        ctest --preset $preset --output-on-failure *> "$logs/ctest-$preset.log"
+        ctest --preset $preset --output-on-failure 2>&1 | Tee-Object "$logs/ctest-$preset.log" | Show-Progress
         if (Test-NativeOk) {
             Pass "$preset ctest: self tests, game, playground and screenshot runs clean"
         } else {
