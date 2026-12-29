@@ -1,6 +1,6 @@
 #pragma once
 
-// Screen-space ambient occlusion (PLAN 12.2): the share of the sky each visible surface point sees past what surrounds
+// Screen-space ambient occlusion: the share of the sky each visible surface point sees past what surrounds
 // it, computed before the scene is lit so that lighting.glsl can dim the ambient light alone, never the sun. Three
 // passes: the opaque draws' depth; visibility at half resolution from that depth (GTAO,
 // ambient_occlusion.frag); and its average at full resolution (ambient_occlusion_upsample.frag).

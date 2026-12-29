@@ -26,7 +26,7 @@ layout(set = 0, binding = 3) uniform sampler2DArrayShadow shadow_map; // reverse
                                                                       // Layer 0: the shadow bounds; 1: the near view
 // The sun occluders' contents in the shadow map's near view (white: clear).
 layout(set = 0, binding = 4) uniform sampler2D sun_transmittance;
-// The dynamic reflection probe (PLAN 10.2g): the scene captured into a cube near the action, with box-averaged mips.
+// The dynamic reflection probe: the scene captured into a cube near the action, with box-averaged mips.
 // Bound to the environment specular cube when the probe is disabled or not yet captured, so it is always a valid
 // descriptor; probe_enabled() says whether to sample it.
 layout(set = 0, binding = 7) uniform samplerCube probe_cube;
@@ -142,7 +142,7 @@ float sun_visibility(vec3 position, vec3 n, vec3 l)
 //   - refracted light is traced exactly, not paraxially: kLensSamples rings of sunlight across the disc (impact
 //     parameter b) are followed in, across and out of the sphere to where they cross the receiver's plane, and each
 //     ring's light (transmitted (1 - F)² with exact Fresnel, times the tint over its chord and the sun transmittance
-//     map where it entered: the occluder's contents, e.g. a marble's ribbons) is spread over its landing ring,
+//     map where it entered: the occluder's contents, e.g. colour inside a glass ball) is spread over its landing ring,
 //     blurred by the sun disc (or the occluder's softness, or the rings' spacing where wider). A real sphere has
 //     strong spherical aberration (rim rays focus far nearer than central ones), so this gives the caustic a real
 //     ball casts: a bright core fading into a halo, inside a darker shadow, with the contents' colors carried along
@@ -227,7 +227,7 @@ float sphere_landing(float b, float ior, float d)
 }
 
 // The rings land on the plane through `position` facing the sun: exact for a floor, but on a vertical receiver
-// (a peg's side beside the marble) the planar projection paints a solid dark blob where a real glass ball would
+// (a post's side beside the ball) the planar projection paints a solid dark blob where a real glass ball would
 // throw a soft, spread-out dimming. Fade the whole effect out as the receiver turns away from horizontal, so
 // vertical surfaces keep their direct sun and floors keep the caustic (HANDBOOK A-066).
 vec3 sun_occlusion(vec3 position, vec3 n, vec3 l)

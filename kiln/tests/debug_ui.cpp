@@ -1,4 +1,4 @@
-// Debug UI self test (PLAN 10.3b): ImGui drawn over real frames, open and closed, across a swapchain rebuild.
+// Debug UI self test: ImGui drawn over real frames, open and closed, across a swapchain rebuild.
 
 #include "topics.hpp"
 

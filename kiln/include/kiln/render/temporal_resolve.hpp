@@ -1,8 +1,8 @@
 #pragma once
 
-// Temporal anti-aliasing resolve (PLAN 10.2k, HANDBOOK A-084): blends this frame's HDR image with the previous
+// Temporal anti-aliasing resolve (HANDBOOK A-084): blends this frame's HDR image with the previous
 // resolved image (the history), reprojected by camera motion — or, on dynamic objects, by their own motion from the
-// motion-vector pass (slice 3, motion_vectors.hpp, HANDBOOK A-086), which also rejects history an object uncovered —
+// motion-vector pass (motion_vectors.hpp, HANDBOOK A-086), which also rejects history an object uncovered —
 // and clipped to the current frame's 3×3 neighbourhood so what remains doesn't ghost. With a sub-pixel jittered
 // projection (apply_temporal_jitter() in
 // camera.hpp) the blend accumulates several sample positions per pixel: edges and sub-pixel detail resolve instead of
@@ -57,7 +57,7 @@ struct TemporalResolve {
 // `output` is then exactly `color` and `history` is not read (pass `color` itself, already readable).
 // `motion` and `previous_motion` (SHADER_READ_ONLY_OPTIMAL, motion_vectors.hpp) are this frame's and the previous
 // frame's motion vectors, or null when that frame drew none (record_motion_vectors() returned false or wasn't
-// called): with both null the resolve is the camera-only one of slice 1. An image is never read through a stale
+// called): with both null the resolve reprojects by camera motion only. An image is never read through a stale
 // flag: a null one isn't read at all.
 void record_temporal_resolve(VkCommandBuffer cmd, const TemporalResolve& resolve, const Image& color,
                              const Image& depth, const Image& history, const Image& output,

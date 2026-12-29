@@ -3,6 +3,7 @@
 #include "hud.hpp"
 #include "icons.hpp"
 #include "level.hpp"
+#include "ui_style.hpp"
 
 #include <glm/vec4.hpp>
 
@@ -35,7 +36,7 @@ constexpr float kErrorGap = 12.0f;
 constexpr float kSectionGap = 30.0f;
 constexpr float kSeparatorThickness = 1.5f;
 
-constexpr kiln::UiPlateStyle kPanelStyle{.radius = 18.0f, .frame = 9.0f, .shadow = 34.0f};
+constexpr kiln::UiPlateStyle kPanelStyle = plate_style({.radius = 18.0f, .frame = 9.0f, .shadow = 34.0f});
 constexpr std::string_view kTitle = "taw"; // as the logo writes it; the screens under it have plain headings
 constexpr float kMinContentWidth = 340.0f; // so the panel doesn't shrink to a sliver on the shorter screens
 constexpr float kHintBottom = 54.0f;       // from the window's bottom to the hints'
@@ -55,8 +56,8 @@ constexpr float kPictureAspect = 16.0f / 9.0f;
 constexpr float kDetailGap = 18.0f;
 constexpr float kButtonPad = 20.0f;
 constexpr float kButtonPadY = 8.0f;
-constexpr kiln::UiPlateStyle kButtonStyle{
-    .slate = {0.05f, 0.055f, 0.06f, 1.0f}, .radius = 9.0f, .frame = 2.0f, .shadow = 0.0f};
+constexpr kiln::UiPlateStyle kButtonStyle = plate_style({
+    .slate = {0.05f, 0.055f, 0.06f, 1.0f}, .radius = 9.0f, .frame = 2.0f, .shadow = 0.0f});
 // The motion (Menu::Slide, Menu::Glide).
 constexpr float kSlide = 40.0f;
 constexpr float kGlideRate = 30.0f; // a second: nine tenths of the way in 0.08 s
@@ -70,15 +71,12 @@ constexpr float kCellGap = 16.0f;
 constexpr float kCellPad = 16.0f;
 constexpr float kMarbleSize = 190.0f;
 constexpr float kLockSize = 72.0f;
-constexpr kiln::UiPlateStyle kCellStyle{
-    .slate = {0.035f, 0.040f, 0.046f, 0.85f}, .radius = 12.0f, .frame = 0.0f, .shadow = 0.0f};
-constexpr kiln::UiPlateStyle kCellChosenStyle{
-    .slate = {0.62f, 0.36f, 0.11f, 0.38f}, .radius = 12.0f, .frame = 0.0f, .shadow = 0.0f};
-constexpr kiln::UiPlateStyle kCellInPlayStyle{.slate = {0.0f, 0.0f, 0.0f, 0.0f},
-                                              .wood = {0.95f, 0.55f, 0.16f, 1.0f},
-                                              .radius = 12.0f,
-                                              .frame = 4.0f,
-                                              .shadow = 0.0f};
+constexpr kiln::UiPlateStyle kCellStyle = plate_style({
+    .slate = {0.035f, 0.040f, 0.046f, 0.85f}, .radius = 12.0f, .frame = 0.0f, .shadow = 0.0f});
+constexpr kiln::UiPlateStyle kCellChosenStyle = plate_style({
+    .slate = {0.62f, 0.36f, 0.11f, 0.38f}, .radius = 12.0f, .frame = 0.0f, .shadow = 0.0f});
+constexpr kiln::UiPlateStyle kCellInPlayStyle = plate_style({
+    .slate = {0.0f, 0.0f, 0.0f, 0.0f}, .wood = {0.95f, 0.55f, 0.16f, 1.0f}, .radius = 12.0f, .frame = 4.0f, .shadow = 0.0f});
 constexpr glm::vec4 kLockedTint{0.10f, 0.11f, 0.13f, 1.0f};
 constexpr std::string_view kTutorialLabel = "Tutorial";
 constexpr std::array kTabs{Menu::Screen::Courses, Menu::Screen::Random, Menu::Screen::Saved};
@@ -97,15 +95,14 @@ constexpr std::array kRandomContents{
     Contents{.from = 4, .text = "More gaps and shuttles, on narrower track"},
     Contents{.from = 5, .text = "More of everything, and faster"},
 };
-constexpr glm::vec4 kTitleWood{0.30f, 0.115f, 0.045f, 1.0f};
 constexpr glm::vec4 kDimColor{0.0f, 0.0f, 0.0f, 0.40f};
 constexpr glm::vec4 kTextColor{0.72f, 0.71f, 0.67f, 1.0f};
 constexpr glm::vec4 kSelectedColor{0.95f, 0.93f, 0.88f, 1.0f};
-constexpr kiln::UiPlateStyle kSelectedStyle{
-    .slate = {0.62f, 0.36f, 0.11f, 0.38f}, .radius = 7.0f, .frame = 0.0f, .shadow = 0.0f}; // brass over the slate
-constexpr kiln::UiPlateStyle kHoverStyle{
-    .slate = {0.62f, 0.36f, 0.11f, 0.10f}, .radius = 7.0f, .frame = 0.0f, .shadow = 0.0f}; // fainter: under the mouse
-constexpr kiln::UiPlateStyle kHintStyle{.radius = 9.0f, .frame = 0.0f, .shadow = 0.0f};
+constexpr kiln::UiPlateStyle kSelectedStyle = plate_style({
+    .slate = {0.62f, 0.36f, 0.11f, 0.38f}, .radius = 7.0f, .frame = 0.0f, .shadow = 0.0f}); // brass over the slate
+constexpr kiln::UiPlateStyle kHoverStyle = plate_style({
+    .slate = {0.62f, 0.36f, 0.11f, 0.10f}, .radius = 7.0f, .frame = 0.0f, .shadow = 0.0f}); // fainter: under the mouse
+constexpr kiln::UiPlateStyle kHintStyle = plate_style({.radius = 9.0f, .frame = 0.0f, .shadow = 0.0f});
 constexpr glm::vec4 kPlayingColor{0.95f, 0.66f, 0.26f, 1.0f}; // the course being played, headings and keys: amber
 constexpr glm::vec4 kDotColor{0.80f, 0.58f, 0.28f, 1.0f};
 constexpr glm::vec4 kEmptyDotColor{0.12f, 0.125f, 0.13f, 1.0f};
@@ -120,7 +117,7 @@ void draw_difficulty(kiln::Ui& ui, float x, float centre_y, std::uint8_t difficu
         glm::vec4 color = std::cmp_less(i, difficulty) ? kDotColor : kEmptyDotColor;
         color.a *= alpha;
         ui.plate(x + (static_cast<float>(i) * (kDotSize + kDotGap)), centre_y - (kDotSize * 0.5f), kDotSize, kDotSize,
-                 {.slate = color, .radius = kDotSize * 0.5f, .frame = 0.0f, .shadow = 0.0f});
+                 plate_style({.slate = color, .radius = kDotSize * 0.5f, .frame = 0.0f, .shadow = 0.0f}));
     }
 }
 
@@ -179,7 +176,7 @@ void draw_contents(kiln::Ui& ui, float x, float y, std::uint8_t difficulty)
         const bool lit = difficulty >= contents.from;
         const float line = ui.line_height();
         ui.plate(x, y + ((line - kDotSize) * 0.5f), kDotSize, kDotSize,
-                 {.slate = lit ? kDotColor : kEmptyDotColor, .radius = kDotSize * 0.5f, .frame = 0.0f, .shadow = 0.0f});
+                 plate_style({.slate = lit ? kDotColor : kEmptyDotColor, .radius = kDotSize * 0.5f, .frame = 0.0f, .shadow = 0.0f}));
         ui.text(x + kDotSize + kMedalGap, y, contents.text, lit ? kTextColor : kLockedColor);
         y += line + kRowGap;
     }
@@ -553,7 +550,7 @@ void Menu::draw_small(kiln::Ui& ui, const View& view)
     const float y = (kiln::Ui::kHeightUnits - height) * 0.5f;
     ui.plate(x, y, width, height, kPanelStyle);
     if (main) {
-        ui.carved_text(x + (width * 0.5f), y + kPadY - (title_line * kTitleRise), kTitle, kTitleWood,
+        ui.relief_text(x + (width * 0.5f), y + kPadY - (title_line * kTitleRise), kTitle, kTitleStyle,
                        kiln::Ui::Align::Center);
     } else {
         draw_back(ui, x + (kPadX * 0.5f), y + kPadY - 4.0f);

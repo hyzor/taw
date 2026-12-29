@@ -10,10 +10,11 @@ namespace taw {
 
 std::expected<kiln::physics::BodyId, std::string> add_marble(kiln::physics::World& world, const glm::vec3& centre)
 {
-    return world.add_dynamic_sphere({.position = centre,
-                                     .radius = kMarbleRadius,
-                                     .density = kGlassDensity,
-                                     .material = kGlassMaterial});
+    const kiln::physics::Shape ball{.kind = kiln::physics::Shape::Kind::Sphere, .radius = kMarbleRadius};
+    return world.add_dynamic_body({.shapes = {&ball, 1},
+                                   .position = centre,
+                                   .density = kGlassDensity,
+                                   .material = kGlassMaterial});
 }
 
 namespace {

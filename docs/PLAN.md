@@ -112,6 +112,7 @@ taw/
   kiln/               # the engine (static library), a CMake project of its own
     cmake/            # build options, dependencies, shader compile and run test helpers
     tests/            # kiln-tests, the engine's self tests
+    examples/         # small programs on Kiln alone
     include/kiln/     # public headers, mirroring src/
     src/
       platform/       # SDL3 window, keyboard and controller input, timing
@@ -497,11 +498,8 @@ Goal: Kiln is a game engine other games can use, in a repository of its own; Taw
 
 **Where it stands (checked 2026-12-29).** The code is nearly there: no Taw include or namespace in Kiln. A throwaway split
 kept the history (172 commits, 1.3 MB), built alone and passed Kiln's own self tests (Debug, Linux). Taw built against it as a submodule
-with two changed CMake lines and passed its self test and a 5 s run. What still ties them, now that 20.1 has separated the build and the tests:
-
-- **Look:** the UI's plates and titles are Taw's: `UiPlateStyle` has `slate` and `wood`, `carved_text()` cuts wood with a brass rim, `ui.frag` draws the grain.
-- **Physics:** the only dynamic body is a sphere.
-- **Words:** comments speak of marbles, `taw --self-test` and Taw's documents (about 170 lines cite PLAN, 80 HANDBOOK).
+with two changed CMake lines and passed its self test and a 5 s run. What tied them in the
+code is gone since 20.1 (build, tests) and 20.2 (look, physics, words); the repository is what is left.
 
 **Submodule, not FetchContent or a subtree:** the pinned commit is explicit, the sources stay at `kiln/` where they can be edited and built with Taw,
 and paths don't change. FetchContent hides them under `build/_deps`; a subtree makes it easy to change Kiln in Taw and never send it back.
@@ -511,12 +509,8 @@ becomes two PRs, Kiln's first. So everything that needs both sides edited at onc
 
 - 20.1 ✅ **Kiln stands alone, still in this repository** (2026-12-29; [archived](plan-history.md#step-20-kiln-in-its-own-repository-completed-sub-steps)).
   `kiln/` is a CMake project of its own, with its presets, licence and tests (`kiln-tests`); no change to the game.
-- 20.2 **Nothing of Taw in the engine.** One PR, no visible change.
-  - The UI keeps its drawing but names it by what it does (fill, frame, rim, grain as a parameter), with plain defaults; Taw's colours move to the game.
-  - Physics: dynamic bodies from the shapes static ones already take, since most games need more than a sphere.
-  - `examples/`: one small scene with no marble (boxes falling on a floor, a camera, some UI text), built and run by `ctest`. It is the
-    proof that Kiln works for another game, and the first thing a newcomer reads.
-  - Comments: game words out, PLAN references replaced by the reason or dropped.
+- 20.2 ✅ **Nothing of Taw in the engine** (2026-12-29; [archived](plan-history.md#step-20-kiln-in-its-own-repository-completed-sub-steps)).
+  UI materials are parameters with plain defaults, dynamic bodies take any shape, `kiln/examples/falling_boxes` is a small game without a marble.
 - 20.3 **The repository `hyzor/kiln`.** Made from this one with `git filter-repo`, so Kiln's history and blame survive; Taw's history is not rewritten.
   - Its own README, AGENTS.md (the shared DevNotes fragments, plus the C++, memory and verification rules), `verify`/`tidy` scripts, CI, CodeQL and review settings.
   - HANDBOOK entries about the engine move with their IDs, so references stay valid; Taw's keeps a list of the moved IDs. New Kiln entries use `K-`.

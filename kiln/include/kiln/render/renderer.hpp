@@ -27,7 +27,7 @@
 // The lighting environment (environment.hpp) is generated once at creation; the sun's shadow map (shadow.hpp) is
 // one map shared by all frames in flight, like the HDR and depth targets, and so are the scene color and depth
 // copies (scene_color.hpp) that transparent materials read.
-// Temporal anti-aliasing (PLAN 10.2k, temporal_resolve.hpp): with RendererDesc::taa_samples above 1, end_frame()
+// Temporal anti-aliasing (temporal_resolve.hpp): with RendererDesc::taa_samples above 1, end_frame()
 // blends the HDR image into one of two ping-ponged history images (swapchain size, shared by the frames in flight)
 // and tonemaps that. The caller jitters the projection each frame (temporal_jitter() and apply_temporal_jitter()
 // in camera.hpp) and calls reset_temporal_history() on camera cuts. Moving objects (MeshDraw::dynamic) reproject by
@@ -98,7 +98,7 @@ struct GpuFrameTimes {
     std::uint64_t tag = 0;
 };
 
-// Something drawn over the final image (PLAN 10.3b): the debug UI, later the game's own UI. end_frame() calls
+// Something drawn over the final image: the player's UI (kiln::Ui), the debug UI. end_frame() calls
 // `record` after tonemapping, inside a rendering pass on the swapchain image: its format (8-bit sRGB: write linear
 // colour), one colour attachment that keeps what the tonemap wrote, no depth, viewport and scissor covering it. It
 // binds its own pipeline and state. Overlays are not tonemapped, anti-aliased or reprojected.
@@ -151,7 +151,7 @@ public:
     // the frame data's shadow matrices. Call after set_frame_data() and before begin_scene(), in every frame whose
     // frame data has shadow bounds (otherwise lit.frag reads an older map); without bounds, skip it.
     void draw_shadows(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
-    // Captures the reflection probe (PLAN 10.2g) from `position`: the six cube faces of `draws`, reusing this
+    // Captures the reflection probe from `position`: the six cube faces of `draws`, reusing this
     // frame's shadow map and frame data. Call after set_frame_data() (and draw_shadows(), when the frame data
     // has shadow bounds) and before begin_scene(), at most once per frame. Shaders sample the capture on
     // binding 7 when the frame data's probe flag is enabled (draw_meshes() binds it, or the environment
@@ -160,7 +160,7 @@ public:
     // capture is timed as the "probe" GPU pass. Returns false when nothing was recorded (the face
     // frame-data upload failed): the caller keeps the capture due and retries next frame.
     bool capture_reflection_probe(const Frame& frame, std::span<const MeshDraw> draws, glm::vec3 position) noexcept;
-    // Ambient occlusion (PLAN 12.2, ambient_occlusion.hpp) of the opaque draws of `draws`, for this frame's
+    // Ambient occlusion (ambient_occlusion.hpp) of the opaque draws of `draws`, for this frame's
     // draw_meshes(): materials lit through image_based_light() dim their ambient light by it. Call after
     // set_frame_data() (and capture_reflection_probe(), which it doesn't affect) and before begin_scene(), at most once
     // per frame; a frame without it is lit unoccluded. Timed as the "occlusion" GPU pass.
@@ -178,16 +178,16 @@ public:
     // opaque pass and starts the transparent one. At most once per frame, between begin_scene() and end_scene(); skip
     // it when nothing transparent is drawn.
     void capture_scene_color(const Frame& frame) noexcept;
-    // Temporal anti-aliasing (PLAN 10.2k slice 3): draws the dynamic draws of `draws` (MeshDraw::dynamic, with
+    // Temporal anti-aliasing: draws the dynamic draws of `draws` (MeshDraw::dynamic, with
     // previous_model) into this frame's motion-vector image, so end_frame()'s resolve reprojects their pixels by
     // their own motion. Call after end_scene() and before end_frame(), at most once per frame, every frame the game
-    // moves things (a frame without it resolves dynamic pixels by camera motion, as before slice 3). Records
+    // moves things (a frame without it resolves dynamic pixels by camera motion). Records
     // nothing with TAA off or without dynamic draws. Timed with the "tonemap" pass (kGpuPassNames keeps its shape).
     void draw_motion_vectors(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
     // Tonemaps the HDR target into the swapchain image, draws `overlays` over it in order (OverlayDraw), submits and
     // presents.
     void end_frame(const Frame& frame, std::span<const OverlayDraw> overlays = {});
-    // Whether begin_frame() can start a frame without blocking (PLAN 10.2l). Under FIFO, begin_frame() would
+    // Whether begin_frame() can start a frame without blocking. Under FIFO, begin_frame() would
     // otherwise wait in vkAcquireNextImageKHR until a vblank frees an image (≈ a whole frame at 60 Hz), and the loop
     // could read no input meanwhile. Checks the next slot's fence and tries to acquire an image with a zero timeout;
     // an image it gets is kept for the next begin_frame(). Mailbox and immediate never block there: always true.

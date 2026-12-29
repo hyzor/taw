@@ -57,7 +57,7 @@ public:
     // the arrays would otherwise invalidate.
     [[nodiscard]] Entity create(Transform transform = {});
 
-    // Forgets every entity (both transform history and mesh renderers), e.g. on a level change (PLAN 10.3d). The
+    // Forgets every entity (both transform history and mesh renderers), e.g. on a level change. The
     // next create() is index 0 again.
     void clear() noexcept;
 

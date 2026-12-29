@@ -671,7 +671,7 @@ void test_sun_occluders(const GpuContext& gpu, Checker& c)
     {
         // Beside a real glass ball the receiver's plane crosses each ring's exit: rings still inside the glass there
         // must move on continuously into their landings. Placing them unbent made the light jump at that plane, a
-        // straight edge across the shadow beside the ball (seen on the floor next to the marble).
+        // straight edge across the shadow beside the ball (seen on a floor).
         const SunOccluder glass_ball{.centre = centre, .radius = kRadius, .ior = 1.5f};
         const FrameData data = make_frame_data(camera, 1.0f, sun, 0.0f, ShadowBounds{}, std::span{&glass_ball, 1});
         constexpr int kSteps = 400;
@@ -755,7 +755,8 @@ void test_sun_occluders(const GpuContext& gpu, Checker& c)
     {
         // A vertical receiver (the harness far box's front face, normal +Z) with the tinted IOR 1 sphere squarely
         // between it and the sun: since A-066 the planar rings fade out there, so the centre pixel keeps the full
-        // sun instead of the tint a floor would get -- the peg-side blob of G-037, locked out.
+        // sun instead of the tint a floor would get -- the
+        // dark blob that once showed on a post beside the ball, locked out.
         const Camera vertical_camera{.position = {0.0f, 0.0f, 5.0f}};
         const glm::vec3 vertical_l{0.0f, 0.0f, 1.0f};
         const SunLight vertical_sun{.direction = vertical_l, .color = glm::vec3{3.0f}};

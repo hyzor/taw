@@ -1,4 +1,4 @@
-// Platform self test (PLAN 14.1): the controller's state per tick, from SDL's virtual controllers.
+// Platform self test: the controller's state per tick, from SDL's virtual controllers.
 
 #include "topics.hpp"
 

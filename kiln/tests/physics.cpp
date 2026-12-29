@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <format>
 #include <limits>
 #include <numbers>
@@ -33,9 +34,9 @@ namespace {
 
 using testing::Checker;
 
-constexpr float kDt = 1.0f / 240.0f; // the game's tick
+constexpr float kDt = 1.0f / 240.0f; // a game's tick
 constexpr float kGravity = 9.81f;
-// Glass on wood (PLAN Step 8): the game's starting values.
+// Glass on wood.
 constexpr float kGlassDensity = 2500.0f;
 constexpr BodyMaterial kGlass{.friction = 0.5f, .restitution = 0.3f};
 constexpr BodyMaterial kWood{.friction = 0.5f, .restitution = 0.3f};
@@ -49,7 +50,7 @@ std::optional<World> make_world(Checker& c, std::string_view what)
     return std::move(*world);
 }
 
-std::optional<BodyId> add_static(Checker& c, World& world, const StaticShape& shape, std::string_view what)
+std::optional<BodyId> add_static(Checker& c, World& world, const Shape& shape, std::string_view what)
 {
     auto body = world.add_static_body(std::span{&shape, 1}, kWood);
     if (!c.expect(body, what)) {
@@ -58,7 +59,14 @@ std::optional<BodyId> add_static(Checker& c, World& world, const StaticShape& sh
     return *body;
 }
 
-// A marble dropped onto a plank bounces a little, then rests on it at exactly its radius.
+std::expected<BodyId, std::string> add_ball(World& world, float radius, DynamicBodyDesc desc)
+{
+    const Shape ball{.kind = Shape::Kind::Sphere, .radius = radius};
+    desc.shapes = {&ball, 1};
+    return world.add_dynamic_body(desc);
+}
+
+// A ball dropped onto a plank bounces a little, then rests on it at exactly its radius.
 void test_resting_and_bounce(Checker& c)
 {
     log::info("Self test: physics, a glass sphere dropped on a box");
@@ -69,7 +77,7 @@ void test_resting_and_bounce(Checker& c)
     constexpr float kRadius = 0.5f;
     constexpr float kDrop = 1.0f; // height of the sphere's bottom above the floor
     if (!add_static(c, *world,
-                    {.kind = StaticShape::Kind::Box, .position = {0.0f, -0.1f, 0.0f},
+                    {.kind = Shape::Kind::Box, .position = {0.0f, -0.1f, 0.0f},
                      .half_extents = {3.0f, 0.1f, 3.0f}, .convex_radius = 0.02f},
                     "floor box added")) {
         return;
@@ -78,13 +86,13 @@ void test_resting_and_bounce(Checker& c)
     c.check(ray && std::abs(ray->point.y) < 1e-5f && std::abs(ray->distance - 5.0f) < 1e-5f && ray->normal.y > 0.9999f,
             "a ray cast down hits the box's top face");
     c.check(!world->cast_ray({5.0f, 5.0f, 0.0f}, {0.0f, -10.0f, 0.0f}), "a ray beside the box misses");
-    auto marble = world->add_dynamic_sphere({.position = {0.0f, kRadius + kDrop, 0.0f}, .radius = kRadius,
-                                             .density = kGlassDensity, .material = kGlass});
-    if (!c.expect(marble, "dynamic sphere added")) {
+    auto ball = add_ball(*world, kRadius, {.position = {0.0f, kRadius + kDrop, 0.0f}, .density = kGlassDensity,
+                                             .material = kGlass});
+    if (!c.expect(ball, "dynamic sphere added")) {
         return;
     }
     const float expected_mass = kGlassDensity * 4.0f / 3.0f * std::numbers::pi_v<float> * kRadius * kRadius * kRadius;
-    const float mass = world->mass(*marble);
+    const float mass = world->mass(*ball);
     c.check(std::abs(mass - expected_mass) < 0.001f * expected_mass,
             std::format("mass is density x volume ({:.1f} kg, expected {:.1f})", mass, expected_mass));
 
@@ -93,10 +101,10 @@ void test_resting_and_bounce(Checker& c)
     bool peaked = false;
     float peak = 0.0f;
     for (int i = 0; i < 4 * 240; ++i) {
-        const float vy_before = world->linear_velocity(*marble).y;
+        const float vy_before = world->linear_velocity(*ball).y;
         world->step(kDt);
-        const float vy = world->linear_velocity(*marble).y;
-        const float y = world->position(*marble).y;
+        const float vy = world->linear_velocity(*ball).y;
+        const float y = world->position(*ball).y;
         if (!bounced && vy_before < 0.0f && vy > 0.0f) {
             bounced = true;
         } else if (bounced && !peaked) {
@@ -109,8 +117,8 @@ void test_resting_and_bounce(Checker& c)
     c.check(bounced && peak > 0.5f * kExpectedBounce && peak < 1.5f * kExpectedBounce,
             std::format("it bounces a little: {:.3f} m (restitution {} -> {:.3f} m)", peak, kGlass.restitution,
                         kExpectedBounce));
-    const glm::vec3 rest = world->position(*marble);
-    const float speed = glm::length(world->linear_velocity(*marble));
+    const glm::vec3 rest = world->position(*ball);
+    const float speed = glm::length(world->linear_velocity(*ball));
     c.check(std::abs(rest.y - kRadius) < 0.001f,
             std::format("it rests on the box's top at its radius (centre {:.4f} m, expected {:.4f})", rest.y, kRadius));
     c.check(speed < 0.001f, std::format("it comes to rest ({:.5f} m/s after 4 s)", speed));
@@ -133,14 +141,14 @@ void test_rolling_on_slope(Checker& c)
     const glm::vec3 normal = tilt * glm::vec3{0.0f, 1.0f, 0.0f};
     const glm::vec3 downhill = tilt * glm::vec3{0.0f, 0.0f, 1.0f};
     if (!add_static(c, *world,
-                    {.kind = StaticShape::Kind::Box, .rotation = tilt, .half_extents = {2.0f, kHalfThickness, 30.0f},
+                    {.kind = Shape::Kind::Box, .rotation = tilt, .half_extents = {2.0f, kHalfThickness, 30.0f},
                      .convex_radius = 0.02f},
                     "slope added")) {
         return;
     }
-    auto marble = world->add_dynamic_sphere({.position = normal * (kHalfThickness + kRadius), .radius = kRadius,
-                                             .density = kGlassDensity, .material = kGlass});
-    if (!c.expect(marble, "sphere added on the slope")) {
+    auto ball = add_ball(*world, kRadius, {.position = normal * (kHalfThickness + kRadius), .density = kGlassDensity,
+                                             .material = kGlass});
+    if (!c.expect(ball, "sphere added on the slope")) {
         return;
     }
     constexpr int kSteps = 240; // one second
@@ -149,9 +157,9 @@ void test_rolling_on_slope(Checker& c)
     }
     const float t = static_cast<float>(kSteps) * kDt;
     const float expected = 5.0f / 7.0f * kGravity * std::sin(kAngle) * t;
-    const glm::vec3 velocity = world->linear_velocity(*marble);
+    const glm::vec3 velocity = world->linear_velocity(*ball);
     const float speed = glm::dot(velocity, downhill);
-    const float spin = glm::length(world->angular_velocity(*marble));
+    const float spin = glm::length(world->angular_velocity(*ball));
     c.check(std::abs(speed - expected) < 0.03f * expected,
             std::format("it accelerates at 5/7 g sin θ: {:.4f} m/s after 1 s (expected {:.4f})", speed, expected));
     c.check(std::abs(glm::dot(velocity, normal)) < 0.01f, "it stays on the surface");
@@ -218,11 +226,11 @@ void test_rounded_shapes_match_meshes(Checker& c)
         constexpr glm::vec3 kHalf{1.0f, 0.5f, 0.75f};
         constexpr float kRadius = 0.04f; // within kMaxConvexRadius
         if (!add_static(c, *world,
-                        {.kind = StaticShape::Kind::Box, .half_extents = kHalf, .convex_radius = kRadius},
+                        {.kind = Shape::Kind::Box, .half_extents = kHalf, .convex_radius = kRadius},
                         "rounded box added")) {
             return;
         }
-        const StaticShape too_round{.kind = StaticShape::Kind::Box, .half_extents = kHalf,
+        const Shape too_round{.kind = Shape::Kind::Box, .half_extents = kHalf,
                                     .convex_radius = kMaxConvexRadius * 1.5f};
         c.check(!world->add_static_body(std::span{&too_round, 1}, kWood),
                 "a convex radius Jolt would clamp is rejected");
@@ -248,12 +256,12 @@ void test_rounded_shapes_match_meshes(Checker& c)
         constexpr procgen::CylinderDesc kPeg{.radius = 0.15f, .height = 0.8f, .rim_radius = 0.02f, .segments = 48,
                                              .rim_segments = kSegments};
         if (!add_static(c, *world,
-                        {.kind = StaticShape::Kind::Cylinder, .radius = kPeg.radius, .half_height = kPeg.height * 0.5f,
+                        {.kind = Shape::Kind::Cylinder, .radius = kPeg.radius, .half_height = kPeg.height * 0.5f,
                          .convex_radius = kPeg.rim_radius},
                         "rounded cylinder added")) {
             return;
         }
-        const StaticShape too_round{.kind = StaticShape::Kind::Cylinder, .radius = 0.03f, .half_height = 0.5f,
+        const Shape too_round{.kind = Shape::Kind::Cylinder, .radius = 0.03f, .half_height = 0.5f,
                                     .convex_radius = 0.04f};
         c.check(!world->add_static_body(std::span{&too_round, 1}, kWood),
                 "a cylinder rim rounder than its radius is rejected");
@@ -286,7 +294,7 @@ void test_rounded_shapes_match_meshes(Checker& c)
         }
         const std::array corners = procgen::ramp_corners(ramp);
         if (!add_static(c, *world,
-                        {.kind = StaticShape::Kind::ConvexHull, .points = corners, .convex_radius = ramp.radius},
+                        {.kind = Shape::Kind::ConvexHull, .points = corners, .convex_radius = ramp.radius},
                         "rounded ramp hull added")) {
             return;
         }
@@ -336,13 +344,12 @@ void test_no_tunnelling(Checker& c)
             return;
         }
         if (!add_static(c, *world,
-                        {.kind = StaticShape::Kind::Box, .half_extents = {2.0f, 0.01f, 2.0f}, .convex_radius = 0.005f},
+                        {.kind = Shape::Kind::Box, .half_extents = {2.0f, 0.01f, 2.0f}, .convex_radius = 0.005f},
                         "2 cm plank added")) {
             return;
         }
-        auto ball = world->add_dynamic_sphere({.position = {0.0f, 1.0f, 0.0f}, .radius = 0.05f,
-                                               .density = kGlassDensity, .material = {.restitution = 0.0f},
-                                               .continuous = continuous});
+        auto ball = add_ball(*world, 0.05f, {.position = {0.0f, 1.0f, 0.0f}, .density = kGlassDensity,
+                                             .material = {.restitution = 0.0f}, .continuous = continuous});
         if (!c.expect(ball, "fast sphere added")) {
             return;
         }
@@ -374,18 +381,17 @@ void test_step_allocations_and_time(Checker& c)
         c.check(world_allocations > 0, "Jolt's allocations are counted by the allocation tracker");
     }
     if (!add_static(c, *world,
-                    {.kind = StaticShape::Kind::Box, .position = {0.0f, -0.1f, 0.0f},
+                    {.kind = Shape::Kind::Box, .position = {0.0f, -0.1f, 0.0f},
                      .half_extents = {50.0f, 0.1f, 50.0f}, .convex_radius = 0.02f},
                     "floor added")) {
         return;
     }
-    auto marble = world->add_dynamic_sphere({.position = {0.0f, 0.5f, 0.0f}, .radius = 0.5f,
-                                             .density = kGlassDensity, .material = kGlass,
-                                             .allow_sleeping = false});
-    if (!c.expect(marble, "rolling sphere added")) {
+    auto ball = add_ball(*world, 0.5f, {.position = {0.0f, 0.5f, 0.0f}, .density = kGlassDensity,
+                                          .material = kGlass, .allow_sleeping = false});
+    if (!c.expect(ball, "rolling sphere added")) {
         return;
     }
-    world->set_linear_velocity(*marble, {2.0f, 0.0f, 0.0f});
+    world->set_linear_velocity(*ball, {2.0f, 0.0f, 0.0f});
     for (int i = 0; i < 240; ++i) { // warm-up: contact caches and pools reach their size
         world->step(kDt);
     }
@@ -417,7 +423,7 @@ void test_many_bodies_allocations(Checker& c)
         return;
     }
     if (!add_static(c, *world,
-                    {.kind = StaticShape::Kind::Box, .position = {0.0f, -0.1f, 0.0f},
+                    {.kind = Shape::Kind::Box, .position = {0.0f, -0.1f, 0.0f},
                      .half_extents = {50.0f, 0.1f, 50.0f}, .convex_radius = 0.02f},
                     "floor added")) {
         return;
@@ -429,8 +435,8 @@ void test_many_bodies_allocations(Checker& c)
         const int column = i % kSide;
         const glm::vec3 position{(static_cast<float>(column) * 2.0f) - 15.0f, 0.25f,
                                  (static_cast<float>(row) * 2.0f) - 20.0f};
-        auto ball = world->add_dynamic_sphere({.position = position, .radius = 0.25f, .density = kGlassDensity,
-                                               .material = kGlass, .allow_sleeping = false});
+        auto ball = add_ball(*world, 0.25f, {.position = position, .density = kGlassDensity, .material = kGlass,
+                                             .allow_sleeping = false});
         added = ball.has_value();
         if (added) {
             world->set_linear_velocity(*ball, {1.0f, 0.0f, 0.5f});
@@ -456,7 +462,7 @@ void test_many_bodies_allocations(Checker& c)
 // A kinematic slab: 4 x 0.2 x 4 m with its top face at the body's origin, so body position = surface height.
 std::optional<BodyId> add_slab(Checker& c, World& world, const glm::vec3& position, std::string_view what)
 {
-    const StaticShape slab{.kind = StaticShape::Kind::Box, .position = {0.0f, -0.1f, 0.0f},
+    const Shape slab{.kind = Shape::Kind::Box, .position = {0.0f, -0.1f, 0.0f},
                            .half_extents = {2.0f, 0.1f, 2.0f}, .convex_radius = 0.02f};
     auto body = world.add_kinematic_body(std::span{&slab, 1}, kWood, position, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
     if (!c.expect(body, what)) {
@@ -467,8 +473,7 @@ std::optional<BodyId> add_slab(Checker& c, World& world, const glm::vec3& positi
 
 std::optional<BodyId> add_ball(Checker& c, World& world, const glm::vec3& centre, std::string_view what)
 {
-    auto ball = world.add_dynamic_sphere({.position = centre, .radius = 0.5f, .density = kGlassDensity,
-                                          .material = kGlass});
+    auto ball = add_ball(world, 0.5f, {.position = centre, .density = kGlassDensity, .material = kGlass});
     if (!c.expect(ball, what)) {
         return std::nullopt;
     }
@@ -642,13 +647,13 @@ void test_kinematic_sweep(Checker& c)
         return;
     }
     if (!add_static(c, *world,
-                    {.kind = StaticShape::Kind::Box, .position = {0.0f, -0.1f, 0.0f},
+                    {.kind = Shape::Kind::Box, .position = {0.0f, -0.1f, 0.0f},
                      .half_extents = {10.0f, 0.1f, 10.0f}, .convex_radius = 0.02f},
                     "floor added")) {
         return;
     }
     // An arm from the pivot (the origin) out to 3 m along its +X, 0.05 to 0.65 m above the floor, clear of it.
-    const StaticShape arm{.kind = StaticShape::Kind::Box, .position = {1.5f, 0.35f, 0.0f},
+    const Shape arm{.kind = Shape::Kind::Box, .position = {1.5f, 0.35f, 0.0f},
                           .half_extents = {1.5f, 0.3f, 0.1f}, .convex_radius = 0.02f};
     auto spinner = world->add_kinematic_body(std::span{&arm, 1}, kWood, glm::vec3{0.0f},
                                              glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
@@ -710,6 +715,70 @@ void test_kinematic_allocations(Checker& c)
     }
 }
 
+// Dynamic bodies of other shapes than a sphere: a box dropped tilted settles flat on a face, and a body of two pieces
+// placed off its origin has their mass together and keeps its origin where the caller put it.
+void test_dynamic_shapes(Checker& c)
+{
+    log::info("Self test: physics, dynamic boxes and compounds");
+    auto world = make_world(c, "physics world created");
+    if (!world || !add_static(c, *world,
+                              {.kind = Shape::Kind::Box, .position = {0.0f, -0.1f, 0.0f},
+                               .half_extents = {5.0f, 0.1f, 5.0f}, .convex_radius = 0.02f},
+                              "floor added")) {
+        return;
+    }
+    constexpr float kHalf = 0.25f;
+    constexpr float kDensity = 600.0f;
+    const Shape crate{.kind = Shape::Kind::Box, .half_extents = glm::vec3{kHalf}, .convex_radius = 0.02f};
+    auto box = world->add_dynamic_body({.shapes = {&crate, 1},
+                                              .position = {-2.0f, 1.0f, 0.0f},
+                                              .rotation = glm::angleAxis(0.3f, glm::vec3{0.0f, 0.0f, 1.0f}),
+                                              .density = kDensity});
+    // A dumbbell: two crates a metre apart, their middle 1 m along X from the body's origin.
+    const std::array dumbbell{Shape{.kind = Shape::Kind::Box, .position = {0.5f, 0.0f, 0.0f},
+                                    .half_extents = glm::vec3{kHalf}, .convex_radius = 0.02f},
+                              Shape{.kind = Shape::Kind::Box, .position = {1.5f, 0.0f, 0.0f},
+                                    .half_extents = glm::vec3{kHalf}, .convex_radius = 0.02f}};
+    auto pair = world->add_dynamic_body(
+        {.shapes = dumbbell, .position = {0.0f, kHalf + 0.01f, 0.0f}, .density = kDensity});
+    if (!c.expect(box, "dynamic box added") || !c.expect(pair, "dynamic body of two boxes added")) {
+        return;
+    }
+    // Rounding the edges takes a little of the sharp box's volume; Jolt's mass ignores it.
+    constexpr float kMass = kDensity * 8.0f * kHalf * kHalf * kHalf;
+    const float box_mass = world->mass(*box);
+    const float pair_mass = world->mass(*pair);
+    c.check(std::abs(box_mass - kMass) < 0.001f * kMass && std::abs(pair_mass - (2.0f * kMass)) < 0.002f * kMass,
+            std::format("masses are density x volume ({:.1f} and {:.1f} kg)", box_mass, pair_mass));
+    for (int i = 0; i < 4 * 240; ++i) {
+        world->step(kDt);
+    }
+    const glm::vec3 up = world->rotation(*box) * glm::vec3{0.0f, 1.0f, 0.0f};
+    const float height = world->position(*box).y;
+    c.check(std::abs(height - kHalf) < 0.002f && std::max({std::abs(up.x), std::abs(up.y), std::abs(up.z)}) > 0.9999f,
+            std::format("the box lies flat on a face (centre {:.4f} m, expected {:.4f})", height, kHalf));
+    const glm::vec3 origin = world->position(*pair);
+    c.check(glm::length(origin - glm::vec3{0.0f, kHalf, 0.0f}) < 0.005f,
+            std::format("the pair rests with its origin under where it was placed ({:.4f}, {:.4f}, {:.4f})", origin.x,
+                        origin.y, origin.z));
+    // One piece off the origin: the body is still where its origin was put, not its centre of mass, also when turned.
+    const Shape arm{.kind = Shape::Kind::Sphere, .position = {1.0f, 0.0f, 0.0f}, .radius = 0.1f};
+    const glm::quat turned = glm::angleAxis(1.0f, glm::vec3{0.0f, 1.0f, 0.0f});
+    auto off_centre = world->add_dynamic_body({.shapes = {&arm, 1}, .position = {0.0f, 5.0f, 3.0f}, .rotation = turned});
+    if (!c.expect(off_centre, "dynamic body of one piece off its origin added")) {
+        return;
+    }
+    const glm::vec3 added_at = world->position(*off_centre);
+    world->reset(*off_centre, {1.0f, 6.0f, 3.0f}, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+    const glm::vec3 reset_to = world->position(*off_centre);
+    c.check(glm::length(added_at - glm::vec3{0.0f, 5.0f, 3.0f}) < 1e-5f &&
+                glm::length(reset_to - glm::vec3{1.0f, 6.0f, 3.0f}) < 1e-5f,
+            "its position is its origin's, as added and after a reset");
+    const Shape flat{.kind = Shape::Kind::Box, .half_extents = {1.0f, 0.0f, 1.0f}};
+    c.check(!world->add_dynamic_body({.shapes = {&flat, 1}}) && !world->add_dynamic_body({}),
+            "a body without volume, or without shapes, is refused");
+}
+
 } // namespace
 
 bool run_physics_self_test()
@@ -717,6 +786,7 @@ bool run_physics_self_test()
     Checker checker;
     test_resting_and_bounce(checker);
     test_rolling_on_slope(checker);
+    test_dynamic_shapes(checker);
     test_rounded_shapes_match_meshes(checker);
     test_no_tunnelling(checker);
     test_step_allocations_and_time(checker);

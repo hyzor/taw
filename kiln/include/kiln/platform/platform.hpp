@@ -12,7 +12,7 @@
 namespace kiln {
 
 struct AppInfo {
-    std::string_view name;       // human-readable, e.g. "Taw"
+    std::string_view name;       // human-readable, e.g. "Falling boxes"
     std::string_view version;    // e.g. "0.1.0"
     std::string_view identifier; // reverse-DNS, used e.g. as the Wayland app id
 };

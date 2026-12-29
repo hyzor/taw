@@ -66,7 +66,7 @@ glm::vec3 probe_box_direction_reference(glm::vec3 position, glm::vec3 r, glm::ve
     return glm::normalize((position + (r * distance)) - anchor);
 }
 
-// Reflection probe capture (PLAN 10.2g slice 1): six faces rendered from the origin with no scene copies.
+// Reflection probe capture: six faces rendered from the origin with no scene copies.
 // A red opaque box on +X, a transparent box on -X (its shader shows the capturing flag), a magenta transparent box on
 // -Z and a green opaque box on +Y must each land at the centre of their face, pinning the cube face placement (a wrong
 // basis puts boxes on wrong faces or culls them). Centre samples alone do not pin the in-face axes (a 180° roll
@@ -236,7 +236,7 @@ void test_reflection_probe_capture(const GpuContext& gpu, Checker& c)
             "the last mip texel is the mean of the +X base face (mip chain built)");
 }
 
-// Reflection probe sampling (PLAN 10.2g): binding 7 read along a ray of the test's choosing (probe_sampling_test.frag),
+// Reflection probe sampling: binding 7 read along a ray of the test's choosing (probe_sampling_test.frag),
 // box-projected from the capture's anchor, in the main view and inside a capture, where it holds the previous one. The
 // captured scenes are opaque boxes under a bright sun.
 void test_reflection_probe_sampling(const GpuContext& gpu, Checker& c)

@@ -1,7 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 
-// Self-test material for reflection probe sampling (PLAN 10.2g): what the ray params.xyz from the surface sees, as a
+// Self-test material for reflection probe sampling: what the ray params.xyz from the surface sees, as a
 // game's glass shader looks it up: the probe where one is enabled, else the environment. A test can so aim the ray at a
 // known feature of the capture without turning geometry to match.
 

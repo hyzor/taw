@@ -87,7 +87,7 @@ The UI font is Fira Sans (SIL Open Font License 1.1).
 
 | Path | Contents |
 |---|---|
-| `kiln/` | The engine; does not depend on the game and builds alone (in `kiln/`: `cmake --workflow --preset debug`, on Windows `windows-debug`) |
+| `kiln/` | The engine; does not depend on the game and builds alone (in `kiln/`: `cmake --workflow --preset debug`, on Windows `windows-debug`). `kiln/examples/` has a small game to start from |
 | `game/` | Taw itself: marble, levels, gameplay |
 | `cmake/` | The game's own dependency pins; the rest of the build is in `kiln/cmake/` |
 | `tools/` | Verification and lint scripts |

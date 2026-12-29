@@ -1,7 +1,7 @@
 #pragma once
 
 // Merging generated meshes: static geometry built from many pieces (a level) becomes one mesh, so it is uploaded
-// once and drawn in one call (PLAN: minimize draw calls, merge static geometry).
+// once and drawn in one call.
 
 #include "kiln/render/mesh.hpp"
 

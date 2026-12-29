@@ -10,7 +10,7 @@
 // The game is any type with tick() and render() members (see the Game concept): no virtual calls. render() may
 // return bool, false when it drew nothing (e.g. the swapchain was being recreated); only drawn frames count as
 // steady-state frames for the heap allocation summary. A game may also have frame_ready() (bool): when a frame is
-// due but frame_ready() says it can't start without blocking (a FIFO swapchain with no free image, PLAN 10.2l), the
+// due but frame_ready() says it can't start without blocking (a FIFO swapchain with no free image), the
 // loop doesn't render, keeps ticking and reading input on schedule, and asks again after a short poll. A tick or render that does deliberate one-off work (writing
 // a file, printing a report) calls LoopControl::mark_one_off(): that iteration's allocations are reported as
 // one-off, not steady state, so the zero-allocation check stays about the per-frame work.
@@ -152,7 +152,7 @@ void run_game_loop(Window& window, Keyboard& keyboard, Gamepad* gamepad, G& game
         const bool due = !window.minimized() && (!capped || iteration_start >= next_render);
         // A due frame that can't start yet stays due (next_render unchanged) and is asked about again after the poll.
         const bool ready = !due || game_frame_ready(game);
-        // A tick that requested quit (e.g. a failed course switch that tore the course down) draws no more frames:
+        // A tick that requested quit (e.g. a failed level switch that tore the level down) draws no more frames:
         // rendering it would read state the tick already invalidated.
         const bool render = due && ready && !control.quit_requested();
         nanoseconds frame_interval{0};

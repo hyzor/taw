@@ -1,6 +1,6 @@
 #pragma once
 
-// Object motion vectors for temporal anti-aliasing (PLAN 10.2k slice 3): after the scene pass, the *dynamic* draws
+// Object motion vectors for temporal anti-aliasing: after the scene pass, the *dynamic* draws
 // (MeshDraw::dynamic: the ones the game moves) are drawn again into a screen-size motion image, so the resolve
 // reprojects their pixels by their own motion instead of by camera motion alone (which fetches what was behind a
 // moving object). Everything else keeps the camera reprojection. Shared by the renderer
@@ -16,7 +16,7 @@
 //   a:  the object's identity, motion_identity(renderer_index), >= 1; 0 where cleared: no dynamic object here
 //       (the whole texel is cleared to 0, the value GPUs fast-clear without losing compression).
 // The scene depth is attached with test GREATER_OR_EQUAL and write: only the visible part of each dynamic object is
-// written, and where two overlap the nearer one wins (the glass marble writes no depth in the scene pass, so this
+// written, and where two overlap the nearer one wins (a transparent one writes no depth in the scene pass, so this
 // pass writes it; only the resolve reads the depth afterwards, and for these pixels it uses the motion instead).
 
 #include "kiln/render/gpu_memory.hpp"

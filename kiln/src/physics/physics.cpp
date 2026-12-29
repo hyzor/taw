@@ -64,7 +64,7 @@ namespace {
 // Jolt's heap use and ASan sees it like any other C++ allocation.
 //
 // Small blocks are recycled (HANDBOOK F-028): Jolt's broadphase rebuilds the moving bodies' tree whenever a body's
-// bounds grow, which allocates a small array and frees it again every step while the marble rolls. Freed blocks of up
+// bounds grow, which allocates a small array and frees it again every step while a body moves. Freed blocks of up
 // to kLargestCachedBlock bytes go into a bounded free list per power-of-two size class instead of back to the heap,
 // so steady-state steps make no heap allocations. Every block starts with a header holding its size class (the free
 // hook isn't given the size).
@@ -311,28 +311,33 @@ std::expected<JPH::RefConst<JPH::Shape>, std::string> create_shape(const JPH::Sh
 
 static_assert(kMaxConvexRadius == JPH::cDefaultConvexRadius, "Jolt clamps convex radii to cDefaultConvexRadius");
 
-std::expected<JPH::RefConst<JPH::Shape>, std::string> create_shape(const StaticShape& shape)
+// `density` (kg/m³) only matters to a body with a mass.
+std::expected<JPH::RefConst<JPH::Shape>, std::string> create_shape(const Shape& shape, float density)
 {
+    const auto create = [density](auto settings) {
+        settings.SetDensity(density);
+        return create_shape(settings);
+    };
     // Written so that NaN is out of range too.
     const bool radius_in_range = shape.convex_radius >= 0.0f && shape.convex_radius <= kMaxConvexRadius;
-    if (shape.kind != StaticShape::Kind::Sphere && !radius_in_range) {
+    if (shape.kind != Shape::Kind::Sphere && !radius_in_range) {
         return std::unexpected(std::format("convex radius {} is outside 0 to {} m", shape.convex_radius,
                                            kMaxConvexRadius));
     }
     switch (shape.kind) {
-    case StaticShape::Kind::Box:
-        return create_shape(JPH::BoxShapeSettings{to_jolt(shape.half_extents), shape.convex_radius});
-    case StaticShape::Kind::Sphere:
-        return create_shape(JPH::SphereShapeSettings{shape.radius});
-    case StaticShape::Kind::Cylinder:
+    case Shape::Kind::Box:
+        return create(JPH::BoxShapeSettings{to_jolt(shape.half_extents), shape.convex_radius});
+    case Shape::Kind::Sphere:
+        return create(JPH::SphereShapeSettings{shape.radius});
+    case Shape::Kind::Cylinder:
         // Jolt would lower a convex radius beyond the radius or half height silently; the rendered rim wouldn't match.
         if (!(shape.radius > 0.0f) || !(shape.half_height > 0.0f) || shape.convex_radius > shape.radius ||
             shape.convex_radius > shape.half_height) {
             return std::unexpected(std::format("cylinder of radius {} m, half height {} m can't take convex radius {} m",
                                                shape.radius, shape.half_height, shape.convex_radius));
         }
-        return create_shape(JPH::CylinderShapeSettings{shape.half_height, shape.radius, shape.convex_radius});
-    case StaticShape::Kind::ConvexHull: {
+        return create(JPH::CylinderShapeSettings{shape.half_height, shape.radius, shape.convex_radius});
+    case Shape::Kind::ConvexHull: {
         std::vector<JPH::Vec3> points; // load time only
         points.reserve(shape.points.size());
         for (const glm::vec3& p : shape.points) {
@@ -343,7 +348,7 @@ std::expected<JPH::RefConst<JPH::Shape>, std::string> create_shape(const StaticS
         // steep ramp's top). That shrinking is exact where three faces meet, as in procgen's prisms, and it is what
         // rounded_prism() renders, so keep the requested radius.
         hull.mMaxErrorConvexRadius = std::numeric_limits<float>::max();
-        auto created = create_shape(hull);
+        auto created = create(std::move(hull));
         if (created) {
             const float radius = static_cast<const JPH::ConvexHullShape&>(**created).GetConvexRadius();
             if (std::abs(radius - shape.convex_radius) > 1e-6f) {
@@ -444,14 +449,18 @@ struct BodyShape {
     JPH::Quat rotation = JPH::Quat::sIdentity();
 };
 
+// Jolt's default; bodies without a mass don't care.
+constexpr float kDefaultDensity = 1000.0f;
+
 // A compound needs two or more sub-shapes; a single shape keeps its own placement, which the caller applies.
-std::expected<BodyShape, std::string> create_body_shape(std::span<const StaticShape> shapes, std::string_view what)
+std::expected<BodyShape, std::string> create_body_shape(std::span<const Shape> shapes, std::string_view what,
+                                                        float density = kDefaultDensity)
 {
     if (shapes.empty()) {
         return std::unexpected(std::format("{}: no shapes", what));
     }
     if (shapes.size() == 1) {
-        auto single = create_shape(shapes.front());
+        auto single = create_shape(shapes.front(), density);
         if (!single) {
             return std::unexpected(std::format("{} shape: {}", what, single.error()));
         }
@@ -461,7 +470,7 @@ std::expected<BodyShape, std::string> create_body_shape(std::span<const StaticSh
     }
     JPH::StaticCompoundShapeSettings compound;
     for (std::size_t i = 0; i < shapes.size(); ++i) {
-        auto sub_shape = create_shape(shapes[i]);
+        auto sub_shape = create_shape(shapes[i], density);
         if (!sub_shape) {
             return std::unexpected(std::format("{} shape {}: {}", what, i, sub_shape.error()));
         }
@@ -474,9 +483,30 @@ std::expected<BodyShape, std::string> create_body_shape(std::span<const StaticSh
     return BodyShape{.shape = *created};
 }
 
+// Likewise for a body that moves: its origin is where the caller places the body, so a single piece placed off that
+// origin is wrapped in a rotated/translated shape to keep its offset.
+std::expected<JPH::RefConst<JPH::Shape>, std::string> create_moving_shape(std::span<const Shape> shapes,
+                                                                          std::string_view what,
+                                                                          float density = kDefaultDensity)
+{
+    auto shape = create_body_shape(shapes, what, density);
+    if (!shape) {
+        return std::unexpected(shape.error());
+    }
+    if (shape->position == JPH::Vec3::sZero() && shape->rotation == JPH::Quat::sIdentity()) {
+        return shape->shape;
+    }
+    auto offset =
+        create_shape(JPH::RotatedTranslatedShapeSettings{shape->position, shape->rotation, shape->shape.GetPtr()});
+    if (!offset) {
+        return std::unexpected(std::format("{}: {}", what, offset.error()));
+    }
+    return *offset;
+}
+
 } // namespace
 
-std::expected<BodyId, std::string> World::add_static_body(std::span<const StaticShape> shapes,
+std::expected<BodyId, std::string> World::add_static_body(std::span<const Shape> shapes,
                                                           const BodyMaterial& material)
 {
     auto shape = create_body_shape(shapes, "static body");
@@ -495,26 +525,15 @@ std::expected<BodyId, std::string> World::add_static_body(std::span<const Static
     return to_kiln(body);
 }
 
-std::expected<BodyId, std::string> World::add_kinematic_body(std::span<const StaticShape> shapes,
+std::expected<BodyId, std::string> World::add_kinematic_body(std::span<const Shape> shapes,
                                                              const BodyMaterial& material, const glm::vec3& position,
                                                              const glm::quat& rotation)
 {
-    auto shape = create_body_shape(shapes, "kinematic body");
+    auto shape = create_moving_shape(shapes, "kinematic body");
     if (!shape) {
         return std::unexpected(shape.error());
     }
-    // The body's origin is `position`, so move_kinematic() moves what the caller placed. A single piece placed off
-    // that origin is wrapped in a rotated/translated shape to keep its offset.
-    JPH::RefConst<JPH::Shape> body_shape = shape->shape;
-    if (shapes.size() == 1 && (shape->position != JPH::Vec3::sZero() || shape->rotation != JPH::Quat::sIdentity())) {
-        auto offset = create_shape(JPH::RotatedTranslatedShapeSettings{shape->position, shape->rotation,
-                                                                       shape->shape.GetPtr()});
-        if (!offset) {
-            return std::unexpected("kinematic body: " + offset.error());
-        }
-        body_shape = *offset;
-    }
-    JPH::BodyCreationSettings settings{body_shape, to_jolt(position), to_jolt(rotation), JPH::EMotionType::Kinematic,
+    JPH::BodyCreationSettings settings{*shape, to_jolt(position), to_jolt(rotation), JPH::EMotionType::Kinematic,
                                        kMovingLayer};
     settings.mFriction = material.friction;
     settings.mRestitution = material.restitution;
@@ -526,16 +545,18 @@ std::expected<BodyId, std::string> World::add_kinematic_body(std::span<const Sta
     return to_kiln(body);
 }
 
-std::expected<BodyId, std::string> World::add_dynamic_sphere(const SphereBodyDesc& desc)
+std::expected<BodyId, std::string> World::add_dynamic_body(const DynamicBodyDesc& desc)
 {
-    if (!(desc.radius > 0.0f) || !(desc.density > 0.0f)) {
-        return std::unexpected("dynamic sphere: radius and density must be positive");
+    if (!(desc.density > 0.0f)) {
+        return std::unexpected("dynamic body: the density must be positive");
     }
-    JPH::SphereShapeSettings sphere{desc.radius};
-    sphere.mDensity = desc.density;
-    auto shape = create_shape(sphere);
+    auto shape = create_moving_shape(desc.shapes, "dynamic body", desc.density);
     if (!shape) {
-        return std::unexpected("dynamic sphere: " + shape.error());
+        return std::unexpected(shape.error());
+    }
+    // A flat or empty shape: Jolt would assert on the body's inertia instead.
+    if (const float mass = (*shape)->GetMassProperties().mMass; !(mass > 0.0f) || !std::isfinite(mass)) {
+        return std::unexpected(std::format("dynamic body: its shapes have no usable volume (mass {} kg)", mass));
     }
     JPH::BodyCreationSettings settings{*shape, to_jolt(desc.position), to_jolt(desc.rotation),
                                        JPH::EMotionType::Dynamic, kMovingLayer};
@@ -550,7 +571,7 @@ std::expected<BodyId, std::string> World::add_dynamic_sphere(const SphereBodyDes
     settings.mEnhancedInternalEdgeRemoval = true;
     const JPH::BodyID body = impl_->bodies().CreateAndAddBody(settings, JPH::EActivation::Activate);
     if (body.IsInvalid()) {
-        return std::unexpected("dynamic sphere: the world's body limit is reached");
+        return std::unexpected("dynamic body: the world's body limit is reached");
     }
     return to_kiln(body);
 }
@@ -639,7 +660,7 @@ void World::set_angular_velocity(BodyId body, const glm::vec3& velocity) noexcep
 namespace {
 
 // Wake a sleeping body, but don't "activate" an awake one: Jolt's ActivateBodies() also resets the sleep timer of an
-// active body, so a small force applied every step (rolling resistance settling a marble) would keep it from ever
+// active body, so a small force applied every step (rolling resistance settling a ball) would keep it from ever
 // falling asleep (HANDBOOK F-031).
 JPH::EActivation wake_if_asleep(const JPH::BodyInterface& bodies, JPH::BodyID body) noexcept
 {

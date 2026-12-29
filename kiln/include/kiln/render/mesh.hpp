@@ -36,7 +36,7 @@ struct Vertex {
     glm::vec2 uv{0.0f};
     std::uint32_t color = 0xffffffffu;
 };
-static_assert(sizeof(Vertex) == 36, "Vertex must stay 36 bytes (PLAN Step 4.6)");
+static_assert(sizeof(Vertex) == 36, "Vertex must stay 36 bytes: every vertex fetch pays for its size");
 
 // Packs a 0..1 color (clamped) into Vertex::color.
 [[nodiscard]] std::uint32_t pack_rgba8(const glm::vec4& color) noexcept;

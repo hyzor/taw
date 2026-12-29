@@ -65,7 +65,7 @@ void barrier(VkCommandBuffer cmd, VkImage image, const ProbeBarrier& b) noexcept
 
 // Mip `level` of all faces from mip `level - 1`, a 2x2 box filter (linear filtering at exactly half size):
 // the environment cube's mip generation (environment.cpp), for the probe's roughness chain. Box mips are not
-// GGX-prefiltered; at steel's roughness the sample is near mip 0 anyway (PLAN 10.2g, HANDBOOK A-065).
+// GGX-prefiltered; at steel's roughness the sample is near mip 0 anyway (HANDBOOK A-065).
 void blit_mip(VkCommandBuffer cmd, const Image& image, std::uint32_t level) noexcept
 {
     const auto mip_offset = [&](std::uint32_t mip) {

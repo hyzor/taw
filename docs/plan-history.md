@@ -3085,3 +3085,14 @@ than the DualSense.
   - `kiln-tests` runs Kiln's topics; `taw --self-test` keeps the game's. `ctest` in Taw runs both until the split.
   - Checked on Linux: `tools/verify.sh`, GCC's build and self tests, and Kiln alone (build and `kiln-tests`, Debug and Release); the same 1567 checks as
     before the move. Windows only by CI. The laptop crashed as the Release tests first started, cause unknown; the same tests pass on the desktop.
+- 20.2 ✅ **Nothing of Taw in the engine** (2026-12-29). One PR, no visible change.
+  - The UI keeps its drawing but names it by what it does (fill, frame, rim, grain as a parameter), with plain defaults; Taw's colours move to the game.
+  - Physics: dynamic bodies from the shapes static ones already take, since most games need more than a sphere.
+  - `examples/`: one small scene with no marble (boxes falling on a floor, a camera, some UI text), built and run by `ctest`. It is the
+    proof that Kiln works for another game, and the first thing a newcomer reads.
+  - Comments: game words out, PLAN references replaced by the reason or dropped.
+  - *As built:* `UiPlateStyle` has `fill`, `frame_color`, `mottle` and `grain`; `relief_text()` replaces `carved_text()`; Taw's slate, wood and brass are in
+    `game/src/ui_style.hpp`. `add_dynamic_body()` replaces `add_dynamic_sphere()`, so there is one way to add each kind of body. HANDBOOK references stay in
+    the comments, as the entries move with Kiln (20.3).
+  - Checked: 19 UI previews and the 6 benchmark views match the build before, within the difference between two runs of the same build. Take such
+    pictures one run at a time: runs side by side shift their timing, and the differences grow about a hundredfold.
