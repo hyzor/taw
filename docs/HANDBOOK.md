@@ -791,6 +791,14 @@ them under `build/_deps`; a subtree makes it easy to change Kiln in Taw and neve
 **What follows for the build:** `KilnOptions.cmake` is included by the top-level project, before Kiln is added: its linker, LTO, sanitizer and
 compiler cache settings are directory-wide and must reach the game's targets as well.
 
+### A-116 · 2026-12-29 · Kiln stays in this repository, agnostic, and is published to its own
+**Supersedes:** A-115's submodule (its note on `KilnOptions.cmake` still holds).
+**Decision (user):** Kiln is developed in `kiln/` beside Taw and published to `hyzor/kiln` with its history after each merge; other games take it from there.
+While Taw is developed, Kiln stays agnostic of it (AGENTS.md, "Kiln stays agnostic").
+**Why:** nearly every engine change also changes the game (21 of 22 commits), so a split would make most of them two PRs, with no second game to gain
+from it. `git subtree split` gives the same hashes every time, so a later split can start from the published history.
+**Cost, accepted:** `hyzor/kiln` is read-only; a fix from another game comes in through Taw. **Reconsider** when a second game starts changing Kiln.
+
 ## Findings
 
 ### F-003 · 2026-12-10 · Dependency build quirks: Jolt and SDL
