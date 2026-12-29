@@ -174,6 +174,18 @@ piece catalogue, open questions) before proposing or tuning anything.
 - Generic, game-agnostic code belongs in **Kiln**; marble/level/gameplay code belongs in **game/**.
   Kiln must never include game headers.
 
+### Kiln stays agnostic
+Kiln is an engine for other games too (user decision, HANDBOOK A-116), developed here with Taw as its first game.
+- **Ask of every change in `kiln/`:** would a game without a marble want this, as it is? If not, put the general part in Kiln
+  and Taw's part in `game/`.
+- **Name things by what they do,** not by Taw's use of them (`grain`, not `wood`). Looks and tuning are parameters with
+  plain defaults; Taw's values live in `game/`.
+- **No game words** (Taw, marble, course) and no PLAN references in `kiln/`, comments and tests included; give the reason
+  instead. HANDBOOK references are fine.
+- **Only what Taw needs now, in its general form.** No features for games that don't exist yet.
+- **`kiln/` builds and passes its tests by itself.** Engine behaviour is tested in `kiln/tests/`, not only through the game.
+  When a public API changes, update `kiln/examples/` too.
+
 ### Modern C++ (C++23)
 - Use the standard library first: `std::span`, `std::array`, `std::expected`, `std::optional`, `std::string_view`,
   `std::format`, ranges and algorithms, concepts, designated initializers, `constexpr`.
