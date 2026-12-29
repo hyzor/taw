@@ -12,6 +12,7 @@
 #include <kiln/core/log.hpp>
 #include <kiln/physics/physics.hpp>
 #include <kiln/platform/platform.hpp>
+#include <kiln/render/renderer.hpp>
 
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
@@ -101,6 +102,7 @@ void test_kickers_and_pegs(Checker& c)
         std::string crossed;
         std::string misplaced;
         bool built = true;
+        std::string oversized;
     };
     std::vector<Found> found(100);
     const auto test = [](std::uint32_t seed) -> Found {
@@ -116,6 +118,20 @@ void test_kickers_and_pegs(Checker& c)
             return {.built = false};
         }
         Found result;
+        std::size_t vertices = geometry.mesh.vertices.size();
+        std::size_t indices = geometry.mesh.indices.size();
+        const auto count = [&](const kiln::MeshData& mesh) {
+            vertices += mesh.vertices.size();
+            indices += mesh.indices.size();
+        };
+        std::ranges::for_each(geometry.movers, count, &MoverGeometry::mesh);
+        std::ranges::for_each(geometry.spinners, count, &SpinnerGeometry::mesh);
+        std::ranges::for_each(geometry.pegs, count, &PegGeometry::mesh);
+        std::ranges::for_each(geometry.wires, count);
+        const auto pieces = static_cast<std::size_t>(level_pieces(course.level));
+        if (vertices > pieces * kPieceVertices || indices > pieces * kPieceIndices) {
+            result.oversized = std::format(" {} ({} pieces, {} vertices, {} indices)", recipe_text(recipe), pieces, vertices, indices);
+        }
         if (const std::string pegs = misplaced_pegs(*world, course.level); !pegs.empty()) {
             result.misplaced = std::format(" {}:{}", recipe_text(recipe), pegs);
         }
@@ -155,15 +171,23 @@ void test_kickers_and_pegs(Checker& c)
     int kickers = 0;
     std::string crossed;
     std::string misplaced;
+    std::string oversized;
     bool built = true;
     for (const Found& one : found) {
         kickers += one.kickers;
         crossed += one.crossed;
         misplaced += one.misplaced;
+        oversized += one.oversized;
         built = built && one.built;
     }
     c.check(built, "generated courses can be read as levels, and their physics built");
     c.check(kickers > 5 && crossed.empty(), std::format("{} kickers' gaps take a jump; rolled over:{}", kickers, crossed));
+    // Or a course within the limit might not load.
+    constexpr std::int64_t kBesides = (20 * 1024 * 3) + 8192; // indices of the marble, and of flags and lines
+    const kiln::MeshPoolDesc pool = kiln::RendererDesc{}.mesh_pool;
+    c.check(oversized.empty() && (kMaxLevelPieces * kPieceIndices) + kBesides < pool.max_indices &&
+                (kMaxLevelPieces * kPieceVertices) + (kBesides / 5) < pool.max_vertices,
+            "a course's meshes are no larger than its pieces count for, and the most of those fit the mesh pool;" + oversized);
     c.check(misplaced.empty(), "every peg stands on the track, clear of the others;" + misplaced);
 }
 

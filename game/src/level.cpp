@@ -487,11 +487,11 @@ std::expected<Bend, std::string> parse_bend(const Parser& p, const toml::table& 
     }
     if (const toml::node* rails = t.get("rails"); rails != nullptr) {
         const std::string_view text = rails->value<std::string_view>().value_or("");
-        const auto* const side = std::ranges::find(kRailSideNames, text);
-        if (side == kRailSideNames.end()) {
+        const auto side = static_cast<std::size_t>(std::ranges::find(kRailSideNames, text) - kRailSideNames.begin());
+        if (side == kRailSideNames.size()) {
             return std::unexpected(p.error_at(rails->source(), R"('rails' must be "none", "left", "right" or "both")"));
         }
-        bend.rails = static_cast<RailSides>(side - kRailSideNames.begin());
+        bend.rails = static_cast<RailSides>(side);
     }
     if (const toml::node* holes = t.get("holes"); holes != nullptr) {
         auto read = parse_holes(p, *holes, bend.width, bend_length(bend));
@@ -722,6 +722,10 @@ std::expected<Rail, std::string> parse_rail(const Parser& p, const toml::table& 
             }
             *value = *number;
         }
+    }
+    // Its ends are upright: the steeper it is, the more of them the bevel takes.
+    if (rail.height < 2.2f * kRailBevel * std::hypot(rail.length, rail.rise) / rail.length) {
+        return std::unexpected(p.error_at(t.source(), "a [[rail]] this low can't be this steep"));
     }
     rail.yaw = glm::radians(yaw_degrees);
     return rail;
@@ -2122,7 +2126,6 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     }
     // Bound the generated geometry before building it: a few huge platforms would otherwise generate millions of
     // planks before the mesh pool could reject them.
-    // A spinner is two pieces (arm and hub); a peg's mesh is about as large as four planks.
     const std::int64_t pieces = level_pieces(level);
     if (pieces > kMaxLevelPieces) {
         return std::unexpected(
@@ -2135,10 +2138,24 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
 
 std::int64_t level_pieces(const Level& level)
 {
-    // A hole's edge and the wood round it take about as many vertices as this many planks.
-    const auto hole_pieces = [](std::span<const Hole> holes) { return 8 * static_cast<std::int64_t>(holes.size()); };
-    auto pieces = static_cast<std::int64_t>(level.blocks.size() + level.rails.size() + (2 * level.spinners.size()) +
-                                            (4 * level.pegs.size()));
+    // What isn't made of planks counts as as many as its mesh is worth, by the larger of kPieceVertices and kPieceIndices.
+    constexpr std::int64_t kPeg = 6;
+    constexpr std::int64_t kArms = 2; // and their hub
+    constexpr std::int64_t kDisk = 10;
+    constexpr std::int64_t kLoop = 114;       // whatever its size
+    constexpr float kWireMetre = 3.0f;
+    constexpr float kRailRings = 7.0f;        // of a bend's smooth rail, in one
+    constexpr std::int64_t kHole = 9;         // its edge and the wood round it
+    constexpr float kHoledSquareMetre = 1.0f; // of a curved piece with holes, which is cut into small faces; a flat one isn't
+    const auto hole_pieces = [](std::span<const Hole> holes, float curved_area) {
+        return (kHole * static_cast<std::int64_t>(holes.size())) +
+               (holes.empty() ? 0 : static_cast<std::int64_t>(std::ceil(curved_area * kHoledSquareMetre)));
+    };
+    auto pieces = static_cast<std::int64_t>(level.blocks.size() + level.rails.size()) +
+                  (kPeg * static_cast<std::int64_t>(level.pegs.size()));
+    for (const Spinner& spinner : level.spinners) {
+        pieces += spinner.arms == 0 ? kDisk : kArms;
+    }
     for (const Platform& platform : level.platforms) {
         pieces += platform_plank_count(platform.size);
     }
@@ -2149,23 +2166,22 @@ std::int64_t level_pieces(const Level& level)
         pieces += halfpipe_plank_count(pipe);
     }
     for (const Bend& bend : level.bends) {
-        pieces += bend_board_count(bend) + hole_pieces(bend.holes);
-        // A smooth rail's vertices, in planks: about ten of its rings are one (build_bend_rail()).
-        const auto rail = static_cast<std::int64_t>(std::ceil(((std::abs(bend.angle) / 3.0f) + 5.0f) / 10.0f));
+        pieces += bend_board_count(bend) + hole_pieces(bend.holes, bend.width * bend_length(bend));
+        const auto rail = static_cast<std::int64_t>(std::ceil(((std::abs(bend.angle) / 3.0f) + 5.0f) / kRailRings)); // build_bend_rail()
         pieces += rail * (bend.rails == RailSides::Both ? 2 : (bend.rails == RailSides::None ? 0 : 1));
     }
     for (const Hill& hill : level.hills) {
         pieces += hill_board_count(hill);
     }
     for (const Twist& twist : level.twists) {
-        pieces += twist_board_count(twist) + hole_pieces(twist.holes);
+        pieces += twist_board_count(twist) + hole_pieces(twist.holes, twist.width * twist.length);
     }
     for (const Board& board : level.boards) {
-        pieces += ramp_plank_count(board.width) + hole_pieces(board.holes);
+        pieces += ramp_plank_count(board.width) + hole_pieces(board.holes, 0.0f);
     }
-    pieces += kLoopBoards * static_cast<std::int64_t>(level.loops.size());
+    pieces += kLoop * static_cast<std::int64_t>(level.loops.size());
     for (const WireRail& rail : level.wires) {
-        pieces += static_cast<std::int64_t>(wire_length(rail)); // a metre has about a plank's vertices
+        pieces += static_cast<std::int64_t>(std::ceil(wire_length(rail) * kWireMetre));
     }
     for (const Mover& mover : level.movers) {
         pieces += platform_plank_count(mover.size);

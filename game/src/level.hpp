@@ -333,9 +333,12 @@ struct Level {
 // A `difficulty` rating's name: "very easy", "easy", "intermediate", "expert" or "insane"; empty outside 1..5.
 [[nodiscard]] std::string_view difficulty_name(std::uint8_t difficulty) noexcept;
 
-// Most planks and blocks in a level: at most ~620 indices and ~115 vertices each, so 1400 fit the renderer's mesh pool
-// (1 Mi indices, 256 Ki vertices) next to the marble (61 Ki indices). Level 1 has 45.
+// Most planks and blocks in a level, everything else counted as as many as its mesh is worth, so that they fit the
+// renderer's mesh pool (1 Mi indices, 256 Ki vertices) next to the marble (61 Ki indices) and the flags. Level 1 has 45.
 inline constexpr std::int64_t kMaxLevelPieces = 1400;
+// No level's meshes have more than this for each of its pieces: a plank has 112 and 612.
+inline constexpr std::int64_t kPieceVertices = 170;
+inline constexpr std::int64_t kPieceIndices = 660;
 [[nodiscard]] std::int64_t level_pieces(const Level& level);
 
 // Reads and parses a level file.

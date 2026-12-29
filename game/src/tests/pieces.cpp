@@ -501,11 +501,12 @@ void test_piece_limits(Checker& c)
     c.check(!rejected("") && rejected("bank = 50\n") &&
                 rejected("[[halfpipe]]\nposition = [0, 0, -4]\nradius = 3\nlength = 4\ndrop = 0\nfrom = 20\nto = 20\n") &&
                 rejected("[[rail]]\nposition = [0, 0, 0]\nlength = 2\nheight = 1.5\n") &&
+                rejected("[[rail]]\nposition = [0, 0, 0]\nlength = 1\nheight = 0.05\nrise = 1.5\n") &&
                 rejected("[[mover]]\nposition = [0, 0, -3]\nsize = [2, 0.3, 2]\ntravel = [0, 0, -4]\nperiod = 2\n"
                          "dwell = 0.9\n") &&
                 rejected("[[spinner]]\nposition = [0, 0, 0]\nlength = 2\nspeed = 60\narms = 3\n") &&
                 rejected("[[peg]]\nposition = [0, 0, 0]\nradius = 0.01\n"),
-            "too steep a bank, a halfpipe of no width, too high a rail, too short a mover's leg, a third arm and too thin "
+            "too steep a bank, a halfpipe of no width, too high or too steep a rail, too short a mover's leg, a third arm and too thin "
             "a peg are rejected");
 }
 

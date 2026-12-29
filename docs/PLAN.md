@@ -285,15 +285,16 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
     | Slope of descents | 0.16–0.20 | 0.22–0.28 | 0.28–0.36 | 0.36–0.46 | 0.44–0.58 |
     | Pace to steer at | 4.5 m/s | 5.5 m/s | 6.5 m/s | 8.2 m/s | 9 m/s |
     | Gap, share of a careful player's jump | 0.50 | 0.65 | 0.82 | 0.82 | 0.82 |
-    | Push that jump counts on (kickers: 0.9 throughout) | 0.4 | 0.5 | 0.6 | 0.75 | 0.9 |
-    | Narrowest plank | – | 1.1 m | 0.9 m | 0.42 m | 0.3 m |
+    | Push that jump counts on (kickers: 0.9 throughout) | 0.4 | 0.5 | 0.6 | 0.9 | 0.95 |
+    | Narrowest plank | 1.3 m | 1.1 m | 0.9 m | 0.42 m | 0.3 m |
     | Rails | both sides of descents and curves | outside of curves | outside of wide curves | none | none |
     | Themes | Speed, Jumps | all | all | all | all |
 
     The numbers are first guesses, for playtests to change. Over 0.84 of a jump the test driver misses some, so harder gaps ask for more speed instead. On difficulty 1 a gap is short enough to be caught by a slab below, as on level 1.
     *Length:* 1000 planks are about 350 m of 3 m track, and difficulty 5 needs 400 m or more. Narrower track takes fewer planks (2.3 m: about 450 m);
     if that isn't enough, measure the mesh pool and raise the limit, rather than cut runs.
-    *As built* (2026-12-29): the limit is 1400 planks now, as difficulty 5 needed more than 1000; the mesh pool holds about 1580 next to the marble. A course
+    *As built* (2026-12-29): the limit is 1400 planks now, as difficulty 5 needed more than 1000. That is what the mesh pool holds next to the marble; wire
+    rails, pegs, disks, loops and holes count as the planks their meshes are worth (`level_pieces()`). A course
     draws the time it aims for from its difficulty's range above, and gets a section more or fewer until an estimate of the test driver's time is near it.
     Difficulties 4 and 5 have more free track before and after everything taken at speed, as a faster marble flies and bounces further.
     *First playtest* (user, 2026-12-29): the stepped rails of difficulty 1 flickered and looked like a saw; Insane wasn't hard enough (no fences, narrower
@@ -301,7 +302,7 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
     curves, more back and forth, more spinners, one-armed ones in a row, faster with difficulty. New pieces are fine.
     *Changed for it*: a rail can slope (`rise`) and a bend can fall and bank (`drop`, `bank`); the walled pads are gone; curves
     (quarter, half, S, zigzag) come inside descents, after most sections and round the checkpoints, each drawn to head back to the start; of the layouts that
-    fit, one whose finish is near its start is taken (32 to 66 m away on average, from difficulty 1 to 5; it was 104 to 203); a row of spinners is a section
+    fit, one whose finish is near its start is taken (33 to 100 m away on average, from difficulty 1 to 5; it was 104 to 203); a row of spinners is a section
     of its own at every difficulty, 48°/s at the easiest and 135°/s at the hardest. The table above has Insane's new numbers.
     *Second playtest* (user, 2026-12-29): "very big improvement". More of the angled curves, almost corkscrews; Insane still played like Expert: tighter,
     narrower, faster, more extreme angles, loops, faster spinners; too much empty track, so new obstacles: holes as in a wooden labyrinth game (in any

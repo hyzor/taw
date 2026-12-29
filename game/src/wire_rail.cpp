@@ -216,6 +216,25 @@ float nearest_along_wire(const WireRail& rail, const glm::vec3& point) noexcept
 
 namespace {
 
+// Whether a rail may come within `reach` of `point`, in a few steps when it doesn't: from a place on it `distance` away, none
+// nearer along it than the difference can.
+bool passes(const WireRail& rail, const glm::vec3& point, float reach) noexcept
+{
+    constexpr float kSpare = 0.5f; // so that every step gets somewhere
+    const float length = wire_length(rail);
+    const float steepest = 1.5f * rail.drop / (length - mouth_length(rail)); // fallen()
+    const float stretch = std::sqrt(1.0f + (steepest * steepest)); // its way for each metre seen from above
+    float along = 0.0f;
+    while (along < length) {
+        const float distance = glm::distance(wire_place(rail, along).position, point);
+        if (distance < reach + kSpare) {
+            return true;
+        }
+        along += (distance - reach) / stretch;
+    }
+    return glm::distance(wire_place(rail, length).position, point) < reach + kSpare;
+}
+
 // Where on a rail the marble lies, if it does.
 struct Riding {
     const WireRail* rail = nullptr;
@@ -224,11 +243,11 @@ struct Riding {
 Riding riding(std::span<const WireRail> rails, const glm::vec3& marble) noexcept
 {
     const glm::vec3 lowest = marble - glm::vec3{0.0f, kMarbleRadius, 0.0f};
+    constexpr float kOff = 0.3f; // m, hopping a little or leaning on one wire
     for (const WireRail& rail : rails) {
-        if (glm::distance(rail.position, lowest) > wire_length(rail) + 1.0f) {
-            continue; // most are far away, and this runs every tick
+        if (!passes(rail, lowest, kOff)) {
+            continue; // most don't, and this runs every tick
         }
-        constexpr float kOff = 0.3f; // m, hopping a little or leaning on one wire
         const float along = nearest_along_wire(rail, lowest);
         if (along > mouth_length(rail) * 0.75f && glm::distance(wire_place(rail, along).position, lowest) < kOff) {
             return {.rail = &rail, .along = along};
