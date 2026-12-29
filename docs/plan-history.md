@@ -3096,3 +3096,13 @@ than the DualSense.
     the comments, as the entries move with Kiln (20.3).
   - Checked: 19 UI previews and the 6 benchmark views match the build before, within the difference between two runs of the same build. Take such
     pictures one run at a time: runs side by side shift their timing, and the differences grow about a hundredfold.
+- 20.3 ✅ **Published to `hyzor/kiln`, and checked to stand alone** (2026-12-29, #184).
+  - *Publishing:* `.github/workflows/publish-kiln.yml`, on a push to `main` that changes `kiln/`, and by hand: `git subtree split`, then a plain push, never
+    forced. Its deploy key can only write to `hyzor/kiln` and is a secret of the `publish-kiln` environment, which only `main` may use. Commits from before
+    20.1 lack the CMake files, which were outside `kiln/`.
+  - *Alone in CI:* `build (clang release)` also builds a copy of `kiln/` outside the repository and runs its tests (35 s in CI's container on the desktop PC,
+    without a compiler cache).
+  - *Words:* the ctest test `kiln-neutral` (`tools/check_kiln_neutral.cmake`) fails on Taw, a marble, a course, PLAN or a path into `game/`.
+  - *`kiln/README.md`:* what Kiln is, building it, starting a game from the example, and that changes and issues go to `hyzor/taw`.
+  - *Result:* the merge published 120 commits by itself, the tree equal to `kiln/`. A fresh clone built without warnings of ours in Debug and Release in
+    about a minute each, fetching its dependencies, and passed both tests (Linux). In CI the step for Kiln alone took 2 min with an empty cache.
