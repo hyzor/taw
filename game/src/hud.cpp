@@ -2,6 +2,7 @@
 
 #include "ghost.hpp"
 #include "icons.hpp"
+#include "ui_style.hpp"
 
 #include <kiln/core/utf8.hpp>
 #include <kiln/ui/ui.hpp>
@@ -52,8 +53,8 @@ constexpr float kTimerShare = 0.8f;   // the stopwatch's height in the clock's l
 
 // Slate plates in a thin wood frame (PLAN 11.1); linear colours on the sRGB swapchain: warm off-white text
 // and a clear green record.
-constexpr kiln::UiPlateStyle kPanelStyle{.radius = 9.0f, .frame = 4.5f, .shadow = 12.0f}; // small and quiet
-constexpr kiln::UiPlateStyle kCardStyle{.radius = 18.0f, .frame = 9.0f, .shadow = 34.0f};
+constexpr kiln::UiPlateStyle kPanelStyle = plate_style({.radius = 9.0f, .frame = 4.5f, .shadow = 12.0f}); // small and quiet
+constexpr kiln::UiPlateStyle kCardStyle = plate_style({.radius = 18.0f, .frame = 9.0f, .shadow = 34.0f});
 constexpr glm::vec4 kTitleColor{0.86f, 0.84f, 0.78f, 1.0f};
 constexpr glm::vec4 kStatusColor{0.68f, 0.67f, 0.63f, 1.0f};
 constexpr glm::vec4 kRecordColor{0.22f, 0.78f, 0.28f, 1.0f};
@@ -492,7 +493,7 @@ void draw_prompt(kiln::Ui& ui, Prompt::Lesson teaches, const LessonsDone& done, 
     for (const Line& l : lines) {
         constexpr glm::vec4 kOpenDot{0.16f, 0.16f, 0.15f, 1.0f};
         ui.plate(left, y + ((line - kDot) * 0.5f), kDot, kDot,
-                 {.slate = l.done ? kRecordColor : kOpenDot, .radius = kDot * 0.5f, .frame = 0.0f, .shadow = 0.0f});
+                 plate_style({.slate = l.done ? kRecordColor : kOpenDot, .radius = kDot * 0.5f, .frame = 0.0f, .shadow = 0.0f}));
         ui.text(left + kDot + kGap, y, l.key, l.done ? kRecordColor : kKeyColor, Align::Left, TextSize::Medium);
         ui.text(left + kDot + kGap + key_width + kGap, y, l.does, l.done ? kRecordColor : kTitleColor, Align::Left,
                 TextSize::Medium);

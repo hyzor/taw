@@ -1,6 +1,6 @@
 #version 460
 
-// Kiln's own UI batch (PLAN 10.3c): positions are in units of 1/1080 of the target's height from the top-left.
+// Kiln's own UI batch: positions are in units of 1/1080 of the target's height from the top-left.
 // The push constant carries the target's size in those units, so the same vertices lay out identically at any
 // resolution. No depth; the renderer's overlay stage sets viewport and scissor over the swapchain image.
 
@@ -9,13 +9,13 @@ layout(location = 1) in vec2 in_uv;
 layout(location = 2) in vec4 in_color;
 layout(location = 3) in vec4 in_frame_color;
 layout(location = 4) in vec4 in_shape;
-layout(location = 5) in vec2 in_kind;
+layout(location = 5) in vec4 in_kind;
 
 layout(location = 0) out vec2 out_uv;
 layout(location = 1) out vec4 out_color;
 layout(location = 2) flat out vec4 out_frame_color;
 layout(location = 3) flat out vec4 out_shape;
-layout(location = 4) flat out vec2 out_kind;
+layout(location = 4) flat out vec4 out_kind;
 
 layout(push_constant) uniform PushConstants {
     vec2 viewport_units; // x: width in units, y: height in units

@@ -63,7 +63,7 @@ struct MeshDraw {
     std::uint32_t material = kDefaultMaterial;
     glm::vec4 params{0.0f};
     bool casts_shadow = true; // drawn into the sun shadow map (glass: false, it shades as a SunOccluder instead)
-    // Temporal anti-aliasing motion (PLAN 10.2k slice 3, motion_vectors.hpp): a dynamic draw is one the game moves.
+    // Temporal anti-aliasing motion (motion_vectors.hpp): a dynamic draw is one the game moves.
     // It is drawn again into the motion-vector image with `previous_model`, its model as last rendered (an affine
     // transform), so the resolve reprojects its pixels by its own motion; static draws use camera reprojection.
     bool dynamic = false;
@@ -110,7 +110,7 @@ struct MaterialPipelines {
     GraphicsPipeline sun_transmittance; // null handle without a sun transmittance shader
 };
 
-// The reflection probe cube shaders sample (binding 7, lighting.glsl; PLAN 10.2g): the most recent capture,
+// The reflection probe cube shaders sample (binding 7, lighting.glsl): the most recent capture,
 // or the previous one for draws inside a capture. Null handles mean no probe image yet: record_mesh_draws()
 // binds the environment specular cube instead, so shaders never see a null descriptor (and the probe-disabled
 // frame-data flag keeps them from sampling it as a probe).

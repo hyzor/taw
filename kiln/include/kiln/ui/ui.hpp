@@ -1,6 +1,6 @@
 #pragma once
 
-// The game's own UI (PLAN 10.3c): a resolution-independent 2D overlay of solid panels and text, batched into one
+// The player's UI: a resolution-independent 2D overlay of solid panels and text, batched into one
 // per-frame vertex buffer and drawn by one pipeline and one draw in Renderer::end_frame()'s overlay stage (after
 // tonemapping, before presentation). Coordinates are in units of 1/1080 of the target's height from the top-left
 // (y down), so layout is the same at 720p, 1080p and 4K. Colours are linear RGBA; the swapchain is sRGB.
@@ -41,13 +41,23 @@ struct UiFonts {
     std::span<const std::byte> heading;
 };
 
-// A plate's look (Ui::plate()), lengths in units. Colours are linear RGBA.
+// A plate's look (Ui::plate()), lengths in units. Colours are linear RGBA. The defaults are plain; `mottle` and `grain`
+// give the two parts a material's texture, from 0 (flat colour) to 1.
 struct UiPlateStyle {
-    glm::vec4 slate{0.021f, 0.025f, 0.030f, 0.97f};
-    glm::vec4 wood{0.130f, 0.056f, 0.026f, 1.0f};
+    glm::vec4 fill{0.020f, 0.022f, 0.025f, 0.95f};
+    glm::vec4 frame_color{0.080f, 0.085f, 0.095f, 1.0f};
     float radius = 12.0f; // the outer corners'
-    float frame = 6.0f;   // the wood frame's width, inside the plate's rectangle; 0: bare slate
+    float frame = 2.0f;   // the bevelled frame's width, inside the plate's rectangle; 0: none
     float shadow = 18.0f; // how far the soft shadow reaches outside; 0: none
+    float mottle = 0.0f;  // cloudy patches, grit and faint cleft lines on the fill, as in split stone
+    float grain = 0.0f;   // fibres along the frame's sides, as in wood, meeting in mitres
+};
+
+// The look of Ui::relief_text(). Colours are linear RGBA.
+struct UiReliefStyle {
+    glm::vec4 color{0.60f, 0.60f, 0.60f, 1.0f}; // the letters' face; its alpha fades the whole
+    glm::vec4 rim{0.90f, 0.90f, 0.90f, 1.0f};   // the thin line round each letter; alpha unused
+    float grain = 0.0f; // upright fibres on the face, as in wood, from 0 (flat colour) to 1
 };
 
 class Ui {
@@ -99,7 +109,7 @@ public:
 
     // A solid rectangle in units, top-left origin.
     void panel(float x, float y, float width, float height, const glm::vec4& color) noexcept;
-    // A slab of slate in a bevelled wood frame, with a soft shadow round it: the backing of the game's panels.
+    // A rounded slab in a bevelled frame, with a soft shadow round it: a backing for panels, cards and buttons.
     void plate(float x, float y, float width, float height, const UiPlateStyle& style = {}) noexcept;
     // Icon `index` (UiDesc::icons) in a square of `size` units, faded by `alpha`. Sharpest up to its own pixel size.
     void icon(float x, float y, float size, std::uint32_t index, float alpha = 1.0f) noexcept;
@@ -117,15 +127,16 @@ public:
     enum class Align : std::uint8_t { Left, Center, Right };
     void text(float x, float y, std::string_view text, const glm::vec4& color, Align align = Align::Left,
               TextSize size = TextSize::Normal) noexcept;
-    // Like text(), the letters cut from `wood` with a bevel and a brass rim: for a title.
-    void carved_text(float x, float y, std::string_view text, const glm::vec4& wood, Align align = Align::Left,
+    // Like text(), the letters standing out with a bevel and a rim: for a title.
+    void relief_text(float x, float y, std::string_view text, const UiReliefStyle& style, Align align = Align::Left,
                      TextSize size = TextSize::Title) noexcept;
 
 private:
     struct Impl;
     explicit Ui(std::unique_ptr<Impl> impl) noexcept;
+    // `relief`: null for plain text in `color`.
     void draw_glyphs(float x, float y, std::string_view text, const glm::vec4& color, Align align, TextSize size,
-                     bool carved) noexcept;
+                     const UiReliefStyle* relief) noexcept;
     static void record(void* user, VkCommandBuffer cmd) noexcept;
 
     std::unique_ptr<Impl> impl_;

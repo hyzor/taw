@@ -2,7 +2,7 @@
 
 // Builds the frame's mesh draw list from a scene: every entity with a MeshRenderer, at its interpolated transform.
 // With a MotionHistory, each draw also gets its model as last rendered (MeshDraw::previous_model), which the TAA
-// motion-vector pass needs for dynamic draws (PLAN 10.2k slice 3, motion_vectors.hpp).
+// motion-vector pass needs for dynamic draws (motion_vectors.hpp).
 
 #include "kiln/render/mesh_draw.hpp"
 #include "kiln/scene/scene.hpp"

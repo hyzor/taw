@@ -53,7 +53,7 @@ namespace {
 
 using testing::read_back;
 
-// Temporal anti-aliasing jitter (PLAN 10.2k): the jittered projection moves every point by the same NDC offset
+// Temporal anti-aliasing jitter: the jittered projection moves every point by the same NDC offset
 // whatever its depth, its inverse reconstructs world points exactly, and a static camera reprojects onto itself.
 void test_temporal_jitter(Checker& c)
 {
@@ -323,7 +323,7 @@ void test_temporal_resolve(const GpuContext& gpu, Checker& c)
             "TAA keeps very bright HDR values through its colour compression");
 }
 
-// The resolve with object motion vectors (PLAN 10.2k slice 3), on a 16×4 image whose rows are all alike: each case
+// The resolve with object motion vectors, on a 16×4 image whose rows are all alike: each case
 // gives per column this frame's colour, the history, this frame's and the previous frame's motion texels, and
 // where the resolve must fetch each column's history (or that it must reject it). A CPU copy of the resolve
 // (neighbourhood variance clip, compressed blend, bilinear history) turns that into the expected image, and every

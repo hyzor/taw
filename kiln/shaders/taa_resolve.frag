@@ -1,17 +1,17 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 
-// Temporal anti-aliasing resolve (PLAN 10.2k, kiln/render/temporal_resolve.hpp): this frame's jittered HDR image
+// Temporal anti-aliasing resolve (kiln/render/temporal_resolve.hpp): this frame's jittered HDR image
 // blended with the previous resolved image (the history). Static pixels reproject the history by camera motion: each
 // pixel's world point (from its depth, or its view direction for the sky) is projected with the previous frame's
 // view-projection. Pixels showing a dynamic object reproject by that object's own motion, from the motion-vector
-// image (slice 3, kiln/render/motion_vectors.hpp). The history sample is then clipped to the current 3×3
+// image (kiln/render/motion_vectors.hpp). The history sample is then clipped to the current 3×3
 // neighbourhood's mean ± its standard deviation (within its colour range), which rejects what the reprojection
 // still gets wrong (disocclusions it can't see, the animated sky, an object's rim). The blend runs on colours
 // compressed by c / (1 + max(c)) (Karis, "High Quality Temporal Supersampling", 2014): in linear HDR a bright
 // highlight on a sub-pixel edge dominates the average and the edge stays jagged after tonemapping.
 //
-// Motion-based rejection (slice 3), with the previous frame's motion image (its visible dynamic coverage):
+// Motion-based rejection, with the previous frame's motion image (its visible dynamic coverage):
 //   (b) a static pixel whose history footprint held a dynamic object that itself moved (or whose motion was
 //       unknown) was covered by it and now is not: the history is that object, rejected;
 //   (c) a dynamic pixel whose history footprint held a *different* object (identity in alpha) is a surface just
@@ -154,8 +154,8 @@ void main()
     const vec3 sigma = sqrt(max(sum_squares / 9.0 - mean * mean, vec3(0.0)));
 
     // Variance clip (Salvi 2016): mean ± kClipSigma standard deviations, kept inside the neighbourhood's range.
-    // Tighter than the range itself, so a glass marble whose colours resemble the wood behind it still rejects the
-    // wood the camera-only reprojection fetches for it (PLAN 10.2k slice 2).
+    // Tighter than the range itself, so a transparent object whose colours resemble what is behind it still rejects
+    // the background a camera-only reprojection fetches for it.
     // Each end clamped into [lo, hi]: on a flat patch rounding can put the mean just outside the range, and
     // clamp() is undefined for lo > hi.
     const vec3 box_lo = clamp(mean - kClipSigma * sigma, lo, hi);

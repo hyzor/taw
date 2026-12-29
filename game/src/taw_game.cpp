@@ -1628,23 +1628,23 @@ std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upl
 
 std::expected<void, std::string> TawGame::add_test_scene_body()
 {
-    using kiln::physics::StaticShape;
+    using kiln::physics::Shape;
     const std::array ramp_corners = kiln::procgen::ramp_corners(kRamp);
-    std::vector<StaticShape> shapes{
+    std::vector<Shape> shapes{
         // The planks are one collision box: their grooves are far narrower than the marble.
-        {.kind = StaticShape::Kind::Box, .position = kFloorCentre, .half_extents = kFloorHalfExtents,
+        {.kind = Shape::Kind::Box, .position = kFloorCentre, .half_extents = kFloorHalfExtents,
          .convex_radius = kBevelRadius},
-        {.kind = StaticShape::Kind::ConvexHull, .position = kRampCentre, .points = ramp_corners,
+        {.kind = Shape::Kind::ConvexHull, .position = kRampCentre, .points = ramp_corners,
          .convex_radius = kRamp.radius},
     };
     for (const TestBlock& block : kTestBlocks) {
-        shapes.push_back({.kind = StaticShape::Kind::Box, .position = block.centre, .half_extents = kBlockHalfExtents,
+        shapes.push_back({.kind = Shape::Kind::Box, .position = block.centre, .half_extents = kBlockHalfExtents,
                           .convex_radius = 2.0f * kBevelRadius});
     }
     for (const SphereRow& row : kSphereRows) {
         for (int i = 0; i < kSpheresPerRow; ++i) {
             const float x = (static_cast<float>(i) - (static_cast<float>(kSpheresPerRow - 1) * 0.5f)) * kSphereSpacing;
-            shapes.push_back({.kind = StaticShape::Kind::Sphere, .position = {x, kFloorTop + kSphereRadius, row.z},
+            shapes.push_back({.kind = Shape::Kind::Sphere, .position = {x, kFloorTop + kSphereRadius, row.z},
                               .radius = kSphereRadius});
         }
     }

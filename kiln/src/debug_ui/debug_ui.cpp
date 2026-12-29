@@ -59,7 +59,7 @@ std::expected<std::unique_ptr<DebugUi>, std::string> DebugUi::create(Window& win
     IMGUI_CHECKVERSION();
     ui->context_ = ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
-    io.IniFilename = nullptr; // nothing is saved (PLAN 10.3b): no imgui.ini in the working directory
+    io.IniFilename = nullptr; // nothing is saved: no imgui.ini in the working directory
     io.LogFilename = nullptr;
 
     if (!ImGui_ImplSDL3_InitForVulkan(window.native())) {

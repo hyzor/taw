@@ -143,7 +143,7 @@ void test_frame_arena_and_scene(Checker& c)
     scene.clear();
     const Entity recreated = scene.create();
     c.check(scene.size() == 1 && scene.mesh_renderers().empty() && recreated.index == 0,
-            "clear() forgets every entity and renderer (course switching, PLAN 10.3d)");
+            "clear() forgets every entity and renderer (level switching)");
 }
 
 // Where test_heap_tracking() stores its pointers so the allocations can't be omitted.

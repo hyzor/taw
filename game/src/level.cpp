@@ -1230,12 +1230,12 @@ void build_spinner(Builder& b, const Spinner& spinner)
 constexpr std::uint32_t kPegSegments = 64;
 
 // A kinematic body's box shapes, as the physics world takes them.
-std::vector<kiln::physics::StaticShape> box_shapes(std::span<const CollisionShape> shapes)
+std::vector<kiln::physics::Shape> box_shapes(std::span<const CollisionShape> shapes)
 {
-    std::vector<kiln::physics::StaticShape> out;
+    std::vector<kiln::physics::Shape> out;
     out.reserve(shapes.size());
     for (const CollisionShape& shape : shapes) {
-        out.push_back({.kind = kiln::physics::StaticShape::Kind::Box,
+        out.push_back({.kind = kiln::physics::Shape::Kind::Box,
                        .position = shape.centre,
                        .rotation = shape.rotation,
                        .half_extents = shape.half_extents,
@@ -1765,11 +1765,11 @@ std::expected<std::optional<kiln::physics::BodyId>, std::string> add_peg_body(ki
     if (geometry.pegs.empty()) {
         return std::nullopt;
     }
-    using kiln::physics::StaticShape;
-    std::vector<StaticShape> shapes;
+    using kiln::physics::Shape;
+    std::vector<Shape> shapes;
     shapes.reserve(geometry.pegs.size());
     for (const PegGeometry& peg : geometry.pegs) {
-        shapes.push_back({.kind = StaticShape::Kind::Cylinder,
+        shapes.push_back({.kind = Shape::Kind::Cylinder,
                           .position = peg.shape.centre,
                           .rotation = peg.shape.rotation,
                           .radius = peg.shape.radius,
@@ -1786,23 +1786,23 @@ std::expected<std::optional<kiln::physics::BodyId>, std::string> add_peg_body(ki
 std::expected<kiln::physics::BodyId, std::string> add_level_body(kiln::physics::World& world,
                                                                  const LevelGeometry& geometry)
 {
-    using kiln::physics::StaticShape;
+    using kiln::physics::Shape;
     // A ramp's hull points must outlive the call; load time only.
     std::vector<std::array<glm::vec3, 8>> ramp_corners;
     ramp_corners.reserve(geometry.shapes.size());
-    std::vector<StaticShape> shapes;
+    std::vector<Shape> shapes;
     shapes.reserve(geometry.shapes.size());
     for (const CollisionShape& shape : geometry.shapes) {
-        StaticShape body_shape{.position = shape.centre, .rotation = shape.rotation,
+        Shape body_shape{.position = shape.centre, .rotation = shape.rotation,
                                .convex_radius = shape.convex_radius};
         if (shape.kind == CollisionShape::Kind::Box) {
-            body_shape.kind = StaticShape::Kind::Box;
+            body_shape.kind = Shape::Kind::Box;
             body_shape.half_extents = shape.half_extents;
         } else if (shape.kind == CollisionShape::Kind::Hull) {
-            body_shape.kind = StaticShape::Kind::ConvexHull;
+            body_shape.kind = Shape::Kind::ConvexHull;
             body_shape.points = shape.corners;
         } else {
-            body_shape.kind = StaticShape::Kind::ConvexHull;
+            body_shape.kind = Shape::Kind::ConvexHull;
             body_shape.points = ramp_corners.emplace_back(kiln::procgen::ramp_corners(shape.ramp));
         }
         shapes.push_back(body_shape);

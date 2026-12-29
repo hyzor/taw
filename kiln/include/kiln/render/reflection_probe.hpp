@@ -1,13 +1,13 @@
 #pragma once
 
-// Dynamic reflection probe (PLAN 10.2g): the scene rendered into a cubemap from near the action, for what a glass ball
+// Dynamic reflection probe: the scene rendered into a cubemap from near the action, for what a glass ball
 // shows of its surroundings where the scene copy can't tell: off screen, or hidden behind nearer geometry.
 //
 // This type owns the cubes and records the six face renders; shaders sample the result through binding 7
-// (lighting.glsl's probe_reflection()). The game captures from a spring-smoothed anchor offset from the marble, at the
-// desc's cadence (game/src/probe_anchor.hpp). Two cubes ping-pong per capture, so draws inside a capture that sample
-// the probe see the previous capture, without a feedback loop. Both cubes start cleared to black in
-// SHADER_READ_ONLY_OPTIMAL layout, and a capture leaves the newly written cube in that layout too, mips built.
+// (lighting.glsl's probe_reflection()). The game captures from a point of its choosing (e.g. an anchor that
+// smoothly follows the reflecting object), at the desc's cadence. Two cubes ping-pong per capture, so draws inside a
+// capture that sample the probe see the previous capture, without a feedback loop. Both cubes start cleared to black
+// in SHADER_READ_ONLY_OPTIMAL layout, and a capture leaves the newly written cube in that layout too, mips built.
 //
 // Face views follow the Vulkan cube convention (cube.glsl): layer 0..5 = +X, -X, +Y, -Y, +Z, -Z. Rasterising
 // into a face needs a mirrored view basis (the cube's texel axes are left-handed seen from the centre), which
@@ -38,10 +38,9 @@ struct SkyPipeline;
 
 struct ReflectionProbeDesc {
     std::uint32_t face_size = 256; // texels per face side; a power of two (mips are exact 2x2 averages)
-    // Capture cadence in rendered frames (PLAN 10.2g): 1 captures every frame (Kiln's default; Taw uses 3, which
-    // meets the 0.5 ms budget where every frame does not, F-052); a larger interval amortises the capture over
-    // frames, with forced recaptures (level load, respawn, look change) ignoring it. 0 is treated as 1. It lives
-    // here, not in a shader constant, so the playtest can compare cadences without recompiling shaders.
+    // Capture cadence in rendered frames: 1 captures every frame; a larger interval amortises the capture over frames
+    // (HANDBOOK F-052 has measurements), with forced recaptures (level load, respawn, look change) ignoring it. 0 is
+    // treated as 1. The game keeps the cadence: it calls Renderer::capture_reflection_probe() when one is due.
     std::uint32_t capture_interval_frames = 1;
 };
 

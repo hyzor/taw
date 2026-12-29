@@ -28,7 +28,7 @@ public:
     void record_ticks(std::uint32_t ticks) noexcept { ticks_ += ticks; }
     void record_dropped_time(std::chrono::duration<double> dropped) noexcept { dropped_ += dropped; }
     // When the loop read input (pump_events() before a tick): the longest gap between two reads in the interval is
-    // logged as "input gap max", the input-latency number pacing must not grow (PLAN 10.2l).
+    // logged as "input gap max", the input-latency number pacing must not grow.
     void record_input_read(Clock::time_point when) noexcept;
     void record_gpu_time(std::chrono::duration<double> gpu) noexcept;
 

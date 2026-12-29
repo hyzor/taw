@@ -1,10 +1,10 @@
 #pragma once
 
-// Dear ImGui for debug tools (PLAN 10.3b, HANDBOOK A-094): owns the ImGui context and its SDL3 and Vulkan backends.
-// Debug UI only: the game's own UI (menus, HUD) is drawn by Kiln's UI pass, not ImGui (PLAN 10.3c).
+// Dear ImGui for debug tools (HANDBOOK A-094): owns the ImGui context and its SDL3 and Vulkan backends.
+// Debug UI only: the player's UI (menus, HUD) is kiln::Ui's (ui.hpp), not ImGui's.
 //
 // While it is open, the window's event pump passes events to ImGui first (EventListener); a key press ImGui wants
-// (a slider being typed into) doesn't reach the game, except the panel's own toggle key (`toggle_key`, F1 in Taw),
+// (a slider being typed into) doesn't reach the game, except the panel's own toggle key (`toggle_key`),
 // which always reaches the game so the panel can be closed while editing. Each frame the game builds its windows with
 // ImGui calls between begin_frame() and end_frame() (it includes imgui.h itself; this header doesn't) and passes
 // overlay() to Renderer::end_frame(). While closed it costs nothing: no event reaches ImGui, no frame is built or

@@ -9,7 +9,7 @@
 
 namespace kiln::procgen {
 
-// Highest supported subdivision level: 10 * 4^6 + 2 ≈ 41k vertices, already far beyond what a marble needs.
+// Highest supported subdivision level: 10 * 4^6 + 2 ≈ 41k vertices, already far beyond what a ball on screen needs.
 inline constexpr std::uint32_t kMaxIcosphereSubdivisions = 6;
 
 // A sphere of radius 1 centred on the origin. Each subdivision splits every triangle into four:

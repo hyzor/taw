@@ -20,6 +20,7 @@ elseif(NOT COMMAND kiln_configure_target)
 endif()
 
 option(KILN_BUILD_TESTS "Build kiln-tests, Kiln's self tests" ${PROJECT_IS_TOP_LEVEL})
+option(KILN_BUILD_EXAMPLES "Build the programs in examples/" ${PROJECT_IS_TOP_LEVEL})
 
 include(cmake/KilnDependencies.cmake)
 include(cmake/KilnShaders.cmake)
@@ -152,4 +153,7 @@ endif()
 
 if(KILN_BUILD_TESTS)
     add_subdirectory(tests)
+endif()
+if(KILN_BUILD_EXAMPLES)
+    add_subdirectory(examples)
 endif()

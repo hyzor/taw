@@ -59,23 +59,23 @@ struct FrameData {
     std::array<glm::vec4, kMaxSunOccluders> occluder_spheres{}; // xyz: centre, w: radius
     std::array<glm::vec4, kMaxSunOccluders> occluder_glass{};   // rgb: transmittance per diameter, a: IOR
     std::array<glm::vec4, kMaxSunOccluders> occluder_lens{}; // x: softness; yzw: contents colour (SunOccluder)
-    // Dynamic reflection probe (PLAN 10.2g): xyz = capture anchor; w = flags (kProbeFlag* below, stored as a
+    // Dynamic reflection probe: xyz = capture anchor; w = flags (kProbeFlag* below, stored as a
     // float so the field stays a vec4; exact for these small integers).
     glm::vec4 probe_position{0.0f};
     glm::vec4 probe_box_centre{0.0f};        // xyz: fixed parallax-box centre; w: the cube's mip count - 1
     glm::vec4 probe_box_half_extents{0.0f};  // xyz: per-axis half extents; w reserved
-    // Temporal anti-aliasing (PLAN 10.2k): world → the clip position where the previous frame's resolved image
+    // Temporal anti-aliasing: world → the clip position where the previous frame's resolved image
     // holds that point. The previous frame's unjittered view_projection with this frame's jitter applied
     // (apply_temporal_jitter()); make_frame_data() sets it to view_projection, i.e. no camera motion.
     glm::mat4 previous_view_projection{1.0f};
-    // The projection's sub-pixel jitter in NDC (PLAN 10.2k): xy this frame's, zw the previous frame's (what the
+    // The projection's sub-pixel jitter in NDC: xy this frame's, zw the previous frame's (what the
     // previous frame's motion vectors were rasterized with). Both 0 without TAA (make_frame_data()).
     glm::vec4 jitter{0.0f};
 };
 static_assert(sizeof(FrameData) == (7 * 64) + (10 * 16) + (3 * kMaxSunOccluders * 16),
               "FrameData must match frame_data.glsl");
 
-// probe_position.w flags (PLAN 10.2g). They combine: a draw inside a capture that has a previous cube to sample carries
+// probe_position.w flags. They combine: a draw inside a capture that has a previous cube to sample carries
 // both.
 inline constexpr float kProbeFlagEnabled = 1.0f;   // the probe holds (or is capturing) a usable image
 inline constexpr float kProbeFlagCapturing = 2.0f; // recording into the probe: no scene copies (dummy inputs)
@@ -111,7 +111,7 @@ struct SunOccluder {
     // Extra blur of the shadow's and the focused spot's edges, as a fraction of the radius (0: only the sun disc's,
     // which is sharp). Stands in for the light's real spread (sky, bounce) that makes real glass shadows diffuse.
     float softness = 0.0f;
-    // Average colour of what's inside the ball (a marble's swirl ribbons), linear; black: clear. Only
+    // Average colour of what's inside the ball (coloured threads, say), linear; black: clear. Only
     // the ambient light through the ball reads it (lighting.glsl's ball_ambient()): the shadow and caustic keep the
     // transmittance above.
     glm::vec3 contents{0.0f};
@@ -132,7 +132,7 @@ struct SunOccluder {
                                         std::span<const SunOccluder> occluders = {},
                                         const NearShadow& near_view = {}) noexcept;
 
-// Temporal anti-aliasing jitter (PLAN 10.2k). The sub-pixel offset, in NDC, for frame `index` of a repeating
+// Temporal anti-aliasing jitter. The sub-pixel offset, in NDC, for frame `index` of a repeating
 // 16-frame Halton (2, 3) sequence: within ±half a pixel of a `width` × `height` target on each axis.
 [[nodiscard]] glm::vec2 temporal_jitter(std::uint32_t index, std::uint32_t width, std::uint32_t height) noexcept;
 // Shifts the frame's projection by `jitter_ndc` (every projected point moves by it after the perspective

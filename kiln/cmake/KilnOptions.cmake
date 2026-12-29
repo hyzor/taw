@@ -27,8 +27,8 @@ endif()
 
 # The compiler (Clang vs MSVC, CMAKE_CXX_COMPILER_ID) and its front end (GNU-style vs MSVC-style flags,
 # CMAKE_CXX_COMPILER_FRONTEND_VARIANT) are different axes: clang-cl is a Clang compiler with an MSVC front
-# end, and CMake sets MSVC for both cl.exe and clang-cl. Toolchain choices below key off the two separately
-# (PLAN Track X.2), so clang-cl gets Clang warnings and sanitizers with MSVC-front-end flags.
+# end, and CMake sets MSVC for both cl.exe and clang-cl. Toolchain choices below key off the two separately,
+# so clang-cl gets Clang warnings and sanitizers with MSVC-front-end flags.
 set(kiln_compiler_is_clang OFF)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     set(kiln_compiler_is_clang ON)
@@ -56,7 +56,7 @@ endif()
 # Compiler cache: a launcher given by the caller (-DCMAKE_<LANG>_COMPILER_LAUNCHER, or the environment variable of that
 # name, which CMake reads into the cache) wins; otherwise ccache if installed. Windows CI passes sccache: ccache can't
 # cache clang-cl's -clang: options (HANDBOOK F-039), and taking ccache whenever it was found overrode that: every
-# Windows CI build ran uncached, sccache seeing no compiles (PLAN Track C.7).
+# Windows CI build ran uncached, sccache seeing no compiles (HANDBOOK F-053).
 find_program(CCACHE_PROGRAM ccache)
 foreach(lang C CXX)
     if(CCACHE_PROGRAM AND NOT CMAKE_${lang}_COMPILER_LAUNCHER)
@@ -164,7 +164,7 @@ function(kiln_configure_target target)
         endif()
         if(kiln_compiler_is_clang AND KILN_SANITIZE)
             # AddressSanitizer only on Windows: UBSan with clang-cl is untested, so undefined-behaviour
-            # coverage comes from the Linux Debug build (PLAN Track X.2, HANDBOOK A-058). LeakSanitizer does
+            # coverage comes from the Linux Debug build (HANDBOOK A-058). LeakSanitizer does
             # not exist on Windows; GPU leaks are still caught by the VMA and validation checks in the tests.
             # (No -fno-omit-frame-pointer: clang-cl rejects it as an unknown argument.)
             set(san_flags -fsanitize=address)

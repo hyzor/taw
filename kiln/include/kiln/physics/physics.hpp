@@ -1,9 +1,8 @@
 #pragma once
 
-// Rigid body physics: a thin wrapper over Jolt Physics (PLAN Step 8, HANDBOOK A-048). The public API uses GLM types
+// Rigid body physics: a thin wrapper over Jolt Physics (HANDBOOK A-048). The public API uses GLM types
 // and small handles only; Jolt's headers are included by kiln/src/physics/ alone, so users don't pay their compile
-// cost. Game-agnostic: static and kinematic bodies built from boxes, spheres, cylinders and rounded convex hulls, and
-// dynamic spheres.
+// cost. Static, kinematic and dynamic bodies are all built from boxes, spheres, cylinders and rounded convex hulls.
 //
 // Conventions: metres, kilograms, seconds; Y up. Rounded shapes follow the convex radius model of
 // procgen::rounded_prism() (HANDBOOK A-041): the shape's sharp extents are given, and its edges and corners are rounded
@@ -28,7 +27,7 @@ namespace kiln::physics {
 
 // Jolt's process-wide setup: allocation hooks (through the global operator new, so the allocation tracker sees Jolt's
 // heap use), trace and assert reporting, the type factory and its registered types. Exactly one may exist at a time,
-// and it must outlive every World: declare it first (AGENTS.md, dependency order).
+// and it must outlive every World: declare it first.
 class Runtime {
 public:
     Runtime();
@@ -65,11 +64,11 @@ struct BodyMaterial {
 };
 
 // Largest convex radius: Jolt clamps larger ones to it (its cDefaultConvexRadius), which would make the collision
-// shape sharper than the rendered piece, so add_static_body() rejects them (HANDBOOK F-027).
+// shape sharper than the rendered piece, so adding a body with one fails (HANDBOOK F-027).
 inline constexpr float kMaxConvexRadius = 0.05f;
 
-// One piece of a static or kinematic body, placed in the body's space (world space for a static body).
-struct StaticShape {
+// One piece of a body, placed in the body's space (world space for a static body).
+struct Shape {
     enum class Kind : std::uint8_t { Box, Sphere, Cylinder, ConvexHull };
     Kind kind = Kind::Box;
     glm::vec3 position{0.0f}; // of the shape's local origin
@@ -83,12 +82,12 @@ struct StaticShape {
                                         // at most its radius and half height)
 };
 
-// A dynamic (simulated) sphere.
-struct SphereBodyDesc {
-    glm::vec3 position{0.0f};
+// A dynamic (simulated) body.
+struct DynamicBodyDesc {
+    std::span<const Shape> shapes; // at least one, in the body's own space; read during the call
+    glm::vec3 position{0.0f};      // of the body's origin (its shapes may put the centre of mass elsewhere)
     glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
-    float radius = 0.5f;
-    float density = 1000.0f; // kg/m³: the mass is density × volume
+    float density = 1000.0f; // kg/m³: the mass is density × volume (overlapping shapes count twice)
     BodyMaterial material{};
     float linear_damping = 0.0f;  // dv/dt = -c·v
     float angular_damping = 0.0f; // dω/dt = -c·ω
@@ -123,13 +122,14 @@ public:
 
     // One immovable body made of `shapes` (at least one). Static bodies never move themselves, but everything collides
     // with them; making connected pieces one body lets Jolt remove ghost contacts at their seams.
-    [[nodiscard]] std::expected<BodyId, std::string> add_static_body(std::span<const StaticShape> shapes,
+    [[nodiscard]] std::expected<BodyId, std::string> add_static_body(std::span<const Shape> shapes,
                                                                      const BodyMaterial& material);
-    [[nodiscard]] std::expected<BodyId, std::string> add_dynamic_sphere(const SphereBodyDesc& desc);
+    // A simulated body: falls, collides and is pushed.
+    [[nodiscard]] std::expected<BodyId, std::string> add_dynamic_body(const DynamicBodyDesc& desc);
     // A body moved by the caller (a moving platform, a spinner): made of `shapes` (at least one) in its own space,
     // placed at `position` and `rotation`. Gravity and contacts don't move it, but it pushes and carries dynamic
     // bodies, which see its real velocity (friction carries a sphere resting on it). Move it with move_kinematic().
-    [[nodiscard]] std::expected<BodyId, std::string> add_kinematic_body(std::span<const StaticShape> shapes,
+    [[nodiscard]] std::expected<BodyId, std::string> add_kinematic_body(std::span<const Shape> shapes,
                                                                         const BodyMaterial& material,
                                                                         const glm::vec3& position,
                                                                         const glm::quat& rotation);
@@ -141,7 +141,7 @@ public:
 
     [[nodiscard]] glm::vec3 position(BodyId body) const noexcept;
     [[nodiscard]] glm::quat rotation(BodyId body) const noexcept;
-    [[nodiscard]] glm::vec3 linear_velocity(BodyId body) const noexcept;
+    [[nodiscard]] glm::vec3 linear_velocity(BodyId body) const noexcept;  // of the centre of mass
     [[nodiscard]] glm::vec3 angular_velocity(BodyId body) const noexcept; // radians per second, world space
     [[nodiscard]] float mass(BodyId body) const noexcept;                 // 0 for static bodies
     [[nodiscard]] bool active(BodyId body) const noexcept;                // simulating (not asleep, not static)
@@ -160,8 +160,8 @@ public:
     void reset(BodyId body, const glm::vec3& position, const glm::quat& rotation) noexcept;
     void set_linear_velocity(BodyId body, const glm::vec3& velocity) noexcept;
     void set_angular_velocity(BodyId body, const glm::vec3& velocity) noexcept;
-    // Applied during the next step only (Newtons, Newton-metres, world space), waking the body if it sleeps. An awake
-    // body's sleep timer keeps running, so tiny forces every step don't keep it awake.
+    // Applied during the next step only (Newtons at the centre of mass, Newton-metres, world space), waking the body if
+    // it sleeps. An awake body's sleep timer keeps running, so tiny forces every step don't keep it awake.
     void add_force(BodyId body, const glm::vec3& force) noexcept;
     void add_torque(BodyId body, const glm::vec3& torque) noexcept;
 

@@ -199,7 +199,7 @@ void test_follow_camera(Checker& c)
     expected_back.position = back.camera.focus() + (expected_back.orientation * framed.back_offset);
     c.check(std::abs(back.camera.pitch() - framed.back_pitch) < 1e-3f, "pitch() reports the backing-up pitch");
 
-    // The caller's tilt: on top of the pitch, blended between ticks, the marble as far away as before.
+    // The caller's tilt: on top of the pitch, blended between ticks, the target as far away as before.
     FollowCamera tilted{settings};
     tilted.place(glm::vec3{0.0f});
     const Camera level = tilted.interpolated(1.0f);

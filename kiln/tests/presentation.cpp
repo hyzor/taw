@@ -1,4 +1,4 @@
-// Presentation self test (PLAN 10.2l): a FIFO swapchain on the real window, driven the way the game loop drives it.
+// Presentation self test: a FIFO swapchain on the real window, driven the way the game loop drives it.
 
 #include "topics.hpp"
 

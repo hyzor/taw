@@ -21,6 +21,8 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
 
 include(cmake/TawDependencies.cmake)
 
-set(KILN_BUILD_TESTS ON) # until Kiln has its own repository and CI (PLAN 20.4)
+# Until Kiln has its own repository and CI (PLAN 20.4).
+set(KILN_BUILD_TESTS ON)
+set(KILN_BUILD_EXAMPLES ON)
 add_subdirectory(kiln)
 add_subdirectory(game)

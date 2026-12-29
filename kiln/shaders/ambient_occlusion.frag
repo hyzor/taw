@@ -1,7 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 
-// Screen-space ambient occlusion (PLAN 12.2): how much of the sky the surfaces around each point leave open, from the
+// Screen-space ambient occlusion: how much of the sky the surfaces around each point leave open, from the
 // scene's depth alone. Ground-truth AO (Jimenez et al. 2016, "Practical Realtime Strategies for Accurate Indirect
 // Occlusion"): in a few slices through the view direction, find the horizon either way, then integrate the cosine-weighted
 // open arc between them exactly. Drawn at half resolution; ambient_occlusion_upsample.frag smooths it.

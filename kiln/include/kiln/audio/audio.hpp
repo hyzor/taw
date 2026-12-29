@@ -1,6 +1,6 @@
 #pragma once
 
-// Audio output (PLAN Track A): mono clips, looping voices and the device that mixes them.
+// Audio output: mono clips, looping voices and the device that mixes them.
 //
 // The game thread only sets each voice's gain (an atomic); the audio thread (SDL's callback) mixes every voice into a
 // preallocated buffer. Nothing on the audio thread locks or allocates. Voices are added before start() and live as

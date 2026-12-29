@@ -35,7 +35,7 @@ namespace {
 // At a 1080-unit-high target, Normal text is rasterised 24 px tall; other heights scale this and rebuild the atlas.
 constexpr float kFontPixelHeightAt1080 = 24.0f;
 // Each TextSize's height relative to Normal, and its glyph range: Normal is basic Latin and Latin-1 (space .. ÿ),
-// covering the HUD, course names and the middle dot; Medium and Large only printable ASCII (space .. ~), which keeps
+// covering a HUD, names and the middle dot; Medium and Large only printable ASCII (space .. ~), which keeps
 // their large glyphs from growing the atlas past what a 4K target needs; Title, for the same reason, only a .. z.
 constexpr int kSizeCount = 4;
 constexpr std::array<float, kSizeCount> kSizeScale{1.0f, 1.75f, 3.5f, 7.5f};
@@ -52,10 +52,10 @@ struct UiVertex {
     glm::vec2 position{0.0f}; // units from the target's top-left
     glm::vec2 uv{0.0f};       // glyphs: atlas coordinates; plates: units from the plate's centre
     glm::vec4 color{0.0f};    // straight linear RGBA
-    // Plates only (ui.frag):
-    glm::vec4 frame_color{0.0f};
+    // Plates and relief letters (ui.frag):
+    glm::vec4 frame_color{0.0f}; // relief: the rim
     glm::vec4 shape{0.0f}; // half width, half height, corner radius, frame width
-    glm::vec2 kind{0.0f};  // a kKind* below; the shadow's reach
+    glm::vec4 kind{0.0f};  // a kKind* below; the shadow's reach; the fill's mottle; the frame's (relief: the face's) grain
 };
 // What a quad draws, as ui.frag tells them apart.
 constexpr float kKindGlyph = 0.0f;
@@ -64,8 +64,8 @@ constexpr float kKindPlate = 2.0f;
 constexpr float kKindIcon = 3.0f;
 constexpr float kKindImage = 5.0f;
 constexpr float kKindExtraImage = 6.0f;
-constexpr float kKindCarved = 4.0f; // a glyph of wood: `shape` its corner uvs, `kind.y` the pixels per unit
-static_assert(sizeof(UiVertex) == 72, "UiVertex must match ui.vert's interleaved layout");
+constexpr float kKindRelief = 4.0f; // a glyph standing out: `shape` its corner uvs, `kind.y` the pixels per unit
+static_assert(sizeof(UiVertex) == 80, "UiVertex must match ui.vert's interleaved layout");
 
 struct SizeMetrics {
     float ascent_px = 0.0f;
@@ -378,7 +378,10 @@ struct Ui::Impl {
              .binding = 0,
              .format = VK_FORMAT_R32G32B32A32_SFLOAT,
              .offset = offsetof(UiVertex, shape)},
-            {.location = 5, .binding = 0, .format = VK_FORMAT_R32G32_SFLOAT, .offset = offsetof(UiVertex, kind)},
+            {.location = 5,
+             .binding = 0,
+             .format = VK_FORMAT_R32G32B32A32_SFLOAT,
+             .offset = offsetof(UiVertex, kind)},
         }};
         const VkDescriptorSetLayout set_layout_handle = set_layout.handle();
         return GraphicsPipeline::create(
@@ -692,7 +695,7 @@ void Ui::panel(float x, float y, float width, float height, const glm::vec4& col
     if (width <= 0.0f || height <= 0.0f) {
         return;
     }
-    impl_->add_quad({.position = {x, y}, .uv = {0.0f, 0.0f}, .color = color, .kind = {kKindSolid, 0.0f}},
+    impl_->add_quad({.position = {x, y}, .uv = {0.0f, 0.0f}, .color = color, .kind = {kKindSolid, 0.0f, 0.0f, 0.0f}},
                     {.position = {x + width, y + height}, .uv = {0.0f, 0.0f}, .color = color});
 }
 
@@ -709,12 +712,13 @@ void Ui::plate(float x, float y, float width, float height, const UiPlateStyle& 
     const glm::vec2 corner = half + glm::vec2{margin};
     impl_->add_quad({.position = centre - corner,
                      .uv = -corner,
-                     .color = style.slate,
-                     .frame_color = style.wood,
+                     .color = style.fill,
+                     .frame_color = style.frame_color,
                      .shape = {half.x, half.y, std::clamp(style.radius, 0.0f, shortest),
                                std::clamp(style.frame, 0.0f, shortest)},
-                     .kind = {kKindPlate, std::max(style.shadow, 0.0f)}},
-                    {.position = centre + corner, .uv = corner, .color = style.slate});
+                     .kind = {kKindPlate, std::max(style.shadow, 0.0f), std::clamp(style.mottle, 0.0f, 1.0f),
+                              std::clamp(style.grain, 0.0f, 1.0f)}},
+                    {.position = centre + corner, .uv = corner, .color = style.fill});
 }
 
 void Ui::icon(float x, float y, float size, std::uint32_t index, float alpha) noexcept
@@ -725,7 +729,7 @@ void Ui::icon(float x, float y, float size, std::uint32_t index, float alpha) no
     impl_->add_quad({.position = {x, y},
                      .uv = {0.0f, 0.0f},
                      .color = {1.0f, 1.0f, 1.0f, alpha},
-                     .kind = {kKindIcon, static_cast<float>(index)}},
+                     .kind = {kKindIcon, static_cast<float>(index), 0.0f, 0.0f}},
                     {.position = {x + size, y + size}, .uv = {1.0f, 1.0f}, .color = glm::vec4{1.0f}});
 }
 
@@ -751,7 +755,8 @@ void Ui::image(float x, float y, float width, float height, std::uint32_t index,
     if (width <= 0.0f || height <= 0.0f || (index == kExtraPicture ? !impl_->has_extra_picture : index >= impl_->picture_count)) {
         return;
     }
-    const glm::vec2 kind = index == kExtraPicture ? glm::vec2{kKindExtraImage, 0.0f} : glm::vec2{kKindImage, static_cast<float>(index)};
+    const bool extra = index == kExtraPicture;
+    const glm::vec4 kind{extra ? kKindExtraImage : kKindImage, extra ? 0.0f : static_cast<float>(index), 0.0f, 0.0f};
     const glm::vec2 half{width * 0.5f, height * 0.5f};
     impl_->add_quad({.position = {x, y},
                      .uv = {0.0f, 0.0f},
@@ -763,16 +768,17 @@ void Ui::image(float x, float y, float width, float height, std::uint32_t index,
 
 void Ui::text(float x, float y, std::string_view text, const glm::vec4& color, Align align, TextSize size) noexcept
 {
-    draw_glyphs(x, y, text, color, align, size, false);
+    draw_glyphs(x, y, text, color, align, size, nullptr);
 }
 
-void Ui::carved_text(float x, float y, std::string_view text, const glm::vec4& wood, Align align, TextSize size) noexcept
+void Ui::relief_text(float x, float y, std::string_view text, const UiReliefStyle& style, Align align,
+                     TextSize size) noexcept
 {
-    draw_glyphs(x, y, text, wood, align, size, true);
+    draw_glyphs(x, y, text, style.color, align, size, &style);
 }
 
 void Ui::draw_glyphs(float x, float y, std::string_view text, const glm::vec4& color, Align align, TextSize size,
-                     bool carved) noexcept
+                     const UiReliefStyle* relief) noexcept
 {
     Impl& u = *impl_;
     if (text.empty() || u.atlas_px_height <= 0 || u.pixels_per_unit <= 0.0f || u.atlas_width <= 0 ||
@@ -812,8 +818,11 @@ void Ui::draw_glyphs(float x, float y, std::string_view text, const glm::vec4& c
             u.add_quad({.position = {x0, y0},
                         .uv = uv0,
                         .color = color,
-                        .shape = carved ? glm::vec4{uv0, uv1} : glm::vec4{0.0f},
-                        .kind = carved ? glm::vec2{kKindCarved, u.pixels_per_unit} : glm::vec2{kKindGlyph, 0.0f}},
+                        .frame_color = relief != nullptr ? relief->rim : glm::vec4{0.0f},
+                        .shape = relief != nullptr ? glm::vec4{uv0, uv1} : glm::vec4{0.0f},
+                        .kind = relief != nullptr ? glm::vec4{kKindRelief, u.pixels_per_unit, 0.0f,
+                                                              std::clamp(relief->grain, 0.0f, 1.0f)}
+                                                  : glm::vec4{kKindGlyph, 0.0f, 0.0f, 0.0f}},
                        {.position = {x1, y1}, .uv = uv1, .color = color});
         }
         cursor += advance * inv_px;
