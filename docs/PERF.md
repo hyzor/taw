@@ -260,7 +260,7 @@ seconds each. Frame work = the line's `work avg` (CPU per frame).
 
 What `taw --generator-sweep 1000` logs (PLAN 15.4a), Release build. From 15.4b on, Time also gives the shortest and longest course. The test driver takes each course the safe way round its forks, keeping to the
 route's careful speeds and waiting for movers: compare rows with each other, not with a player's times. All but "Generating" (measured with
-every core busy: a Ryzen 7 8845HS here) should come out the same on any machine.
+every core busy: a Ryzen 7 8845HS here, a Ryzen 7 9800X3D from version 8 on) should come out the same on any machine.
 
 | Date | Commit / step | Difficulty | Courses | Time | Length | Average speed | Top speed (highest) | Time below 3 m/s | Sharp turns | Sections | Shared with the next course | Generating | Layouts tried (most) | Shortened |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -289,6 +289,11 @@ every core busy: a Ryzen 7 8845HS here) should come out the same on any machine.
 | 2026-12-28 | Step 15.4d2, generator version 7, seeds 1 to 1000 | 3 | 200 | 61.9 (31 to 102) s | 290 m | 4.69 m/s | 9.9 (12.4) m/s | 27% | 2.0 | 10.0 | 39% | 20 ms | 6.5 (151) | 20 |
 | 2026-12-28 | Step 15.4d2, generator version 7, seeds 1 to 1000 | 4 | 200 | 94.2 (48 to 133) s | 184 m | 1.96 m/s | 6.1 (6.2) m/s | 87% | 13.7 | 13.8 | 78% | 58 ms | 13.3 (93) | 32 |
 | 2026-12-28 | Step 15.4d2, generator version 7, seeds 1 to 1000 | 5 | 200 | 111.5 (64 to 161) s | 230 m | 2.06 m/s | 6.2 (6.2) m/s | 85% | 17.3 | 16.6 | 76% | 73 ms | 14.6 (110) | 34 |
+| 2026-12-29 | Step 15.4d3, generator version 8, seeds 1 to 1000 | 1 | 200 | 34.6 (28 to 41) s | 158 m | 4.57 m/s | 6.7 (8.4) m/s | 13% | 0.0 | 3.6 | 38% | 50 ms | 19.6 (35) | 1 |
+| 2026-12-29 | Step 15.4d3, generator version 8, seeds 1 to 1000 | 2 | 200 | 40.1 (34 to 49) s | 186 m | 4.65 m/s | 7.9 (10.4) m/s | 14% | 0.1 | 4.2 | 36% | 72 ms | 22.9 (39) | 4 |
+| 2026-12-29 | Step 15.4d3, generator version 8, seeds 1 to 1000 | 3 | 200 | 53.4 (44 to 63) s | 262 m | 4.91 m/s | 8.8 (12.4) m/s | 10% | 0.2 | 5.2 | 42% | 128 ms | 24.7 (42) | 27 |
+| 2026-12-29 | Step 15.4d3, generator version 8, seeds 1 to 1000 | 4 | 198 | 66.8 (50 to 82) s | 339 m | 5.08 m/s | 10.2 (13.8) m/s | 10% | 0.6 | 6.5 | 43% | 276 ms | 32.8 (61) | 142 |
+| 2026-12-29 | Step 15.4d3, generator version 8, seeds 1 to 1000 | 5 | 199 | 76.2 (56 to 104) s | 390 m | 5.11 m/s | 11.1 (14.3) m/s | 9% | 0.8 | 7.7 | 47% | 586 ms | 56.2 (61) | 50 |
 
 ## CI job times
 

@@ -43,6 +43,12 @@ enum class SectionKind : std::uint8_t {
     Lift,    // rides up
     Spinner,
     SpinnerRow, // one-armed ones, one after another
+    Sliders,    // blocks that sweep across a lane
+    Gates,      // walls that rise out of a lane and sink again
+    Disks,      // turning ones, to roll over
+    Labyrinth,  // a wide board with holes and pegs
+    Loop,       // a vertical one, at speed
+    Wires,      // steel rails that carry the marble down
     // Rolled and jumped at speed (PLAN 15.4c).
     LongDescent,
     Pipe,    // a halfpipe, with a stretch without a floor now and then
@@ -83,8 +89,9 @@ struct RoutePoint {
     float fastest = 0.0f; // m/s, the most a marble can have here along the course: after a descent more than on the flat
     Wait wait = Wait::None;
     std::uint32_t piece = 0;
-    std::uint32_t pieces = 1; // how many from that one on: a row of spinners
+    std::uint32_t pieces = 1; // how many from that one on: a row of spinners, blocks or walls
     bool jump = false; // press the jump button there
+    bool looped = false; // round the level's loop `piece` to get there
 };
 
 struct GeneratedCourse {
@@ -104,6 +111,12 @@ struct GeneratedCourse {
     std::vector<std::uint32_t> bend_legs;
     std::vector<std::uint32_t> hill_sections;
     std::vector<std::uint32_t> hill_legs;
+    std::vector<std::uint32_t> twist_sections;
+    std::vector<std::uint32_t> twist_legs;
+    std::vector<std::uint32_t> board_sections;
+    std::vector<std::uint32_t> board_legs;
+    std::vector<std::uint32_t> wire_sections;
+    std::vector<std::uint32_t> wire_legs;
     std::vector<SectionKind> sections;  // in order, without the start, checkpoints and finish
     float seconds = 0.0f;               // about how long the test driver takes the safe way
     std::uint32_t layouts = 1;          // how many were tried until one fitted

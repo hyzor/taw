@@ -11,6 +11,7 @@
 #include "medals.hpp"
 
 #include "course_line.hpp"
+#include "wire_rail.hpp"
 
 #include <kiln/physics/physics.hpp>
 #include <kiln/procgen/rounded_prism.hpp>
@@ -84,11 +85,27 @@ struct Halfpipe {
     Direction direction = Direction::Forward;
 };
 
+// A round hole through a track, big enough to fall through: `ahead` metres from the track's near edge, along its middle, and
+// `side` right of it. Holes keep 2 kHoleRim from the track's edges and from each other, seen as squares along the track.
+struct Hole {
+    float ahead = 0.0f;
+    float side = 0.0f;
+    float radius = 0.7f; // more than the marble's
+};
+inline constexpr float kHoleRim = 0.08f; // m
+inline constexpr float kHoleBevel = 0.02f;
+
 // A curve of maple boards laid across it, each a wedge (PLAN 15.4c). `position` is the middle of its near edge, on the
 // surface; it sets off along -Z turned by `yaw` degrees about +Y (positive towards -X, like a rail's) and turns by `angle`
 // degrees, positive to the right, `radius` from the middle of the track to the point it turns about. Two make an S.
 // It falls evenly by `drop` on the way. With `bank` its outside is raised and its inside lowered by that many degrees, about
 // the middle of the track: not at its ends, which join level track, but easing in over the first few metres and out again.
+// Walnut rails `rail_height` tall may stand along its edges, each one board bent round the curve, in line with straight ones
+// kRailInside from the edge.
+enum class RailSides : std::uint8_t { None, Left, Right, Both };
+// m, from the track's edge to a rail's middle: flush with it, their sides would flicker
+inline constexpr float kRailInside = 0.08f;
+inline constexpr float kBendRailWidth = 0.12f;
 struct Bend {
     glm::vec3 position{0.0f};
     float radius = 6.0f;
@@ -97,6 +114,9 @@ struct Bend {
     float yaw = 0.0f;
     float drop = 0.0f;
     float bank = 0.0f;
+    RailSides rails = RailSides::None;
+    float rail_height = 0.7f;
+    std::vector<Hole> holes;
 };
 
 // Where a bend's track is after `angle` degrees of its turn, `side` metres right of its middle, and its heading there (a
@@ -122,7 +142,56 @@ struct Hill {
 // A hill's height over its ends, `along` metres from its near one.
 [[nodiscard]] float hill_height(const Hill& hill, float along) noexcept;
 
-inline constexpr float kCurvedThickness = 0.3f; // a bend's and a hill's boards
+// Straight track of boards laid across it that rolls to one side, back to level and to the other, like a stretched
+// corkscrew: `rolls` times in all, up to `bank` degrees (positive raises its right side first), about the middle of the
+// track. It falls evenly by `drop` over `length` towards `direction` and is level across at both ends. `position` is
+// the middle of its near edge, on the surface.
+struct Twist {
+    glm::vec3 position{0.0f};
+    float width = 3.0f;
+    float length = 8.0f;
+    float drop = 0.0f;
+    float bank = 20.0f;
+    int rolls = 2;
+    Direction direction = Direction::Forward;
+    std::vector<Hole> holes;
+};
+
+// A place on a twist, `along` metres from its near edge and `side` metres right of its middle, and the one nearest to
+// `point`, seen from above.
+[[nodiscard]] glm::vec3 twist_place(const Twist& twist, float along, float side = 0.0f) noexcept;
+[[nodiscard]] glm::vec3 nearest_on_twist(const Twist& twist, const glm::vec3& point) noexcept;
+
+// One flat or falling board of planks with holes to steer round. `position` is the middle of its near edge, on the
+// surface; it falls evenly by `drop` over `length` towards `direction`.
+struct Board {
+    glm::vec3 position{0.0f};
+    float width = 4.0f;
+    float length = 8.0f;
+    float drop = 0.0f;
+    Direction direction = Direction::Forward;
+    std::vector<Hole> holes;
+};
+// The place on its surface nearest to `point`, seen from above, over a hole too.
+[[nodiscard]] glm::vec3 nearest_on_board(const Board& board, const glm::vec3& point) noexcept;
+
+// A vertical loop of maple boards laid across it, to roll round on the inside: `position` is the middle of its lowest
+// place, on the surface, where the marble comes in towards `direction`; it leaves there too, `shift` metres further
+// right (or, negative, left), more than the loop is wide.
+struct Loop {
+    glm::vec3 position{0.0f};
+    float radius = 2.5f;
+    float width = 2.4f;
+    float shift = 2.8f;
+    Direction direction = Direction::Forward;
+};
+// A place on a loop's track, `turned` degrees round it (0 to 360) and `side` metres right of its middle.
+[[nodiscard]] glm::vec3 loop_place(const Loop& loop, float turned, float side = 0.0f) noexcept;
+// There, straight out of its boards, and along them to the right. They lean a little, to where it moves over.
+[[nodiscard]] glm::vec3 loop_up(const Loop& loop, float turned) noexcept;
+[[nodiscard]] glm::vec3 loop_right(const Loop& loop, float turned) noexcept;
+
+inline constexpr float kCurvedThickness = 0.3f; // the boards of a bend, a hill and a twist
 
 // A walnut box: an obstacle. `position` is the centre of its bottom face.
 struct Block {
@@ -159,6 +228,7 @@ struct MoverPeaks {
 // the timing window. One arm, or two opposite ones, reach `length` from the axis; the arm clears the surface by
 // kSpinnerClearance and stands `height` tall, above the marble's centre so it sweeps the marble instead of riding
 // under or over it. A walnut hub marks the axis. Its motion is a function of run time (spinner_rotation()).
+// Without arms it is a turning disk to roll over instead, `length` its radius, its top flush with the surface.
 struct Spinner {
     glm::vec3 position{0.0f};
     float length = 2.0f;  // from the axis to an arm's tip
@@ -167,14 +237,15 @@ struct Spinner {
     float speed = 60.0f;  // degrees per second, > 0
     bool clockwise = false; // seen from above; counterclockwise turns +X towards -Z
     float angle = 0.0f;   // degrees at run time 0, counterclockwise from above; 0 points the (first) arm along +X
-    int arms = 1;         // 1, or 2 opposite
+    int arms = 1;         // 1, or 2 opposite, or 0: a disk
 };
 
 inline constexpr float kSpinnerClearance = 0.02f;
+inline constexpr float kDiskThickness = 0.3f;
 
 // A steel peg (PLAN Step 10.2d, GAME_DESIGN §6): a round post the marble rolls round or knocks off, the metal fitting
 // among the wood. Steel on glass bounces livelier and grips less than wood (kSteelMaterial). `position` is the centre
-// of its bottom face, on the surface it stands on.
+// of its bottom face, on the surface it stands on. One that stands on a disk turns with it, and is there at run time 0.
 struct Peg {
     glm::vec3 position{0.0f};
     float radius = 0.15f;
@@ -239,6 +310,10 @@ struct Level {
     std::vector<Halfpipe> halfpipes;
     std::vector<Bend> bends;
     std::vector<Hill> hills;
+    std::vector<Twist> twists;
+    std::vector<Board> boards;
+    std::vector<Loop> loops;
+    std::vector<WireRail> wires;
     std::vector<Block> blocks;
     std::vector<Rail> rails;
     std::vector<Mover> movers;
@@ -270,8 +345,8 @@ inline constexpr std::int64_t kMaxLevelPieces = 1400;
 [[nodiscard]] std::expected<std::filesystem::path, std::string> levels_directory();
 
 // A static collision shape: a box, a ramp (procgen::ramp()'s shape, rising towards local -Z), a cylinder along
-// local Y or the hull of eight corners (a bend's or hill's board, a sloping rail), rounded by `convex_radius`, centred on `centre` and rotated by `rotation`. Its sharp extents are exactly its
-// render piece's.
+// local Y or the hull of eight corners (a bend's, hill's or twist's board or a strip of one, a sloping rail), rounded
+// by `convex_radius`, centred on `centre` and rotated by `rotation`. Its sharp extents are exactly its render piece's.
 struct CollisionShape {
     enum class Kind : std::uint8_t { Box, Ramp, Cylinder, Hull };
     Kind kind = Kind::Box;
@@ -313,6 +388,7 @@ struct SpinnerGeometry {
 struct PegGeometry {
     kiln::MeshData mesh;  // white: the draw gives the steel its color
     CollisionShape shape; // a cylinder
+    std::optional<std::size_t> disk; // the disk it stands on, in Level::spinners
 };
 
 // A peg's geometry at its position (build_level() builds every peg with it).
@@ -323,7 +399,9 @@ struct LevelGeometry {
     std::vector<MoverGeometry> movers;     // in Level::movers order
     std::vector<SpinnerGeometry> spinners; // in Level::spinners order
     std::vector<PegGeometry> pegs;         // in Level::pegs order
-    std::vector<CollisionShape> shapes;    // one per platform, ramp, block, rail and halfpipe plank row
+    std::vector<kiln::MeshData> wires;     // in Level::wires order, in level space: the draw gives the steel its color
+    // one per platform, ramp, block, rail and halfpipe plank row; a twisted board has a few
+    std::vector<CollisionShape> shapes;
     std::vector<Bounds> piece_bounds;      // the rendered vertices' bounds of each shape's pieces, in `shapes` order
     Bounds bounds; // of the whole mesh, every mover's whole travel, every spinner's sweep and every peg
     float kill_height = 0.0f;              // resolved (the level's, or the default)
@@ -426,8 +504,16 @@ inline constexpr kiln::physics::BodyMaterial kSteelMaterial{.friction = 0.3f, .r
                                                                                 const Spinner& spinner,
                                                                                 const SpinnerGeometry& geometry);
 
-// Adds the level's pegs to `world` as one static body of steel (kSteelMaterial; separate from the wood's, whose material
-// differs). None if the level has no pegs.
+// A place on a disk, as its body has it: seen from the disk's pivot, before it has turned at all.
+[[nodiscard]] glm::vec3 place_on_disk(const Spinner& disk, const glm::vec3& position) noexcept;
+
+// Adds the pegs on the disk Level::spinners[index] as one kinematic body of steel, to be moved exactly as the disk's own.
+// None if it has none.
+[[nodiscard]] std::expected<std::optional<kiln::physics::BodyId>, std::string>
+add_disk_peg_body(kiln::physics::World& world, const Spinner& disk, std::size_t index, const LevelGeometry& geometry);
+
+// Adds the level's pegs, but for those on disks, to `world` as one static body of steel (kSteelMaterial; separate from the
+// wood's, whose material differs). None if there are none.
 [[nodiscard]] std::expected<std::optional<kiln::physics::BodyId>, std::string>
 add_peg_body(kiln::physics::World& world, const LevelGeometry& geometry);
 

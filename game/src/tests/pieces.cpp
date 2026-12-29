@@ -4,6 +4,7 @@
 
 #include "level.hpp"
 #include "marble.hpp"
+#include "wire_rail.hpp"
 
 #include <kiln/core/log.hpp>
 #include <kiln/physics/physics.hpp>
@@ -565,6 +566,203 @@ void test_curves(Checker& c)
             "a rail follows a slope, upright at its ends");
 }
 
+constexpr std::string_view kNewTrack = "[[platform]]\nposition = [0, 0, 1]\nsize = [3, 0.3, 2]\n"
+                                       "[start]\nposition = [0, 0, 1]\n[goal]\nposition = [0, 0, 1]\n";
+
+// How a marble let go on a level's still parts ends, after `seconds` of the push `steer` gives where it is.
+struct Rolled {
+    glm::vec3 position{0.0f};
+    glm::vec3 velocity{0.0f};
+};
+template <typename Watch>
+std::optional<Rolled> roll(Checker& c, const Level& level, const glm::vec3& from, const glm::vec3& velocity, float seconds,
+                           const auto& steer, const Watch& watch)
+{
+    auto world = kiln::physics::World::create();
+    if (!c.expect(world, "physics world created")) {
+        return std::nullopt;
+    }
+    auto body = add_level_body(*world, build_level(level));
+    if (!c.expect(body, "level body added")) {
+        return std::nullopt;
+    }
+    if (!level.wires.empty()) {
+        auto wires = add_wire_body(*world, level.wires);
+        if (!c.expect(wires, "wire body added")) {
+            return std::nullopt;
+        }
+    }
+    auto marble = add_marble(*world, from);
+    if (!c.expect(marble, "marble added")) {
+        return std::nullopt;
+    }
+    world->set_linear_velocity(*marble, velocity);
+    world->set_angular_velocity(*marble, glm::cross(glm::vec3{0.0f, 1.0f, 0.0f}, velocity) / kMarbleRadius);
+    constexpr float kDt = 1.0f / 240.0f;
+    const auto ticks = static_cast<int>(seconds / kDt);
+    for (int tick = 0; tick < ticks; ++tick) {
+        const glm::vec2 input = guided_push(level.wires, world->position(*marble), steer(world->position(*marble)));
+        const bool grounded = ground_contact(*world, *marble).has_value();
+        const Push p = push(input, world->mass(*marble), world->linear_velocity(*marble), world->angular_velocity(*marble),
+                            grounded);
+        world->add_force(*marble, p.force);
+        world->add_torque(*marble, p.torque);
+        world->step(kDt);
+        watch(world->position(*marble), grounded);
+    }
+    return Rolled{.position = world->position(*marble), .velocity = world->linear_velocity(*marble)};
+}
+constexpr auto kNoPush = [](const glm::vec3&) { return glm::vec2{0.0f}; };
+constexpr auto kUnwatched = [](const glm::vec3&, bool) {};
+
+// Holes, twists, boards, disks and loops (PLAN 15.4d3): read back as written, and a marble falls through every kind of hole
+// but rests beside it.
+void test_holed_track(Checker& c)
+{
+    kiln::log::info("Taw self test: holes and loops");
+    auto level = parse_level(std::string{kNewTrack} +
+                                 "[[board]]\nposition = [0, 0, -10]\nwidth = 4\nlength = 10\ndrop = 1\nholes = [[5, -1, 0.7]]\n"
+                                 "[[twist]]\nposition = [20, 0, 0]\nwidth = 3.4\nlength = 10\ndrop = 0.5\nbank = 15\nrolls = 2\n"
+                                 "holes = [[5, 0.6, 0.7]]\n"
+                                 "[[bend]]\nposition = [40, 0, 0]\nradius = 7\nangle = 90\nwidth = 4\nholes = [[5.5, 0.8, 0.7]]\n"
+                                 "[[spinner]]\nposition = [60, 0, 0]\nlength = 2\nspeed = 200\narms = 0\n",
+                             "holes");
+    if (!c.expect(level, "a level with holes in a board, a twist and a bend parses")) {
+        return;
+    }
+    const std::string text = serialize_level(*level, "");
+    const auto read = parse_level(text, "holes again");
+    c.check(read && serialize_level(*read, "") == text && read->boards.size() == 1 && read->twists.size() == 1 &&
+                read->boards[0].holes.size() == 1 && read->twists[0].holes.size() == 1 && read->bends[0].holes.size() == 1 &&
+                read->spinners[0].arms == 0,
+            "boards, twists, their holes and a disk read back as written");
+    // A peg on the disk turns with it: an eighth of a turn on, at 200 degrees/s, and never leaving the wood.
+    Level pegged = *level;
+    const Spinner& disk = pegged.spinners[0];
+    pegged.pegs.push_back({.position = disk.position + glm::vec3{1.0f, 0.0f, 0.0f}});
+    pegged.pegs.push_back({.position = {0.0f, 0.0f, 1.0f}});
+    const LevelGeometry geometry = build_level(pegged);
+    auto world = kiln::physics::World::create();
+    if (!c.expect(world, "physics world created")) {
+        return;
+    }
+    auto riding = add_disk_peg_body(*world, disk, 0, geometry);
+    if (!c.expect(riding, "pegs on a disk added")) {
+        return;
+    }
+    const auto peg_at = [&](const glm::vec3& place) {
+        return world->cast_ray(place + glm::vec3{0.0f, 2.0f, 0.0f}, {0.0f, -2.0f, 0.0f}).has_value();
+    };
+    const glm::vec3 later = disk.position + (glm::angleAxis(glm::radians(45.0f), glm::vec3{0.0f, 1.0f, 0.0f}) * glm::vec3{1.0f, 0.0f, 0.0f});
+    const bool at_first = peg_at(pegged.pegs[0].position) && !peg_at(later);
+    if (*riding) {
+        world->reset(**riding, disk.position, spinner_rotation(disk, 45.0 / 200.0));
+    }
+    c.check(geometry.pegs[0].disk == std::size_t{0} && !geometry.pegs[1].disk && at_first && peg_at(later) &&
+                !peg_at(pegged.pegs[0].position),
+            "a peg on a disk turns with it, and one beside it stays");
+    // Over each hole, and as far on the other side of the middle.
+    const Bend& bend = level->bends[0];
+    const float turned = glm::degrees(5.5f / bend.radius);
+    const std::array<std::pair<glm::vec3, glm::vec3>, 3> places{
+        {{{-1.0f, -0.5f, -15.0f}, {1.0f, -0.5f, -15.0f}},
+         {twist_place(level->twists[0], 5.0f, 0.6f), twist_place(level->twists[0], 5.0f, -0.9f)},
+         {bend_place(bend, turned, 0.8f).position, bend_place(bend, turned, -1.0f).position}}};
+    bool falls = true;
+    bool rests = true;
+    for (const auto& [over, beside] : places) {
+        constexpr glm::vec3 kUp{0.0f, kMarbleRadius + 0.05f, 0.0f};
+        constexpr float kSeconds = 0.8f;
+        const auto through = roll(c, *level, over + kUp, glm::vec3{0.0f}, kSeconds, kNoPush, kUnwatched);
+        const auto on = roll(c, *level, beside + kUp, glm::vec3{0.0f}, kSeconds, kNoPush, kUnwatched);
+        falls = falls && through && through->position.y < over.y - 1.5f;
+        rests = rests && on && on->position.y > beside.y - 0.5f;
+    }
+    c.check(falls && rests, "a marble falls through a hole in each, and not beside it");
+}
+
+// A loop moves over sideways, where nobody can steer: its lean alone must carry a marble that comes in straight.
+void test_loop(Checker& c)
+{
+    auto level = parse_level(std::string{kNewTrack} +
+                                 "[[loop]]\nposition = [0, 0, -10]\nradius = 2\nwidth = 2\nshift = 2.3\n"
+                                 "[[platform]]\nposition = [0, 0, -8]\nsize = [2, 0.3, 4]\n"
+                                 "[[platform]]\nposition = [2.3, 0, -13]\nsize = [2.4, 0.3, 6]\n",
+                             "loop");
+    if (!c.expect(level, "a level with a loop parses")) {
+        return;
+    }
+    const std::string text = serialize_level(*level, "");
+    const auto read = parse_level(text, "loop again");
+    c.check(read && serialize_level(*read, "") == text, "a loop reads back as written");
+    for (const float speed : {9.0f, 12.0f}) {
+        float highest = 0.0f;
+        std::optional<glm::vec3> out; // where it is once it is past the loop
+        (void)roll(c, *level, {0.0f, kMarbleRadius, -8.0f}, {0.0f, 0.0f, -speed}, 3.0f, kNoPush,
+                   [&](const glm::vec3& position, bool) {
+            highest = std::max(highest, position.y);
+            out = !out && highest > 3.0f && position.y < 1.0f && position.z < -11.5f ? std::optional{position} : out;
+        });
+        c.check(out && out->y > 0.4f && std::abs(out->x - 2.3f) < 1.0f,
+                std::format("a marble at {} m/s goes round a loop unsteered and leaves it on the way on ({:.2f} m off)", speed,
+                            out ? out->x - 2.3f : -1.0f));
+    }
+}
+
+// Rails of two wires: they catch a marble that comes in off the middle, hold it round their curves against the hardest
+// steering, and give it the speed of their drop without a bounce.
+void test_wire_rail(Checker& c)
+{
+    auto level = parse_level(std::string{kNewTrack} +
+                                 "[[wire]]\nposition = [0, 0, 0]\nyaw = 0\ndrop = 4\nbank = 24\nmouth = 2.6\n"
+                                 "legs = [[6, 0], [8, 90], [2, 0], [8, -90], [3, 0]]\n"
+                                 "[[platform]]\nposition = [0, 0, -1.7]\nsize = [3, 0.3, 3.4]\n",
+                             "wire");
+    if (!c.expect(level, "a level with a wire rail parses")) {
+        return;
+    }
+    const std::string text = serialize_level(*level, "");
+    const auto read = parse_level(text, "wire again");
+    c.check(read && serialize_level(*read, "") == text && read->wires.size() == 1 && read->wires[0].legs.size() == 5,
+            "a wire rail reads back as written");
+    const WireRail& rail = level->wires[0];
+    const float length = wire_length(rail);
+    for (const float steer : {-1.0f, 0.0f, 1.0f}) {
+        float furthest = 0.0f; // from the middle of the wires, once past the funnel
+        float reached = 0.0f;
+        float fastest = 0.0f;
+        float airborne = 0.0f; // s without ground_contact(): much longer, and a jump would be lost
+        float longest = 0.0f;
+        glm::vec3 before{0.35f, kMarbleRadius, 0.5f};
+        // Hard to one side of wherever it is heading, and a little on.
+        const auto across = [&](const glm::vec3& position) {
+            const glm::vec3 right = wire_place(rail,
+                                               nearest_along_wire(rail,
+                                                                  position - glm::vec3{0.0f, kMarbleRadius,
+                                                                      0.0f})).right;
+            const bool caught = position.z < -kWireMouth;
+            return (glm::vec2{right.x, right.z} * (caught ? steer : 0.0f)) + (glm::vec2{right.z, -right.x} * 0.3f);
+        };
+        (void)roll(c, *level, {0.35f, kMarbleRadius, 0.5f}, {0.0f, 0.0f, -4.0f}, 6.0f, across,
+                   [&](const glm::vec3& position, bool on_ground) {
+            const float along = nearest_along_wire(rail, position - glm::vec3{0.0f, kMarbleRadius, 0.0f});
+            const WirePlace place = wire_place(rail, along);
+            if (reached < length - 0.5f && along > kWireMouth) {
+                airborne = on_ground ? 0.0f : airborne + (1.0f / 240.0f);
+                longest = std::max(longest, airborne);
+                furthest = std::max(furthest,
+                                    glm::distance(position, place.position + glm::vec3{0.0f, kMarbleRadius, 0.0f}));
+                fastest = std::max(fastest, glm::distance(position, before) * 240.0f);
+            }
+            reached = std::max(reached, along);
+            before = position;
+        });
+        c.check(reached > length - 0.5f && furthest < 0.12f && fastest > 6.5f && longest < 0.05f,
+                std::format("a wire rail holds a marble pushed by {:+.0f} to its end, never {:.2f} m off or {:.3f} s off the "
+                            "ground, at {:.1f} m/s", steer, furthest, longest, fastest));
+    }
+}
+
 } // namespace
 
 void pieces_tests(Checker& c)
@@ -576,6 +774,9 @@ void pieces_tests(Checker& c)
     test_pegs(c);
     test_halfpipes(c);
     test_curves(c);
+    test_holed_track(c);
+    test_loop(c);
+    test_wire_rail(c);
 }
 
 } // namespace taw::tests

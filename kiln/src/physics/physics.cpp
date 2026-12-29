@@ -430,6 +430,11 @@ std::expected<World, std::string> World::create(const WorldConfig& config)
     impl->system.Init(config.max_bodies, 0, config.max_body_pairs, config.max_contact_constraints,
                       impl->broad_phase_layers, impl->object_vs_broad_phase, impl->object_pairs);
     impl->system.SetGravity(to_jolt(config.gravity));
+    impl->system.SetCombineRestitution([](const JPH::Body& a, const JPH::SubShapeID&, const JPH::Body& b,
+                                          const JPH::SubShapeID&) {
+        const bool deadened = a.GetRestitution() < 0.0f || b.GetRestitution() < 0.0f; // to_jolt_restitution()
+        return deadened ? 0.0f : std::max(a.GetRestitution(), b.GetRestitution());
+    });
     return World{std::move(impl)};
 }
 
@@ -440,6 +445,12 @@ World& World::operator=(World&& other) noexcept = default;
 World::~World() = default;
 
 namespace {
+
+// Jolt keeps one number per body and asks us to combine two: a negative one marks a deadening body.
+float to_jolt_restitution(const BodyMaterial& material) noexcept
+{
+    return material.deadening ? -1.0f : material.restitution;
+}
 
 // One Jolt shape from a body's pieces, in the body's space.
 struct BodyShape {
@@ -517,7 +528,7 @@ std::expected<BodyId, std::string> World::add_static_body(std::span<const Shape>
     JPH::BodyCreationSettings settings{shape->shape, shape->position, shape->rotation, JPH::EMotionType::Static,
                                        kStaticLayer};
     settings.mFriction = material.friction;
-    settings.mRestitution = material.restitution;
+    settings.mRestitution = to_jolt_restitution(material);
     const JPH::BodyID body = impl_->bodies().CreateAndAddBody(settings, JPH::EActivation::DontActivate);
     if (body.IsInvalid()) {
         return std::unexpected("static body: the world's body limit is reached");
@@ -536,7 +547,7 @@ std::expected<BodyId, std::string> World::add_kinematic_body(std::span<const Sha
     JPH::BodyCreationSettings settings{*shape, to_jolt(position), to_jolt(rotation), JPH::EMotionType::Kinematic,
                                        kMovingLayer};
     settings.mFriction = material.friction;
-    settings.mRestitution = material.restitution;
+    settings.mRestitution = to_jolt_restitution(material);
     settings.mMaxAngularVelocity = kMaxAngularVelocity;
     const JPH::BodyID body = impl_->bodies().CreateAndAddBody(settings, JPH::EActivation::Activate);
     if (body.IsInvalid()) {
@@ -561,7 +572,7 @@ std::expected<BodyId, std::string> World::add_dynamic_body(const DynamicBodyDesc
     JPH::BodyCreationSettings settings{*shape, to_jolt(desc.position), to_jolt(desc.rotation),
                                        JPH::EMotionType::Dynamic, kMovingLayer};
     settings.mFriction = desc.material.friction;
-    settings.mRestitution = desc.material.restitution;
+    settings.mRestitution = to_jolt_restitution(desc.material);
     settings.mLinearDamping = desc.linear_damping;
     settings.mAngularDamping = desc.angular_damping;
     settings.mMotionQuality = desc.continuous ? JPH::EMotionQuality::LinearCast : JPH::EMotionQuality::Discrete;
