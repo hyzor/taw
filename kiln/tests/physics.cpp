@@ -1,4 +1,4 @@
-#include "kiln/physics/self_test.hpp"
+#include "topics.hpp"
 
 #include "kiln/core/alloc_tracker.hpp"
 #include "kiln/core/log.hpp"

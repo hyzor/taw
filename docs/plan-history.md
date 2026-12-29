@@ -3074,3 +3074,14 @@ than the DualSense.
   - *As built,* approved by the user in play: the first version's holes (5 and 6 m) were simply jumped, so they grew to 12, 16 and 18 m, and the pipes to
     32 m at 10 degrees and 63 m at 14. Riding both walls costs speed, so the second pipe is left at about 9 m/s, not 10; the gap is 11.5 m, which
     no test line crossed without a jump. Of random lines 92, 95 and 73% ride the walls; 0, 0 and 5% jump straight across.
+
+### Step 20: Kiln in its own repository (completed sub-steps)
+
+- 20.1 ✅ **Kiln stands alone, still in this repository** (2026-12-29). One PR, no visible change.
+  - `cmake/` moves to `kiln/cmake/`; toml++ moves to Taw's own dependencies; `run_check.cmake` takes any executable.
+  - `kiln/CMakeLists.txt` gets its own `project()` and version, builds alone when top level, and has its presets. Taw still includes
+    `KilnOptions` before adding Kiln, since the linker, LTO, sanitizer and cache settings must reach every target.
+  - `kiln/LICENSE`: MIT.
+  - `kiln-tests` runs Kiln's topics; `taw --self-test` keeps the game's. `ctest` in Taw runs both until the split.
+  - Checked on Linux: `tools/verify.sh`, GCC's build and self tests, and Kiln alone (build and `kiln-tests`, Debug and Release); the same 1567 checks as
+    before the move. Windows only by CI. The laptop crashed as the Release tests first started, cause unknown; the same tests pass on the desktop.

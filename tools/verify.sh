@@ -6,7 +6,7 @@
 #   - the CTest verification tests (self tests, short game and playground runs; exit codes, no
 #     AddressSanitizer/LeakSanitizer reports, "GPU memory: no leaked allocations", zero Vulkan validation
 #     errors or warnings in Debug, zero steady-state heap allocations in Release game runs) - the checks
-#     live in cmake/run_check.cmake, so they are the same on every OS (docs/plan-history.md Track X.1)
+#     live in kiln/cmake/run_check.cmake, so they are the same on every OS (docs/plan-history.md Track X.1)
 #
 # Usage: tools/verify.sh [--debug-only] [--no-tidy] [--windowed] [seconds to run the game, default 5]
 #   --debug-only  skip the Release build and Release tests (CI runs Release elsewhere)
@@ -92,7 +92,7 @@ fi
 echo "== Run"
 for preset in "${presets[@]}"; do
     if ctest --preset "$preset" --output-on-failure >"$logs/ctest-$preset.log" 2>&1; then
-        pass "$preset ctest: self-test, game, playground and screenshot runs clean"
+        pass "$preset ctest: self tests, game, playground and screenshot runs clean"
     else
         fail "$preset ctest (full log: $logs/ctest-$preset.log)"
         grep -E "FAIL|tests passed|tests failed|Failed" "$logs/ctest-$preset.log" | head -40

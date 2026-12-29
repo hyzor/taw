@@ -168,7 +168,8 @@ piece catalogue, open questions) before proposing or tuning anything.
 - **Don't reinvent the wheel.** If a well-maintained library fits the need, use it instead of writing our own
   (current stack: SDL3, Vulkan + volk + VMA, GLM, Jolt, Tracy). Custom code is justified only when it is
   a core goal of the project (the renderer and game engine themselves), or when it is measurably faster or simpler.
-- **Adding a dependency** requires: pinning an exact release tag in `cmake/KilnDependencies.cmake`,
+- **Adding a dependency** requires: pinning an exact release tag in `kiln/cmake/KilnDependencies.cmake` (the engine's)
+  or `cmake/TawDependencies.cmake` (only the game's),
   declaring it `SYSTEM`, disabling its tests/examples/unused features, and a HANDBOOK entry explaining why.
 - Generic, game-agnostic code belongs in **Kiln**; marble/level/gameplay code belongs in **game/**.
   Kiln must never include game headers.
@@ -210,7 +211,7 @@ test and verify on both, and CI runs build and runtime jobs on both.
   `ctest --preset <preset>`). Project scripts come in pairs (`.sh` and `.ps1`) with the same behaviour —
   flag spelling may follow each shell's idiom (`--debug-only` vs `-DebugOnly`), documented in the
   script header — or are CMake scripts (`cmake -P`): logic shared between shells belongs in CMake
-  (e.g. `cmake/run_check.cmake`), not duplicated in both scripts. Prefer `cmake -E` over shell
+  (e.g. `kiln/cmake/run_check.cmake`), not duplicated in both scripts. Prefer `cmake -E` over shell
   utilities in CMake. No hard-coded path separators in scripts or CMake either (join paths; CMake
   accepts `/` on Windows but joining is the portable habit). No file names that differ only in case:
   Windows filesystems are case-insensitive.
@@ -295,12 +296,12 @@ tools\verify.ps1       # Windows: the same steps with the windows-* presets
 
 The wrappers pair up (`verify.sh`/`verify.ps1`, `tidy.sh`/`tidy.ps1`: same behaviour, each shell's flag idiom).
 They configure and build the Debug and Release presets (zero warnings in `kiln/` and `game/`), run clang-tidy
-(`tools/tidy.sh`; by hand, `--changed` checks only changed files), then `taw --self-test` and `taw --run-for 5` on Debug (exit 0; no sanitizer,
+(`tools/tidy.sh`; by hand, `--changed` checks only changed files), then `kiln-tests`, `taw --self-test` and `taw --run-for 5` on Debug (exit 0; no sanitizer,
 GPU-leak or validation errors). Run steps by hand only to debug one; in PowerShell, without `&&` chains (they need
 PowerShell 7, which the documented setup doesn't require).
 
-- **While working on one thing**, run only its tests: `taw --self-test <topic>` (under a second; the topics are the files in
-  `kiln/src/render/tests/` and `game/src/tests/`, plus `physics`, `platform`, `audio`, `presentation` and `debug-ui`; on
+- **While working on one thing**, run only its tests: `kiln-tests <topic>` for the engine, `taw --self-test <topic>` for the game (under a
+  second; the topics are the files in `kiln/tests/` and `game/src/tests/`, and an unknown name lists them; on
   Linux with `SDL_VIDEO_DRIVER=offscreen`, so no window opens). Run them all before the push.
 - **Keep the self tests small:** one test per behaviour, not one per possible bad input, and none for what another test
   already covers. Always worth a test: anything that could lose a player's saves, what the GPU draws, leaks, and bugs

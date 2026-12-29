@@ -77,7 +77,7 @@ void FrameStats::log_summary() const noexcept
         log::info("Heap allocations: not tracked in this build");
         return;
     }
-    // tools/verify and cmake/run_check.cmake read the "{} in steady state over {} frames" part.
+    // cmake/run_check.cmake reads the "{} in steady state over {} frames" part.
     log::info("Heap allocations in the frame loop: {} in steady state over {} frames ({} during warm-up, {} in "
               "one-off work)",
               total_steady_allocations_, total_steady_frames_, total_warmup_allocations_, total_one_off_allocations_);

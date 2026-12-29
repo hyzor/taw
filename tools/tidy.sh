@@ -27,7 +27,7 @@ fi
 
 # Only our translation units (the compile database also contains every dependency's sources).
 # sanitizer_support.cpp overrides libc symbols on purpose and is excluded.
-filter='/(kiln|game)/src/.*\.cpp$'
+filter='/(kiln/(src|tests)|game/src)/.*\.cpp$'
 if [[ $changed -eq 1 ]]; then
     # A failing git diff (e.g. no origin/main) must not look like "nothing changed".
     if ! changed_files="$(git diff --name-only --diff-filter=d origin/main -- kiln game)"; then
@@ -38,7 +38,7 @@ if [[ $changed -eq 1 ]]; then
         # A header can affect any translation unit; finding exactly which isn't worth it at ~8 s for a full run.
         echo "tidy: headers changed, analyzing everything"
     else
-        mapfile -t files < <(grep -E '^(kiln|game)/src/.*\.cpp$' <<<"$changed_files" \
+        mapfile -t files < <(grep -E '^(kiln/(src|tests)|game/src)/.*\.cpp$' <<<"$changed_files" \
             | grep -v sanitizer_support.cpp || true)
         if [[ ${#files[@]} -eq 0 ]]; then
             echo "tidy: no changed sources"

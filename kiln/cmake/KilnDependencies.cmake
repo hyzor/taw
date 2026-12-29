@@ -93,16 +93,7 @@ FetchContent_Declare(JoltPhysics
     SOURCE_SUBDIR  Build
     SYSTEM)
 
-# --- toml++: level files (game/levels/*.toml, HANDBOOK A-045) ------------------------
-# Header-only; only the level loader includes it. Its tests, examples and install rules are off unless it is the
-# top-level project.
-FetchContent_Declare(tomlplusplus
-    GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git
-    GIT_TAG        v3.5.1
-    GIT_SHALLOW    TRUE
-    SYSTEM)
-
-# --- stb: single-header utilities (stb_truetype for the game's own UI, PLAN 10.3c) ---
+# --- stb: single-header utilities (stb_truetype for the player's UI) ---
 # Only fetched here; Kiln includes the header directly and compiles its implementation in kiln/src/ui/ui.cpp.
 FetchContent_Declare(stb
     GIT_REPOSITORY https://github.com/nothings/stb.git
@@ -118,7 +109,7 @@ FetchContent_Declare(imgui
     GIT_SHALLOW    TRUE
     SYSTEM)
 
-set(KILN_DEPENDENCIES VulkanHeaders volk vk_bootstrap VulkanMemoryAllocator SDL3 glm JoltPhysics tomlplusplus stb imgui)
+set(KILN_DEPENDENCIES VulkanHeaders volk vk_bootstrap VulkanMemoryAllocator SDL3 glm JoltPhysics stb imgui)
 
 # --- Tracy (profile builds only) ---------------------------------------------------
 if(KILN_PROFILE)

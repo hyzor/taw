@@ -6,7 +6,7 @@ Builds Debug and Release and runs the automated checks every change must pass be
   - the CTest verification tests (self tests, short game and playground runs; exit codes, no
     AddressSanitizer/LeakSanitizer reports, "GPU memory: no leaked allocations", zero Vulkan validation
     errors or warnings in Debug, zero steady-state heap allocations in Release game runs) - the checks
-    live in cmake/run_check.cmake, so they are the same on every OS (docs/plan-history.md Track X.1)
+    live in kiln/cmake/run_check.cmake, so they are the same on every OS (docs/plan-history.md Track X.1)
 
 Usage: tools/verify.ps1 [seconds] [-DebugOnly] [-NoTidy] [-DebugPreset windows-debug] [-ReleasePreset windows-release]
   seconds     seconds to run the game in each run test (default 5)
@@ -132,7 +132,7 @@ try {
     foreach ($preset in $presets) {
         ctest --preset $preset --output-on-failure *> "$logs/ctest-$preset.log"
         if (Test-NativeOk) {
-            Pass "$preset ctest: self-test, game, playground and screenshot runs clean"
+            Pass "$preset ctest: self tests, game, playground and screenshot runs clean"
         } else {
             Fail "$preset ctest (full log: $logs/ctest-$preset.log)"
             Get-Content "$logs/ctest-$preset.log" |

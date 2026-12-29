@@ -1,9 +1,9 @@
-# Runs the game once and fails if the run is not clean (PLAN Track X.1).
+# Runs a program built on Kiln once and fails if the run is not clean. Called through kiln_add_run_test() (KilnTesting.cmake).
 #
 # CTest ignores a test's exit code once PASS_REGULAR_EXPRESSION is set, so the verification checks live here
 # instead of in test properties: the exit code, forbidden output (sanitizer reports), and the required summaries
 # (no leaked GPU allocations always; validation clean when REQUIRE_VALIDATION_CLEAN; zero steady-state heap
-# allocations over some frames when REQUIRE_ZERO_HEAP). These are the same greps tools/verify.sh used to make.
+# allocations over some frames when REQUIRE_ZERO_HEAP).
 # A `cmake -P` script, so the checks are identical on every OS.
 #
 # REQUIRE_FILE, when set, is a file the run must write. It must sit inside REQUIRE_FRESH_DIR, a test-owned output
@@ -12,17 +12,14 @@
 # directory (CMake's REMOVE_RECURSE removes links themselves, it does not follow them) is safer than deleting the
 # file through whatever may sit at its path in a reused build tree.
 #
-#   cmake -DTAW_EXE=<path to taw> -DTAW_ARGS="--run-for;5" \
+#   cmake -DRUN_EXE=<path to the program> -DRUN_ARGS="--run-for;5" \
 #         -DREQUIRE_VALIDATION_CLEAN=ON -DREQUIRE_ZERO_HEAP=OFF \
 #         [-DREQUIRE_FILE=<path> -DREQUIRE_FRESH_DIR=<dir>] -P cmake/run_check.cmake
 
 cmake_minimum_required(VERSION 4.0)
 
-if(NOT DEFINED TAW_EXE OR TAW_EXE STREQUAL "")
-    message(FATAL_ERROR "run_check: TAW_EXE is required")
-endif()
-if(NOT DEFINED TAW_ARGS)
-    set(TAW_ARGS "--self-test")
+if(NOT DEFINED RUN_EXE OR RUN_EXE STREQUAL "")
+    message(FATAL_ERROR "run_check: RUN_EXE is required")
 endif()
 
 if(DEFINED REQUIRE_FILE AND NOT REQUIRE_FILE STREQUAL "" AND
@@ -32,7 +29,7 @@ endif()
 if(DEFINED REQUIRE_FRESH_DIR AND NOT REQUIRE_FRESH_DIR STREQUAL "")
     # Only ever wipe a directory this script created (its marker is inside): a reused build tree may hold unrelated
     # files at that path, and they are not ours to delete.
-    set(marker "${REQUIRE_FRESH_DIR}/.taw-run-check-owned")
+    cmake_path(APPEND REQUIRE_FRESH_DIR .run-check-owned OUTPUT_VARIABLE marker)
     if(EXISTS "${REQUIRE_FRESH_DIR}" AND NOT EXISTS "${marker}")
         message(FATAL_ERROR
             "run_check: '${REQUIRE_FRESH_DIR}' exists without a run_check ownership marker; refusing to clear it "
@@ -49,14 +46,14 @@ if(DEFINED REQUIRE_FRESH_DIR AND NOT REQUIRE_FRESH_DIR STREQUAL "")
 endif()
 
 execute_process(
-    COMMAND "${TAW_EXE}" ${TAW_ARGS}
+    COMMAND "${RUN_EXE}" ${RUN_ARGS}
     RESULT_VARIABLE result
     OUTPUT_VARIABLE output
     ERROR_VARIABLE error_output)
 string(APPEND output "${error_output}")
 
-# Show everything the game said, so `ctest -V` and failure output carry the full log.
-message("---- taw output (${TAW_EXE} ${TAW_ARGS}) ----\n${output}---- end of taw output ----")
+# Show everything the program said, so `ctest -V` and failure output carry the full log.
+message("---- output (${RUN_EXE} ${RUN_ARGS}) ----\n${output}---- end of output ----")
 
 set(failures "")
 

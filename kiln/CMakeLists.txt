@@ -1,6 +1,32 @@
+cmake_minimum_required(VERSION 4.0)
+
+project(kiln
+    VERSION 0.1.0
+    DESCRIPTION "A small Vulkan game and rendering engine"
+    LANGUAGES C CXX)
+
+if(PROJECT_IS_TOP_LEVEL)
+    if(PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR)
+        message(FATAL_ERROR "In-source builds are not supported. Use a preset: cmake --preset debug")
+    endif()
+    include(cmake/KilnOptions.cmake)
+    # Executables and compiled shaders land next to each other in the build dir.
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
+    enable_testing()
+elseif(NOT COMMAND kiln_configure_target)
+    # The linker, LTO, sanitizer and compiler cache settings must reach every target, the game's included, so the game
+    # includes them itself, at its top level.
+    message(FATAL_ERROR "Kiln: include(<kiln>/cmake/KilnOptions.cmake) before add_subdirectory(<kiln>)")
+endif()
+
+option(KILN_BUILD_TESTS "Build kiln-tests, Kiln's self tests" ${PROJECT_IS_TOP_LEVEL})
+
+include(cmake/KilnDependencies.cmake)
+include(cmake/KilnShaders.cmake)
+include(cmake/KilnTesting.cmake)
+
 add_library(kiln STATIC
     src/audio/audio.cpp
-    src/audio/self_test.cpp
     src/core/alloc_tracker.cpp
     src/core/assert.cpp
     src/core/build_info.cpp
@@ -9,17 +35,14 @@ add_library(kiln STATIC
     src/core/frame_stats.cpp
     src/core/log.cpp
     src/debug_ui/debug_ui.cpp
-    src/debug_ui/self_test.cpp
     src/platform/events.cpp
     src/platform/gamepad.cpp
     src/platform/image.cpp
     src/platform/keyboard.cpp
     src/platform/platform.cpp
-    src/platform/self_test.cpp
     src/platform/virtual_gamepad.cpp
     src/platform/window.cpp
     src/physics/physics.cpp
-    src/physics/self_test.cpp
     src/procgen/box.cpp
     src/procgen/cylinder.cpp
     src/procgen/icosphere.cpp
@@ -36,7 +59,6 @@ add_library(kiln STATIC
     src/render/motion_vectors.cpp
     src/render/pipeline.cpp
     src/render/reflection_probe.cpp
-    src/render/presentation_self_test.cpp
     src/render/renderer.cpp
     src/render/scene_color.cpp
     src/render/scene_draws.cpp
@@ -44,20 +66,6 @@ add_library(kiln STATIC
     src/render/sky_draw.cpp
     src/render/swapchain.cpp
     src/render/temporal_resolve.cpp
-    src/render/tests/camera.cpp
-    src/render/tests/core.cpp
-    src/render/tests/environment.cpp
-    src/render/tests/gpu.cpp
-    src/render/tests/lit_support.cpp
-    src/render/tests/materials.cpp
-    src/render/tests/meshes.cpp
-    src/render/tests/motion.cpp
-    src/render/tests/references.cpp
-    src/render/tests/reflections.cpp
-    src/render/tests/shadows.cpp
-    src/render/tests/sky.cpp
-    src/render/tests/taa.cpp
-    src/render/tests/topics.cpp
     src/render/ambient_occlusion.cpp
     src/render/upload.cpp
     src/render/vma.cpp
@@ -71,7 +79,7 @@ configure_file(src/kiln_config.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/kiln
 target_include_directories(kiln
     PUBLIC  include
     PRIVATE src ${CMAKE_CURRENT_BINARY_DIR}/generated)
-# stb_truetype (PLAN 10.3c): font rasterisation for the game's own UI; header-only, SYSTEM so its code is quiet.
+# stb_truetype: font rasterisation for the game's own UI; header-only, SYSTEM so its code is quiet.
 target_include_directories(kiln SYSTEM PRIVATE ${stb_SOURCE_DIR})
 
 target_link_libraries(kiln
@@ -108,7 +116,6 @@ set(KILN_SHADER_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shaders CACHE INTERNAL "
 kiln_add_shaders(kiln SOURCES
     shaders/brdf_lut.comp
     shaders/env.comp
-    shaders/environment_sample_test.frag
     shaders/irradiance.comp
     shaders/fullscreen.vert
     shaders/lit.frag
@@ -117,17 +124,32 @@ kiln_add_shaders(kiln SOURCES
     shaders/mesh.vert
     shaders/motion.frag
     shaders/motion.vert
-    shaders/probe_capture_test.frag
-    shaders/probe_sampling_test.frag
-    shaders/scene_copy_test.frag
     shaders/shadow.vert
     shaders/sky.frag
     shaders/specular.comp
     shaders/sun_mesh.vert
-    shaders/sun_transmittance_test.frag
     shaders/taa_resolve.frag
     shaders/ambient_occlusion.frag
     shaders/ambient_occlusion_upsample.frag
     shaders/tonemap.frag
     shaders/ui.frag
     shaders/ui.vert)
+
+# The clang-cl ASan build (Debug, KilnOptions) links LLVM's dynamic ASan runtime, whose DLL ships in the compiler's
+# resource directory rather than next to the linker: copied beside the executables, so the Debug build runs without
+# PATH surgery. One target for all of them (kiln_configure_executable()): a copy per executable would race.
+if(kiln_frontend_is_msvc AND kiln_compiler_is_clang AND KILN_SANITIZE AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+    cmake_path(GET KILN_ASAN_RUNTIME_DLL FILENAME kiln_asan_name)
+    cmake_path(APPEND CMAKE_RUNTIME_OUTPUT_DIRECTORY "${kiln_asan_name}" OUTPUT_VARIABLE kiln_asan_copy)
+    add_custom_command(
+        OUTPUT ${kiln_asan_copy}
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${KILN_ASAN_RUNTIME_DLL} ${kiln_asan_copy}
+        DEPENDS ${KILN_ASAN_RUNTIME_DLL}
+        COMMENT "Copying the ASan runtime DLL next to the executables"
+        VERBATIM)
+    add_custom_target(kiln_asan_runtime DEPENDS ${kiln_asan_copy})
+endif()
+
+if(KILN_BUILD_TESTS)
+    add_subdirectory(tests)
+endif()

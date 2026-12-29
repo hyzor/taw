@@ -14,7 +14,7 @@ The marble and the levels are procedurally generated.
 
 **Now:** next is the course generator, for speed, variety and jumps: 15.4's plan is approved and 15.4a (measuring) done; 15.4b (jumping can't skip a checkpoint) too; 15.4c (runs at difficulty 3) is done as well; 15.4d, all themes and difficulties, is in progress (15.4d1 and 15.4d2, the themes at difficulty 3, are done; 15.4d3, all five difficulties, is next). The five courses have
 their new medal times (17.4). Also open are 15.2 and 15.3, the mouse camera
-(16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17): the marble jumps by default and all five courses are rebuilt for it. Runs on Windows are collected under
+(16.2), the menu and marble collection (18, in progress), pickups (19, plan to be approved) and Kiln in its own repository (20, in progress, before 15.4d3). The free jump (17): the marble jumps by default and all five courses are rebuilt for it. Runs on Windows are collected under
 [Open checks](#open-checks).
 
 **Priorities:** performance, efficiency, responsive controls, and lighting quality.
@@ -108,8 +108,10 @@ Two layers, with a one-way dependency: **taw → kiln**. Kiln knows nothing abou
 taw/
   CMakeLists.txt
   CMakePresets.json
-  cmake/              # dependency fetching, shader compile helper
-  kiln/               # the engine (static library)
+  cmake/              # the game's own dependencies
+  kiln/               # the engine (static library), a CMake project of its own
+    cmake/            # build options, dependencies, shader compile and run test helpers
+    tests/            # kiln-tests, the engine's self tests
     include/kiln/     # public headers, mirroring src/
     src/
       platform/       # SDL3 window, keyboard and controller input, timing
@@ -489,6 +491,47 @@ burst when taken.
 
 **Order:** 19.1 with 19.2 on one course as a trial, judged by the user; then the other courses and saving; then the key on a new course.
 After 18.5, since collectibles unlock marbles. **Done when:** the user finds that they make a finished course worth another run.
+
+### Step 20: Kiln in its own repository · 🚧 in progress (plan approved 2026-12-29)
+Goal: Kiln is a game engine other games can use, in a repository of its own; Taw is one game on it and takes it as a submodule at `kiln/`.
+
+**Where it stands (checked 2026-12-29).** The code is nearly there: no Taw include or namespace in Kiln. A throwaway split
+kept the history (172 commits, 1.3 MB), built alone and passed Kiln's own self tests (Debug, Linux). Taw built against it as a submodule
+with two changed CMake lines and passed its self test and a 5 s run. What still ties them, now that 20.1 has separated the build and the tests:
+
+- **Look:** the UI's plates and titles are Taw's: `UiPlateStyle` has `slate` and `wood`, `carved_text()` cuts wood with a brass rim, `ui.frag` draws the grain.
+- **Physics:** the only dynamic body is a sphere.
+- **Words:** comments speak of marbles, `taw --self-test` and Taw's documents (about 170 lines cite PLAN, 80 HANDBOOK).
+
+**Submodule, not FetchContent or a subtree:** the pinned commit is explicit, the sources stay at `kiln/` where they can be edited and built with Taw,
+and paths don't change. FetchContent hides them under `build/_deps`; a subtree makes it easy to change Kiln in Taw and never send it back.
+
+**The cost:** Kiln and Taw still change together: of the 22 commits that touched Kiln since 2026-12-20, 21 touched the game too. Each such change
+becomes two PRs, Kiln's first. So everything that needs both sides edited at once (20.1, 20.2) comes before the split.
+
+- 20.1 ✅ **Kiln stands alone, still in this repository** (2026-12-29; [archived](plan-history.md#step-20-kiln-in-its-own-repository-completed-sub-steps)).
+  `kiln/` is a CMake project of its own, with its presets, licence and tests (`kiln-tests`); no change to the game.
+- 20.2 **Nothing of Taw in the engine.** One PR, no visible change.
+  - The UI keeps its drawing but names it by what it does (fill, frame, rim, grain as a parameter), with plain defaults; Taw's colours move to the game.
+  - Physics: dynamic bodies from the shapes static ones already take, since most games need more than a sphere.
+  - `examples/`: one small scene with no marble (boxes falling on a floor, a camera, some UI text), built and run by `ctest`. It is the
+    proof that Kiln works for another game, and the first thing a newcomer reads.
+  - Comments: game words out, PLAN references replaced by the reason or dropped.
+- 20.3 **The repository `hyzor/kiln`.** Made from this one with `git filter-repo`, so Kiln's history and blame survive; Taw's history is not rewritten.
+  - Its own README, AGENTS.md (the shared DevNotes fragments, plus the C++, memory and verification rules), `verify`/`tidy` scripts, CI, CodeQL and review settings.
+  - HANDBOOK entries about the engine move with their IDs, so references stay valid; Taw's keeps a list of the moved IDs. New Kiln entries use `K-`.
+- 20.4 **Taw takes the submodule.** `kiln/` becomes the submodule, CI checks out submodules and keys its dependency cache on `kiln/cmake/`, and a missing
+  submodule stops CMake with the command that fixes it. `tidy` covers the game only. README, AGENTS.md and the architecture above follow.
+  - The rule for a change to both: a Kiln PR, and a Taw PR pinning that branch's commit; Kiln merges first. Merge commits keep the hash,
+    so the pin stays valid. CI fails a Taw push to `main` whose pin isn't on Kiln's `main`.
+
+**Not in this step:** releases or packages of Kiln, a stable API (it may break between commits; the pin protects Taw), new engine features beyond
+the dynamic bodies.
+
+**Decided (user, 2026-12-29):** `hyzor/kiln` is public (created, empty) and under the MIT licence; this step comes before anything else.
+
+**Done when:** a fresh clone of `hyzor/kiln` builds, tests and runs its example on Linux and Windows without Taw; a fresh recursive clone of Taw passes
+the verify wrapper and looks and measures as before (screenshots, frame stats); CI is green in both; no file in Kiln mentions Taw except its README.
 
 ### Track A: Audio
 A.1 rolling, A.2 impacts and A.3 checkpoint and finish sounds are built and tuned by ear on Linux

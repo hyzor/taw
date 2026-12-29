@@ -782,6 +782,15 @@ sections computing on the CPU at -O0 under the sanitizers: generated courses (61
 **Decision:** `KILN_DEBUG_OPTIMIZE` (on by default) adds `-O1`: 7.5 s, the same checks, ASan and UBSan still on; all Debug tests take 11 s.
 Turn it off to step through code with every variable visible. Not on clang-cl, which keeps `/Od` (not tried).
 
+### A-115 · 2026-12-29 · Kiln becomes its own repository, taken by Taw as a submodule
+**Decision (user):** Kiln is an engine for other games too: `hyzor/kiln`, public, MIT, with its history split out of this repository (PLAN 20).
+Taw pins a commit of it as a submodule at `kiln/`.
+**Why a submodule:** the sources stay where they can be edited and built together with the game, and the pin is explicit. FetchContent would hide
+them under `build/_deps`; a subtree makes it easy to change Kiln in Taw and never send it back.
+**Cost, accepted:** Kiln and the game still change together (21 of the 22 commits to Kiln since 2026-12-20 touched both), so such a change is two PRs.
+**What follows for the build:** `KilnOptions.cmake` is included by the top-level project, before Kiln is added: its linker, LTO, sanitizer and
+compiler cache settings are directory-wide and must reach the game's targets as well.
+
 ## Findings
 
 ### F-003 · 2026-12-10 · Dependency build quirks: Jolt and SDL
