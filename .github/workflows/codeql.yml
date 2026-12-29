@@ -23,7 +23,8 @@ on:
     # Nothing here is compiled as C++, so none of it can change the analysis (course layouts: A-101; their pictures: A-114; the rest: A-111).
     paths-ignore: ["**.md", "docs/**", "kiln/docs/**", "game/levels/*.toml", "game/assets/**", "tools/**",
                    "**.vert", "**.frag", "**.comp", "**.glsl", "cubic.yaml", ".editorconfig", ".gitignore",
-                   ".github/workflows/ci.yml", ".github/workflows/claude-review.yml", ".github/workflows/publish-kiln.yml"]
+                   ".github/workflows/ci.yml", ".github/workflows/claude-review.yml", ".github/workflows/publish-kiln.yml",
+                   ".github/workflows/clean-caches.yml"]
   workflow_dispatch:
   schedule:
     - cron: "17 4 * * 1" # weekly, Monday 04:17 UTC: picks up new queries without code changes
