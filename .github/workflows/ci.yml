@@ -223,6 +223,7 @@ jobs:
 
       # Dependency sources (FetchContent) only change when the two files in the key do. With CMP0168
       # (CMake 4), population stamps live in CMakeFiles/fc-stamp and fc-tmp; without them the sources are recloned.
+      # One copy for every compiler and build type: nothing in it depends on them (the paths must be the same, though).
       - name: Restore dependency sources
         if: env.RUN_CODE == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -231,7 +232,7 @@ jobs:
             ${{ env.BUILD_DIR }}/_deps/*-src
             ${{ env.BUILD_DIR }}/CMakeFiles/fc-stamp
             ${{ env.BUILD_DIR }}/CMakeFiles/fc-tmp
-          key: deps-v2-${{ matrix.cc }}-${{ matrix.preset }}-${{ hashFiles('kiln/cmake/KilnDependencies.cmake', 'cmake/TawDependencies.cmake') }}
+          key: deps-v3-linux-${{ hashFiles('kiln/cmake/KilnDependencies.cmake', 'cmake/TawDependencies.cmake') }}
 
       - name: Restore compiler cache
         if: env.RUN_CODE == 'true'
@@ -315,7 +316,7 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Same key as the clang debug build job, so both share one copy of the dependency sources.
+      # Same key and paths as the Linux build jobs, so all four share one copy of the dependency sources.
       - name: Restore dependency sources
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -323,7 +324,7 @@ jobs:
             build/ci/_deps/*-src
             build/ci/CMakeFiles/fc-stamp
             build/ci/CMakeFiles/fc-tmp
-          key: deps-v2-clang-debug-${{ hashFiles('kiln/cmake/KilnDependencies.cmake', 'cmake/TawDependencies.cmake') }}
+          key: deps-v3-linux-${{ hashFiles('kiln/cmake/KilnDependencies.cmake', 'cmake/TawDependencies.cmake') }}
 
       - name: Configure
         run: cmake --preset debug -B build/ci

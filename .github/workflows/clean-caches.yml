@@ -1,0 +1,44 @@
+# Deletes GitHub Actions caches that no run can use any more, when a pull request closes. Every CI run saves about 1.3 GB
+# of compiler caches and the repository may hold 10 GB; beyond that GitHub evicts the least recently used, which can
+# be one an open pull request still needs.
+#
+#   - the closed pull request's caches: only its own runs could read them;
+#   - main's compiler caches except the newest of each job: a run restores the newest one.
+#
+# No checkout: runs no repository code, only calls the API.
+
+name: Clean up caches
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  clean:
+    name: clean up caches
+    # A fork's token can't delete caches.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # delete caches
+    steps:
+      - name: Delete unusable caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_REF: refs/pull/${{ github.event.pull_request.number }}/merge
+        run: |
+          caches() { gh api --paginate "repos/$REPO/actions/caches?per_page=100&ref=$1" --jq '.actions_caches[]' | jq -s "$2"; }
+          closed=$(caches "$PR_REF" '.')
+          # ccache-<job>-<commit> and sccache-<job>-<commit>: all but the newest of each job.
+          old=$(caches refs/heads/main '[.[] | select(.key | test("^s?ccache-.*-[0-9a-f]{40}$"))]
+                                        | group_by(.key[:-41]) | map(sort_by(.created_at)[:-1]) | add // []')
+          jq -rn --argjson a "$closed" --argjson b "$old" '$a + $b | .[] | [.id, .ref, .key, .size_in_bytes] | @tsv' |
+            while IFS=$'\t' read -r id ref key size; do
+              echo "$ref $key ($((size / 1000000)) MB)"
+              # Already gone (evicted, or deleted by another run) is fine.
+              gh api -X DELETE "repos/$REPO/actions/caches/$id" --silent || echo "  not deleted"
+            done
