@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/kiln-logo.jpg" alt="Kiln — 3D Game Engine" width="640">
+</p>
+
 # Kiln
 
 A small game and rendering engine in C++23 on Vulkan 1.3, for Linux and Windows.
