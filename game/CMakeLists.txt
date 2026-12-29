@@ -158,7 +158,8 @@ kiln_add_run_test(run taw ZERO_HEAP ARGS --run-for ${KILN_VERIFY_RUN_SECONDS})
 kiln_add_run_test(playground-run taw ZERO_HEAP ARGS --playground --run-for ${KILN_VERIFY_RUN_SECONDS})
 # A screenshot (PLAN 10.2i slice 2): the swapchain copy and readback under validation and sanitizers, and the PNG.
 # Not zero-heap: a capture allocates its readback by design. Written into the build tree, not the repo's screenshots/.
-set(taw_test_shots ${CMAKE_CURRENT_BINARY_DIR}/screenshot-test)
+cmake_path(APPEND CMAKE_CURRENT_BINARY_DIR screenshot-test OUTPUT_VARIABLE taw_test_shots)
+cmake_path(APPEND taw_test_shots benchmark latest 01-overview.png OUTPUT_VARIABLE taw_test_shot)
 kiln_add_run_test(screenshot taw
-    REQUIRE_FILE ${taw_test_shots}/benchmark/latest/01-overview.png FRESH_DIR ${taw_test_shots}
+    REQUIRE_FILE ${taw_test_shot} FRESH_DIR ${taw_test_shots}
     ARGS --screenshots --view overview --shots ${taw_test_shots})

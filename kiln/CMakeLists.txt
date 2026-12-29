@@ -140,7 +140,7 @@ kiln_add_shaders(kiln SOURCES
 # PATH surgery. One target for all of them (kiln_configure_executable()): a copy per executable would race.
 if(kiln_frontend_is_msvc AND kiln_compiler_is_clang AND KILN_SANITIZE AND CMAKE_BUILD_TYPE STREQUAL "Debug")
     cmake_path(GET KILN_ASAN_RUNTIME_DLL FILENAME kiln_asan_name)
-    set(kiln_asan_copy ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/${kiln_asan_name})
+    cmake_path(APPEND CMAKE_RUNTIME_OUTPUT_DIRECTORY "${kiln_asan_name}" OUTPUT_VARIABLE kiln_asan_copy)
     add_custom_command(
         OUTPUT ${kiln_asan_copy}
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${KILN_ASAN_RUNTIME_DLL} ${kiln_asan_copy}

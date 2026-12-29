@@ -29,7 +29,7 @@ endif()
 if(DEFINED REQUIRE_FRESH_DIR AND NOT REQUIRE_FRESH_DIR STREQUAL "")
     # Only ever wipe a directory this script created (its marker is inside): a reused build tree may hold unrelated
     # files at that path, and they are not ours to delete.
-    set(marker "${REQUIRE_FRESH_DIR}/.run-check-owned")
+    cmake_path(APPEND REQUIRE_FRESH_DIR .run-check-owned OUTPUT_VARIABLE marker)
     if(EXISTS "${REQUIRE_FRESH_DIR}" AND NOT EXISTS "${marker}")
         message(FATAL_ERROR
             "run_check: '${REQUIRE_FRESH_DIR}' exists without a run_check ownership marker; refusing to clear it "

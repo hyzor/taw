@@ -17,7 +17,7 @@ endif()
 
 function(kiln_add_shaders target)
     cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "SOURCES;INCLUDE_DIRS")
-    set(output_dir ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders)
+    cmake_path(APPEND CMAKE_RUNTIME_OUTPUT_DIRECTORY shaders OUTPUT_VARIABLE output_dir)
     set(include_flags)
     foreach(dir IN LISTS ARG_INCLUDE_DIRS)
         list(APPEND include_flags -I ${dir})
@@ -27,7 +27,7 @@ function(kiln_add_shaders target)
     foreach(source IN LISTS ARG_SOURCES)
         cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} OUTPUT_VARIABLE source_abs)
         cmake_path(GET source_abs FILENAME name)
-        set(output ${output_dir}/${name}.spv)
+        cmake_path(APPEND output_dir "${name}.spv" OUTPUT_VARIABLE output)
 
         add_custom_command(
             OUTPUT  ${output}

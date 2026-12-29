@@ -26,6 +26,7 @@ function(kiln_add_run_test test_name target)
     elseif(CMAKE_BUILD_TYPE STREQUAL "Release" AND arg_ZERO_HEAP)
         set(zero_heap ON)
     endif()
+    cmake_path(APPEND CMAKE_CURRENT_FUNCTION_LIST_DIR run_check.cmake OUTPUT_VARIABLE run_check)
     add_test(NAME ${test_name}
         COMMAND ${CMAKE_COMMAND}
             -DRUN_EXE=$<TARGET_FILE:${target}>
@@ -34,7 +35,7 @@ function(kiln_add_run_test test_name target)
             -DREQUIRE_ZERO_HEAP=${zero_heap}
             "-DREQUIRE_FILE=${arg_REQUIRE_FILE}"
             "-DREQUIRE_FRESH_DIR=${arg_FRESH_DIR}"
-            -P ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/run_check.cmake)
+            -P ${run_check})
     # Startup (IBL generation, shader compile on a cold pipeline cache) plus the run itself.
     math(EXPR timeout "${KILN_VERIFY_RUN_SECONDS} + 600")
     set_tests_properties(${test_name} PROPERTIES LABELS gpu TIMEOUT ${timeout})

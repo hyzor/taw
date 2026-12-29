@@ -497,10 +497,8 @@ Goal: Kiln is a game engine other games can use, in a repository of its own; Taw
 
 **Where it stands (checked 2026-12-29).** The code is nearly there: no Taw include or namespace in Kiln. A throwaway split
 kept the history (172 commits, 1.3 MB), built alone and passed Kiln's own self tests (Debug, Linux). Taw built against it as a submodule
-with two changed CMake lines and passed its self test and a 5 s run. What still ties them:
+with two changed CMake lines and passed its self test and a 5 s run. What still ties them, now that 20.1 has separated the build and the tests:
 
-- **Build:** `cmake/` sits outside `kiln/`, fetches toml++ (only Taw uses it) and names Taw in `run_check.cmake`. Kiln has no project or version of its own.
-- **Tests:** Kiln's self tests only run through `taw --self-test`.
 - **Look:** the UI's plates and titles are Taw's: `UiPlateStyle` has `slate` and `wood`, `carved_text()` cuts wood with a brass rim, `ui.frag` draws the grain.
 - **Physics:** the only dynamic body is a sphere.
 - **Words:** comments speak of marbles, `taw --self-test` and Taw's documents (about 170 lines cite PLAN, 80 HANDBOOK).
@@ -511,16 +509,8 @@ and paths don't change. FetchContent hides them under `build/_deps`; a subtree m
 **The cost:** Kiln and Taw still change together: of the 22 commits that touched Kiln since 2026-12-20, 21 touched the game too. Each such change
 becomes two PRs, Kiln's first. So everything that needs both sides edited at once (20.1, 20.2) comes before the split.
 
-- 20.1 🚧 **Kiln stands alone, still in this repository.** One PR, no visible change. Written, on branch `step-20-1-kiln-standalone`; no PR yet.
-  - Checked on Linux: Debug, Release and GCC Release build without warnings, clang-tidy is clean; in Debug `kiln-tests`, `taw --self-test` and the
-    5 s run pass, with the same 1567 checks as before the move; Kiln alone builds and passes `kiln-tests` (Debug).
-  - Left before the PR: `tools/verify.sh` in full (the Release tests, the playground run and the screenshot test haven't run; the laptop crashed
-    as they started, 2026-12-29), GCC's self tests, and one CodeRabbit review. Windows is only checked by CI: look at the ASan DLL copy there.
-  - `cmake/` moves to `kiln/cmake/`; toml++ moves to Taw's own dependencies; `run_check.cmake` takes any executable.
-  - `kiln/CMakeLists.txt` gets its own `project()` and version, builds alone when top level, and has its presets. Taw still includes
-    `KilnOptions` before adding Kiln, since the linker, LTO, sanitizer and cache settings must reach every target.
-  - `kiln/LICENSE`: MIT.
-  - `kiln-tests` runs Kiln's topics; `taw --self-test` keeps the game's. `ctest` in Taw runs both until the split.
+- 20.1 ✅ **Kiln stands alone, still in this repository** (2026-12-29; [archived](plan-history.md#step-20-kiln-in-its-own-repository-completed-sub-steps)).
+  `kiln/` is a CMake project of its own, with its presets, licence and tests (`kiln-tests`); no change to the game.
 - 20.2 **Nothing of Taw in the engine.** One PR, no visible change.
   - The UI keeps its drawing but names it by what it does (fill, frame, rim, grain as a parameter), with plain defaults; Taw's colours move to the game.
   - Physics: dynamic bodies from the shapes static ones already take, since most games need more than a sphere.
