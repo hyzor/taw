@@ -367,6 +367,13 @@ roll: the rate follows the marble's spin, not its travel (on steel it spins abou
 louder and brighter (`rolling_mix()`). On a rail each tie is heard, too.
 **Finding:** a marble on a rail loses touch all the time, mostly for under 10 ms. The loop sounds on through that, or it stutters.
 
+### G-130 · 2026-12-30 · Moving pieces sound in time with their motion; what turns never falls silent
+**Decision (user, with the user's clips):** a piece's sound is timed by its motion, so it tells when to go. What turns (spinners, disks) is a loop with a gentle swell as
+an arm comes past the marble or once a turn: single swishes with silence between them were "too short" and faded too much. What travels (blocks, lifts, shuttles)
+whooshes once a move, loudest halfway, when it is fastest, and stretched to the move. All fade with distance, and share the loudness when several are near.
+**Finding:** a clip with a rhythm of its own fights the motion's. Even it out first (its level divided by its own envelope) and let the motion make the rhythm.
+**Wind:** one faint clip in two drifting layers half its length apart, or its gusts are heard to repeat.
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform

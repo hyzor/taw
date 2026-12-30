@@ -150,7 +150,7 @@ strategy and architecture above and the work still open below.
 | 16.1b | `Q`/`E` turn the camera in steps (replaced by 16.1c) | 2026-12-25 |
 | 16.1c | `WASD` rolls, the arrows turn and tilt the camera | 2026-12-25 |
 | Tracks C, X | CI; Linux and Windows development | 2026-12-18 |
-| Track A | Rolling, impact, checkpoint and finish sounds | 2026-12-23 |
+| Track A | Rolling, impact, checkpoint and finish sounds; moving pieces and wind (A.4) | 2026-12-30 |
 
 ### Open checks
 Left over from done steps; none blocks other work.
@@ -158,7 +158,7 @@ Left over from done steps; none blocks other work.
 - **On the Windows machine's real GPU:** the reflection probe (10.2g), TAA (10.2k), debug menu, game UI and course switching
   (10.3b–d), the ghost (10.7), lines and splits (10.8a, 10.8b), medals and difficulty in the menu (10.5, 10.10), all of
   Steps 11 and 12, the metal's removal (13), and the turned and tilted camera (16.1, 16.1c, 16.2).
-- **On Windows with real devices:** a controller (14), and audio output (A.1–A.3).
+- **On Windows with real devices:** a controller (14).
 - **Controllers** other than the DualSense, on either system (the self test runs virtual ones).
 - **Not measured:** TAA's cost with the marble rolling in play (10.2k).
 
@@ -572,9 +572,9 @@ Kiln is developed here, in `kiln/`, builds and tests by itself, has nothing of T
 The rules that keep it agnostic are in AGENTS.md ("Kiln stays agnostic"). **Open:** the real split, under [Later](#later-not-in-the-first-pass).
 
 ### Track A: Audio
-A.1 rolling, A.2 impacts and A.3 checkpoint and finish sounds are built and tuned by ear on Linux
-([archived](plan-history.md#track-a-audio-completed-sub-steps)); open: Windows with real audio output. Later sounds (mover creaks) follow the
-same pattern: a recorded or generated clip with minimal live changes, two or three variants compared by ear before coding.
+A.1 rolling, A.2 impacts, A.3 checkpoint and finish sounds and A.4 moving pieces and wind are built and tuned by ear
+([archived](plan-history.md#track-a-audio-completed-sub-steps)). Later sounds follow the same pattern: a recorded or generated clip with minimal live
+changes, compared by ear.
 
 ### Later (not in the first pass)
 - **Kiln's real split,** when a second game changes Kiln, or others want to contribute to it: `hyzor/kiln` becomes the source and Taw takes it as a

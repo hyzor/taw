@@ -200,14 +200,15 @@ void test_one_shots(Checker& c)
         std::vector<float> step(10);
         player.mix(step); // each starts a little after the last
     }
-    player.start(hum, 4.0f); // all four busy: the oldest fades out
+    player.start(hum, 4.0f); // all busy: the oldest fades out
     std::vector<float> mixed(480);
     player.mix(mixed);
-    const float expected_start = 4.0f * 0.25f + 1.0f; // four hums (one fading from 1) plus the new, at 4 × 0.25
-    const float settled = 3.0f * 0.25f + 1.0f;        // the oldest hum gone after 5 ms
+    constexpr auto kHums = static_cast<float>(OneShotPlayer::kMaxPlaying);
+    const float expected_start = (kHums * 0.25f) + 1.0f; // the hums (one fading from 1) plus the new, at 4 × 0.25
+    const float settled = ((kHums - 1.0f) * 0.25f) + 1.0f; // the oldest hum gone after 5 ms
     c.check(std::abs(mixed[0] - expected_start) < 0.01f && std::abs(mixed[479] - settled) < 1e-6f &&
                 player.playing() == OneShotPlayer::kMaxPlaying,
-            std::format("a fifth sound fades out the oldest over 5 ms ({:.3f} → {:.3f}) and plays", mixed[0],
+            std::format("one sound too many fades out the oldest over 5 ms ({:.3f} → {:.3f}) and plays", mixed[0],
                         mixed[479]));
     bool smooth = true;
     for (std::size_t i = 1; i < mixed.size(); ++i) {
