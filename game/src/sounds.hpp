@@ -148,10 +148,10 @@ inline constexpr float kFinishGain = 0.6f;
 // kImpactSteelGainScale) and the cues' gains (kCheckpointGain, kFinishGain). Defaults are the constants; nothing is saved.
 struct SoundTuning {
     struct Rolling {
-        float max_gain;
+        float max_gain = 0.0f;
         float brightness = 1.0f; // times its cutoff
         float speeding = 1.0f;   // times how far its rate is from the clip's own
-        float turn_swell;
+        float turn_swell = 0.0f;
     };
     Rolling wood{.max_gain = kRollingOnWood.max_gain, .turn_swell = kRollingOnWood.turn_swell};
     Rolling steel{.max_gain = kRollingOnSteel.max_gain, .turn_swell = kRollingOnSteel.turn_swell};
