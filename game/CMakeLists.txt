@@ -79,7 +79,10 @@ set(TAW_AUDIO_SOURCES assets/audio/checkpoint.wav assets/audio/finish.wav
     assets/audio/impact_block_1.wav assets/audio/impact_block_2.wav assets/audio/impact_block_3.wav
     assets/audio/impact_floor_1.wav assets/audio/impact_floor_2.wav assets/audio/impact_floor_3.wav
     assets/audio/impact_steel_1.wav assets/audio/impact_steel_2.wav assets/audio/impact_steel_3.wav
-    assets/audio/rolling.wav assets/audio/rolling_steel.wav)
+    assets/audio/rolling.wav assets/audio/rolling_steel.wav assets/audio/wind.wav
+    assets/audio/spinner.wav assets/audio/disk.wav
+    assets/audio/whoosh_1.wav assets/audio/whoosh_2.wav assets/audio/whoosh_3.wav
+    assets/audio/deck_short.wav assets/audio/deck_long.wav)
 set(TAW_AUDIO_OUTPUTS)
 foreach(clip ${TAW_AUDIO_SOURCES})
     get_filename_component(name ${clip} NAME)

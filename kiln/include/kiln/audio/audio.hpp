@@ -90,7 +90,7 @@ private:
 // from its trigger queue.
 class OneShotPlayer {
 public:
-    static constexpr std::size_t kMaxPlaying = 4;
+    static constexpr std::size_t kMaxPlaying = 8;
     static constexpr float kStealFadeSeconds = 0.005f;
     static constexpr float kMinRate = 0.25f;
     static constexpr float kMaxRate = 4.0f;
@@ -117,6 +117,10 @@ private:
     std::uint64_t starts_ = 0;
 };
 
+// Which one-shots a sound may push out when too many play at once: each group has a OneShotPlayer of its own, so sounds that
+// often repeat (Ambient) never cut off those that must be heard (Main).
+enum class SoundGroup : std::uint8_t { Main, Ambient };
+
 // A sound registered with an AudioDevice for play().
 struct SoundId {
     std::uint32_t index = 0;
@@ -138,7 +142,7 @@ public:
     // A new looping voice, silent until its gain is set. Only before start().
     LoopVoice& add_loop(Sound loop);
     // A sound to play() once at a time (any number of times). Only before start().
-    [[nodiscard]] SoundId add_sound(Sound sound);
+    [[nodiscard]] SoundId add_sound(Sound sound, SoundGroup group = SoundGroup::Main);
     // Plays `sound` once at `gain` and playback `rate` (OneShotPlayer), from the next mixed chunk on (≤ 21 ms). From
     // one thread only (the game's): the trigger goes through a lock-free single-producer queue. False when
     // kMaxPendingPlays are already waiting.

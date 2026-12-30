@@ -420,20 +420,42 @@ void TawGame::load_audio()
     } else {
         kiln::log::warn("{}; playing without it", steel.error());
     }
+    // One clip on several voices, spread over its length so they never sound as one.
+    const auto load_spread = [&](std::string_view file, float seam, std::span<kiln::LoopVoice*> voices) {
+        const auto sound = kiln::Sound::load_wav(*base / "audio" / file);
+        if (!sound) {
+            kiln::log::warn("{}; playing without it", sound.error());
+            return;
+        }
+        const kiln::Sound loop = kiln::prepare_loop(*sound, {.rms = 0.08f, .peak_limit = 12.0f, .seam_seconds = seam});
+        for (std::size_t i = 0; i < voices.size(); ++i) {
+            std::vector<float> samples(loop.samples().begin(), loop.samples().end());
+            std::ranges::rotate(samples, samples.begin() + static_cast<std::ptrdiff_t>(samples.size() * i / voices.size()));
+            voices[i] = &device->add_loop(kiln::Sound::from_samples(std::move(samples)));
+        }
+    };
+    std::array<kiln::LoopVoice*, kWindLayers.size()> wind{};
+    load_spread(kWindSoundFile, kWindSeam, wind);
+    std::array<kiln::LoopVoice*, kSpinnerVoices> spinners{};
+    load_spread(kSpinnerSoundFile, 0.2f, spinners);
+    std::array<kiln::LoopVoice*, kDiskVoices> disks{};
+    load_spread(kDiskSoundFile, 0.2f, disks);
     // Without a knock or a cue the rolling still plays.
     // `damping` > 0 damps the clip by that time constant (kiln::damp()); 0 plays it as recorded.
-    const auto load_one_shot = [&](std::string_view file, float damping = 0.0f) -> std::optional<kiln::SoundId> {
+    const auto load_one_shot = [&](std::string_view file, float damping = 0.0f,
+                                   kiln::SoundGroup group = kiln::SoundGroup::Main) -> std::optional<kiln::SoundId> {
         auto sound = kiln::Sound::load_wav(*base / "audio" / file);
         if (!sound) {
             kiln::log::warn("{}; playing without it", sound.error());
             return std::nullopt;
         }
-        return device->add_sound(damping > 0.0f ? kiln::damp(*sound, damping) : std::move(*sound));
+        return device->add_sound(damping > 0.0f ? kiln::damp(*sound, damping) : std::move(*sound), group);
     };
-    const auto load_takes = [&](std::span<const std::string_view> files, float damping = 0.0f) {
+    const auto load_takes = [&](std::span<const std::string_view> files, float damping = 0.0f,
+                                kiln::SoundGroup group = kiln::SoundGroup::Main) {
         std::vector<kiln::SoundId> takes;
         for (const std::string_view file : files) {
-            if (const std::optional<kiln::SoundId> take = load_one_shot(file, damping)) {
+            if (const std::optional<kiln::SoundId> take = load_one_shot(file, damping, group)) {
                 takes.push_back(*take);
             }
         }
@@ -442,6 +464,9 @@ void TawGame::load_audio()
     std::vector<kiln::SoundId> impact_block = load_takes(kImpactBlockSoundFiles, kImpactWalnutDamping);
     std::vector<kiln::SoundId> impact_steel = load_takes(kImpactSteelSoundFiles, kImpactSteelDamping);
     std::vector<kiln::SoundId> impact_floor = load_takes(kImpactFloorSoundFiles);
+    std::vector<kiln::SoundId> block = load_takes(kBlockSoundFiles, 0.0f, kiln::SoundGroup::Ambient);
+    const std::optional<kiln::SoundId> short_deck = load_one_shot(kShortDeckSoundFile, 0.0f, kiln::SoundGroup::Ambient);
+    const std::optional<kiln::SoundId> long_deck = load_one_shot(kLongDeckSoundFile, 0.0f, kiln::SoundGroup::Ambient);
     const std::optional<kiln::SoundId> checkpoint = load_one_shot(kCheckpointSoundFile);
     const std::optional<kiln::SoundId> finish = load_one_shot(kFinishSoundFile);
     if (auto started = device->start(); !started) {
@@ -454,17 +479,23 @@ void TawGame::load_audio()
     audio_ = std::move(*device);
     rolling_sound_ = &rolling;
     rolling_steel_sound_ = rolling_steel;
+    wind_sounds_ = wind;
+    spinner_sounds_ = spinners;
+    disk_sounds_ = disks;
     impact_block_sounds_.sounds = std::move(impact_block);
     impact_steel_sounds_.sounds = std::move(impact_steel);
     impact_floor_sounds_.sounds = std::move(impact_floor);
+    block_sounds_.sounds = std::move(block);
+    short_deck_sound_ = short_deck;
+    long_deck_sound_ = long_deck;
     checkpoint_sound_ = checkpoint;
     finish_sound_ = finish;
 }
 
-void TawGame::play_cue(std::optional<kiln::SoundId> cue, float gain) noexcept
+void TawGame::play_cue(std::optional<kiln::SoundId> cue, float gain, float rate) noexcept
 {
     if (cue && audio_) {
-        audio_->play(*cue, gain); // a full queue drops it
+        audio_->play(*cue, gain, rate); // a full queue drops it
     }
 }
 
@@ -576,14 +607,94 @@ void TawGame::update_rolling_sound(float dt)
     }
 }
 
-void TawGame::mute_rolling() noexcept
+void TawGame::update_wind(double dt) noexcept
 {
-    rolling_ = {};
-    for (kiln::LoopVoice* voice : {rolling_sound_, rolling_steel_sound_}) {
-        if (voice != nullptr) {
-            voice->set_gain(0.0f);
+    wind_seconds_ += dt;
+    for (std::size_t i = 0; i < wind_sounds_.size(); ++i) {
+        if (kiln::LoopVoice* voice = wind_sounds_[i]; voice != nullptr) {
+            const WindLayer layer = drifting(kWindLayers[i], wind_seconds_);
+            voice->set_gain(window_.minimized() ? 0.0f : sound_tuning_.wind_gain * layer.gain);
+            voice->set_cutoff(layer.cutoff);
+            voice->set_rate(layer.rate);
         }
     }
+}
+
+void TawGame::update_turning_sounds(double dt) noexcept
+{
+    const double now = static_cast<double>(mover_ticks_) * dt;
+    const glm::vec3 marble = physics().position(marble_body_);
+    std::array<TurningSound, kSpinnerVoices> arms{};
+    std::array<TurningSound, kDiskVoices> disks{};
+    std::size_t arm = 0;
+    std::size_t disk = 0;
+    float crowd = 0.0f; // how many are near: together they get a little louder, not many times
+    for (std::size_t i = 0; i < spinners_.size(); ++i) {
+        const Spinner& spinner = spinners_[i].spinner;
+        TurningSound& voice = spinner.arms == 0 ? disks[disk++ % disks.size()] : arms[arm++ % arms.size()];
+        const float nearness = turning_nearness(spinner, marble);
+        if (nearness < kPieceInaudible) {
+            continue;
+        }
+        crowd += nearness;
+        const TurningSound sound =
+            turning_sound(spinner, now, marble, static_cast<std::uint32_t>(i), sound_tuning_.spinner_swell);
+        voice = sound.gain > voice.gain ? sound : voice;
+    }
+    const float share = 1.0f / std::sqrt(std::max(crowd, 1.0f));
+    const auto play = [&](std::span<kiln::LoopVoice* const> voices, std::span<const TurningSound> sounds, float gain) {
+        for (std::size_t i = 0; i < voices.size(); ++i) {
+            if (voices[i] != nullptr) {
+                voices[i]->set_gain(gain * share * sounds[i].gain);
+                voices[i]->set_rate(sounds[i].rate);
+            }
+        }
+    };
+    play(spinner_sounds_, arms, sound_tuning_.spinner_gain);
+    play(disk_sounds_, disks, sound_tuning_.disk_gain);
+}
+
+void TawGame::update_whooshes(double dt) noexcept
+{
+    const double now = static_cast<double>(mover_ticks_) * dt;
+    const glm::vec3 marble = physics().position(marble_body_);
+    const auto near = [&](const Mover& mover) {
+        const float value = nearness(distance_to_travel(mover, marble));
+        return value < kPieceInaudible ? 0.0f : value;
+    };
+    float crowd = 0.0f; // as for what turns
+    for (const ActiveMover& m : movers_) {
+        crowd += near(m.mover);
+    }
+    const float share = 1.0f / std::sqrt(std::max(crowd, 1.0f));
+    for (std::size_t i = 0; i < movers_.size(); ++i) {
+        const float loudness = near(movers_[i].mover) * share;
+        const Whoosh sound = whoosh(movers_[i].mover, now, dt, static_cast<std::uint32_t>(i));
+        if (!sound.starts || loudness == 0.0f) {
+            continue;
+        }
+        if (sound.kind == MoverKind::Block) {
+            play_cue(block_sounds_.next(), sound_tuning_.block_gain * sound.gain * loudness, sound.rate);
+        } else {
+            play_cue(sound.kind == MoverKind::ShortDeck ? short_deck_sound_ : long_deck_sound_,
+                     sound_tuning_.deck_gain * sound.gain * loudness, sound.rate);
+        }
+    }
+}
+
+void TawGame::mute_loops() noexcept
+{
+    rolling_ = {};
+    const auto mute = [](std::span<kiln::LoopVoice* const> voices) {
+        for (kiln::LoopVoice* voice : voices) {
+            if (voice != nullptr) {
+                voice->set_gain(0.0f);
+            }
+        }
+    };
+    mute(std::array{rolling_sound_, rolling_steel_sound_});
+    mute(spinner_sounds_);
+    mute(disk_sounds_);
 }
 
 std::expected<void, std::string> TawGame::start_view_run()
@@ -910,7 +1021,7 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     finish_seconds_ = 0.0;
     reset_movers();
     camera_defaults_ = follow_camera_.settings();
-    mute_rolling(); // one-shot sounds stop with the course; the loops follow the new marble
+    mute_loops(); // one-shot sounds stop with the course; the loops follow the new marble
     update_title();
     return true;
 }
@@ -1847,6 +1958,7 @@ void TawGame::sync_marble()
 void TawGame::tick(const kiln::TickContext& ctx)
 {
     scene_.begin_tick();
+    update_wind(ctx.dt);
 
     // A benchmark or screenshot run takes no input but Esc: its views and the marble's rest must not be disturbed.
     const bool view_run = benchmark_.has_value();
@@ -2019,7 +2131,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
             }
             load_saved_picture(ctx.control);
         }
-        mute_rolling();
+        mute_loops();
         update_rumble(ctx.gamepad, static_cast<float>(ctx.dt)); // only the Rumble entry's sample thump
         return;
     }
@@ -2162,6 +2274,8 @@ void TawGame::tick(const kiln::TickContext& ctx)
     }
     sync_marble();
     update_rolling_sound(static_cast<float>(ctx.dt));
+    update_turning_sounds(ctx.dt);
+    update_whooshes(ctx.dt);
     update_impact(velocity_before, static_cast<float>(ctx.dt));
     update_rumble(view_run ? nullptr : ctx.gamepad, static_cast<float>(ctx.dt));
     run_.tick(ctx.dt);

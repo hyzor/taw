@@ -225,8 +225,12 @@ struct PlayTrigger {
 struct AudioDevice::State {
     SDL_AudioStream* stream = nullptr;
     std::vector<std::unique_ptr<LoopVoice>> voices;
-    std::vector<Sound> sounds; // fixed after start(): one-shots point into it
-    OneShotPlayer one_shots;
+    struct OneShot {
+        Sound sound;
+        SoundGroup group = SoundGroup::Main;
+    };
+    std::vector<OneShot> sounds; // fixed after start(): one-shots point into it
+    std::array<OneShotPlayer, 2> one_shots; // per SoundGroup
     SpscQueue<PlayTrigger, AudioDevice::kMaxPendingPlays> triggers;
     std::vector<float> buffer = std::vector<float>(kMixChunk);
     std::atomic<std::uint64_t> samples_mixed{0};
@@ -240,7 +244,8 @@ void SDLCALL feed_stream(void* userdata, SDL_AudioStream* stream, int additional
 {
     auto& state = *static_cast<AudioDevice::State*>(userdata);
     while (const std::optional<PlayTrigger> trigger = state.triggers.pop()) {
-        state.one_shots.start(state.sounds[trigger->sound], trigger->gain, trigger->rate);
+        const AudioDevice::State::OneShot& shot = state.sounds[trigger->sound];
+        state.one_shots[static_cast<std::size_t>(shot.group)].start(shot.sound, trigger->gain, trigger->rate);
     }
     auto remaining = static_cast<std::size_t>(std::max(additional_amount, 0)) / sizeof(float);
     while (remaining > 0) {
@@ -249,7 +254,9 @@ void SDLCALL feed_stream(void* userdata, SDL_AudioStream* stream, int additional
         for (const auto& voice : state.voices) {
             voice->mix(chunk);
         }
-        state.one_shots.mix(chunk);
+        for (OneShotPlayer& player : state.one_shots) {
+            player.mix(chunk);
+        }
         for (float& s : chunk) {
             s = std::clamp(s, -1.0f, 1.0f);
         }
@@ -313,10 +320,10 @@ LoopVoice& AudioDevice::add_loop(Sound loop)
     return *state_->voices.emplace_back(std::make_unique<LoopVoice>(std::move(loop)));
 }
 
-SoundId AudioDevice::add_sound(Sound sound)
+SoundId AudioDevice::add_sound(Sound sound, SoundGroup group)
 {
     KILN_ASSERT(state_ && !state_->started, "sounds are added before start()");
-    state_->sounds.push_back(std::move(sound));
+    state_->sounds.push_back({.sound = std::move(sound), .group = group});
     return SoundId{static_cast<std::uint32_t>(state_->sounds.size() - 1)};
 }
 

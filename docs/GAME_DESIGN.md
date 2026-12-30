@@ -380,7 +380,8 @@ with wood texture applied.
 - **Audio** (PLAN Track A; the rolling loop first, HANDBOOK G-049): glass rolling on wood tied to speed — a
   recorded loop, with another on the steel rails, that gets louder, brighter and faster with the marble and swells once in each of its turns (G-129) — then a soft knock for
   blocks/pegs, a whoosh/fall cue, a chime at each checkpoint and a short piano flourish at the
-  finish (✅ A.3), mover creaks that telegraph timing. Audio is gameplay information for timing pieces, not just atmosphere. No music that fights concentration;
+  finish (✅ A.3). Moving pieces sound in time with their motion and so telegraph it: spinners and disks as long as they turn, blocks, lifts and shuttles
+  once a move (✅ A.4, G-130). A faint wind blows over it all, as we are high in the sky. Audio is gameplay information for timing pieces, not just atmosphere. No music that fights concentration;
   if music comes, it is quiet and optional.
 
 ---
@@ -458,7 +459,7 @@ Mapping to PLAN.md steps; engine work only where a design need pulls it:
 | 10.6 ✅ | Level 5 ("Halfpipe"): the downhill course — long descents, steel pegs at speed, two spinners, ramp-built halfpipes, one mid-course checkpoint | None; level data and tuning |
 | 10.5 ✅ | Medal times per course, from playtests (§9) | Level keys, finish card, menu, progress |
 | 11 ⏳ | Aesthetics pass: colour coding, supports, environment, HUD, finish moment | Materials, background, UI rendering |
-| Track A 🚧 | Audio: rolling loop, impact knocks, checkpoint chime, finish piano; later mover creaks | Kiln audio module |
+| Track A ✅ | Audio: rolling loop, impact knocks, checkpoint chime, finish piano, moving pieces, wind | Kiln audio module |
 | Later | Curved channel, funnel, seeded courses | Input, procgen, generator |
 
 Each step is one or more PRs, each building, running and showing a result, with PLAN/HANDBOOK/README

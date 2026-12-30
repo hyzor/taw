@@ -456,6 +456,13 @@ private:
     std::optional<kiln::AudioDevice> audio_;
     kiln::LoopVoice* rolling_sound_ = nullptr;
     kiln::LoopVoice* rolling_steel_sound_ = nullptr; // on the wires of a rail; without it the other plays there too
+    std::array<kiln::LoopVoice*, kWindLayers.size()> wind_sounds_{};
+    std::array<kiln::LoopVoice*, kSpinnerVoices> spinner_sounds_{};
+    std::array<kiln::LoopVoice*, kDiskVoices> disk_sounds_{};
+    double wind_seconds_ = 0.0;
+    void update_wind(double dt) noexcept;
+    void update_turning_sounds(double dt) noexcept;
+    void update_whooshes(double dt) noexcept;
     // The marble as it last rolled on something, and how long ago (s): long, before it has.
     struct Rolling {
         RollingMotion motion;
@@ -464,7 +471,7 @@ private:
         float angle = 0.0f; // of its turn, radians
     };
     Rolling rolling_;
-    void mute_rolling() noexcept;
+    void mute_loops() noexcept;
     // A surface's knock takes (those found), picked per knock by next_take(). Steel and floor without any fall back to
     // the block takes.
     struct KnockTakes {
@@ -476,10 +483,13 @@ private:
     KnockTakes impact_block_sounds_;
     KnockTakes impact_steel_sounds_;
     KnockTakes impact_floor_sounds_;
+    KnockTakes block_sounds_;
+    std::optional<kiln::SoundId> short_deck_sound_;
+    std::optional<kiln::SoundId> long_deck_sound_;
     std::optional<kiln::SoundId> checkpoint_sound_; // the cues (A.3); none if the clip is missing
     std::optional<kiln::SoundId> finish_sound_;
     // Plays a cue once; nothing without a device or its clip.
-    void play_cue(std::optional<kiln::SoundId> cue, float gain) noexcept;
+    void play_cue(std::optional<kiln::SoundId> cue, float gain, float rate = 1.0f) noexcept;
     ImpactDetector impact_detector_;
     std::vector<WireRail> wires_; // the level's, for the same
     std::vector<Peg> pegs_; // the level's (or test scene's) steel pegs: an impact against one knocks in steel

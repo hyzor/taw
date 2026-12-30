@@ -116,6 +116,12 @@ void sound_tuning(SoundTuning& s)
     tune("steel knock", s.steel_knock_gain, d.steel_knock_gain, 0.0f, 2.0f, "%.2f");
     tune("checkpoint", s.checkpoint_gain, d.checkpoint_gain, 0.0f, 2.0f, "%.2f");
     tune("finish", s.finish_gain, d.finish_gain, 0.0f, 2.0f, "%.2f");
+    tune("spinners", s.spinner_gain, d.spinner_gain, 0.0f, 1.0f, "%.2f");
+    tune("spinners swell per arm", s.spinner_swell, d.spinner_swell, 0.0f, 1.0f, "%.2f");
+    tune("disks", s.disk_gain, d.disk_gain, 0.0f, 1.0f, "%.2f");
+    tune("moving blocks", s.block_gain, d.block_gain, 0.0f, 1.0f, "%.2f");
+    tune("lifts and shuttles", s.deck_gain, d.deck_gain, 0.0f, 1.0f, "%.2f");
+    tune("wind", s.wind_gain, d.wind_gain, 0.0f, 0.5f, "%.3f");
 }
 
 void rumble_tuning(RumbleTuning& r)

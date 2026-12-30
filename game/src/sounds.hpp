@@ -15,6 +15,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -144,8 +145,162 @@ inline constexpr std::string_view kFinishSoundFile = "finish.wav";
 inline constexpr float kCheckpointGain = 0.6f;
 inline constexpr float kFinishGain = 0.6f;
 
+// The wind high in the sky, always playing, the menus included, and faint: about 14 dB below the rolling at its loudest. One clip
+// plays twice, half its length apart and at two speeds, so one's gusts fill the other's lulls, and each drifts in loudness,
+// brightness and speed: no minute sounds like the last.
+inline constexpr std::string_view kWindSoundFile = "wind.wav";
+inline constexpr float kWindGain = 0.065f;
+inline constexpr float kWindSeam = 1.0f;   // s: the clip's end blended into its start
+inline constexpr float kWindFadeIn = 4.0f; // s
+struct WindLayer {
+    float gain;   // of kWindGain
+    float cutoff; // Hz
+    float rate;
+    float phase; // of its drift, radians: the layers drift apart
+};
+inline constexpr std::array<WindLayer, 2> kWindLayers{{{.gain = 1.0f, .cutoff = 1600.0f, .rate = 1.0f, .phase = 0.0f},
+                                                       {.gain = 0.75f, .cutoff = 800.0f, .rate = 0.8f, .phase = 2.4f}}};
+
+// `layer` after `seconds` of wind. Periods that share no multiple, so the drift doesn't repeat within a session.
+[[nodiscard]] inline WindLayer drifting(const WindLayer& layer, double seconds) noexcept
+{
+    const auto drift = [&](double period, double offset) {
+        return static_cast<float>(std::sin((2.0 * std::numbers::pi * seconds / period) + static_cast<double>(layer.phase) + offset));
+    };
+    const float loudness = (0.6f * drift(31.0, 0.0)) + (0.4f * drift(13.7, 1.0));
+    const float brightness = (0.6f * drift(43.0, 2.0)) + (0.4f * drift(19.3, 0.5));
+    const float fade = std::min(static_cast<float>(seconds) / kWindFadeIn, 1.0f);
+    return {.gain = layer.gain * (1.0f + (0.35f * loudness)) * fade,
+            .cutoff = layer.cutoff * std::exp2(0.66f * brightness),
+            .rate = layer.rate * (1.0f + (0.06f * drift(57.0, 1.5))),
+            .phase = layer.phase};
+}
+
+inline constexpr float kPieceNear = 3.0f; // m from where a moving piece reaches: half as strong as there
+inline constexpr float kPieceInaudible = 0.05f; // nearness()
+
+// What turns, a spinner's arms or a disk, sounds as long as it does, a loop each: louder and higher the faster it goes, fading
+// with distance. A spinner swells as an arm comes past the marble, so a row of them has a rhythm that tells when to go (short
+// swishes with silence between were too abrupt: user, by ear); a disk swells once a turn, heard to go round. Neighbours play on
+// voices of their own; one further on takes over a voice when it is the louder of those that share it.
+inline constexpr std::string_view kSpinnerSoundFile = "spinner.wav"; // its own swishes evened out: the arms make them
+inline constexpr std::string_view kDiskSoundFile = "disk.wav";
+inline constexpr std::size_t kSpinnerVoices = 4;
+inline constexpr std::size_t kDiskVoices = 3;
+inline constexpr float kSpinnerGain = 0.22f; // of a fast one, as it passes
+inline constexpr float kDiskGain = 0.2f;     // on a fast one
+inline constexpr float kSpinnerSwell = 0.5f; // how much of it is gone when the arm points away
+inline constexpr float kDiskSwell = 0.25f;
+inline constexpr float kTurningFast = 9.0f; // m/s at the tip or the edge, as on Insane
+
+// How much of a moving piece's sound is left `distance` metres from where it reaches.
+[[nodiscard]] inline float nearness(float distance) noexcept
+{
+    const float beyond = std::max(distance, 0.0f) / kPieceNear;
+    return 1.0f / (1.0f + (beyond * beyond));
+}
+[[nodiscard]] inline float turning_nearness(const Spinner& spinner, const glm::vec3& marble) noexcept
+{
+    return nearness(glm::length(marble - spinner.position) - spinner.length); // 1 within its sweep or on the disk
+}
+
+// How far an arm is from pointing at the marble: 0 when it does, rising to 1 when the next one does.
+[[nodiscard]] inline float past_marble(const Spinner& spinner, double seconds, const glm::vec3& marble) noexcept
+{
+    const glm::vec3 to = marble - spinner.position;
+    const double turned = static_cast<double>(spinner.speed) * seconds * (spinner.clockwise ? -1.0 : 1.0);
+    const double past = static_cast<double>(spinner.angle) + turned - static_cast<double>(glm::degrees(std::atan2(-to.z, to.x)));
+    const double passes = (spinner.clockwise ? -past : past) * std::max(spinner.arms, 1) / 360.0;
+    return static_cast<float>(passes - std::floor(passes));
+}
+
+struct TurningSound {
+    float gain = 0.0f; // of kSpinnerGain or kDiskGain
+    float rate = 1.0f;
+};
+// `index` is its place in the level: each spinner has a pitch a little its own, to be told from its neighbours.
+[[nodiscard]] inline TurningSound turning_sound(const Spinner& spinner, double seconds, const glm::vec3& marble,
+                                                std::uint32_t index, float spinner_swell) noexcept
+{
+    const float share = std::clamp(spinner_peaks(spinner).tip_speed / kTurningFast, 0.0f, 1.0f);
+    const float gain = (0.5f + (0.5f * share)) * turning_nearness(spinner, marble);
+    constexpr float kTurn = 2.0f * std::numbers::pi_v<float>;
+    if (spinner.arms == 0) {
+        const double turns = static_cast<double>(spinner.speed) * seconds / 360.0;
+        return {.gain = gain * turn_swell(static_cast<float>(turns - std::floor(turns)) * kTurn, kDiskSwell),
+                .rate = 0.7f + (0.5f * share)};
+    }
+    const float away = 0.5f - (0.5f * std::cos(past_marble(spinner, seconds, marble) * kTurn));
+    return {.gain = gain * (1.0f - (spinner_swell * away)),
+            .rate = (0.75f + (0.5f * share)) * (0.92f + (0.16f * hash01(index, 0)))};
+}
+
+// What travels whooshes once a move, loudest halfway, when it is fastest: the slower it goes the longer and deeper. A block that
+// slides across the way or rises out of it has three short takes; a shuttle or a lift, a soft one stretched over its whole move.
+inline constexpr std::array<std::string_view, 3> kBlockSoundFiles{"whoosh_1.wav", "whoosh_2.wav", "whoosh_3.wav"};
+inline constexpr std::string_view kShortDeckSoundFile = "deck_short.wav";
+inline constexpr std::string_view kLongDeckSoundFile = "deck_long.wav";
+inline constexpr float kBlockGain = 0.3f;   // of a fast one, right beside it
+inline constexpr float kDeckGain = 0.2f;    // on a fast one
+inline constexpr float kBlockHeight = 0.6f; // m: a mover at least as tall stands in the way; a lower one is a deck to ride
+
+enum class MoverKind : std::uint8_t { Block, ShortDeck, LongDeck };
+struct Whoosh {
+    MoverKind kind = MoverKind::Block;
+    bool starts = false; // in the tick that ends at `seconds`
+    float peak = 0.0f;   // s from its start to its loudest
+    float gain = 0.0f;   // of kBlockGain or kDeckGain
+    float rate = 1.0f;
+};
+// `index` is its place in the level: no two moves in a row, and no two movers, sound quite the same.
+[[nodiscard]] inline Whoosh whoosh(const Mover& mover, double seconds, double dt, std::uint32_t index) noexcept
+{
+    const double half = static_cast<double>(mover.period) / 2.0; // from one move to the next
+    const double leg = half - static_cast<double>(mover.dwell);
+    const auto lasts = static_cast<float>(leg);
+    // The takes: the move each fits as recorded, and where it is loudest (s), measured. A deck's is heard a little into its
+    // rests; the one that needs the least stretching plays.
+    struct Take {
+        float fits;
+        float peak;
+    };
+    constexpr Take kBlock{.fits = 0.65f, .peak = 0.32f};
+    constexpr Take kShort{.fits = 1.61f, .peak = 1.24f};
+    constexpr Take kLong{.fits = 2.56f, .peak = 1.99f};
+    Whoosh sound;
+    Take take = kBlock;
+    float fastest = 7.0f; // m/s, as on Insane
+    float highest_rate = 1.15f;
+    if (mover.size.y < kBlockHeight) {
+        const bool is_short = lasts * lasts < kShort.fits * kLong.fits;
+        sound.kind = is_short ? MoverKind::ShortDeck : MoverKind::LongDeck;
+        take = is_short ? kShort : kLong;
+        fastest = 5.0f;
+        highest_rate = 1.4f;
+    }
+    // Moves are halfway, and so fastest, `half` apart. The one coming up:
+    const double before = seconds - dt + static_cast<double>(mover.phase) - static_cast<double>(mover.dwell) - (leg / 2.0);
+    const double move = std::floor(before / half) + 1.0;
+    const float varied = hash01(index, static_cast<std::uint32_t>(static_cast<std::int64_t>(move)));
+    sound.rate = std::clamp(take.fits / lasts, 0.6f, highest_rate) * (0.93f + (0.14f * varied));
+    sound.peak = take.peak / sound.rate;
+    sound.gain = 0.45f + (0.55f * std::clamp(mover_peaks(mover).speed / fastest, 0.0f, 1.0f));
+    const double wait = (move * half) - before - static_cast<double>(sound.peak); // until it is due
+    sound.starts = wait > 0.0 && wait <= dt;
+    return sound;
+}
+
+// From the marble to the box a mover travels within.
+[[nodiscard]] inline float distance_to_travel(const Mover& mover, const glm::vec3& marble) noexcept
+{
+    const glm::vec3 half{mover.size.x / 2.0f, 0.0f, mover.size.z / 2.0f};
+    const glm::vec3 end = mover.position + mover.travel;
+    const glm::vec3 low = glm::min(mover.position, end) - half - glm::vec3{0.0f, mover.size.y, 0.0f};
+    return glm::length(marble - glm::clamp(marble, low, glm::max(mover.position, end) + half));
+}
+
 // What the debug panel (F1, PLAN 10.3b) tunes while playing: the rolling loops, the knocks' scales (kImpactWoodGainScale,
-// kImpactSteelGainScale) and the cues' gains (kCheckpointGain, kFinishGain). Defaults are the constants; nothing is saved.
+// kImpactSteelGainScale) the cues' gains (kCheckpointGain, kFinishGain), the wind's and the moving pieces'. Defaults are the constants; nothing is saved.
 struct SoundTuning {
     struct Rolling {
         float max_gain = 0.0f;
@@ -160,6 +315,12 @@ struct SoundTuning {
     float steel_knock_gain = kImpactSteelGainScale;
     float checkpoint_gain = kCheckpointGain;
     float finish_gain = kFinishGain;
+    float wind_gain = kWindGain;
+    float spinner_gain = kSpinnerGain;
+    float spinner_swell = kSpinnerSwell;
+    float disk_gain = kDiskGain;
+    float block_gain = kBlockGain;
+    float deck_gain = kDeckGain;
 };
 
 class ImpactDetector {

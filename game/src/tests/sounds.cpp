@@ -57,6 +57,58 @@ void test_rolling_sound(Checker& c)
 // The impact knock: rolling, resting, flying and pushing don't knock; a bump and a landing do, louder when harder; one
 // impact spread over two steps knocks once; a second impact after the cooldown knocks again; a gentle touch knocks
 // on steel but not on wood (per-surface thresholds, G-052).
+// A spinner is loudest when an arm points at the marble, whichever way it turns, and fades with distance.
+void test_spinner_sound(Checker& c)
+{
+    kiln::log::info("Taw self test: spinner sounds");
+    const Spinner one{.position = {5.0f, 1.0f, 0.0f}, .length = 2.0f, .speed = 90.0f}; // counterclockwise: +X, then -Z
+    Spinner back = one;
+    back.clockwise = true;
+    Spinner two = one;
+    two.arms = 2;
+    const auto gain = [](const Spinner& spinner, double at, float z = -2.0f) {
+        return turning_sound(spinner, at, {5.0f, 1.0f, z}, 0, kSpinnerSwell).gain;
+    };
+    const float top = gain(one, 1.0);
+    const auto is = [&](float value, float share) { return std::abs(value - (share * top)) < 0.01f * top; };
+    c.check(is(gain(one, 3.0), 1.0f - kSpinnerSwell) && is(gain(one, 401.0), 1.0f) && is(gain(back, 3.0), 1.0f) &&
+                is(gain(back, 1.0), 1.0f - kSpinnerSwell) && is(gain(two, 3.0), 1.0f) &&
+                is(gain(two, 2.0), 1.0f - kSpinnerSwell),
+            "a spinner swells as an arm passes the marble and is never silent beside it");
+    c.check(is(gain(one, 1.0, -1.0f), 1.0f) && is(gain(one, 1.0, -2.0f - kPieceNear), 0.5f) &&
+                turning_nearness(one, {5.0f, 1.0f, -20.0f}) < kPieceInaudible,
+            "a spinner is loud within its sweep and silent far away");
+}
+
+// Every mover whooshes once a move, loudest halfway, when it is fastest: blocks, and decks as on Insane and on Easy.
+void test_whoosh(Checker& c)
+{
+    kiln::log::info("Taw self test: movers' whooshes");
+    constexpr double kDt = 1.0 / 240.0;
+    const glm::vec3 deck{2.4f, 0.3f, 2.3f};
+    for (const Mover& mover :
+         {Mover{.travel = {3.0f, 0.0f, 0.0f}, .period = 2.08f, .dwell = 0.42f, .phase = 0.3f},
+          Mover{.travel = {0.0f, 0.9f, 0.0f}, .period = 6.8f, .dwell = 1.2f, .phase = 5.0f},
+          Mover{.size = deck, .travel = {3.6f, 0.0f, 0.0f}, .period = 2.0f, .dwell = 0.1f, .phase = 1.7f},
+          Mover{.size = deck, .travel = {0.0f, 3.2f, 0.0f}, .period = 8.8f, .dwell = 1.8f, .phase = 2.0f}}) {
+        const float fastest = mover_peaks(mover).speed;
+        int whooshes = 0;
+        bool on_time = true;
+        for (int tick = 1; tick <= static_cast<int>(10.0f * mover.period / static_cast<float>(kDt)); ++tick) {
+            const double now = tick * kDt;
+            const Whoosh sound = whoosh(mover, now, kDt, 3);
+            if (sound.starts) {
+                ++whooshes;
+                const double peak = now + static_cast<double>(sound.peak);
+                const glm::vec3 moved = mover_offset(mover, peak + kDt) - mover_offset(mover, peak - kDt);
+                on_time = on_time && glm::length(moved) / static_cast<float>(2.0 * kDt) > 0.98f * fastest;
+            }
+        }
+        c.check(whooshes >= 19 && whooshes <= 20 && on_time,
+                std::format("a mover whooshes once a move, on time ({} in 20 moves)", whooshes));
+    }
+}
+
 void test_impact_sound(Checker& c)
 {
     kiln::log::info("Taw self test: impact detection");
@@ -163,6 +215,8 @@ void test_impact_sound(Checker& c)
 void sounds_tests(Checker& c)
 {
     test_rolling_sound(c);
+    test_spinner_sound(c);
+    test_whoosh(c);
     test_impact_sound(c);
 }
 
