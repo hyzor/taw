@@ -95,6 +95,7 @@ struct Sizes {
     std::uint32_t sections; // of a run, before the course's time adds or drops some
     float shortest; // s, for the test driver
     float longest;
+    MarbleTuning marble{}; // how the marble handles
 };
 constexpr std::array<Sizes, kMaxCourseDifficulty> kSizes{{
     {.track = 3.6f, .slope_low = 0.16f, .slope_high = 0.20f, .pace = 4.5f, .gap = 0.61f, .push = 0.4f, .plank = 1.3f, .open = 2.1f,
@@ -130,15 +131,17 @@ constexpr std::array<Sizes, kMaxCourseDifficulty> kSizes{{
      .sweep_dwell = 0.75f, .sweep_leg = 1.3f, .spinner_speed = 135.0f, .rope_speed = 125, .runs = 4, .sections = 2,
      .shortest = 55.0f, .longest = 75.0f},
     // Meant to be too much: hardly wider than the marble, and leaning further than it can roll straight on.
-    {.track = 1.6f, .slope_low = 0.44f, .slope_high = 0.58f, .pace = 9.0f, .gap = 1.0f, .push = 0.95f, .plank = 0.3f,
+    {.track = 1.6f, .slope_low = 0.44f, .slope_high = 0.58f, .pace = 11.0f, .gap = 1.0f, .push = 0.95f, .plank = 0.3f,
      .open = 1.25f,
-     .narrow = 0.36f, .bend_low = 3.5f, .bend_high = 5.0f, .rows = 5.6f, .more_rows = 3, .peg_low = 0.3f,
+     .narrow = 0.36f, .bend_low = 3.5f, .bend_high = 5.0f, .rows = 4.8f, .more_rows = 3, .peg_low = 0.3f,
      .peg_high = 0.5f, .curve_pegs = 7,
-     .curve_holes = 4, .hole_clear = 0.26f, .board = 3.4f, .disk = 1.9f, .disk_speed = 220.0f,
-     .bank_low = 38.0f, .bank_high = 50.0f, .deck = 1.6f, .shuttle_dwell = 0.12f, .shuttle_leg = 1.2f,
+     .curve_holes = 4, .hole_clear = 0.26f, .board = 2.3f, .disk = 1.9f, .disk_speed = 280.0f,
+     .bank_low = 38.0f, .bank_high = 50.0f, .deck = 1.6f, .shuttle_dwell = 0.1f, .shuttle_leg = 0.9f,
      .ride_dwell = 1.2f, .ride_leg = 1.9f,
-     .sweep_dwell = 0.5f, .sweep_leg = 0.85f, .spinner_speed = 210.0f, .rope_speed = 170, .runs = 4, .sections = 2,
-     .shortest = 60.0f, .longest = 90.0f},
+     .sweep_dwell = 0.42f, .sweep_leg = 0.62f, .spinner_speed = 260.0f, .rope_speed = 210, .runs = 4, .sections = 2,
+     .shortest = 60.0f, .longest = 90.0f,
+     // About 10 m/s on the flat; so much of the push as assist that the rest keeps its grip.
+     .marble = {.push_acceleration = 7.0f, .push_top_speed = 11.0f, .assist_acceleration = 2.5f, .cornering = 3.0f}},
 }};
 
 constexpr float kThickness = 0.3f;
@@ -150,7 +153,7 @@ constexpr float kAbove = 2.1f;
 
 // A course folds, so later track lies below or beside older track, in reach of a fall. How much one may skip is limited
 // (most_skipped(), HANDBOOK G-116): beyond that a piece stays out of reach of a marble leaving at kLeaveSpeed.
-constexpr float kLeaveSpeed = kPushTopSpeed;
+constexpr float kLeaveSpeed = kPushTopSpeed; // the ordinary marble's, as the other speeds across here (Reach)
 // A jump lifts it at this speed on top of a climb's, which slows it down to kClimbLeaveSpeed at most (as find_skip() launches it).
 constexpr float kJumpRise = 3.14f;       // m/s, sqrt(2 g kJumpHeight) rounded up
 constexpr float kClimbLeaveSpeed = 7.6f; // m/s
@@ -193,8 +196,25 @@ constexpr float kBigDrop = 3.0f;      // m
 constexpr float kRailHeight = 0.7f;   // m
 constexpr float kRailWidth = kBendRailWidth;
 
+// What a course's marble can do. The speeds above were seen with the ordinary one; a faster one's go with its top speed.
+struct Reach {
+    explicit constexpr Reach(const MarbleTuning& tuning) noexcept
+        : marble{tuning}, faster{tuning.push_top_speed / kPushTopSpeed}, stronger{tuning.push_acceleration / kPushAcceleration}
+    {
+    }
+
+    MarbleTuning marble;
+    float faster;   // times as fast
+    float stronger; // times the push
+    float leave = kLeaveSpeed * faster;
+    float climb_leave = kClimbLeaveSpeed * faster;
+    float throw_speed = kThrowSpeed * faster;
+    float throw_jump_speed = kThrowJumpSpeed * faster;
+    float clip_speed = kClipSpeed * faster;
+};
+
 // How fast a marble that comes at `speed` is after `length` metres that fall by `drop`, with `share` of the full push.
-float rolled(float speed, float length, float drop, float share) noexcept
+float rolled(const MarbleTuning& marble, float speed, float length, float drop, float share) noexcept
 {
     constexpr float kStep = 0.1f;
     const float downhill = kDownhill * 0.5f * drop / length;
@@ -202,10 +222,49 @@ float rolled(float speed, float length, float drop, float share) noexcept
     const auto steps = static_cast<int>(std::ceil(length / kStep));
     for (int step = 0; step < steps; ++step) {
         const float v = std::sqrt(squared);
-        const float pushed = share * kPushAcceleration * std::max(1.0f - (v / kPushTopSpeed), 0.0f);
+        const float pushed = share * marble.push_acceleration * std::max(1.0f - (v / marble.push_top_speed), 0.0f);
         squared = std::max(squared + (2.0f * kStep * (pushed + downhill - kRollingResistance - (kRollingDrag * v))), 1.0f);
     }
     return cm(std::sqrt(squared));
+}
+
+// rolled() for several stretches that start at the same speed, eight side by side: a long wire rail's took most of the time
+// a course takes to generate.
+struct Stretch {
+    float length = 0.0f;
+    float drop = 0.0f;
+};
+std::vector<float> rolled_each(const MarbleTuning& marble, float speed, std::span<const Stretch> stretches, float share)
+{
+    constexpr float kStep = 0.1f;
+    constexpr std::size_t kLanes = 8;
+    std::vector<float> result(stretches.size());
+    for (std::size_t first = 0; first < stretches.size(); first += kLanes) {
+        const std::size_t count = std::min(kLanes, stretches.size() - first);
+        std::array<float, kLanes> downhill{};
+        std::array<float, kLanes> squared{};
+        std::array<int, kLanes> steps{};
+        int most = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            const Stretch& stretch = stretches[first + i];
+            downhill[i] = kDownhill * 0.5f * stretch.drop / stretch.length;
+            squared[i] = speed * speed;
+            steps[i] = static_cast<int>(std::ceil(stretch.length / kStep));
+            most = std::max(most, steps[i]);
+        }
+        for (int step = 0; step < most; ++step) {
+            for (std::size_t i = 0; i < kLanes; ++i) {
+                const float v = std::sqrt(squared[i]);
+                const float pushed = share * marble.push_acceleration * std::max(1.0f - (v / marble.push_top_speed), 0.0f);
+                const float next = std::max(squared[i] + (2.0f * kStep * (pushed + downhill[i] - kRollingResistance - (kRollingDrag * v))), 1.0f);
+                squared[i] = step < steps[i] ? next : squared[i];
+            }
+        }
+        for (std::size_t i = 0; i < count; ++i) {
+            result[first + i] = cm(std::sqrt(squared[i]));
+        }
+    }
+    return result;
 }
 
 // How long a marble going up at `up` is in the air until it is `drop` lower.
@@ -223,7 +282,7 @@ struct Space {
     std::uint32_t section = 0; // the same, not counting corners and checkpoints
     float climb = 0.0f;        // the slope of a ramp the course goes up: a fast marble flies off its top as off a jump
     float rim = 0.0f;          // how high a halfpipe's walls stand over its bottom
-    float speed = kLeaveSpeed; // the fastest a marble gets here along `way`: more than kLeaveSpeed after a descent
+    float speed = 0.0f;        // the fastest a marble gets here along `way`: more than Reach::leave after a descent
     glm::vec3 way{0.0f};       // the course's direction here
     std::uint32_t leg = 0;     // the checkpoints before it
     bool checkpoint = false;   // a checkpoint's own platform
@@ -287,8 +346,8 @@ bool passes_line(const CourseLine& line, const glm::vec3& from, const glm::vec3&
 
 // Whether some straight way of at most `reach` from `a` to `b`, seen from above, misses `line`: tried between a few places
 // on each.
-bool gets_round(const Bounds& a, const Bounds& b, const CourseLine& line, float reach, float rise, float speed,
-                bool throws) noexcept
+bool gets_round(const Reach& marble, const Bounds& a, const Bounds& b, const CourseLine& line, float reach, float rise,
+                float speed, bool throws) noexcept
 {
     constexpr int kPlaces = 4;
     const auto place = [](const Bounds& box, int index) {
@@ -304,7 +363,7 @@ bool gets_round(const Bounds& a, const Bounds& b, const CourseLine& line, float 
             const float z = to.z - from.z;
             if ((x * x) + (z * z) < reach * reach &&
                 (!passes_line(line, from, to, rise, speed, true) ||
-                 (throws && !passes_line(line, from, to, kThrowJumpRise, kThrowJumpSpeed, false)))) {
+                 (throws && !passes_line(line, from, to, kThrowJumpRise, marble.throw_jump_speed, false)))) {
                 return true;
             }
         }
@@ -315,11 +374,11 @@ bool gets_round(const Bounds& a, const Bounds& b, const CourseLine& line, float 
 // Whether a marble leaving `from` at its fastest, rolling or jumping and steering on in the air, can come down on `to`;
 // with `clipping`, off an edge of the track between them too. Track that would stop it is ignored. With `line`, only
 // ways that miss that checkpoint count.
-bool can_reach(const Space& from, const Space& to, bool clipping, const CourseLine* line = nullptr) noexcept
+bool can_reach(const Reach& marble, const Space& from, const Space& to, bool clipping, const CourseLine* line = nullptr) noexcept
 {
     // How far it gets in the air.
-    const auto flight = [](float speed, float seconds) {
-        return (speed * seconds) + (0.5f * kAssistAcceleration * seconds * seconds);
+    const auto flight = [&](float speed, float seconds) {
+        return (speed * seconds) + (0.5f * marble.marble.assist_acceleration * seconds * seconds);
     };
     const auto reaches = [&](const Bounds& a, const Bounds& b, const CourseLine* past) {
         const float drop = a.max.y - b.min.y;
@@ -330,22 +389,22 @@ bool can_reach(const Space& from, const Space& to, bool clipping, const CourseLi
         };
         const float x = std::max({a.min.x - b.max.x, b.min.x - a.max.x, 0.0f});
         const float z = std::max({a.min.z - b.max.z, b.min.z - a.max.z, 0.0f});
-        // It is faster than kLeaveSpeed only the way the course goes.
+        // It is faster than on the flat only the way the course goes.
         const bool along_x = from.way.x != 0.0f;
         const bool ahead = along_x ? (from.way.x > 0.0f ? b.max.x > a.min.x : b.min.x < a.max.x) && x >= z
                                    : (from.way.z > 0.0f ? b.max.z > a.min.z : b.min.z < a.max.z) && z >= x;
-        const float speed = (ahead || from.uneven ? from.speed : kLeaveSpeed) + from.drift; // round a curve every way is ahead
+        const float speed = (ahead || from.uneven ? from.speed : marble.leave) + from.drift; // round a curve every way is ahead
         // Up a kicker it loses what the climb takes.
         const float lost = kDownhill * (from.high.y - from.low.y - kThickness);
-        const float jump_speed = from.climb > 0.0f ? std::max(kClimbLeaveSpeed, std::sqrt(std::max((speed * speed) - lost, 0.0f))) : speed;
+        const float jump_speed = from.climb > 0.0f ? std::max(marble.climb_leave, std::sqrt(std::max((speed * speed) - lost, 0.0f))) : speed;
         const float jump_rise = (jump_speed * from.climb) + kJumpRise + from.lift;
         float reach = std::max(thrown(speed * from.climb, speed), thrown(jump_rise, jump_speed));
         if (clipping) {
-            const float clipped = thrown(kClipRise, kClipSpeed);
-            reach = std::max({reach, clipped > 0.0f ? kClipAway + clipped : 0.0f, thrown(kThrowRise, kThrowSpeed)});
+            const float clipped = thrown(kClipRise, marble.clip_speed);
+            reach = std::max({reach, clipped > 0.0f ? kClipAway + clipped : 0.0f, thrown(kThrowRise, marble.throw_speed)});
         }
         if (from.throws) {
-            reach = std::max(reach, thrown(kThrowJumpRise, kThrowJumpSpeed, kBlockHeight)); // off a block's top
+            reach = std::max(reach, thrown(kThrowJumpRise, marble.throw_jump_speed, kBlockHeight)); // off a block's top
         }
         if (from.rim > 0.0f) {
             reach = std::max(reach, thrown(kRimRise, kRimSpeed, from.rim)); // swung up its wall and over
@@ -355,7 +414,7 @@ bool can_reach(const Space& from, const Space& to, bool clipping, const CourseLi
         }
         reach += kLandingEdge;
         return (x * x) + (z * z) < reach * reach &&
-               (past == nullptr || gets_round(a, b, *past, reach, jump_rise, jump_speed, from.throws));
+               (past == nullptr || gets_round(marble, a, b, *past, reach, jump_rise, jump_speed, from.throws));
     };
     const auto parts = [](const Space& space) { return space.rise == glm::vec3{0.0f} ? 1 : 8; };
     // The whole pieces first: most are far apart.
@@ -382,7 +441,7 @@ struct State {
     Direction heading = Direction::Forward;
     std::size_t units = 0;
     std::uint32_t sections = 0;
-    float speed = kLeaveSpeed; // the fastest a marble gets here
+    float speed = 0.0f;        // the fastest a marble gets here
     float pace = 0.0f;         // and what a careful player has here: a run's gaps are made for it
     // For each section, the most sections all falls on the way to it can skip together.
     std::vector<std::uint32_t> skipped{0};
@@ -391,7 +450,8 @@ struct State {
 // One section of a course of runs, planned before it is laid.
 struct RunSection {
     SectionKind kind;
-    bool new_run = false; // behind a pad to settle on, a turn and a checkpoint
+    bool new_run = false; // behind a pad to settle on, a turn and, most often, a checkpoint
+    bool checkpoint = false;
     float descent = 18.0f; // m, how long a long descent is at least
 };
 
@@ -445,7 +505,9 @@ std::vector<RunSection> plan_runs(Random random, std::uint8_t difficulty, std::u
         // Slower sections need no long way down to them.
         const bool slow = about >= static_cast<std::uint32_t>(CourseTheme::Timing);
         const float descent = slow || difficulty == 1 ? 9.0f : (difficulty == 5 ? 11.0f : 18.0f);
-        plan.push_back({.kind = LongDescent, .new_run = run > 0, .descent = descent});
+        // Insane has one only, halfway.
+        plan.push_back({.kind = LongDescent, .new_run = run > 0, .checkpoint = difficulty == 5 ? run == runs / 2 : run > 0,
+                        .descent = descent});
         const std::uint32_t count = (sections / runs) + (run < sections % runs ? 1U : 0U);
         const auto rides = [](SectionKind kind) { return kind == Ferry || kind == Lift; };
         bool ridden = false; // a ride stops the run: at most one
@@ -601,8 +663,10 @@ Direction turned(Direction direction, float side) noexcept
 class Builder {
 public:
     Builder(const CourseRecipe& recipe, std::uint32_t seed)
-        : random_{seed}, difficulty_{recipe.difficulty}, sizes_{kSizes[recipe.difficulty - 1U]}, push_{sizes_.push}
+        : random_{seed}, difficulty_{recipe.difficulty}, sizes_{kSizes[recipe.difficulty - 1U]}, reach_{sizes_.marble}, push_{sizes_.push}
     {
+        s_.speed = reach_.leave;
+        s_.course.level.marble = sizes_.marble;
     }
 
     // Lays `plan`'s runs: each a long way down to build speed and a few sections taken at that speed, then a wide pad to
@@ -642,8 +706,10 @@ private:
                         // Round a corner, over the checkpoint and most often round another: the next run comes back beside this one.
                         turn_off({Turn::Quarter, Turn::Quarter, Turn::Half, Turn::Zigzag}, false,
                                  random_.between(2.0f, 3.0f));
-                        checkpoint(rolled(s_.pace, 3.5f, 0.0f, sizes_.push), rolled(s_.pace, 7.0f, 0.0f, sizes_.push));
-                        s_.pace = rolled(s_.pace, 7.0f, 0.0f, sizes_.push);
+                        if (section.checkpoint) {
+                            checkpoint(rolled(s_.pace, 3.5f, 0.0f, sizes_.push), rolled(s_.pace, 7.0f, 0.0f, sizes_.push));
+                            s_.pace = rolled(s_.pace, 7.0f, 0.0f, sizes_.push);
+                        }
                         if (random_.below(3) != 0) {
                             turn_off({Turn::Quarter}, false);
                         }
@@ -683,7 +749,7 @@ private:
         if (const std::uint32_t taken = from.leg + (from.checkpoint ? 1U : 0U); to.leg > taken) {
             // Over the next checkpoint's line is the way on; past two never is.
             const CourseLine* line = to.leg == taken + 1 ? &s_.course.level.checkpoints[taken] : nullptr;
-            if (can_reach(from, to, to.section > from.section + 1, line)) {
+            if (can_reach(reach_, from, to, to.section > from.section + 1, line)) {
                 return false;
             }
         }
@@ -693,7 +759,7 @@ private:
             const std::size_t end = std::min<std::size_t>(to.section - 1U, kinds.size());
             return from.section < end && std::ranges::contains(kinds.subspan(from.section, end - from.section), SectionKind::Spiral);
         };
-        if (to.section > from.section && (from.below_spiral || between()) && can_reach(from, to, false)) {
+        if (to.section > from.section && (from.below_spiral || between()) && can_reach(reach_, from, to, false)) {
             return false;
         }
         if (to.section < from.section + 2) {
@@ -702,9 +768,9 @@ private:
         const std::uint32_t skips = to.section - from.section - 1;
         const std::uint32_t most = most_skipped(to.section, sections_);
         if (skips > most) {
-            return !can_reach(from, to, skips > most + 1);
+            return !can_reach(reach_, from, to, skips > most + 1);
         }
-        if (can_reach(from, to, false)) {
+        if (can_reach(reach_, from, to, false)) {
             std::uint32_t& skipped = s_.skipped[to.section];
             skipped = std::max(skipped, s_.skipped[from.section] + skips);
             return skipped <= static_cast<std::uint32_t>(kMostSkippedShare * static_cast<float>(sections_));
@@ -807,19 +873,19 @@ private:
             ride(0.0f, random_.between(2.9f, 3.6f)); // high enough to pass over older track
             break;
         case SectionKind::Spinner:
-            slow_down();
+            slow_down_to_wait();
             spinner();
             break;
         case SectionKind::SpinnerRow:
-            slow_down();
+            slow_down_to_wait();
             spinner_row();
             break;
         case SectionKind::Sliders:
-            slow_down();
+            slow_down_to_wait();
             sliders();
             break;
         case SectionKind::Gates:
-            slow_down();
+            slow_down_to_wait();
             gates();
             break;
         case SectionKind::Disks:
@@ -1037,7 +1103,7 @@ private:
                    .high = centre + half + glm::vec3{0.0f, rise, 0.0f},
                    .rise = ahead_axis() * (rise / length),
                    .climb = rise / length});
-        s_.speed = std::sqrt(std::max((s_.speed * s_.speed) - (kDownhill * rise), kLeaveSpeed * kLeaveSpeed));
+        s_.speed = std::sqrt(std::max((s_.speed * s_.speed) - (kDownhill * rise), reach_.leave * reach_.leave));
     }
 
     void block(float ahead, float side, float width, float height, float depth)
@@ -1063,11 +1129,17 @@ private:
     {
         begin(SectionKind::Checkpoint);
         // Long enough that a marble thrown up by a block before it, and jumping too, comes down on it.
-        constexpr float kPad = 7.0f;
-        slab(0.0f, kPad, sizes_.track + 0.6f);
+        const float pad_length = cm(7.0f * reach_.faster * reach_.faster);
+        slab(0.0f, pad_length, sizes_.track + 0.6f);
         s_.course.level.checkpoints.push_back(line());
-        via(at(kPad * 0.5f), speed);
-        advance(kPad);
+        via(at(pad_length * 0.5f), speed);
+        if (difficulty_ == 5) {
+            const float side = random_.sign();
+            const float offset = peg_offset();
+            peg(pad_length - 3.5f, side * offset);
+            via(at(pad_length - 3.5f, side * past_peg(offset)), speed);
+        }
+        advance(pad_length);
         via(at(0.0f), leaving);
     }
 
@@ -1084,13 +1156,28 @@ private:
 
     // ---- The sections ------------------------------------------------------------------------------------------------
 
+    // How fast the course's marble is after some track (the free rolled()).
+    [[nodiscard]] float rolled(float speed, float length, float drop, float share) const noexcept
+    {
+        return taw::rolled(sizes_.marble, speed, length, drop, share);
+    }
     // One of difficulty 3's paces, at this one.
     [[nodiscard]] float paced(float speed) const noexcept { return cm(speed * sizes_.pace / kShapePace); }
 
     // Between rows of pegs or walls to weave through; down a steep slope the fast ones need more.
     [[nodiscard]] float rows_apart(float slope = 0.0f) const noexcept
     {
-        return slope > 0.0f && difficulty_ > 3 ? cm(paced(6.0f) * (difficulty_ == 5 ? 0.9f : 0.85f)) : sizes_.rows;
+        if (slope <= 0.0f || difficulty_ < 4) {
+            return sizes_.rows;
+        }
+        if (difficulty_ == 4) {
+            return cm(paced(6.0f) * 0.85f);
+        }
+        // On Insane by how fast it may come to the second: with less time than this it can't get to the other side.
+        constexpr float kSeconds = 0.55f;
+        const float closest = paced(6.0f) * 0.75f;
+        const float comes = std::sqrt((s_.speed * s_.speed) + (kDownhill * 2.0f * closest * slope));
+        return cm(std::clamp(kSeconds * comes, closest, 1.4f * closest));
     }
     // How far off the middle the next peg stands, and how far to pass it on its other side.
     [[nodiscard]] float peg_offset() noexcept { return random_.between(sizes_.peg_low, sizes_.peg_high); }
@@ -1101,10 +1188,37 @@ private:
         return touching - std::min(0.55f, 0.4f * room);
     }
 
-    // The fastest that still gets `aside` to the side within `along` metres.
-    [[nodiscard]] static float weave_pace(float along, float aside) noexcept
+    // How fast it leaves an edge: Insane's marble hardly ever gets to the pace its route asks for before a gap.
+    [[nodiscard]] float leaving_pace() const noexcept { return difficulty_ == 5 ? std::min(s_.pace, 8.8f) : s_.pace; }
+    // How wide a gap is, as a share of a careful jump: on Insane it takes a good one.
+    [[nodiscard]] float gap_share(float low, float high) noexcept
     {
-        return along * std::sqrt(kPushAcceleration / (4.0f * std::max(aside, 0.05f)));
+        return random_.between(low, high) + (difficulty_ == 5 ? 0.16f : 0.0f);
+    }
+
+    // Where the marble waits for what moves ahead, `piece` and the `pieces` after it. On Insane there is no waiting: it comes at
+    // speed, and has to see its way through while it rolls.
+    void wait_at(const glm::vec3& position, std::size_t piece, std::uint32_t pieces = 1)
+    {
+        if (difficulty_ == 5) {
+            via(position, s_.pace);
+            return;
+        }
+        via(position, kCareful, Way::Both, true, Wait::Cross, piece);
+        s_.course.safe_route.back().pieces = pieces;
+        s_.course.bold_route.back().pieces = pieces;
+    }
+    // And how fast it goes past it.
+    [[nodiscard]] float passing_pace() const noexcept
+    {
+        constexpr float kLeast = 6.0f; // on Insane it speeds up to this after a ride: nobody crawls past those arms
+        return difficulty_ == 5 ? std::clamp(s_.pace, kLeast, paced(kPadsPace)) : std::min(paced(kTimingPace), 5.5f * std::sqrt(reach_.stronger));
+    }
+
+    // The fastest that still gets `aside` to the side within `along` metres.
+    [[nodiscard]] float weave_pace(float along, float aside) const noexcept
+    {
+        return along * std::sqrt(sizes_.marble.push_acceleration / (4.0f * std::max(aside, 0.05f)));
     }
 
     // And before the first: room to come down on, flying in off a slope, and to see it.
@@ -1125,7 +1239,7 @@ private:
     {
         slab(0.0f, length, sizes_.track);
         advance(length);
-        s_.speed = std::max(rolled(s_.speed, length, 0.0f, 1.0f), kLeaveSpeed);
+        s_.speed = std::max(rolled(s_.speed, length, 0.0f, 1.0f), reach_.leave);
         s_.pace = std::min(rolled(s_.pace, length, 0.0f, sizes_.push), most);
         jump_at(at(-0.25f));
     }
@@ -1141,7 +1255,7 @@ private:
     // What `length` metres falling by `drop` make of both speeds.
     void keep_rolling(float length, float drop)
     {
-        s_.speed = std::max(rolled(s_.speed, length, drop, 1.0f), kLeaveSpeed);
+        s_.speed = std::max(rolled(s_.speed, length, drop, 1.0f), reach_.leave);
         s_.pace = rolled(s_.pace, length, drop, push_);
         via(at(0.0f), s_.pace);
     }
@@ -1159,7 +1273,7 @@ private:
     {
         advance(across, -down);
         const float up = kJumpRise + (s_.speed * rise);
-        const float most = rise > 0.0f ? kJumpPace : paced(kJumpPace);
+        const float most = rise > 0.0f ? kJumpPace * reach_.faster : paced(kJumpPace);
         const float seconds = air_time(up, down);
         float length = std::max((s_.speed * seconds) - across + 1.5f, difficulty_ == 1 ? 8.0f : 5.0f);
         if (difficulty_ > 3 || random_.below(3) != 0) {
@@ -1196,6 +1310,7 @@ private:
         Boards,  // aslant from one edge and then the other: they push a marble over to the open side
         Twist,   // rolling to one side and then the other
         Holes,   // to fall through
+        Sweepers, // blocks sliding across it: nobody can stop on a slope
     };
 
     using Rails = RailSides;
@@ -1233,6 +1348,9 @@ private:
             all.insert(all.end(), {Shape::Twist, Shape::Twist});
         }
         all.insert(all.end(), {Shape::Boards, Shape::Holes, Shape::Holes});
+        if (difficulty_ == 5) {
+            all.insert(all.end(), {Shape::Sweepers, Shape::Sweepers, Shape::Sweepers});
+        }
         return all;
     }
 
@@ -1269,13 +1387,43 @@ private:
         switch (shape) {
         case Shape::Holes:
             break;
+        case Shape::Sweepers: {
+            const float lane = 2.4f;
+            constexpr float kWide = 1.2f;
+            constexpr float kDeep = 0.6f;
+            constexpr float kHigh = 1.0f; // no jump gets over it
+            const float apart = rows_apart(slope);
+            const std::uint32_t count = 2 + random_.below(2);
+            const float first = first_row(slope);
+            length = cm(first + (static_cast<float>(count - 1) * apart) + 2.5f);
+            piece(0.0f, length, lane);
+            const float period = cm(2.0f * (sizes_.sweep_dwell + sizes_.sweep_leg));
+            for (std::uint32_t i = 0; i < count; ++i) {
+                const float along = cm(first + (static_cast<float>(i) * apart));
+                const float over = 0.05f + (0.5f * kDeep * slope); // clear of the slope behind it
+                const Mover mover{.position = at(along, turn * (lane + kWide) * 0.5f, kHigh + over - down(along)),
+                                  .size = extents(kWide, kHigh, kDeep),
+                                  .travel = mm(-turn * (lane + kWide) * side_axis()),
+                                  .period = period,
+                                  .dwell = sizes_.sweep_dwell,
+                                  .phase = cm(random_.between(0.0f, period))};
+                s_.course.level.movers.push_back(mover);
+                take_space(mover.position, mover.size, mover.travel);
+                s_.spaces.back().air = true; // nothing to stand on
+                pass(along, 0.0f);
+                turn = -turn;
+            }
+            break;
+        }
         case Shape::Pegs:
         case Shape::Gates: {
             const bool gates = shape == Shape::Gates;
             const float apart = rows_apart(slope);
             const float first = first_row(slope);
             const float half_gate = difficulty_ == 5 ? 0.88f : 1.1f;
-            const std::uint32_t rows = 2 + random_.below(2 + sizes_.more_rows);
+            // A faster marble flies off the end of a longer slope and over what comes after it.
+            const std::uint32_t most = slope > 0.0f && reach_.faster > 1.0f ? 4 : std::numeric_limits<std::uint32_t>::max();
+            const std::uint32_t rows = std::min(2 + random_.below(2 + sizes_.more_rows), most);
             length = first + (static_cast<float>(rows - 1) * apart) + 2.0f;
             piece(0.0f, length, gates ? std::max(sizes_.track + 0.8f, (2.0f * half_gate) + 1.4f) : sizes_.track);
             for (std::uint32_t i = 0; i < rows; ++i) {
@@ -1294,20 +1442,22 @@ private:
             break;
         }
         case Shape::Lanes: {
-            const float lane = cm(std::max(sizes_.track * 0.5f, difficulty_ == 5 ? 1.15f : 1.4f)); // beside a wall too
+            const float lanes = std::round(random_.between(4.0f, 7.0f));
+            const bool walled = slope == 0.0f && random_.below(2) == 0;
+            const bool bare = difficulty_ == 5 && !walled; // no rail, and only its middle has to stay on
+            const float lane = bare ? 0.8f : cm(std::max(sizes_.track * 0.5f, difficulty_ == 5 ? 1.15f : 1.4f)); // beside a wall too
             constexpr float kBetween = 1.0f;
             const float width = (2.0f * lane) + kBetween;
             const float middle = (lane + kBetween) * 0.5f; // of a lane
             const float lead = first_row(slope) - 0.5f;
-            const float lanes = std::round(random_.between(4.0f, 7.0f));
             length = lead + lanes + 2.5f;
-            if (slope == 0.0f && random_.below(2) == 0) {
+            if (walled) {
                 piece(0.0f, length, width);
                 block(lead + (lanes * 0.5f), 0.0f, kBetween, kBlockHeight, lanes);
             } else {
                 piece(0.0f, lead, width);
-                piece(lead, lanes, lane, -middle, Rails::Left);
-                piece(lead, lanes, lane, middle, Rails::Right);
+                piece(lead, lanes, lane, -middle, bare ? Rails::None : Rails::Left);
+                piece(lead, lanes, lane, middle, bare ? Rails::None : Rails::Right);
                 piece(lead + lanes, 2.5f, width);
             }
             pass(lead - 1.0f, turn * (middle - 0.1f));
@@ -1448,13 +1598,13 @@ private:
             constexpr float kSeconds = 2.0f * kJumpRise / 9.81f; // in the air, seen from the slope
             piece(0.0f, before, sizes_.track);
             s_.pace = std::min(rolled(s_.pace, before, down(before), sizes_.push), paced(kJumpPace));
-            const float across = cm(s_.pace * kSeconds * sizes_.gap * (random_.between(0.58f, 0.74f) - faster_room(0.06f)));
+            const float across = cm(s_.pace * kSeconds * sizes_.gap * (gap_share(0.58f, 0.74f) - faster_room(0.06f)));
             jump_at(at(before - 0.25f, 0.0f, -down(before - 0.25f)));
             const float landing = cm(std::max((s_.speed * kSeconds) - across + 1.5f, 5.0f));
             piece(before + across, landing, sizes_.track);
             length = cm(before + across + landing);
             advance(length, -down(length));
-            s_.speed = std::max(rolled(fastest, length, down(length), 1.0f), kLeaveSpeed);
+            s_.speed = std::max(rolled(fastest, length, down(length), 1.0f), reach_.leave);
             s_.pace = rolled(s_.pace, landing, down(landing), sizes_.push);
             via(at(0.0f), s_.pace);
             return length;
@@ -1498,19 +1648,20 @@ private:
         const float either = random_.sign();
         const float side = std::abs(comes) < 0.05f ? either : -std::copysign(1.0f, comes);
         const float offset = 0.95f; // hardly a step aside: it is still bouncing
-        const bool pegged = s_.pace < kTooFast;
+        const bool pegged = s_.pace < kTooFast * std::sqrt(reach_.stronger);
         if (pegged) {
             peg(5.5f, side * offset);
         }
-        slab(0.0f, 7.5f, std::max(sizes_.track, 2.4f));
+        const float straight = cm(2.0f + (5.0f * (reach_.faster - 1.0f))); // a faster marble bounces further
+        slab(0.0f, 5.5f + straight, std::max(sizes_.track, 2.4f));
         advance(5.5f);
         keep_rolling(5.5f, 0.0f);
         if (pegged) {
             s_.course.safe_route.back().position = at(0.0f, side * past_peg(offset));
             s_.course.bold_route.back().position = s_.course.safe_route.back().position;
         }
-        advance(2.0f);
-        keep_rolling(2.0f, 0.0f);
+        advance(straight);
+        keep_rolling(straight, 0.0f);
     }
 
     [[nodiscard]] Shape take(std::vector<Shape>& left)
@@ -1604,8 +1755,8 @@ private:
     [[nodiscard]] Holes holes_in(float length)
     {
         const float radius = hole_radius();
-        Holes result{.holes = {}, .width = std::max(sizes_.track, cm((2.0f * radius) + (difficulty_ == 5 ? 1.2f : 1.5f)))};
-        const float apart = random_.between(4.0f, 5.5f);
+        Holes result{.holes = {}, .width = std::max(sizes_.track, cm((2.0f * radius) + (difficulty_ == 5 ? 0.75f : 1.5f)))};
+        const float apart = difficulty_ == 5 ? random_.between(3.6f, 4.4f) : random_.between(4.0f, 5.5f);
         float side = random_.sign();
         const float first = random_.between(3.0f, 4.0f);
         const auto count = static_cast<int>(std::ceil((length - 2.5f - first) / apart)); // none if negative
@@ -1614,7 +1765,7 @@ private:
             result.holes.push_back({.ahead = cm(ahead),
                                     .side = cm(side * ((result.width * 0.5f) - radius - (2.0f * kHoleRim) - 0.01f)),
                                     .radius = radius});
-            side = random_.below(3) == 0 ? side : -side;
+            side = random_.below(3) == 0 && difficulty_ < 5 ? side : -side; // on 5 always to be steered round
         }
         return result;
     }
@@ -1628,7 +1779,8 @@ private:
     float pits(std::uint32_t rows, float slope)
     {
         const float half = sizes_.board * 0.5f;
-        const float apart = 2.0f + (sizes_.hole_clear * 1.5f);
+        const bool slalom = difficulty_ == 5; // a hole beside every turn, on one side and then the other: no straight way through
+        const float apart = slalom ? 3.0f : 2.0f + (sizes_.hole_clear * 1.5f);
         constexpr float kEnds = 2.4f;
         const float length = cm((2.0f * kEnds) + (static_cast<float>(rows - 1) * apart));
         // The way through: (side, ahead).
@@ -1637,7 +1789,8 @@ private:
         for (std::uint32_t i = 0; i < rows; ++i) {
             const float most = half - 0.6f;
             const float turn = side > most * 0.5f ? -1.0f : (side < -most * 0.5f ? 1.0f : random_.sign());
-            side = cm(std::clamp(side + (turn * random_.between(0.9f, 1.7f)), -most, most));
+            side = slalom ? cm((side == 0.0f ? turn : -std::copysign(1.0f, side)) * random_.between(0.5f, 0.6f))
+                          : cm(std::clamp(side + (turn * random_.between(0.9f, 1.7f)), -most, most));
             way.emplace_back(side, cm(kEnds + (static_cast<float>(i) * apart)));
         }
         way.emplace_back(0.0f, length);
@@ -1651,12 +1804,8 @@ private:
             return least;
         };
         std::vector<Hole> holes;
-        constexpr int kDarts = 90; // thrown at it: those that miss the way and the others stay
-        for (int dart = 0; dart < kDarts; ++dart) {
-            const float radius = hole_radius();
-            const float edge = radius + (2.0f * kHoleRim) + 0.01f;
-            const Hole hole{.ahead = random_.between(edge, length - edge),
-                            .side = random_.between(edge - half, half - edge), .radius = radius};
+        const auto add_hole = [&](const Hole& hole) {
+            const float radius = hole.radius;
             const bool free = std::ranges::none_of(holes, [&](const Hole& other) {
                 const float least = radius + other.radius + (2.0f * kHoleRim) + 0.01f;
                 return std::abs(hole.side - other.side) < least && std::abs(hole.ahead - other.ahead) < least;
@@ -1664,6 +1813,20 @@ private:
             if (free && off_way({hole.side, hole.ahead}) > radius + sizes_.hole_clear) {
                 holes.push_back(hole);
             }
+        };
+        const auto edge_of = [](float radius) { return radius + (2.0f * kHoleRim) + 0.01f; };
+        if (slalom) {
+            for (std::size_t i = 1; i + 1 < way.size(); ++i) {
+                const float radius = hole_radius();
+                holes.push_back({.ahead = way[i].y, .side = -std::copysign(half - edge_of(radius), way[i].x), .radius = radius});
+            }
+        }
+        constexpr int kDarts = 90; // thrown at it: those that miss the way and the others stay
+        for (int dart = 0; dart < kDarts; ++dart) {
+            const float radius = hole_radius();
+            const float edge = edge_of(radius);
+            const float ahead = random_.between(edge, length - edge);
+            add_hole({.ahead = ahead, .side = random_.between(edge - half, half - edge), .radius = radius});
         }
         const std::uint32_t pegs = difficulty_ < 3 ? 0U : rows * (difficulty_ - 2U);
         const auto on_board = [&](const glm::vec2& place) { return at(place.y, place.x, -place.y * slope); };
@@ -1694,7 +1857,8 @@ private:
         s_.speed = std::sqrt((fastest * fastest) + (kDownhill * drop));
         const glm::vec3 rise = drop > 0.0f ? ahead_axis() * (-drop / length) : glm::vec3{0.0f};
         add_space({.low = glm::min(a, b), .high = glm::max(a, b), .rise = rise});
-        const float pace = std::min(s_.pace, 2.6f + (0.25f * static_cast<float>(difficulty_)));
+        const float pace = std::min(s_.pace, slalom ? weave_pace(apart, 0.9f)
+                                                    : 2.6f + (0.25f * static_cast<float>(difficulty_)));
         for (std::size_t i = 1; i < way.size(); ++i) {
             via(on_board(way[i]), pace);
         }
@@ -1757,7 +1921,7 @@ private:
                 low = glm::vec3{std::numeric_limits<float>::max()};
                 high = glm::vec3{std::numeric_limits<float>::lowest()};
                 if (arc.rails == Rails::None) { // a faster one has left it by now
-                    s_.speed = std::min(s_.speed, std::max(bend_pace(arc.radius, arc.bank) * 1.25f, kLeaveSpeed));
+                    s_.speed = std::min(s_.speed, std::max(bend_pace(arc.radius, arc.bank) * 1.25f, reach_.leave));
                 }
             }
         }
@@ -1773,15 +1937,15 @@ private:
             s_.heading = turned(s_.heading, arc.angle);
         }
         s_.cursor = {cm(s_.cursor.x), s_.cursor.y, cm(s_.cursor.z)};
-        s_.speed = kLeaveSpeed;
+        s_.speed = reach_.leave;
     }
     // What the push and the bank hold round a bend, with some to spare.
-    [[nodiscard]] static float bend_pace(float radius, float bank = 0.0f) noexcept
+    [[nodiscard]] float bend_pace(float radius, float bank = 0.0f) const noexcept
     {
         constexpr float kPushShare = 0.72f;
         constexpr float kBankShare = 0.7f; // its ends are level
         const float rolling = (kDownhill * 0.5f) * std::sin(glm::radians(bank)); // what a slope gives a rolling marble
-        return std::sqrt(radius * ((kPushShare * kPushAcceleration) + (kBankShare * rolling)));
+        return std::sqrt(radius * ((kPushShare * sizes_.marble.push_acceleration) + (kBankShare * rolling)));
     }
 
     // How a course turns between its stretches.
@@ -1870,7 +2034,7 @@ private:
             bend(arc(angle), yaw, pace, sizes_.track);
             bend(arc(-angle), yaw - angle, pace, sizes_.track);
             s_.cursor = {cm(s_.cursor.x), s_.cursor.y, cm(s_.cursor.z)};
-            s_.speed = kLeaveSpeed;
+            s_.speed = reach_.leave;
             break;
         }
         case Turn::Zigzag:
@@ -1921,7 +2085,7 @@ private:
             const float crest = difficulty_ == 5 ? 1.8f : cm(sizes_.track * random_.between(0.67f, 1.0f)); // its width
             // at speed it has to be on its way past already
             via(at(0.0f, difficulty_ == 5 ? side * -0.4f : difficulty_ == 4 ? side * -0.25f : 0.0f), s_.pace);
-            if (difficulty_ > 1 && s_.pace < kTooFast) {
+            if (difficulty_ > 1 && s_.pace < kTooFast * std::sqrt(reach_.stronger)) {
                 peg(1.6f, side * ((crest * 0.5f) - 0.2f)); // near one edge
             }
             run_flat(2.5f, crest);
@@ -1996,7 +2160,7 @@ private:
         const float slow = std::min(pace, paced(kPlankRunPace));
         via(at(-3.0f, bold), slow, Way::Bold);
         via(at(-0.2f, bold), slow, Way::Bold);
-        s_.speed = std::max(rolled(fastest, kBefore, 0.0f, 1.0f), kLeaveSpeed);
+        s_.speed = std::max(rolled(fastest, kBefore, 0.0f, 1.0f), reach_.leave);
         float ahead = 1.4f;
         const auto on = [&](float length, float width, float speed) {
             slab(ahead, length, width, bold, -kBigDrop);
@@ -2038,6 +2202,19 @@ private:
         advance(5.0f);
         via(at(0.0f), s_.pace);
         run_flat(3.0f);
+    }
+
+    // The same where it waits on every difficulty but Insane.
+    void slow_down_to_wait()
+    {
+        if (difficulty_ < 5) {
+            slow_down();
+        }
+    }
+    // The fastest a marble is after `length` metres past something it waited for or, on Insane, came through at speed.
+    [[nodiscard]] float speed_past(float length) const noexcept
+    {
+        return difficulty_ == 5 ? std::max(rolled(s_.speed, length, 0.0f, 1.0f), reach_.leave) : reach_.leave;
     }
 
     // Room to slow down in before something to wait for.
@@ -2095,8 +2272,8 @@ private:
                             .clockwise = side < 0.0f,
                             .angle = static_cast<float>(random_.below(360)),
                             .arms = 2});
-        via(at(1.5f), kCareful, Way::Both, true, Wait::Cross, spinners.size() - 1);
-        s_.pace = paced(kTimingPace);
+        wait_at(at(1.5f), spinners.size() - 1);
+        s_.pace = difficulty_ == 5 ? passing_pace() : paced(kTimingPace);
         jump_at(at(kBefore + (kLane * 0.5f) - 1.5f));
         advance(kBefore + kLane);
         via(at(0.0f), s_.pace);
@@ -2175,7 +2352,7 @@ private:
             open = up ? open + 1 : open - 1;
         }
         advance(length);
-        s_.speed = std::max(rolled(s_.speed, length, 0.0f, 1.0f), kLeaveSpeed);
+        s_.speed = std::max(rolled(s_.speed, length, 0.0f, 1.0f), reach_.leave);
         via(at(0.0f), s_.pace);
     }
 
@@ -2192,7 +2369,7 @@ private:
         const std::uint32_t count = 2 + random_.below(2);
         const float length = first + (static_cast<float>(count - 1) * apart) + 3.0f;
         run_flat(2.0f);
-        s_.pace = std::min({s_.pace, paced(kShapePace), weave_pace(apart, 1.6f)});
+        s_.pace = std::min({s_.pace, paced(kShapePace), weave_pace(apart, 1.6f) / reach_.faster});
         advance(0.0f, -high);
         const glm::vec3 size = extents(kPlank, kThickness, length);
         for (const float side : {-1.0f, 1.0f}) {
@@ -2264,7 +2441,7 @@ private:
             on_wall(kHole * 0.5f, 2.0f);
             on_wall(kHole + 0.5f, 2.0f);
             advance(kHole, -cm(kHole * slope));
-            s_.speed = std::max(rolled(s_.speed, before + kHole, cm((before + kHole) * slope), 1.0f), kLeaveSpeed);
+            s_.speed = std::max(rolled(s_.speed, before + kHole, cm((before + kHole) * slope), 1.0f), reach_.leave);
             s_.pace = rolled(s_.pace, kHole, cm(kHole * slope), sizes_.push);
         } else {
             on(before);
@@ -2290,11 +2467,11 @@ private:
         push_ = sizes_.push;
         ramp_up(kLength, kRise, sizes_.track);
         advance(kLength, kRise);
-        s_.pace = rolled(std::min(s_.pace, kKickerPace), kLength, -kRise, sizes_.push);
+        s_.pace = rolled(std::min(s_.pace, kKickerPace * std::sqrt(reach_.faster)), kLength, -kRise, sizes_.push);
         const float pace = s_.pace;
         s_.pace += 1.0f; // told the lip's own speed, the driver would brake up the ramp
         jump_at(at(-0.2f));
-        s_.pace = pace - 0.4f; // it stays a little under what it is told
+        s_.pace = pace - (0.4f * reach_.faster * reach_.faster); // it stays a little under what it is told
         // The lowest landing that leaves room between how far the fastest one rolls off and a careful one jumps.
         float down = 1.0f;
         float least = 0.0f;
@@ -2303,7 +2480,7 @@ private:
             down = 1.0f - (0.1f * static_cast<float>(lower));
             const float up = s_.speed * kSlope;
             const float seconds = (up * up) + (2.0f * 9.81f * (down + kLift)) > 0.0f ? air_time(up, down + kLift) : 0.0f;
-            least = (s_.speed * seconds) + (0.5f * kAssistAcceleration * seconds * seconds) + kMargin;
+            least = (s_.speed * seconds) + (0.5f * sizes_.marble.assist_acceleration * seconds * seconds) + kMargin;
             const float share = down < 0.0f ? 0.78f : 0.82f; // up to a landing, a little too slow is much too short
             most = s_.pace * air_time((s_.pace * kSlope) + kJumpRise, down) * share;
             if (most > least + 0.3f) {
@@ -2318,7 +2495,7 @@ private:
     {
         run_up_to_edge(5.0f, paced(kJumpPace));
         constexpr float kDown = 0.3f;
-        const float across = cm(s_.pace * air_time(kJumpRise, kDown) * sizes_.gap * random_.between(0.6f, 0.76f));
+        const float across = cm(leaving_pace() * air_time(kJumpRise, kDown) * sizes_.gap * gap_share(0.6f, 0.76f));
         if (difficulty_ == 1) {
             catch_below(across, kDown);
         }
@@ -2340,7 +2517,7 @@ private:
         const float ramp = slab_length - 1.0f; // where it starts
         const glm::vec3 edge = s_.cursor;
         const float fastest = s_.speed;
-        s_.speed = kLeaveSpeed;
+        s_.speed = reach_.leave;
         s_.cursor = at(ramp, beside, -kBelow);
         ramp_up(kRamp, kBelow - down, kLane);
         s_.cursor = edge;
@@ -2380,10 +2557,10 @@ private:
         // Long enough to brake on after something fast.
         const float braking = ((s_.pace * s_.pace) - (pads_pace * pads_pace)) / 7.0f;
         run_up_to_edge(cm(std::max(4.0f + faster_room(2.0f), braking)), pads_pace);
-        const float jump = s_.pace * 0.64f;
+        const float jump = leaving_pace() * 0.64f;
         const std::uint32_t count = 2 + random_.below(2);
         for (std::uint32_t i = 0; i < count; ++i) {
-            advance(cm(jump * sizes_.gap * random_.between(0.55f, 0.68f)));
+            advance(cm(jump * sizes_.gap * gap_share(0.55f, 0.68f)));
             const float pad = random_.between(3.4f, 4.2f) + faster_room(0.4f);
             const float aside = random_.sign() * random_.between(0.0f, 0.8f);
             advance(0.0f, 0.0f, aside);
@@ -2392,7 +2569,7 @@ private:
             advance(pad);
             jump_at(at(-0.25f));
         }
-        land(cm(jump * sizes_.gap * 0.6f), 0.0f);
+        land(cm(jump * sizes_.gap * (difficulty_ == 5 ? 0.78f : 0.6f)), 0.0f);
     }
 
     // A platform to ride, sideways by `side` or up by `up`.
@@ -2448,25 +2625,26 @@ private:
                             .angle = static_cast<float>(random_.below(360))});
         // Round the side where the arm moves the marble's way: against a fast one there is no gap to pass in.
         const float side = spinners.back().clockwise ? -1.1f : 1.1f;
-        via(at(0.6f), kCareful, Way::Both, true, Wait::Cross, spinners.size() - 1);
-        via(at(hub - 1.0f, side), kCruise);
-        via(at(hub + 1.0f, side), kCruise);
+        wait_at(at(0.6f), spinners.size() - 1);
+        const float across = kCruise * reach_.faster;
+        via(at(hub - 1.0f, side), across);
+        via(at(hub + 1.0f, side), across);
         via(at(hub + (kPad * 0.5f) + 0.5f), kCareful);
         advance(kBefore + kPad + kAfter);
         via(at(0.0f), kCareful);
     }
 
-    // A marble set off from rest at 0 s, `along` the way: when it gets to each place further on.
+    // A marble set off from rest or, on Insane, at its pace, at 0 s, `along` the way: when it gets to each place further on.
     struct SetOff {
         float along = 0.0f;
         float speed = 0.0f;
         float seconds = 0.0f;
 
-        float reaches(float place, float pace) noexcept
+        float reaches(const MarbleTuning& marble, float place, float pace) noexcept
         {
             constexpr float kStep = 0.01f; // s
             while (along < place) {
-                speed = std::min(speed + (push_gain(speed) * kStep), pace);
+                speed = std::min(speed + (push_gain(speed, marble) * kStep), pace);
                 along += speed * kStep;
                 seconds += kStep;
             }
@@ -2481,23 +2659,26 @@ private:
                     const Place& place)
     {
         constexpr float kFrom = 2.0f; // m, where it waits
-        const float pace = std::min(paced(kTimingPace), 5.5f);
-        via(at(kFrom), kCareful, Way::Both, true, Wait::Cross, s_.course.level.movers.size());
-        s_.course.safe_route.back().pieces = count;
-        s_.course.bold_route.back().pieces = count;
-        SetOff set_off{.along = kFrom};
+        const float pace = passing_pace();
+        wait_at(at(kFrom), s_.course.level.movers.size(), count);
+        SetOff set_off = set_off_from(kFrom, pace);
         const float period = cm(2.0f * (dwell + leg));
         for (std::uint32_t i = 0; i < count; ++i) {
             const float along = cm(first + (static_cast<float>(i) * apart));
-            const float phase = (dwell * 0.5f) - set_off.reaches(along, pace) + random_.between(-0.08f, 0.08f);
+            const float phase = (dwell * 0.5f) - set_off.reaches(sizes_.marble, along, pace) + random_.between(-0.08f, 0.08f);
             place(along,
                   Mover{.period = period, .dwell = dwell, .phase = cm(phase - (period * std::floor(phase / period)))});
         }
         s_.pace = pace;
         via(at(length), pace);
         advance(length);
-        s_.speed = kLeaveSpeed;
+        s_.speed = speed_past(length);
         run_flat(2.0f, std::max(lane, sizes_.track));
+    }
+
+    [[nodiscard]] SetOff set_off_from(float along, float pace) const noexcept
+    {
+        return {.along = along, .speed = difficulty_ == 5 ? std::min(s_.pace, pace) : 0.0f};
     }
 
     // Blocks that sweep across a lane, out over one side of it and back over the other.
@@ -2508,7 +2689,7 @@ private:
         constexpr float kHigh = 1.0f; // no jump gets over it
         const std::uint32_t count = 2 + random_.below(difficulty_ > 2 ? 3 : 2);
         const float apart = random_.between(3.6f, 4.6f);
-        const float first = 4.5f;
+        const float first = difficulty_ == 5 ? 3.2f : 4.5f;
         const float length = cm(first + (static_cast<float>(count - 1) * apart) + 2.0f);
         slab(0.0f, length, lane);
         float side = random_.sign();
@@ -2532,12 +2713,12 @@ private:
         const std::uint32_t count = 2 + random_.below(2);
         constexpr float kGap = 0.04f;
         constexpr float kPlate = 1.4f; // between two, to get straight on
-        const float plate = std::max(sizes_.track, difficulty_ == 5 ? 3.4f : 2.8f); // it comes off to the side
+        const float plate = std::max(sizes_.track, 2.8f); // it comes off to the side
         constexpr float kBefore = 1.0f;
         slab(0.0f, kBefore, sizes_.track);
         advance(kBefore);
         // A turning disk pushes the marble aside, the more the faster it rolls: as fast as it can still steer against that.
-        const float pace = std::min(4.8f, 3.4f / ((2.0f / 7.0f) * glm::radians(sizes_.disk_speed)));
+        const float pace = std::min(4.8f, 3.4f * std::sqrt(reach_.stronger) / ((2.0f / 7.0f) * glm::radians(sizes_.disk_speed)));
         bool clockwise = random_.below(2) == 0;
         for (std::uint32_t i = 0; i < count; ++i) {
             const float middle = cm(kGap + radius);
@@ -2565,7 +2746,7 @@ private:
             clockwise = random_.below(4) == 0 ? clockwise : !clockwise;
         }
         s_.pace = pace;
-        s_.speed = kLeaveSpeed;
+        s_.speed = reach_.leave;
         run_flat(4.0f, plate);
     }
 
@@ -2633,23 +2814,90 @@ private:
     void wires()
     {
         const float before = cm(std::clamp(s_.pace * 0.45f, 2.0f, 5.0f)); // to get to the middle on
+        constexpr float kLeadIn = kWireMouth + 2.0f;
         const float board = std::max(sizes_.track, 2.8f); // under the funnel
         slab(0.0f, before + kWireMouth, board);
         via(at(before), s_.pace);
         advance(before);
 
-        WireRail rail{.position = s_.cursor, .yaw = yaw_of(s_.heading), .mouth = cm(board - 0.2f), .legs = {}};
-        const float side = random_.sign();
-        std::vector<float> arcs = wire_arcs();
+        const float mouth = cm(board - 0.2f);
+        if (difficulty_ == 5) {
+            broken_wire(mouth, kLeadIn);
+        } else {
+            const float side = random_.sign();
+            std::vector<float> arcs = wire_arcs();
+            const float ramp = std::round(random_.between(11.0f, 17.0f));
+            wire({.arcs = std::move(arcs), .side = side, .ramp = ramp, .mouth = mouth, .lead_in = kLeadIn});
+        }
+        constexpr float kStepOut = 0.03f; // the wires end on the boards after them
+        constexpr float kOnBoards = 0.3f;
+        s_.cursor.y = cm(s_.cursor.y - kStepOut);
+        s_.cursor = at(-kOnBoards);
+        run_flat(4.0f + faster_room(1.5f), difficulty_ == 5 ? sizes_.track : std::max(sizes_.track, 2.4f));
+    }
+
+    // Short rails with gaps between them to jump, each off a straight end onto a straight start: the wires hold the marble
+    // wherever along them it lands, but it has to come down between them.
+    void broken_wire(float mouth, float lead_in)
+    {
+        const std::uint32_t pieces = 2 + random_.below(2);
+        std::uint32_t before = 3; // the shape of the one before
+        for (std::uint32_t i = 0; i < pieces; ++i) {
+            std::uint32_t shape = random_.below(3);
+            shape = shape == before ? (shape + 1) % 3 : shape;
+            before = shape;
+            const auto gentle = static_cast<float>(40U + (10U * random_.below(3)));
+            std::vector<float> arcs;
+            if (shape == 1) {
+                arcs = {gentle, -gentle};
+            } else if (shape == 2) {
+                arcs = {90.0f};
+            }
+            constexpr float kLeadOut = 4.0f; // to see the gap coming
+            constexpr float kMostDrop = 2.0f;
+            constexpr float kFastest = 11.0f; // m/s: hardly any is faster on a short one, and then the wires hold it still
+            wire({.arcs = std::move(arcs), .side = random_.sign(), .ramp = cm(lead_in + kLeadOut + 2.0f), .mouth = mouth,
+                  .lead_in = lead_in, .lead_out = kLeadOut, .most_drop = kMostDrop, .fastest = kFastest});
+            if (i + 1 == pieces) {
+                break;
+            }
+            constexpr float kDown = 0.3f;
+            const float seconds = air_time(kJumpRise, kDown);
+            const float across = cm(leaving_pace() * seconds * gap_share(0.56f, 0.68f));
+            for (std::vector<RoutePoint>* route : {&s_.course.safe_route, &s_.course.bold_route}) {
+                route->back().position = at(-0.3f); // the rail's last point: one more behind it would turn the way round
+                route->back().jump = true;
+            }
+            advance(across, -kDown);
+            // Straight for as far as the fastest one flies.
+            const float flown = (s_.speed * seconds) + (0.5f * sizes_.marble.assist_acceleration * seconds * seconds);
+            lead_in = cm(std::max(flown - across, 0.0f) + 1.5f);
+            mouth = 0.0f;
+        }
+    }
+
+    struct WireLay {
+        std::vector<float> arcs; // degrees, to `side` or, negative, the other; none: a ramp
+        float side = 1.0f;
+        float ramp = 11.0f; // m, a ramp's length
+        float mouth = 0.0f;
+        float lead_in = 2.0f; // m, straight before the arcs
+        float lead_out = 3.0f;
+        float most_drop = 6.0f;
+        float fastest = std::numeric_limits<float>::max(); // m/s: its arcs are made for this at most
+    };
+    // One rail from the cursor on, which is at its end after.
+    void wire(WireLay lay_out)
+    {
+        WireRail rail{.position = s_.cursor, .yaw = yaw_of(s_.heading), .mouth = lay_out.mouth, .legs = {}};
+        const float side = lay_out.side;
+        std::vector<float>& arcs = lay_out.arcs;
         const float slope = sizes_.slope_low * (arcs.empty() ? 0.9f : 0.55f);
-        const float ramp = std::round(random_.between(11.0f, 17.0f));
         const float least = std::max(random_.between(sizes_.bend_low, sizes_.bend_high), 4.5f);
-        constexpr float kLeadIn = kWireMouth + 2.0f;
         constexpr float kBetween = 2.0f; // two arcs, to lean over
-        constexpr float kLeadOut = 3.0f;
         // Its arcs with that radius, and the drop they need: a long one falls less steeply, or it would get too fast.
         const auto lay = [&](float radius) {
-            rail.legs = {{.length = arcs.empty() ? ramp : kLeadIn}};
+            rail.legs = {{.length = arcs.empty() ? lay_out.ramp : lay_out.lead_in}};
             for (std::size_t i = 0; i < arcs.size(); ++i) {
                 if (i > 0) {
                     rail.legs.push_back({.length = kBetween});
@@ -2657,11 +2905,10 @@ private:
                 rail.legs.push_back({.length = cm(glm::radians(std::abs(arcs[i])) * radius), .angle = side * arcs[i]});
             }
             if (!arcs.empty()) {
-                rail.legs.push_back({.length = kLeadOut});
+                rail.legs.push_back({.length = lay_out.lead_out});
             }
-            constexpr float kMostDrop = 6.0f;
-            rail.drop = cm(std::max(std::min(wire_length(rail) * slope, kMostDrop), drop_to_cross(rail)));
-            return rolled(s_.pace, wire_length(rail), rail.drop, 1.0f); // how fast it leaves
+            rail.drop = cm(std::max(std::min(wire_length(rail) * slope, lay_out.most_drop), drop_to_cross(rail)));
+            return std::min(rolled(s_.pace, wire_length(rail), rail.drop, 1.0f), lay_out.fastest); // how fast it leaves
         };
         // Wide enough for the speed it has at the end, which depends on how long that makes it.
         float radius = least;
@@ -2701,18 +2948,25 @@ private:
         const auto parts = static_cast<int>(std::ceil(length / kPart));
         const float fastest = s_.speed;
         const float pace = s_.pace;
-        glm::vec3 last = s_.cursor;
+        std::vector<Stretch> stretches;
+        std::vector<glm::vec3> places;
         for (int i = 1; i <= parts; ++i) {
             const float along = length * static_cast<float>(i) / static_cast<float>(parts);
-            const glm::vec3 place = wire_place(rail, along).position;
-            const float down = std::max(s_.cursor.y - place.y, 0.0f);
-            s_.speed = std::max(rolled(fastest, along, down, 1.0f), kLeaveSpeed);
+            places.push_back(wire_place(rail, along).position);
+            stretches.push_back({.length = along, .drop = std::max(s_.cursor.y - places.back().y, 0.0f)});
+        }
+        const std::vector<float> fast = rolled_each(sizes_.marble, fastest, stretches, 1.0f);
+        const std::vector<float> careful = rolled_each(sizes_.marble, pace, stretches, sizes_.push);
+        glm::vec3 last = s_.cursor;
+        for (std::size_t i = 0; i < places.size(); ++i) {
+            const glm::vec3& place = places[i];
+            s_.speed = std::max(fast[i], reach_.leave);
             constexpr glm::vec3 kAround{0.55f, 0.0f, 0.55f};
             // `moving`: two wires hide nothing from the camera.
             add_space({.low = glm::min(last, place) - kAround - glm::vec3{0.0f, kThickness, 0.0f},
                        .high = glm::max(last, place) + kAround,
                        .climb = slant, .uneven = true, .moving = true});
-            s_.pace = rolled(pace, along, down, sizes_.push);
+            s_.pace = careful[i];
             via(mm(place), s_.pace);
             last = place;
         }
@@ -2723,12 +2977,8 @@ private:
             s_.heading = turned(s_.heading, std::copysign(side, side * turn));
         }
         s_.course.level.wires.push_back(std::move(rail));
-        constexpr float kStepOut = 0.03f; // the wires end on the boards after them
-        constexpr float kOnBoards = 0.3f;
-        s_.cursor = glm::vec3{cm(last.x), cm(last.y - kStepOut), cm(last.z)};
+        s_.cursor = glm::vec3{cm(last.x), last.y, cm(last.z)}; // its height as it is: rounded once, by what follows
         ++s_.units;
-        s_.cursor = at(-kOnBoards);
-        run_flat(4.0f + faster_room(1.5f), std::max(sizes_.track, 2.4f));
     }
 
     // Down a slope, round a vertical loop and on beside the way in. Seen from its side: from behind, its back would
@@ -2790,7 +3040,7 @@ private:
             slab(laid, cm(slit - laid), lane);
             laid = cm(slit + kSlit);
         }
-        moving_row(lane, length, count, first, apart, sizes_.sweep_dwell, sizes_.sweep_leg * 0.35f,
+        moving_row(lane, length, count, first, apart, sizes_.sweep_dwell, std::max(sizes_.sweep_leg * 0.35f, 0.26f),
                    [&](float along, Mover mover) {
             mover.position = at(along, 0.0f, -0.02f);
             mover.size = extents(lane, kHigh, kDeep);
@@ -2807,22 +3057,22 @@ private:
         constexpr float kFrom = 2.5f;   // m, where it waits
         const bool middle = difficulty_ > 1 && random_.below(3) == 0;
         const float lane = middle ? 4.6f : cm(std::max(sizes_.track * 0.9f, difficulty_ == 5 ? 1.8f : 2.2f));
-        const float pace = std::min(paced(kTimingPace), 5.5f);
+        const float pace = passing_pace();
         const std::uint32_t count = 3 + random_.below(difficulty_ > 3 ? 3 : 2);
         const float apart = random_.between(4.2f, 5.4f);
-        const float first = 6.5f;
+        const float first = difficulty_ == 5 ? 7.0f : 6.5f; // to come to it a little sooner or later, too
         const float length = cm(first + (static_cast<float>(count - 1) * apart) + 3.0f);
         const float speed = std::round(sizes_.spinner_speed * random_.between(0.9f, 1.05f));
         const float aside = middle ? random_.sign() * (difficulty_ == 5 ? 1.7f : 1.35f) : 0.0f; // of the way through
         slab(0.0f, length, lane);
         std::vector<Spinner>& spinners = s_.course.level.spinners;
-        via(at(0.6f), kCareful);
-        via(at(kFrom, aside), kCareful, Way::Both, true, Wait::Cross, spinners.size());
-        s_.course.safe_route.back().pieces = count;
-        s_.course.bold_route.back().pieces = count;
+        if (difficulty_ < 5) {
+            via(at(0.6f), kCareful);
+        }
+        wait_at(at(kFrom, aside), spinners.size(), count);
         float side = random_.sign();
         const bool alternate = random_.below(3) != 0;
-        SetOff set_off{.along = kFrom};
+        SetOff set_off = set_off_from(kFrom, pace);
         for (std::uint32_t i = 0; i < count; ++i) {
             const float along = cm(first + (static_cast<float>(i) * apart));
             const float post = middle ? 0.0f : side * ((lane * 0.5f) + 0.45f);
@@ -2830,7 +3080,7 @@ private:
                 slab(along - 0.6f, 1.2f, 1.2f, side * ((lane * 0.5f) + 0.6f));
             }
             // When a marble that set off at 0 s passes it, and the arm's direction then: away from it, roughly.
-            const float seconds = set_off.reaches(along, pace);
+            const float seconds = set_off.reaches(sizes_.marble, along, pace);
             const glm::vec3 away = (middle ? -aside : side) * side_axis();
             const bool clockwise = random_.below(2) == 0;
             const float then = glm::degrees(std::atan2(-away.z, away.x)) + random_.between(-10.0f, 10.0f);
@@ -2838,7 +3088,7 @@ private:
             const float angle = std::round(then - turned_by);
             spinners.push_back({.position = at(along, post),
                                 .length = middle ? (difficulty_ == 5 ? 1.9f : 2.1f)
-                                : cm(0.45f + (lane * (difficulty_ == 1 ? 0.75f : (difficulty_ == 5 ? 0.7f : 0.95f)))),
+                                : cm(0.45f + (lane * (difficulty_ == 1 ? 0.75f : (difficulty_ == 5 ? 0.75f : 0.95f)))),
                                 .speed = speed,
                                 .clockwise = clockwise,
                                 .angle = angle - (360.0f * std::floor(angle / 360.0f))});
@@ -2847,7 +3097,7 @@ private:
         s_.pace = pace;
         via(at(length, aside), pace);
         advance(length);
-        s_.speed = kLeaveSpeed;
+        s_.speed = speed_past(length);
         run_flat(3.0f, lane); // it may come from the side
     }
 
@@ -2880,6 +3130,7 @@ private:
     Random random_;
     std::uint8_t difficulty_;
     Sizes sizes_;
+    Reach reach_;
     std::uint32_t sections_ = 0; // in the whole course, the finish included
     State s_;
     SectionKind section_ = SectionKind::Start;
@@ -2958,7 +3209,7 @@ GeneratedCourse generate_course(const CourseRecipe& recipe)
             sections = 1;
         }
     };
-    constexpr float kPace = 5.0f;     // m/s, about
+    const float pace = 5.0f * std::sqrt(sizes.marble.push_top_speed / kPushTopSpeed); // m/s, about
     constexpr float kFar = 0.2f;      // of a course's length, from its start to its finish as the crow flies
     constexpr float kPerMetre = 0.1f; // s, what each metre further counts as
     const auto start_to_finish = [](const GeneratedCourse& course) {
@@ -2991,7 +3242,7 @@ GeneratedCourse generate_course(const CourseRecipe& recipe)
         course->seconds = route_seconds(*course);
         const float over = course->seconds - wanted;
         // Of those near enough in time, one whose finish isn't far from its start.
-        const float beyond = std::max(start_to_finish(*course) - (kFar * kPace * course->seconds), 0.0f);
+        const float beyond = std::max(start_to_finish(*course) - (kFar * pace * course->seconds), 0.0f);
         const float miss = std::max(std::abs(over) - kNear, 0.0f) + (beyond * kPerMetre);
         if (!nearest || miss < least_miss) {
             nearest = std::move(course);

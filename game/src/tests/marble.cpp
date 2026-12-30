@@ -320,6 +320,38 @@ void test_level_physics(Checker& c)
         c.check(back && *back < 2.5f, std::format("a jump at 5 m/s pushing back lands at {:.2f} m/s", back.value_or(0.0f)));
     }
     {
+        // Down a slope of 1:2 at speed, a jump is as high above the slope as on the flat it is above the floor.
+        auto slope = parse_level("[[platform]]\nposition = [0, 0, -42]\nsize = [4, 0.3, 4]\n[[ramp]]\n"
+                                 "position = [0, 0, -40]\nwidth = 4\nlength = 40\nrise = 20\ndirection = \"back\"\n"
+                                 "[start]\nposition = [0, 0, -42]\n[goal]\nposition = [0, 0, -42]\n",
+                                 "slope.toml");
+        auto world = kiln::physics::World::create();
+        if (c.expect(slope, "a level with a long slope parses") && c.expect(world, "physics world created")) {
+            auto body = add_level_body(*world, build_level(*slope));
+            c.expect(body, "slope body added");
+            const glm::vec3 normal = glm::normalize(glm::vec3{0.0f, 2.0f, -1.0f});
+            const glm::vec3 down = glm::normalize(glm::vec3{0.0f, -1.0f, -2.0f});
+            constexpr float kSpeed = 9.0f;
+            auto marble = add_marble(*world, glm::vec3{0.0f, 18.0f, -4.0f} + (normal * kMarbleRadius));
+            if (c.expect(marble, "marble added")) {
+                world->set_linear_velocity(*marble, down * kSpeed);
+                world->set_angular_velocity(*marble, {-kSpeed / kMarbleRadius, 0.0f, 0.0f});
+                JumpControl control;
+                float highest = 0.0f;
+                bool jumped = false;
+                for (int i = 0; i < 240; ++i) {
+                    jumped = control.update(*world, *marble, i == 12, kDt, kJumpHeight) || jumped;
+                    world->step(kDt);
+                    const glm::vec3 at = world->position(*marble);
+                    const float over = at.y - (20.0f + (at.z * 0.5f)) - (kMarbleRadius / normal.y);
+                    highest = std::max(highest, over);
+                }
+                c.check(jumped && std::abs(highest - kJumpHeight) < 0.06f,
+                        std::format("a jump rolling down a slope lifts the marble {:.2f} m above it", highest));
+            }
+        }
+    }
+    {
         // On the steepest ramp a level allows (2:1, rising towards -Z from z 0 to -1), the touching marble's centre is
         // r / cos θ = 1.12 m above the surface: the ground probe still finds it (it gates the reverse brake).
         auto steep = parse_level("[[platform]]\nposition = [0, 0, 3]\nsize = [2, 0.3, 2]\n[[ramp]]\n"

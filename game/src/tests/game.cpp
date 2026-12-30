@@ -189,6 +189,35 @@ void GameTests::test_splits()
     c.check(refused && game.run_.state() == RunState::Finished, "the finish counts once every checkpoint is taken");
 }
 
+// Where the camera looks after a fall: along the course from where the marble respawns, wherever the player had turned it.
+void GameTests::test_view_after_fall()
+{
+    kiln::log::info("Taw self test: the view after a fall");
+    if (!game.change_course(1, control) || game.checkpoints_.empty()) {
+        c.check(false, "course 2 has a checkpoint");
+        return;
+    }
+    const auto after_fall = [&] {
+        game.camera_turn_.update({.look_right = 2.0f, .look_up = 0.3f}, 1.0f / 240.0f);
+        game.respawn({0.0f, game.kill_height_ - 1.0f, 0.0f});
+        run_ticks(1);
+        const glm::vec2 ahead = camera_relative({0.0f, 1.0f}, game.follow_camera_.settings().yaw);
+        return glm::vec3{ahead.x, game.follow_camera_.settings().tilt, ahead.y};
+    };
+    game.restart_run();
+    game.run_.pushed();
+    const glm::vec3 at_start = after_fall();
+    place_on(game.checkpoints_[0]);
+    run_ticks(1);
+    const glm::vec3 at_checkpoint = after_fall(); // the course heads right over it
+    game.restart_run();
+    const float restarted = game.follow_camera_.settings().yaw;
+    c.check(glm::distance(at_start, {0.0f, 0.0f, -1.0f}) < 1e-3f && glm::distance(at_checkpoint, {1.0f, 0.0f, 0.0f}) < 1e-3f &&
+                restarted == game.camera_defaults_.yaw,
+            std::format("a fall turns the camera along the course: at the start ({:.2f}, {:.2f}), at a checkpoint ({:.2f}, {:.2f})",
+                        at_start.x, at_start.z, at_checkpoint.x, at_checkpoint.z));
+}
+
 void GameTests::test_ghosts()
 {
     kiln::log::info("Taw self test: race ghosts in the game");
@@ -402,6 +431,13 @@ void GameTests::test_generated_courses()
     c.check(undoable && saved_again && game.saved_courses_.empty() && !std::filesystem::exists(saved_file) &&
                 game.level_file_ == playing_file && std::filesystem::exists(playing_file),
             "deleted while it is played, it can be saved again");
+    // An Insane course's marble is faster (PLAN 15.4e1): its own handling, not a tuned one, and gone with the course.
+    game.menu_.generated().difficulty = kMaxCourseDifficulty;
+    bool faster = game.generate_new_course(control) && game.marble_tuning_.push_top_speed > kPushTopSpeed;
+    run_ticks(2);
+    faster = faster && !game.run_tuned_;
+    c.check(faster && game.change_course(0, control) && game.marble_tuning_ == MarbleTuning{},
+            "an Insane course brings a faster marble, and a shipped one the ordinary one back");
     c.check(generated && game.change_course(0, control),
             "generated courses load one after another, and a shipped one after them, each with its handling");
 }
@@ -411,6 +447,7 @@ void game_tests(kiln::GpuContext& gpu, kiln::Window& window, Checker& c)
     with_game(gpu, window, c, [](GameTests& t) {
         t.test_switching();
         t.test_splits();
+        t.test_view_after_fall();
         t.test_ghosts();
         t.test_generated_courses();
     });

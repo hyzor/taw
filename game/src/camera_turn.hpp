@@ -42,7 +42,10 @@ public:
         reset();
     }
 
-    // Back to the course's view at once (a restart: a cut anyway).
+    // Swings back to `heading` from now on; the view stays where it is.
+    void aim(float heading) noexcept { heading_ = heading; }
+
+    // Back to the course's view at once (a restart or a fall: a cut anyway).
     void reset() noexcept
     {
         yaw_ = {.at = heading_, .rate = 0.0f, .goal = std::nullopt};

@@ -97,6 +97,9 @@ if (-not $runnerExe -and -not $clangTidy) {
 
 # run-clang-tidy applies the filename regex to the compile database's paths, which Windows Python normalizes
 # to backslashes: make every path pattern separator-neutral, or it matches nothing and reports success.
+# Reported inside MSVC's own <filesystem>, whose flags are an enum combined bit by bit: no NOLINT of ours reaches it. tidy.sh
+# and CI still check our casts.
+$checks = '-checks=-clang-analyzer-optin.core.EnumCastOutOfRange'
 $runnerFilter = $filterPattern -replace '/', '[/\\]'
 $depsFilter = '.*[/\\]_deps[/\\].*'
 
@@ -104,7 +107,7 @@ $log = Join-Path ([IO.Path]::GetTempPath()) ("taw-tidy-" + [guid]::NewGuid().ToS
 $status = 2
 try {
     if ($runnerExe) {
-        & $runnerExe @runnerArgs -p $BuildDir -quiet -j $jobs @fixArgs `
+        & $runnerExe @runnerArgs -p $BuildDir -quiet -j $jobs @fixArgs $checks `
             "-exclude-header-filter=$depsFilter" '-source-filter=^(?!.*sanitizer_support).*$' $runnerFilter *> $log
         if (Test-NativeOk) { $status = 0 } else { $status = $LASTEXITCODE; if ($status -eq 0) { $status = 2 } }
     } else {
@@ -115,7 +118,7 @@ try {
         if ($changedFiles) { $files = $changedFiles }
         $status = 0
         foreach ($file in $files) {
-            $tidyArgs = @('-p', $BuildDir, "-exclude-header-filter=$depsFilter")
+            $tidyArgs = @('-p', $BuildDir, $checks, "-exclude-header-filter=$depsFilter")
             if ($Fix) { $tidyArgs += '--fix' }
             clang-tidy @tidyArgs $file >> $log 2>&1
             if (Test-NativeOk) { continue }

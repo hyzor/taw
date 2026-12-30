@@ -2881,6 +2881,40 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   *Done when* 200 courses at difficulty 3 are finished on both routes, two in a row share under half their sections (54% now), and the user finds both themes fun.
 - **15.4d2 Height, at difficulty 3.** ✅ done (2026-12-28) The fork becomes rarer and wider, for a marble that arrives at speed. *Done when* as above, and each theme is told apart from
   its first run without reading the name.
+- **15.4e1 A faster marble.** ✅ (built 2026-12-30, approved 2026-12-30) Push 5 → 7 m/s², its top speed 8 → 11 (about 10 m/s on the flat instead of 7.3), cornering 1.5 → 3, and more of the push as
+  assist, so it keeps its grip. First guesses: the user can try them on any random course with `F1`. The numbers become the level's own
+  (a `[marble]` table in its file), and the generator, the driver and the fall check work from them instead of from the constants. Everything
+  that moves gets faster by the same share. The five courses and their records keep today's marble.
+  *As built:* those numbers, with an assist of 2.5. Disks, spinners, sliders and gates are a quarter to a third faster; lifts and ferries are not, as the marble slid off
+  faster ones. Checkpoint platforms are 13 m long on Insane: 7 m could be jumped over. The driver's five tries came along from 15.4e2, over the whole course instead of
+  between checkpoints, and the sweep counts the courses that needed them.
+  *Measured* (260 Insane courses on Windows, 2026-12-30): 6.05 m/s on average (it was 5.10), 12.9 m/s at the fastest (11.1), 74 s and 446 m; one course not
+  finished (5-46, at a loop). Bare track is up from 38 to 42%, for 15.4e2 to fill. A course takes about 0.6 s to generate on its own (it was 0.35).
+- *Jumping downhill* (user, 2026-12-30: "way too high when you are on a downwards slope"): the jump cancelled the speed down the slope, so it rose metres above it.
+  It is 0.5 m above the slope now, on every course. Level 3's gap behind a ramp needed about 6.5 m/s after that: 3 m instead of 4, revision 10 (user's yes);
+  its medal times are from the old layout.
+- **15.4e2, first part** ✅ (built 2026-12-30 after the first playtest, approved 2026-12-30; Insane only):
+  - *rails* are two or three short pieces, straight, an S or a bend, with a gap to jump between them (the broken wire below);
+  - *holes*: a labyrinth board is 2.3 m wide with a hole every 3 m, left and right in turn, so no straight way leads through; in curves they always change
+    sides, with 0.75 m left beside them (1.2 m); lanes beside a hole are 0.8 m wide, without rails;
+  - *no waiting*: spinners, sliders, gates and the rope are met at speed, without the 5 m to slow down on; lifts, ferries, shuttles and disks still have it;
+  - blocks sweep across the long descents; gaps are 0.71 to 0.92 of a jump, those between rails 0.72 to 0.84; one checkpoint, halfway.
+  *Measured* (Windows): the driver falls about 22 times a course over both its ways, against 0.0 on 1 to 3 and 0.2 on 4; 6.2 m/s; 36% bare. 6 of 128 courses it can't
+  finish, most at a row of spinners or on a long descent: either not possible or beyond it. 1 to 4 are as they were, and all 800 of theirs finish.
+  Open: those 5%, and the bare track.
+- **15.4e4 A sound of its own for the wire rails.** ✅ (built 2026-12-30 with the user's clip, `rolling_steel.wav`; approved 2026-12-30) It replaces the
+  rolling on wood while the wires hold the marble, quieter than wood, and gets louder and brighter with its speed
+  (a low pass that opens, `LoopVoice::set_cutoff()`); it speeds up slowly up to 13 m/s, as
+  a faster climb sounded synthetic and none disconnected (user), and swells at each tie the marble passes.
+  Its rate follows how fast the marble turns, and sliding (steel grips little) makes it louder and brighter. `F1` has its loudness.
+  It sounds on for up to 0.25 s in the air, as a marble on a rail skips. The loop on wood follows the marble the same way (user, 2026-12-30),
+  and both swell once in each turn of the marble: hearing how fast it rolls matters most, then the sense of speed (user).
+*Found on the way:* on Windows 5 courses of 1000 fail (5-220 and 5-270 at a loop, 5-705 and 4-849 on a long descent, 4-924 at a hole), against 3 in the
+sweep above. The two on 4 are still there after 15.4e1, which leaves difficulties 1 to 4 as they were.
+- *The courses it couldn't finish* (2026-12-30): 6 of 200, most of them the generator's doing. Gaps were made for a speed the marble doesn't have there (12 m/s for
+  9: `leaving_pace()`); arms behind a ride were timed for a crawl of 2.6 m/s, too slow to get between them (`passing_pace()`); obstacles on a slope came every
+  7.6 m however fast the marble was (`rows_apart()`); a row of spinners had 4.5 m before its first arm. The driver learned to hesitate, as a player does.
+- *After a fall the camera looks along the course* (user), and `C` swings it there: the way the marble crossed its last checkpoint.
 
 ### Step 16: A camera the player turns (completed sub-steps)
 

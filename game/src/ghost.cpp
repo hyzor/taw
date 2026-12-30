@@ -153,6 +153,8 @@ void GhostRecorder::reserve(std::size_t checkpoints)
     restart(checkpoints);
 }
 
+// Never allocates, so never throws: within the capacity reserve() took (clang-tidy sees MSVC's library throw there).
+// NOLINTNEXTLINE(bugprone-exception-escape)
 void GhostRecorder::restart(std::size_t checkpoints) noexcept
 {
     run_.seconds = 0.0;
@@ -164,6 +166,8 @@ void GhostRecorder::restart(std::size_t checkpoints) noexcept
     overflowed_ = false;
 }
 
+// Never allocates, so never throws: within the capacity reserve() took (clang-tidy sees MSVC's library throw there).
+// NOLINTNEXTLINE(bugprone-exception-escape)
 void GhostRecorder::record(double seconds, glm::vec3 position, glm::quat rotation) noexcept
 {
     if (seconds > kGhostMaxSeconds + kSampleSlack) {

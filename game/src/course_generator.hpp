@@ -18,7 +18,7 @@
 namespace taw {
 
 // Bump it when a change makes the same recipe give another course.
-inline constexpr std::uint32_t kGeneratorVersion = 8;
+inline constexpr std::uint32_t kGeneratorVersion = 9;
 // From this version on no fall or jump gets past a checkpoint, so all of them must be taken (HANDBOOK G-124).
 inline constexpr std::uint32_t kCheckpointsKeptVersion = 3;
 

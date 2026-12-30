@@ -17,6 +17,8 @@ namespace {
 
 constexpr float kHold = kMarbleRadius + kWireRadius; // from the marble's middle to a wire's
 constexpr float kLeanIn = 1.6f; // m, over which it leans over before and after the start of an arc
+constexpr float kStripWidth = 0.8f; // m, of the strip between the wires: still under a marble to one side on a banked rail
+constexpr float kTurn = 0.16f;  // m, the radius a funnel's wires are bent down with to stand on the boards
 constexpr float kStep = 0.1f;   // m, between two rings of a wire's mesh, and the length of its straight cylinders
 
 float smooth(float share) noexcept
@@ -87,7 +89,6 @@ std::vector<glm::vec3> wire_line(const WireRail& rail, float side)
     if (rail.mouth > 0.0f) {
         const glm::vec3 first = wire_middle(rail, 0.0f, side);
         const glm::vec3 back = -glm::normalize(wire_middle(rail, 0.05f, side) - first);
-        constexpr float kTurn = 0.16f; // m, the radius it is bent with
         line.push_back(first + (back * kTurn) - glm::vec3{0.0f, kMarbleRadius, 0.0f});
         constexpr int kParts = 5;
         for (int i = 0; i < kParts; ++i) {
@@ -100,6 +101,21 @@ std::vector<glm::vec3> wire_line(const WireRail& rail, float side)
         line.push_back(wire_middle(rail, length * static_cast<float>(i) / static_cast<float>(steps), side));
     }
     return line;
+}
+
+// The ties under a rail: `spaces` + 1 of them, `apart` metres from one to the next.
+struct Ties {
+    float first = 0.0f; // m from its start
+    float apart = 1.6f;
+    int spaces = 1;
+};
+Ties ties_of(const WireRail& rail) noexcept
+{
+    constexpr float kApart = 1.6f; // about
+    const float first = mouth_length(rail) + 0.5f;
+    const float length = wire_length(rail) - 0.6f - first;
+    const int spaces = std::max(static_cast<int>(std::round(length / kApart)), 1);
+    return {.first = first, .apart = length / static_cast<float>(spaces), .spaces = spaces};
 }
 
 // Round steel along `line`, its ends closed by half spheres.
@@ -269,9 +285,73 @@ glm::vec2 guided_push(std::span<const WireRail> rails, const glm::vec3& marble, 
     return ahead * glm::dot(push, ahead);
 }
 
+std::optional<float> tie_distance(std::span<const WireRail> rails, const glm::vec3& marble) noexcept
+{
+    const auto [rail, along] = riding(rails, marble);
+    if (rail == nullptr) {
+        return std::nullopt;
+    }
+    const Ties ties = ties_of(*rail);
+    const float nearest = std::clamp(std::round((along - ties.first) / ties.apart), 0.0f, static_cast<float>(ties.spaces));
+    return std::abs(along - ties.first - (nearest * ties.apart));
+}
+
 bool on_wires(std::span<const WireRail> rails, const glm::vec3& marble) noexcept
 {
     return riding(rails, marble).rail != nullptr;
+}
+
+bool hits_wire(std::span<const WireRail> rails, const glm::vec3& marble, const glm::vec3& push, float slack, float facing) noexcept
+{
+    const auto pushed_from = [&](const glm::vec3& offset) {
+        return glm::dot(offset, push) >= facing * glm::length(offset) * glm::length(push);
+    };
+    const glm::vec3 lowest = marble - glm::vec3{0.0f, kMarbleRadius, 0.0f};
+    for (const WireRail& rail : rails) {
+        if (!passes(rail, lowest, kHold + slack + kMarbleRadius + (rail.mouth * 0.5f))) {
+            continue;
+        }
+        const float along = nearest_along_wire(rail, lowest);
+        glm::vec3 both{0.0f}; // against the two wires at once it is pushed from between them
+        for (const float side : {-1.0f, 1.0f}) {
+            glm::vec3 nearest{std::numeric_limits<float>::max(), 0.0f, 0.0f};
+            const auto look = [&](const glm::vec3& place) {
+                if (glm::length(marble - place) < glm::length(nearest)) {
+                    nearest = marble - place;
+                }
+            };
+            // The wires of a funnel run aslant: the nearest place on one isn't beside the nearest on the rail's middle.
+            constexpr int kEitherWay = 16;
+            for (int i = -kEitherWay; i <= kEitherWay; ++i) {
+                look(wire_middle(rail, std::clamp(along + (0.05f * static_cast<float>(i)), 0.0f, wire_length(rail)), side));
+            }
+            if (rail.mouth > 0.0f) {
+                const glm::vec3 first = wire_middle(rail, 0.0f, side);
+                const glm::vec3 post = first - (glm::normalize(wire_middle(rail, 0.05f, side) - first) * kTurn);
+                look({post.x, std::clamp(marble.y, first.y - kMarbleRadius, first.y - kTurn), post.z});
+            }
+            if (glm::length(nearest) <= kHold + slack) {
+                if (pushed_from(nearest)) {
+                    return true;
+                }
+                both += nearest;
+            }
+        }
+        if (glm::length(both) > 0.0f && pushed_from(both)) {
+            return true;
+        }
+        // The strip between the wires (add_wire_body()): what a marble that meets a rail's end hits first.
+        if (along >= mouth_length(rail)) {
+            const WirePlace place = wire_place(rail, along);
+            const glm::vec3 middle = place.position + glm::vec3{0.0f, kMarbleRadius, 0.0f} - (place.up * kMarbleRadius);
+            const float across = std::clamp(glm::dot(marble - middle, place.right), -kStripWidth * 0.5f, kStripWidth * 0.5f);
+            const glm::vec3 offset = marble - middle - (place.right * across);
+            if (glm::length(offset) <= kMarbleRadius + slack && pushed_from(offset)) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 kiln::MeshData wire_mesh(const WireRail& rail)
@@ -281,12 +361,9 @@ kiln::MeshData wire_mesh(const WireRail& rail)
         add_tube(mesh, wire_line(rail, side), kWireRadius, 12);
     }
     // Ties: thinner wire from one down under the marble to the other.
-    constexpr float kApart = 1.6f;
-    const float first = mouth_length(rail) + 0.5f;
-    const float length = wire_length(rail) - 0.6f - first;
-    const auto ties = std::max(static_cast<int>(std::round(length / kApart)), 1);
-    for (int i = 0; i <= ties; ++i) {
-        const WirePlace place = wire_place(rail, first + (length * static_cast<float>(i) / static_cast<float>(ties)));
+    const Ties ties = ties_of(rail);
+    for (int i = 0; i <= ties.spaces; ++i) {
+        const WirePlace place = wire_place(rail, ties.first + (ties.apart * static_cast<float>(i)));
         const glm::vec3 marble = place.position + glm::vec3{0.0f, kMarbleRadius, 0.0f};
         constexpr int kParts = 10;
         std::array<glm::vec3, kParts + 1> line{};
@@ -330,7 +407,6 @@ std::expected<kiln::physics::BodyId, std::string> add_wire_body(kiln::physics::W
         }
         // ground_contact() looks straight down, between the wires. A strip that just touches the marble is what it finds there:
         // any lower, and a marble pressed outwards in an arc rises out of its reach.
-        constexpr float kStripWidth = 0.8f; // still under its middle with the rail banked and the marble to one side
         constexpr float kStripThickness = 0.02f;
         constexpr float kRidge = 0.002f;
         const float length = wire_length(rail);

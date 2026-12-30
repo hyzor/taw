@@ -12,7 +12,7 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Now:** next is the course generator, for speed, variety and jumps: 15.4's plan is approved and 15.4a (measuring) done; 15.4b (jumping can't skip a checkpoint) too; 15.4c (runs at difficulty 3) is done as well; 15.4d, all themes and difficulties, is in progress (15.4d1 and 15.4d2, the themes at difficulty 3, are done; 15.4d3, all five difficulties, is built and liked, but Insane is still too easy: next are more speed and a sense of rush, and a sound for the wire rails). The five courses have
+**Now:** next is the course generator, for speed, variety and jumps: 15.4's plan is approved and 15.4a (measuring) done; 15.4b (jumping can't skip a checkpoint) too; 15.4c (runs at difficulty 3) is done as well; 15.4d, all themes and difficulties, is in progress (15.4d1 and 15.4d2, the themes at difficulty 3, are done; 15.4d3, all five difficulties, is done; 15.4e makes Insane really hard: a faster marble, broken rails, holes in the way and no waiting (15.4e1 and the first part of 15.4e2) are in and liked; filling its bare track is next). The five courses have
 their new medal times (17.4). Also open are 15.2 and 15.3, the mouse camera
 (16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17): the marble jumps by default and all five courses are rebuilt for it. Runs on Windows are collected under
 [Open checks](#open-checks).
@@ -329,6 +329,44 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
     *Still to do:* the courses that can't be finished, the times' spread, the empty track and the generating time
     on Insane; a run on Windows. Once version 8 is merged, a change to the courses needs a version bump, the self test's pinned digest and a new sweep.
     *Files:* `course_generator`, `course_driver`, their self test, the course's name in the menu and HUD, PERF, GAME_DESIGN.
+
+  - **15.4e Insane, a difficulty of its own** 🚧 (plan approved by the user 2026-12-30). Goal: a course the user doesn't get through at the first try,
+    and wants to try again. For difficulty 5 only, until it is liked; then what fits goes to the others.
+
+    *Why it plays like Expert* (sweep of 1000 on Windows, the generator's code, and the five courses the user played on 2026-12-30):
+    - It isn't faster: the test driver averages 5.10 m/s on 5 and 5.08 on 4.
+    - It rests more: 38% of the track has nothing on it (31% on 4). In those five courses 27% of the track was 2.4 m wide or more, as every landing,
+      plate and checkpoint is made wide or long enough for any speed.
+    - Things come one at a time. Whatever moves has 5 m to slow down on before it and a place to wait, so it can be crawled. Of 39 sections 16 were
+      long descents, 6 wire rails, which steer by themselves, and 3 had something moving.
+    - Gaps are the same share of a jump on 3, 4 and 5, about 0.6 to 0.76 of a careful one: the test driver misses wider ones, so **its skill caps the difficulty**.
+    - Some of it is easier than on 4: shorter spinner arms, wider plates between disks, no pegs on the disks.
+
+    *What the user wants of it* (playtest of 15.4e1, 2026-12-30): "players are expected to fall, especially on insane difficulty, it should be a feat to complete
+    it". Still too easy with the faster marble; wire rails long and boring; holes easily avoided; and the test driver may not be skilled enough.
+    - **So the driver practises.** It was right to doubt it: it drove each course once, and what it fell on was made easier. Now, where it falls, it goes back
+      1 to 6.5 s and drives a little differently (speed, line, when it jumps), or hesitates first, up to 200 times a place. A course has to be *possible*, not safe, and **how often the
+      driver falls is the measure of difficulty**.
+
+    *Sub-steps, one PR each; the user plays each before its PR:*
+    - **15.4e1 A faster marble**, **15.4e2's first part** (broken rails, holes in the way, no waiting) and **15.4e4 a sound for the steel rails** ✅ (2026-12-30; HANDBOOK G-128,
+      G-129; [archived](plan-history.md#step-15-course-generator-completed-sub-steps)). "Sounds are good, insane is pretty good now" (user). Open: level 3 needs new medal times, as its gap is shorter (revision 10).
+    - **15.4e2 No rest, and several things at once** ⏳ (the rest of it; first of all the 36% of bare track). As one of the driver's tries is enough (a course must be possible, not safe), gaps of 0.75 to 0.9 of a jump; landings and plates as narrow as the track; no slowing
+      down before what moves; one checkpoint, halfway; at most one plain wire rail; and what is easier than on 4 put right. New sections, each
+      two things at once, taken at speed:
+      - *arms on a descent*: spinners and sliders on the slope and in its curves, where nobody can stop;
+      - *broken wire*: a wire rail with a piece missing: jump from one end to the next;
+      - *deck to deck*: two or three shuttles in a row, no track between them;
+      - *disk to disk*: disks edge to edge, turning opposite ways, with pegs;
+      - *blind side*: a gap straight into a leaning curve or a twist, landing on the lean.
+    - **15.4e3 The track falls away behind the marble** (15.2's trial, on Insane first): a section shakes, then drops, a few seconds after the marble should have
+      left it, so nothing can be crawled. Checkpoints stay, and a respawn puts the track ahead back. Needs each section as a body and a mesh of its own.
+
+    *Done when* a sweep of 1000 courses has no failure; on 5 the driver averages 6.5 m/s or more, at most 15% of the track is bare and at most 10% is 2.4 m or wider; it falls several times on the way;
+    and the user calls three courses in a row insane.
+    *Risks:* a faster marble jumps further, so more layouts fail and generating, 0.8 s on Insane already, takes longer: measure it, and generate in the background
+    if needed. The driver's tries make a sweep slower. More than 0.9 of a jump may be luck rather than skill: the playtest decides.
+    *Files:* `marble`, `level`, `course_generator`, `course_driver`, `taw_game`, `sounds`, their tests, PERF, GAME_DESIGN.
 
   *Decided* (user, 2026-12-27): every checkpoint must be taken on random courses too, as on the others (G-119), once 15.4b keeps skips clear of
   them; the theme shows in the course's name; the menu offers the difficulty only, not the theme; curved track (15.3) is not waited for: curves can

@@ -115,6 +115,12 @@ LoopVoice::LoopVoice(Sound loop) noexcept
 {
 }
 
+void LoopVoice::set_cutoff(float hz) noexcept
+{
+    const float open = 1.0f - std::exp(-2.0f * std::numbers::pi_v<float> * std::max(hz, 0.0f) / static_cast<float>(kAudioSampleRate));
+    target_open_.store(open, std::memory_order_relaxed);
+}
+
 void LoopVoice::mix(std::span<float> out) noexcept
 {
     const std::span<const float> loop = loop_.samples();
@@ -123,14 +129,21 @@ void LoopVoice::mix(std::span<float> out) noexcept
     }
     const float target_gain = target_gain_.load(std::memory_order_relaxed);
     const float target_rate = std::max(target_rate_.load(std::memory_order_relaxed), 0.0f);
+    const float target_open = target_open_.load(std::memory_order_relaxed);
     const auto length = static_cast<double>(loop.size());
     for (float& sample : out) {
         gain_ += (target_gain - gain_) * smoothing_;
         rate_ += (target_rate - rate_) * smoothing_;
+        open_ += (target_open - open_) * smoothing_;
         const auto index = static_cast<std::size_t>(position_);
         const auto next = index + 1 == loop.size() ? 0 : index + 1;
         const auto t = static_cast<float>(position_ - static_cast<double>(index));
-        sample += (loop[index] + (loop[next] - loop[index]) * t) * gain_;
+        float value = loop[index] + ((loop[next] - loop[index]) * t);
+        for (float& pole : poles_) {
+            pole += (value - pole) * open_;
+            value = pole;
+        }
+        sample += value * gain_;
         position_ += static_cast<double>(rate_);
         while (position_ >= length) {
             position_ -= length;

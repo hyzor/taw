@@ -22,8 +22,6 @@ listed here; their reasoning lives in the review thread.
   ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985206835)).
 - [ ] Ctrl-click input on the camera sliders isn't clamped, unlike the marble sliders
   ([PR #102](https://github.com/hyzor/taw/pull/102#discussion_r4984396842)).
-- [ ] The rolling sound's gain reaches full at the default 8 m/s even when `push_top_speed` is tuned higher
-  ([PR #102](https://github.com/hyzor/taw/pull/102#discussion_r4984396848)).
 
 ## Game UI (Kiln `ui`, HUD, menu)
 

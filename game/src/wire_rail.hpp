@@ -13,6 +13,7 @@
 #include <glm/vec3.hpp>
 
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -60,8 +61,16 @@ struct WirePlace {
 // would roll it up and over one of them, and a rail is there to guide.
 [[nodiscard]] glm::vec2 guided_push(std::span<const WireRail> rails, const glm::vec3& marble,
                                     const glm::vec2& push) noexcept;
+// How far the marble lying there is from the nearest tie under the wires, metres along them; none when it doesn't.
+[[nodiscard]] std::optional<float> tie_distance(std::span<const WireRail> rails, const glm::vec3& marble) noexcept;
 // Whether it lies there.
 [[nodiscard]] bool on_wires(std::span<const WireRail> rails, const glm::vec3& marble) noexcept;
+
+// Whether `push` (what an impact changed the marble's velocity by) came from a rail: the marble's middle is within `slack` of
+// touching one, anywhere along it, its ends, its funnel or the posts that stands on, and is pushed away from what it touches
+// (the cosine between the two at least `facing`).
+[[nodiscard]] bool hits_wire(std::span<const WireRail> rails, const glm::vec3& marble, const glm::vec3& push, float slack,
+                             float facing) noexcept;
 
 // Both wires and the ties under them, in level space.
 [[nodiscard]] kiln::MeshData wire_mesh(const WireRail& rail);

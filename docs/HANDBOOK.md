@@ -351,6 +351,22 @@ leaves at, not the one it comes in with, and take the bounce out of it (`BodyMat
 A convex hull of a twisted piece has a ridge along its diagonal, 9 mm on 0.8 m, and the marble hops on it: split such pieces across.
 **Holes** in leaning track: over 24° the marble slides into them whatever the player does.
 
+### G-128 · 2026-12-30 · Insane is measured by its falls, and a course has to be possible, not safe
+**Decision (user, PLAN 15.4e):** "players are expected to fall, especially on insane difficulty, it should be a feat to complete it". The test driver used to drive
+once, so whatever it fell on was made easier and its skill was the ceiling. Now it practises: where it falls it goes back a few seconds and tries differently.
+How often it falls is the measure (about 13 a course on Insane over both its ways, 0.3 or fewer on the others), and only a course it never gets through is a failure.
+**What made it hard:** a faster marble of its own (`[marble]` in the level), rails with gaps to jump, holes where the straight way would be, and nothing to wait
+for. **Finding:** most places the driver failed 200 times were the generator's mistake: something made for a speed the marble doesn't have there. The rest it got
+through once it could hesitate before going on. Look at the speed first.
+**Jumping:** a jump keeps the speed down the slope, so it rises 0.5 m above the slope and not above the horizon.
+
+### G-129 · 2026-12-30 · Rolling follows how fast the marble turns, and you hear each turn
+**Decision (user, by ear; supersedes the rolling mapping of G-049 and G-054):** the loops, wood and now steel on the rails (the user's clip), get louder, brighter and a
+little faster up to 13 m/s, not 8. A rate that climbs fast sounds synthetic, one that stays sounds disconnected from the marble. What connects it is the
+roll: the rate follows the marble's spin, not its travel (on steel it spins about 2 m/s faster while pushed), the loop swells once a turn, and sliding makes it
+louder and brighter (`rolling_mix()`). On a rail each tie is heard, too.
+**Finding:** a marble on a rail loses touch all the time, mostly for under 10 ms. The loop sounds on through that, or it stutters.
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform

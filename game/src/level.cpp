@@ -1800,6 +1800,38 @@ std::vector<kiln::physics::Shape> box_shapes(std::span<const CollisionShape> sha
 // An hour: far beyond any course, and well inside what medal_for() can compare as shown hundredths.
 constexpr double kMaxMedalSeconds = 3600.0;
 
+// `[marble]`: any of its keys; the others keep the constants.
+std::expected<MarbleTuning, std::string> parse_marble(const Parser& p, const toml::node& node)
+{
+    const toml::table* table = node.as_table();
+    if (table == nullptr) {
+        return std::unexpected(p.error_at(node.source(), "'marble' must be a table"));
+    }
+    if (auto ok = p.check_keys(*table, {"push", "top_speed", "assist", "cornering"}, "[marble]"); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    MarbleTuning marble;
+    struct Field {
+        std::string_view key;
+        float* value;
+        double min;
+        double max;
+    };
+    for (const Field& field : {Field{.key = "push", .value = &marble.push_acceleration, .min = 1.0, .max = 10.0},
+                               Field{.key = "top_speed", .value = &marble.push_top_speed, .min = 2.0, .max = 20.0},
+                               Field{.key = "assist", .value = &marble.assist_acceleration, .min = 0.0, .max = 4.0},
+                               Field{.key = "cornering", .value = &marble.cornering, .min = 0.0, .max = 12.0}}) {
+        if (const toml::node* given = table->get(field.key); given != nullptr) {
+            auto value = p.number(*given, field.key, field.min, field.max);
+            if (!value) {
+                return std::unexpected(std::move(value.error()));
+            }
+            *field.value = *value;
+        }
+    }
+    return marble;
+}
+
 // `[medals]`: creator < gold < silver < bronze, in seconds, all four stated, at most kMaxMedalSeconds.
 std::expected<MedalTimes, std::string> parse_medals(const Parser& p, const toml::node& node)
 {
@@ -1851,7 +1883,7 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     }
     const toml::table& root = parsed.table();
     if (auto ok = p.check_keys(root,
-                               {"name", "revision", "difficulty", "medals", "kill_height", "camera_yaw",
+                               {"name", "revision", "difficulty", "medals", "marble", "kill_height", "camera_yaw",
                                 "start", "prompt", "goal", "checkpoint",
                                 "platform", "ramp", "halfpipe", "bend", "hill", "twist", "board", "loop", "wire",
                                 "block", "rail", "mover", "spinner", "peg",
@@ -1890,6 +1922,13 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
             return std::unexpected(std::move(times.error()));
         }
         level.medals = *times;
+    }
+    if (const toml::node* marble = root.get("marble"); marble != nullptr) {
+        auto handling = parse_marble(p, *marble);
+        if (!handling) {
+            return std::unexpected(std::move(handling.error()));
+        }
+        level.marble = *handling;
     }
     if (const toml::node* kill = root.get("kill_height"); kill != nullptr) {
         auto value = p.number(*kill, "kill_height", -kMaxCoordinate, kMaxCoordinate);
@@ -2232,6 +2271,10 @@ std::string serialize_level(const Level& level, std::string_view comment)
     if (level.medals) {
         add("\n[medals]\ngold = {}\nsilver = {}\nbronze = {}\ncreator = {}\n", level.medals->gold,
             level.medals->silver, level.medals->bronze, level.medals->creator);
+    }
+    if (level.marble != MarbleTuning{}) {
+        add("\n[marble]\npush = {}\ntop_speed = {}\nassist = {}\ncornering = {}\n", level.marble.push_acceleration,
+            level.marble.push_top_speed, level.marble.assist_acceleration, level.marble.cornering);
     }
     add("\n[start]\nposition = {}\n", vec3(level.start));
     for (const Prompt& prompt : level.prompts) {

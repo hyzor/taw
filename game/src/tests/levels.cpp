@@ -118,6 +118,15 @@ void test_level_parsing(Checker& c)
                 written->prompts[0].position == glm::vec3{1.0f, 2.0f, -3.0f} && written->prompts[0].radius == 4.5f &&
                 turned && turned->prompts.empty(),
             "a [[prompt]] is read and written back");
+    const auto handled = [](std::string_view marble) {
+        return parse_level(std::format("{}\n[marble]\n{}\n", kTestLevel, marble), "marble.toml");
+    };
+    auto faster = handled("push = 7\ntop_speed = 11\nassist = 2.5\ncornering = 3");
+    auto faster_read = faster ? parse_level(serialize_level(*faster, ""), "written.toml") : faster;
+    c.check(faster_read && faster_read->marble == faster->marble && faster->marble.push_top_speed == 11.0f &&
+                faster->marble.jump_height == kJumpHeight && turned && turned->marble == MarbleTuning{} &&
+                !handled("top_speed = 0") && !handled("speed = 9"),
+            "a level's [marble] is read and written back, and is the ordinary one when the file has none");
     auto viewed = parse_level("[[platform]]\nposition = [0, 0, 0]\nsize = [1, 1, 1]\n"
                               "[start]\nposition = [0, 0, 0]\n[goal]\nposition = [0, 0, 0]\n"
                               "[[view]]\nname = \"first\"\ncamera = [0, 2, 3]\ntarget = [0, 0, -1]\nmarble = [1, 0, 0]\n"

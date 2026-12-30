@@ -23,4 +23,11 @@ bool crosses_line(const CourseLine& line, const glm::vec3& from, const glm::vec3
            offset.y <= kLineHeight + radius;
 }
 
+float heading_over(const CourseLine& line, const glm::vec3& from, const glm::vec3& to) noexcept
+{
+    const glm::vec3 normal{-line.across.z, 0.0f, line.across.x};
+    const glm::vec3 ahead = glm::dot(to - from, normal) < 0.0f ? -normal : normal;
+    return std::atan2(-ahead.x, -ahead.z);
+}
+
 } // namespace taw

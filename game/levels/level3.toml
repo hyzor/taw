@@ -31,7 +31,8 @@ name = "The Gauntlet"
 # 7: the marble can jump (G-120): every record wiped.
 # 8: rebuilt for the jump (PLAN 17.2).
 # 9: landings, rebound jumps and spin in the air changed (G-122, G-123): every record wiped.
-revision = 9
+# 10: a jump off a slope no longer goes metres high, so the gap after the ramp down is 3 m instead of 4.
+revision = 10
 difficulty = 2 # 1 very easy, 2 easy, 3 intermediate, 4 expert, 5 insane: the user's rating (PLAN 10.10)
 kill_height = -7.0
 camera_yaw = 0.0
@@ -240,10 +241,10 @@ rise = 1.0
 thickness = 0.3
 direction = "back"
 
-# The gap: z = -53.7..-57.7 (4 m), landing 0.6 m lower: 5 m/s and a jump. Landing: top at y = -0.8, 5 m long.
+# The gap: z = -53.7..-56.7 (3 m), landing 0.6 m lower: 5 m/s and a jump. Landing: top at y = -0.8, 6 m long.
 [[platform]]
-position = [29.05, -0.8, -60.2]
-size = [3.0, 0.3, 5.0]
+position = [29.05, -0.8, -59.7]
+size = [3.0, 0.3, 6.0]
 
 # The bridge: 1.8 m wide (x 28.15..29.95), three pieces with 1.8 m gaps between them.
 [[platform]]

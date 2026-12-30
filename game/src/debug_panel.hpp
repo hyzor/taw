@@ -35,9 +35,10 @@ struct DebugReadout {
     bool flying = false;
 };
 
-// What the panel tunes, changed in place; `camera_defaults` is what its reset button puts back.
+// What the panel tunes, changed in place; the `..._defaults` are what the reset buttons put back.
 struct DebugTunables {
     MarbleTuning* marble = nullptr;
+    MarbleTuning marble_defaults; // the level's
     SoundTuning* sound = nullptr;
     RumbleTuning* rumble = nullptr;
     kiln::FollowSettings* camera = nullptr;
