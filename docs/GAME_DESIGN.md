@@ -65,7 +65,8 @@ finish → time + falls → next course, or retry for a cleaner run
 - **A run** is Ready → Running → Finished (G-015). The clock starts on the first push so the player can
   look at the course first. That looking time is part of level design: the first section should be
   readable from the start position.
-- **Falling** respawns at the start, or on the last checkpoint taken (PLAN 10.3a). Checkpoints are taken
+- **Falling** respawns at the start, or on the last checkpoint taken (PLAN 10.3a), with the camera looking along the course
+  there (user, 2026-12-30; it kept the player's view before, which on a course that turns could face backwards). Checkpoints are taken
   in course order, and all of them before the finish counts, except on random courses (G-119). Falls
   are counted and the clock keeps running: a fall is a time penalty, not a life. Falls are not
   shown in the UI (user, 2026-12-22): the time says it all. There are no lives and no game over.
@@ -89,9 +90,10 @@ playtest reason, recorded in HANDBOOK, because every level's difficulty numbers 
 
 | Quantity | Value | Design consequence |
 |---|---|---|
+| Insane random courses | Push 7 m/s² fading out at 11 m/s, assist 2.5, cornering 3 (G-128) | About 10 m/s on the flat; everything below is the ordinary marble |
 | Marble radius | 0.5 m (1 m across) | A 1.2 m bridge leaves 10 cm a side; 1.0 m is zero margin; 0.9 m is expert |
 | Push | 5 m/s², fading to nothing at 8 m/s along the push | Top speed on the flat is about 7.3 m/s, so a gap needing more is impossible from the flat; a downhill run-up can exceed it, gravity is not capped |
-| Jump | 0.5 m high, on the ground, up to 0.08 s after leaving it, all through a landing's rebound, or pressed up to 0.15 s before landing | On the flat it carries 1.9 m at 3 m/s, 3.2 m at 5 and 4.7 m at 7.3; anything under about 1.1 m tall can be cleared |
+| Jump | 0.5 m high, downhill above the slope (it was metres there until 2026-12-30), on the ground, up to 0.08 s after leaving it, all through a landing's rebound, or pressed up to 0.15 s before landing | On the flat it carries 1.9 m at 3 m/s, 3.2 m at 5 and 4.7 m at 7.3; anything under about 1.1 m tall can be cleared |
 | Assist | 1.75 m/s² of the push acts in the air | A jump can be steered, though not turned back |
 | Spin in the air | up to the marble's own speed along the push, or 3 m/s | Pushing back in a jump brakes on landing; jumping at every landing is slower than rolling (G-122) |
 | Cornering | a push slows motion across it by 1.5 m/s² | The marble goes where it is steered instead of drifting on |
@@ -116,7 +118,7 @@ travels towards the camera is still a design smell.
 device used last. The left stick gives the push its direction and strength; at full tilt it pushes exactly as hard as a
 key (PLAN 14). The controller rumbles when the marble hits something or lands, never for rolling alone (tried: annoying). The keyboard is the tuning baseline: a course must be beatable, and interesting, on `WASD` alone.
 One hand rolls and the other looks (G-118): `WASD` and the left stick roll; the arrows, the right stick and the mouse turn and tilt the camera. `C` or a click
-of the right stick swings it back to the course's own view (PLAN 16).
+of the right stick swings it back to the course's own view (PLAN 16): along the course at the last checkpoint taken, or the start.
 
 ---
 
@@ -268,8 +270,8 @@ Status: ✅ exists · 🚧 Step 10 · ⏳ later. Cost is engine work, not level 
 | Twist ✅ | Straight track that leans one way, then the other, like a corkscrew unrolled | `position`, `width`, `length`, `drop`, `bank` (how far, degrees), `rolls` (how often), `holes`, `direction`; level across at both ends. Random courses: at most 40° downhill, 28° on the flat, where a slower marble slides further | One smooth mesh, hulls along it |
 | Board and holes ✅ | A labyrinth game's board: fall through, or weave round; hardest with pegs among the holes | `[[board]]`: `position`, `width`, `length`, `drop`, `direction`, and `holes`, each `[along, aside, radius]`; bends and twists take `holes` too. A curve with holes leans 24° at most, or the marble slides into them | Boards cut round each hole, bevelled inside |
 | Loop ✅ | A vertical loop, taken at speed | `position`, `radius`, `width`, `shift` (how far over it comes out, more than its width), `direction`. The way up leans, so it carries a marble over that comes in straight: nobody can steer there | 48 boards cut from one smooth band, 3 hulls each |
-| Disk ✅ | A turning floor that drags the marble round; cherry, as everything that moves | A `[[spinner]]` with `arms = 0`: `length` is its radius. The way across is where it turns forwards. A `[[peg]]` standing on one turns with it. Random courses: 35 to 220°/s by difficulty | As a spinner's; its pegs are a second kinematic body, of steel |
-| Wire rail ✅ | A pinball machine's rail: the marble is guided, not challenged; it gets speed | `[[wire]]`: `position`, `yaw`, `drop`, `bank`, `mouth` (a funnel's width, 3.2 m long), `legs`, each `[length, angle]`. Pushing sideways does nothing on it, or steering would climb a wire; nothing bounces off it. The user's favourite (2026-12-29). Random courses: a ramp, an S, a bend, spirals, a snake, hairpins, an eight, and one way round and then the other | Polished steel, brighter than the pegs' brushed one; cylinders along each wire |
+| Disk ✅ | A turning floor that drags the marble round; cherry, as everything that moves | A `[[spinner]]` with `arms = 0`: `length` is its radius. The way across is where it turns forwards. A `[[peg]]` standing on one turns with it. Random courses: 35 to 280°/s by difficulty | As a spinner's; its pegs are a second kinematic body, of steel |
+| Wire rail ✅ | A pinball machine's rail: the marble is guided, not challenged; it gets speed | `[[wire]]`: `position`, `yaw`, `drop`, `bank`, `mouth` (a funnel's width, 3.2 m long), `legs`, each `[length, angle]`. Pushing sideways does nothing on it, or steering would climb a wire; nothing bounces off it. The user's favourite (2026-12-29). Random courses: a ramp, an S, a bend, spirals, a snake, hairpins, an eight, and one way round and then the other; on Insane two or three short pieces with gaps to jump, as whole ones were "long and boring" there | Polished steel, brighter than the pegs' brushed one; cylinders along each wire |
 
 Mover design rules:
 - Motion is a deterministic function of tick time, with a dwell at each end so boarding is readable.
@@ -376,7 +378,7 @@ with wood texture applied.
 - Finish moment: a clear, brief celebration — time and medal, next-course
   prompt — without taking control away for long. Retry is one key, immediately.
 - **Audio** (PLAN Track A; the rolling loop first, HANDBOOK G-049): glass rolling on wood tied to speed — a
-  recorded loop whose volume follows speed, chosen by ear over synthesis — then a soft knock for
+  recorded loop, with another on the steel rails, that gets louder, brighter and faster with the marble and swells once in each of its turns (G-129) — then a soft knock for
   blocks/pegs, a whoosh/fall cue, a chime at each checkpoint and a short piano flourish at the
   finish (✅ A.3), mover creaks that telegraph timing. Audio is gameplay information for timing pieces, not just atmosphere. No music that fights concentration;
   if music comes, it is quiet and optional.

@@ -11,6 +11,7 @@
 #include "medals.hpp"
 
 #include "course_line.hpp"
+#include "marble.hpp"
 #include "wire_rail.hpp"
 
 #include <kiln/physics/physics.hpp>
@@ -297,6 +298,9 @@ struct Level {
     // The user's rating after playtests (`difficulty`, PLAN 10.10): 1 very easy to 5 insane; none when not rated yet.
     std::optional<std::uint8_t> difficulty;
     std::optional<MedalTimes> medals; // `[medals]` (PLAN 10.5); none: the level has no medals
+    // How the marble handles here (`[marble]`: `push`, `top_speed`, `assist`, `cornering`): the constants when the file
+    // doesn't say, as in every hand-made course. The hardest random courses have a faster one (PLAN 15.4e1).
+    MarbleTuning marble;
     glm::vec3 start{0.0f}; // on the surface: the marble's centre goes one radius above
     std::vector<Prompt> prompts; // `[[prompt]]`; a level with any is a tutorial: no clock, best or ghost
     CourseLine goal;       // the finish line (PLAN 10.8a), across the platform it sits on

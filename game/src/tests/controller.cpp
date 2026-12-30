@@ -145,7 +145,7 @@ void GameTests::test_controller()
             "in the fly camera W moves without turning, the up arrow looks up, and neither rolls the marble");
 
     // The right stick and the side arrows turn the camera while held, and Q and E don't. The push then goes where the
-    // camera looks. A fall keeps the heading, a click swings back to the course's, and a restart is there at once.
+    // camera looks. A click swings back to the course's heading, and a restart is there at once.
     game.restart_run();
     const float heading = game.follow_camera_.settings().yaw;
     const auto turned = [&] { return game.follow_camera_.settings().yaw - heading; };
@@ -165,9 +165,6 @@ void GameTests::test_controller()
     sent = tilt({0.0f, 0.0f}, 1) && sent;
     const glm::vec2 ahead = camera_relative({0.0f, 1.0f}, game.follow_camera_.settings().yaw);
     const float along = glm::dot(glm::normalize(glm::vec2{rolled.x, rolled.z}), ahead);
-    game.respawn(game.respawn_position());
-    step();
-    const bool kept = std::abs(turned() - by_right_stick) < 0.01f; // it may still be easing out
     sent = press(PadButton::RightStick) && sent;
     steps(360);
     const bool back = std::abs(turned()) < 0.01f;
@@ -185,9 +182,9 @@ void GameTests::test_controller()
     game.restart_run();
     c.check(sent && std::abs(by_right_stick + (0.5f * kCameraTurnSpeed)) < 0.05f &&
                 std::abs(by_right_arrow - by_right_stick) < 0.02f && std::abs(by_left_arrow + by_right_stick) < 0.02f &&
-                !by_q_or_e && clock_waits && along > 0.99f && kept && back && turned() == 0.0f,
+                !by_q_or_e && clock_waits && along > 0.99f && back && turned() == 0.0f,
             std::format("the right stick and the side arrows turn the camera ({:.2f}, {:.2f} and {:.2f} rad) and the push "
-                        "with it; a fall keeps the heading, a click and a restart don't",
+                        "with it; a click and a restart turn it back",
                         by_right_stick, by_right_arrow, by_left_arrow));
 
     // The right stick and the up and down arrows tilt it, and so does the mouse, which turns it too; not under the menu.

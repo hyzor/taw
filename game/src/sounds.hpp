@@ -21,55 +21,83 @@
 
 namespace taw {
 
-// The rolling loop (A.1): a clip in the audio directory next to the executable, played as a seamless loop.
+// The rolling loops (A.1): clips in the audio directory next to the executable, played as seamless loops: one on wood, one on
+// the steel wires of a rail.
 inline constexpr std::string_view kRollingSoundFile = "rolling.wav";
+inline constexpr std::string_view kRollingSteelSoundFile = "rolling_steel.wav";
 
-// The loop follows the marble's rolling speed (relative to the surface under it); silent in the air. Playtested
-// (HANDBOOK G-049, G-054): the pitch must not climb much, or it sounds synthetic and faster than the marble moves.
-// With the low/rough take the volume rose too late to feel in sync with the roll, so it now ramps up earlier.
-//
-// Volume: kRollingMaxGain × (speed / kRollingFullSpeed)^kRollingGainExponent: about 0.03 (−30 dB) at 2 m/s, 0.06 at
-// 3 m/s, 0.14 at 5 m/s, its maximum only at the push's top speed; fading to silence below kRollingSilentBelow so a
-// marble coming to rest goes quiet smoothly.
-inline constexpr float kRollingFullSpeed = 8.0f;   // m/s: kPushTopSpeed
-inline constexpr float kRollingGainExponent = 1.6f;
-inline constexpr float kRollingMaxGain = 0.3f;
-inline constexpr float kRollingSilentBelow = 0.3f; // m/s
-// Playback rate (tempo and pitch together): from kRollingMinRate at rest to kRollingMaxRate at kRollingFullSpeed,
-// in proportion to speed. The top is kept low (≈ +1.6 semitones: the pitch must not climb much), the bottom
-// lower (≈ −6 semitones, where the loop is quiet) so the tempo spans more of the speed range; the clip plays at its
-// own tempo near 5.25 m/s.
-inline constexpr float kRollingMinRate = 0.70f;
-inline constexpr float kRollingMaxRate = 1.10f;
+// How a loop follows the marble (playtested by ear, HANDBOOK G-049, G-054): it gets louder, brighter and a little faster, all
+// the way to what a long descent gives, well beyond the push's top speed. Three rather than one: a playback rate that climbs
+// much is heard as a tape speeding up, and one that stays, as a sound that isn't the marble's.
+struct RollingSound {
+    float max_gain;      // at kRollingFullSpeed
+    float gain_exponent; // of the share of that speed; the cutoff takes more off the slow end
+    float low_cutoff;    // Hz, at rest: a dull rumble (LoopVoice::set_cutoff())
+    float high_cutoff;   // at full speed
+    float min_rate;      // at rest, tempo and pitch together
+    float max_rate;      // at full speed
+    float turn_swell;    // how much louder and softer it gets in each turn of the marble (turn_swell())
+    float lingers;       // s in the air until it is silent: a rolling marble skips, and cutting out each time is heard
+};
+inline constexpr float kRollingFullSpeed = 13.0f;  // m/s
+inline constexpr float kRollingSilentBelow = 0.3f; // m/s: below, it fades out as the marble comes to rest
+inline constexpr float kRollingSlide = 0.5f;       // of the speed the marble slides at, added to the speed heard: it scrapes
+inline constexpr RollingSound kRollingOnWood{.max_gain = 0.42f, .gain_exponent = 1.0f, .low_cutoff = 350.0f, .high_cutoff = 5000.0f,
+                                             .min_rate = 0.70f, .max_rate = 1.40f, .turn_swell = 0.25f, .lingers = 0.12f};
+// At one level steel is about 3 dB louder to the ear than wood, so it is kept lower. On a rail the marble skips for up to 0.1 s
+// at a time (measured on Insane courses).
+inline constexpr RollingSound kRollingOnSteel{.max_gain = 0.22f, .gain_exponent = 0.8f, .low_cutoff = 600.0f, .high_cutoff = 4500.0f,
+                                              .min_rate = 0.80f, .max_rate = 1.25f, .turn_swell = 0.15f, .lingers = 0.25f};
 
-[[nodiscard]] inline float rolling_gain(float speed, bool grounded) noexcept
+// The marble's motion over the surface under it, both relative to that (`normal`). A push, a brake or a landing makes it turn
+// faster or slower than it travels until the surface has gripped it, on steel for longer. The velocity along the normal (a small
+// hop) and spin about the normal (drilling, G-011) don't roll it over the surface and don't count.
+struct RollingMotion {
+    float travelling = 0.0f; // m/s
+    float turning = 0.0f;    // m/s, its rotation's surface speed
+    float sliding = 0.0f;    // m/s, its surface over the other at the contact; 0 rolling without slipping
+};
+[[nodiscard]] inline RollingMotion rolling_motion(const glm::vec3& velocity, const glm::vec3& angular_velocity,
+                                                  const glm::vec3& normal, float radius) noexcept
 {
-    if (!grounded || speed <= 0.0f) {
-        return 0.0f;
-    }
-    const float fade = std::min(speed / kRollingSilentBelow, 1.0f);
-    const float level = std::pow(std::min(speed / kRollingFullSpeed, 1.0f), kRollingGainExponent);
-    return kRollingMaxGain * level * fade;
-}
-
-[[nodiscard]] constexpr float rolling_rate(float speed) noexcept
-{
-    const float t = std::clamp(speed / kRollingFullSpeed, 0.0f, 1.0f);
-    return kRollingMinRate + (kRollingMaxRate - kRollingMinRate) * t;
-}
-
-// The speed the loop follows, from the marble's motion relative to the surface under it (`normal`): the faster of
-// its centre's travel across the surface and its own rotation's surface speed (|ω| × radius, ω about a rolling
-// axis). Rolling without slipping the two are equal; sliding, the travel wins; turning without travelling (held
-// against a wall), the rotation wins — so the sound follows whichever the marble actually does, never trailing
-// both. The velocity along the normal (a small hop while still counted grounded) and spin about the normal
-// (drilling, G-011) don't roll it over the surface and don't count.
-[[nodiscard]] inline float rolling_speed(const glm::vec3& velocity, const glm::vec3& angular_velocity,
-                                         const glm::vec3& normal, float radius) noexcept
-{
-    const glm::vec3 travel = velocity - (normal * glm::dot(velocity, normal));
     const glm::vec3 rolling = angular_velocity - (normal * glm::dot(angular_velocity, normal));
-    return std::max(glm::length(travel), glm::length(rolling) * radius);
+    const glm::vec3 travel = velocity - (normal * glm::dot(velocity, normal));
+    const glm::vec3 contact = travel - (glm::cross(rolling, normal) * radius);
+    return {.travelling = glm::length(travel), .turning = glm::length(rolling) * radius, .sliding = glm::length(contact)};
+}
+
+struct RollingMix {
+    float gain = 0.0f;
+    float cutoff = 0.0f; // Hz
+    float rate = 1.0f;
+};
+// What the loop plays at for the marble's motion, `air` seconds after it last touched the surface: its rate follows how fast it
+// turns; how loud and bright it is, how fast it travels and slides.
+[[nodiscard]] inline RollingMix rolling_mix(const RollingSound& sound, const RollingMotion& motion, float air) noexcept
+{
+    const float speed = motion.travelling + (motion.sliding * kRollingSlide);
+    const float share = std::min(speed / kRollingFullSpeed, 1.0f);
+    const float fade = std::min(speed / kRollingSilentBelow, 1.0f);
+    const float gone = std::min(air / sound.lingers, 1.0f);
+    return {.gain = sound.max_gain * fade * std::pow(share, sound.gain_exponent) * (1.0f - (gone * gone)),
+            .cutoff = sound.low_cutoff * std::pow(sound.high_cutoff / sound.low_cutoff, share),
+            .rate = glm::mix(sound.min_rate, sound.max_rate, std::min(motion.turning / kRollingFullSpeed, 1.0f))};
+}
+
+// What the marble's place in its turn (`angle`, radians) makes of the loop. No ball is quite round, and the ear takes how fast it
+// rolls from the swell that comes round with each turn: 1.6 a second at 5 m/s, 4 at full speed.
+[[nodiscard]] inline float turn_swell(float angle, float strength) noexcept
+{
+    return std::max(1.0f + (strength * std::sin(angle)), 0.0f);
+}
+
+// What a tie under a rail, `distance` metres off, makes of its loop: a swell as the marble passes it, a dip between two.
+inline constexpr float kRollingTiePulse = 0.6f; // how strong; 0: none
+[[nodiscard]] inline float tie_pulse(float distance, float strength) noexcept
+{
+    constexpr float kReach = 0.25f; // m
+    const float near = distance / kReach;
+    return std::max(1.0f + (strength * ((1.5f * std::exp(-near * near)) - 0.5f)), 0.0f);
 }
 
 // The impact knocks (A.2, HANDBOOK G-054), played once per impact, three takes per surface: walnut (the blocks and
@@ -116,10 +144,18 @@ inline constexpr std::string_view kFinishSoundFile = "finish.wav";
 inline constexpr float kCheckpointGain = 0.6f;
 inline constexpr float kFinishGain = 0.6f;
 
-// The gains the debug panel (F1, PLAN 10.3b) tunes while playing: the rolling loop's loudest (kRollingMaxGain), the
-// knocks' scales (kImpactWoodGainScale, kImpactSteelGainScale) and the cues' (kCheckpointGain, kFinishGain). Defaults are the constants; nothing is saved.
+// What the debug panel (F1, PLAN 10.3b) tunes while playing: the rolling loops, the knocks' scales (kImpactWoodGainScale,
+// kImpactSteelGainScale) and the cues' gains (kCheckpointGain, kFinishGain). Defaults are the constants; nothing is saved.
 struct SoundTuning {
-    float rolling_max_gain = kRollingMaxGain;
+    struct Rolling {
+        float max_gain = 0.0f;
+        float brightness = 1.0f; // times its cutoff
+        float speeding = 1.0f;   // times how far its rate is from the clip's own
+        float turn_swell = 0.0f;
+    };
+    Rolling wood{.max_gain = kRollingOnWood.max_gain, .turn_swell = kRollingOnWood.turn_swell};
+    Rolling steel{.max_gain = kRollingOnSteel.max_gain, .turn_swell = kRollingOnSteel.turn_swell};
+    float rolling_tie_pulse = kRollingTiePulse;
     float wood_knock_gain = kImpactWoodGainScale;
     float steel_knock_gain = kImpactSteelGainScale;
     float checkpoint_gain = kCheckpointGain;

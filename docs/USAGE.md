@@ -9,7 +9,7 @@ Building and the game's controls are in the [README](../README.md).
 |---|---|
 | `--level <file.toml>` | Load a level file (default: `levels/level1.toml` next to the executable) |
 | `--generate <difficulty>-<seed>` | Start on a generated course, as `4-48213` ([below](#generated-courses)) |
-| `--generator-sweep <n>` | Generate `n` courses and drive a marble through each, both ways round its forks, without a window; exits with 1 if one can't be finished or a fall skips too much of it. Logs per difficulty how long, fast and varied the courses are; 1000 take two to three minutes |
+| `--generator-sweep <n> [difficulty]` | Generate `n` courses, of one difficulty or of each in turn, and drive a marble through each, both ways round its forks, without a window; exits with 1 if one can't be finished or a fall skips too much of it. Logs per difficulty how long, fast and varied the courses are; 1000 take two to three minutes |
 | `--playground` | The physics and handling playground: every piece as a test station |
 | `--test-scene` | The lighting test scene instead of a level |
 | `--marble-seed <n>` | A marble's look instead of the one picked in the menu, 0 to 16777215. 16777152 to 16777159 are the designed ones, any other is random. Benchmark and screenshot runs use 1 by default |
@@ -71,6 +71,8 @@ Levels are TOML files in `game/levels/`. The format is described by the comments
 - The build copies levels next to the executable. To try an edit without rebuilding:
   `taw --level game/levels/level1.toml`.
 - A broken file stops the game with the file, line and key at fault.
+- `[marble]` gives a level a marble that handles differently: `push` (m/s²), `top_speed` (m/s, where the push fades out), `assist` and
+  `cornering` (m/s²); what it leaves out stays ordinary. Insane random courses have one.
 - A course's picture in the menu is taken from its `[[view]]` named `menu`. After changing that view or the layout, take it
   again: `cmake -D TAW=build/release/taw -P tools/course_pictures.cmake` (needs ImageMagick 7), then build.
 - `[[prompt]]` with `teaches` (`roll`, `camera` or `jump`), a `position` and a `radius` (metres) shows that control's keys near the place.

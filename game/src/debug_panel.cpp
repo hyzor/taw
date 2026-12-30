@@ -66,9 +66,8 @@ void marble_section(const DebugReadout& r)
     }
 }
 
-void marble_tuning(MarbleTuning& m)
+void marble_tuning(MarbleTuning& m, const MarbleTuning& d)
 {
-    const MarbleTuning d;
     tune("push (m/s^2)", m.push_acceleration, d.push_acceleration, 0.5f, 10.0f, "%.2f");
     tune("push top speed (m/s)", m.push_top_speed, d.push_top_speed, 1.0f, 20.0f, "%.1f");
     tune("assist (m/s^2)", m.assist_acceleration, d.assist_acceleration, 0.0f, 4.0f, "%.2f");
@@ -104,7 +103,15 @@ void camera_tuning(kiln::FollowSettings& c, const kiln::FollowSettings& d)
 void sound_tuning(SoundTuning& s)
 {
     const SoundTuning d;
-    tune("rolling loudest", s.rolling_max_gain, d.rolling_max_gain, 0.0f, 1.0f, "%.2f");
+    tune("rolling on wood loudest", s.wood.max_gain, d.wood.max_gain, 0.0f, 1.0f, "%.2f");
+    tune("rolling on wood brightness", s.wood.brightness, d.wood.brightness, 0.25f, 4.0f, "%.2f");
+    tune("rolling on wood speeding up", s.wood.speeding, d.wood.speeding, 0.0f, 2.0f, "%.2f");
+    tune("rolling on wood swell per turn", s.wood.turn_swell, d.wood.turn_swell, 0.0f, 1.0f, "%.2f");
+    tune("rolling on steel loudest", s.steel.max_gain, d.steel.max_gain, 0.0f, 1.0f, "%.2f");
+    tune("rolling on steel brightness", s.steel.brightness, d.steel.brightness, 0.25f, 4.0f, "%.2f");
+    tune("rolling on steel speeding up", s.steel.speeding, d.steel.speeding, 0.0f, 2.0f, "%.2f");
+    tune("rolling on steel swell per turn", s.steel.turn_swell, d.steel.turn_swell, 0.0f, 1.0f, "%.2f");
+    tune("rolling on steel tie pulse", s.rolling_tie_pulse, d.rolling_tie_pulse, 0.0f, 1.5f, "%.2f");
     tune("wood knock", s.wood_knock_gain, d.wood_knock_gain, 0.0f, 2.0f, "%.2f");
     tune("steel knock", s.steel_knock_gain, d.steel_knock_gain, 0.0f, 2.0f, "%.2f");
     tune("checkpoint", s.checkpoint_gain, d.checkpoint_gain, 0.0f, 2.0f, "%.2f");
@@ -141,7 +148,7 @@ void draw_debug_panel(const DebugReadout& readout, const DebugTunables& tunables
     }
     ImGui::SeparatorText("Tuning (not saved)");
     if (tunables.marble != nullptr && ImGui::CollapsingHeader("Push and rolling")) {
-        marble_tuning(*tunables.marble);
+        marble_tuning(*tunables.marble, tunables.marble_defaults);
     }
     if (tunables.camera != nullptr && ImGui::CollapsingHeader("Camera")) {
         camera_tuning(*tunables.camera, tunables.camera_defaults);

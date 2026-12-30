@@ -727,6 +727,23 @@ void test_wire_rail(Checker& c)
     c.check(read && serialize_level(*read, "") == text && read->wires.size() == 1 && read->wires[0].legs.size() == 5,
             "a wire rail reads back as written");
     const WireRail& rail = level->wires[0];
+    // What knocks as steel: the funnel's sides and posts, but not the boards between them, and a rail's end met square on (a
+    // jump that fell short), where the marble is between the wires and hits neither first.
+    const auto hits = [&](const glm::vec3& marble, const glm::vec3& push) {
+        return hits_wire(level->wires, marble, push, 0.05f, 0.85f);
+    };
+    const WirePlace end = wire_place(rail, wire_length(rail));
+    const glm::vec3 onward = glm::normalize(end.position - wire_place(rail, wire_length(rail) - 0.1f).position);
+    const glm::vec3 before_end = end.position + glm::vec3{0.0f, kMarbleRadius, 0.0f} - (end.up * 0.41f) + (onward * 0.49f);
+    c.check(hits({0.74f, kMarbleRadius, -0.05f}, {-3.0f, 0.0f, 0.0f}) && hits({1.3f, kMarbleRadius, 0.72f}, {0.0f, 0.0f, 3.0f}) &&
+                hits(before_end, onward * 3.0f) && !hits(before_end, -onward * 3.0f) &&
+                !hits({0.0f, kMarbleRadius, -0.05f}, {0.0f, 3.0f, 0.0f}),
+            "a marble pushed off a funnel's wire, a post or a rail's end hit steel, one off the boards between didn't");
+    // Ties: the first half a metre behind the funnel, then about every 1.6 m; none for a marble beside the rail.
+    const auto at_tie = tie_distance(level->wires, wire_place(rail, kWireMouth + 0.5f).position + glm::vec3{0.0f, kMarbleRadius, 0.0f});
+    const auto between = tie_distance(level->wires, wire_place(rail, kWireMouth + 1.3f).position + glm::vec3{0.0f, kMarbleRadius, 0.0f});
+    c.check(at_tie && *at_tie < 0.05f && between && *between > 0.6f && !tie_distance(level->wires, {3.0f, kMarbleRadius, -5.0f}),
+            "a marble on the wires knows how far the nearest tie is");
     const float length = wire_length(rail);
     for (const float steer : {-1.0f, 0.0f, 1.0f}) {
         float furthest = 0.0f; // from the middle of the wires, once past the funnel

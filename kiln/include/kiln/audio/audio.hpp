@@ -52,7 +52,7 @@ struct LoopPreparation {
 [[nodiscard]] Sound damp(const Sound& clip, float time_constant);
 
 // A sound played as an endless loop at a gain and playback rate set from any thread (rate 2 plays it twice as fast,
-// an octave up; linear interpolation between samples). The mix smooths both per sample (one pole,
+// an octave up; linear interpolation between samples), and muffled above a cutoff. The mix smooths them per sample (one pole,
 // kGainSmoothingSeconds), so the game's 240 Hz updates don't zipper and a jump to 0 fades out.
 class LoopVoice {
 public:
@@ -62,6 +62,9 @@ public:
 
     void set_gain(float gain) noexcept { target_gain_.store(gain, std::memory_order_relaxed); }
     void set_rate(float rate) noexcept { target_rate_.store(rate, std::memory_order_relaxed); }
+    // Muffles what lies above `hz` (12 dB less per octave), so a sound can brighten without changing its pitch; infinity, as
+    // it starts: nothing.
+    void set_cutoff(float hz) noexcept;
 
     // Adds the voice's next `out.size()` samples to `out`. Audio thread only (or a test with no device).
     void mix(std::span<float> out) noexcept;
@@ -72,8 +75,11 @@ private:
     float gain_ = 0.0f;
     float rate_ = 1.0f;
     float smoothing_ = 0.0f; // per-sample step towards the targets
+    float open_ = 1.0f;      // of the low pass: the share of a change each of its two poles follows in a sample
+    std::array<float, 2> poles_{};
     std::atomic<float> target_gain_{0.0f};
     std::atomic<float> target_rate_{1.0f};
+    std::atomic<float> target_open_{1.0f};
     static_assert(std::atomic<float>::is_always_lock_free);
 };
 

@@ -26,10 +26,12 @@ struct DriveResult {
     double metres = 0.0;                      // how far the marble went
     double slow_seconds = 0.0;                // the time it spent below kSlowSpeed, waits included
     float top_speed = 0.0f;                   // m/s
+    std::uint32_t falls = 0;                  // how often it had to go back and try again
 };
 
-// Drives `level` along `route`, waiting for its movers and spinners and jumping where the route says; an error when the physics world can't be built. Stops at the finish, the first fall, or after
-// four minutes of course time.
+// Drives `level` along `route`, waiting for its movers and spinners and jumping where the route says; an error when the
+// physics world can't be built. Where it falls or gets stuck it goes back a few seconds and drives a little differently, as a
+// player does who tries until it works. Stops at the finish, at a place it can't get past, or after four minutes of course time.
 [[nodiscard]] std::expected<DriveResult, std::string> drive_course(const Level& level,
                                                                     std::span<const RoutePoint> route);
 
@@ -49,9 +51,10 @@ struct Skip {
 // checkpoint it didn't take; none when nothing skips that much. Movers are left out.
 [[nodiscard]] std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse& course);
 
-// Generates and drives `count` courses, seeds from `first_seed` on, difficulties in turn, both routes, on all cores.
+// Generates and drives `count` courses, seeds from `first_seed` on, difficulties in turn or `only` one, both routes, on all cores.
 // Checks too that each reads back from its file text unchanged and that no fall skips a section. Logs every failure and,
 // per difficulty, how long, fast and varied the courses are, as table rows for docs/PERF.md; true when none failed.
-[[nodiscard]] bool sweep_courses(std::uint32_t first_seed, std::uint32_t count);
+[[nodiscard]] bool sweep_courses(std::uint32_t first_seed, std::uint32_t count,
+                                 std::optional<std::uint8_t> only = std::nullopt);
 
 } // namespace taw

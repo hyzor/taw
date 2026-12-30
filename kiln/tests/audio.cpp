@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <format>
 #include <numbers>
+#include <optional>
 #include <span>
 #include <thread>
 #include <vector>
@@ -126,6 +127,34 @@ void test_voice_rate(Checker& c)
         c.check(std::abs(step - rate * 1e-5f) < 0.01f * rate * 1e-5f,
                 std::format("rate {} reads {:.3f} samples per output sample", rate, step / 1e-5f));
     }
+}
+
+// The cutoff: a tone well above it all but goes, one well below stays, and without one both do.
+void test_voice_cutoff(Checker& c)
+{
+    log::info("Self test: audio, a looping voice's cutoff");
+    const auto level = [](float tone, std::optional<float> cutoff) {
+        std::vector<float> wave(static_cast<std::size_t>(kAudioSampleRate)); // whole periods: it loops cleanly
+        for (std::size_t i = 0; i < wave.size(); ++i) {
+            wave[i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * static_cast<double>(tone) * static_cast<double>(i) /
+                                                  static_cast<double>(kAudioSampleRate)));
+        }
+        LoopVoice voice{Sound::from_samples(std::move(wave))};
+        voice.set_gain(1.0f);
+        if (cutoff) {
+            voice.set_cutoff(*cutoff);
+        }
+        std::vector<float> out(kAudioSampleRate / 5);
+        voice.mix(out); // settles
+        std::ranges::fill(out, 0.0f);
+        voice.mix(out);
+        return std::ranges::max(out);
+    };
+    const float high = level(6000.0f, 1000.0f);
+    const float low = level(100.0f, 1000.0f);
+    const float plain = level(6000.0f, std::nullopt);
+    c.check(high < 0.05f && low > 0.97f && std::abs(plain - 1.0f) < 0.01f,
+            std::format("a cutoff at 1 kHz leaves {:.3f} of 6 kHz and {:.3f} of 100 Hz; none leaves {:.3f}", high, low, plain));
 }
 
 // The trigger queue: values come out in order, a full queue refuses more (and takes them again once drained).
@@ -256,6 +285,7 @@ bool run_audio_self_test()
     test_damp(checker);
     test_voice_gain(checker);
     test_voice_rate(checker);
+    test_voice_cutoff(checker);
     test_spsc_queue(checker);
     test_one_shots(checker);
     test_one_shot_rate(checker);

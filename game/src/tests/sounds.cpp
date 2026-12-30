@@ -21,32 +21,37 @@
 namespace taw::tests {
 namespace {
 
-// The rolling sound's volume: silent at rest and in the air, fading in at a crawl, the clip's own level at the reference
-// speed, capped when fast.
+// The rolling loops: what the marble's motion makes of their volume, brightness and rate.
 void test_rolling_sound(Checker& c)
 {
-    kiln::log::info("Taw self test: rolling sound volume and rate");
-    c.check(rolling_gain(0.0f, true) == 0.0f && rolling_gain(5.0f, false) == 0.0f, "silent at rest and in the air");
-    const float crawl = rolling_gain(0.5f * kRollingSilentBelow, true);
-    const float slow = rolling_gain(kRollingSilentBelow, true);
-    c.check(crawl > 0.0f && crawl < 0.5f * slow, std::format("fades in at a crawl ({:.3f} then {:.3f})", crawl, slow));
-    c.check(std::abs(rolling_gain(kPushTopSpeed, true) - kRollingMaxGain) < 1e-6f &&
-                rolling_gain(100.0f, true) == kRollingMaxGain,
-            "the maximum at the push's top speed, capped beyond");
-    c.check(rolling_rate(0.0f) == kRollingMinRate && rolling_rate(kRollingFullSpeed) == kRollingMaxRate &&
-                rolling_rate(100.0f) == kRollingMaxRate && rolling_rate(4.0f) > rolling_rate(3.0f) &&
-                std::abs(rolling_rate(0.75f * kRollingFullSpeed) - 1.0f) < 1e-5f,
-            "the playback rate rises with speed (the clip's own tempo at three-quarters of top speed), capped");
-    // The speed it follows: rolling without slipping, both motions agree; sliding, the travel wins; turning
-    // without travelling, the rotation wins; a hop's normal velocity and drilling spin don't count (G-052).
+    kiln::log::info("Taw self test: rolling sounds");
+    const auto rolling_at = [](float speed) { return RollingMotion{.travelling = speed, .turning = speed}; };
+    for (const RollingSound& sound : {kRollingOnWood, kRollingOnSteel}) {
+        const auto at = [&](float speed) { return rolling_mix(sound, rolling_at(speed), 0.0f); };
+        c.check(at(0.0f).gain == 0.0f && at(0.5f * kRollingSilentBelow).gain < 0.5f * at(kRollingSilentBelow).gain &&
+                    at(100.0f).gain == sound.max_gain && at(100.0f).rate == sound.max_rate,
+                "rolling is silent at rest, fades in at a crawl and is capped when fast");
+        c.check(at(12.0f).gain > 1.3f * at(8.0f).gain && at(12.0f).cutoff > 1.7f * at(8.0f).cutoff &&
+                    at(12.0f).rate > at(8.0f).rate + 0.1f,
+                "it gets louder, brighter and faster beyond the push's top speed");
+        const auto after = [&](float air) { return rolling_mix(sound, rolling_at(8.0f), air).gain / at(8.0f).gain; };
+        c.check(after(0.01f) > 0.98f && after(sound.lingers * 0.5f) > 0.7f && after(sound.lingers) == 0.0f,
+                "a skip isn't heard, and in the air it dies away");
+        const RollingMix braked = rolling_mix(sound, {.travelling = 8.0f, .turning = 0.0f, .sliding = 8.0f}, 0.0f);
+        c.check(braked.rate == sound.min_rate && braked.gain > at(8.0f).gain,
+                "its rate follows how fast the marble turns, and sliding makes it louder");
+    }
+    c.check(rolling_mix(kRollingOnSteel, rolling_at(8.0f), 0.0f).gain < 0.6f * rolling_mix(kRollingOnWood, rolling_at(8.0f), 0.0f).gain,
+            "steel is quieter than wood");
+    c.check(tie_pulse(0.0f, kRollingTiePulse) > 1.5f && tie_pulse(0.8f, kRollingTiePulse) < 0.75f && tie_pulse(0.0f, 0.0f) == 1.0f,
+            "it swells at each tie");
     const glm::vec3 up{0.0f, 1.0f, 0.0f};
-    const auto near = [](float a, float b) { return std::abs(a - b) < 1e-3f; };
-    c.check(near(rolling_speed({3.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -6.0f}, up, kMarbleRadius), 3.0f) &&
-                near(rolling_speed({3.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, up, kMarbleRadius), 3.0f) &&
-                near(rolling_speed({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -6.0f}, up, kMarbleRadius), 3.0f) &&
-                near(rolling_speed({3.0f, 2.0f, 0.0f}, {0.0f, 0.0f, -6.0f}, up, kMarbleRadius), 3.0f) &&
-                rolling_speed({0.0f, 0.0f, 0.0f}, {0.0f, 8.0f, 0.0f}, up, kMarbleRadius) == 0.0f,
-            "rolling speed follows the travel or the rotation, whichever the marble does");
+    const RollingMotion rolls = rolling_motion({0.0f, 2.0f, -6.0f}, {-12.0f, 8.0f, 0.0f}, up, 0.5f); // hopping and drilling too
+    const RollingMotion slides = rolling_motion({0.0f, 0.0f, -6.0f}, {}, up, 0.5f);
+    const RollingMotion backspin = rolling_motion({0.0f, 0.0f, -6.0f}, {12.0f, 0.0f, 0.0f}, up, 0.5f);
+    c.check(std::abs(rolls.travelling - 6.0f) < 1e-3f && std::abs(rolls.turning - 6.0f) < 1e-3f && rolls.sliding < 1e-3f &&
+                slides.turning == 0.0f && std::abs(slides.sliding - 6.0f) < 1e-3f && std::abs(backspin.sliding - 12.0f) < 1e-3f,
+            "turning and sliding are told apart: rolling cleanly, landing without spin, and spinning backwards");
 }
 
 // The impact knock: rolling, resting, flying and pushing don't knock; a bump and a landing do, louder when harder; one

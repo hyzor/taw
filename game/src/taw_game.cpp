@@ -413,6 +413,13 @@ void TawGame::load_audio()
     // The clip's loudest grains are part of the sound: at 12× RMS the soft clip touches at most 0.02% of its
     // samples (measured on the clips tried), so the grain passes essentially untouched.
     kiln::LoopVoice& rolling = device->add_loop(kiln::prepare_loop(*clip, {.rms = 0.08f, .peak_limit = 12.0f}));
+    // Cut to loop as it is: no seam to blend.
+    kiln::LoopVoice* rolling_steel = nullptr;
+    if (auto steel = kiln::Sound::load_wav(*base / "audio" / kRollingSteelSoundFile)) {
+        rolling_steel = &device->add_loop(kiln::prepare_loop(*steel, {.rms = 0.08f, .peak_limit = 12.0f, .seam_seconds = 0.0f}));
+    } else {
+        kiln::log::warn("{}; playing without it", steel.error());
+    }
     // Without a knock or a cue the rolling still plays.
     // `damping` > 0 damps the clip by that time constant (kiln::damp()); 0 plays it as recorded.
     const auto load_one_shot = [&](std::string_view file, float damping = 0.0f) -> std::optional<kiln::SoundId> {
@@ -446,6 +453,7 @@ void TawGame::load_audio()
                     impact_block.size(), impact_steel.size(), impact_floor.size());
     audio_ = std::move(*device);
     rolling_sound_ = &rolling;
+    rolling_steel_sound_ = rolling_steel;
     impact_block_sounds_.sounds = std::move(impact_block);
     impact_steel_sounds_.sounds = std::move(impact_steel);
     impact_floor_sounds_.sounds = std::move(impact_floor);
@@ -487,7 +495,12 @@ void TawGame::update_impact(const glm::vec3& velocity_before, float dt)
     const glm::vec3 gravity = kiln::physics::WorldConfig{}.gravity;
     const glm::vec3 impulse = after - velocity_before - (gravity * dt);
     ImpactHit hit = impact_surface(position, kMarbleRadius, impulse, pegs_, walnut_);
-    if (hit.surface == ImpactSurface::Floor && on_wires(wires_, position)) {
+    // Between the wires, or against a rail from outside. A gentler push is neither heard nor felt.
+    const auto struck_wire = [&] {
+        return glm::length(impulse) >= kRumbleSteelMinDelta &&
+               hits_wire(wires_, position, impulse, kPegContactSlack, kImpactFacing);
+    };
+    if (hit.surface == ImpactSurface::Floor && (on_wires(wires_, position) || struck_wire())) {
         hit = {.surface = ImpactSurface::Steel, .size = 2.0f * kWireRadius};
     }
     const ImpactSurface surface = hit.surface;
@@ -525,22 +538,52 @@ void TawGame::update_rumble(kiln::Gamepad* gamepad, float dt)
     }
 }
 
-void TawGame::update_rolling_sound()
+void TawGame::update_rolling_sound(float dt)
 {
     if (rolling_sound_ == nullptr) {
         return;
     }
-    const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
-    // Both motions relative to the surface under the marble (a mover it rides doesn't count, and its spin is
-    // subtracted): how fast it travels over the surface and how fast it turns, either winning (rolling_speed).
-    const float speed =
-        ground ? rolling_speed(relative_velocity(physics(), marble_body_, ground),
-                               physics().angular_velocity(marble_body_) - ground->angular_velocity, ground->normal,
-                               kMarbleRadius)
-               : 0.0f;
-    // rolling_gain() peaks at kRollingMaxGain: scaled to the tuned peak.
-    rolling_sound_->set_gain(rolling_gain(speed, ground.has_value()) * (sound_tuning_.rolling_max_gain / kRollingMaxGain));
-    rolling_sound_->set_rate(rolling_rate(speed));
+    const std::optional<float> tie =
+        rolling_steel_sound_ != nullptr ? tie_distance(wires_, physics().position(marble_body_)) : std::nullopt;
+    if (const std::optional<Ground> ground = ground_contact(physics(), marble_body_)) {
+        rolling_ = {.motion = rolling_motion(relative_velocity(physics(), marble_body_, ground),
+                                             physics().angular_velocity(marble_body_) - ground->angular_velocity,
+                                             ground->normal, kMarbleRadius),
+                    .tie = tie,
+                    .air = 0.0f,
+                    .angle = rolling_.angle};
+    } else {
+        // What it rolled on last sounds on for a moment, as it did.
+        rolling_.air += dt;
+        if (rolling_.tie && tie) {
+            rolling_.tie = tie;
+        }
+    }
+    rolling_.angle = std::fmod(rolling_.angle + (rolling_.motion.turning / kMarbleRadius * dt), 2.0f * std::numbers::pi_v<float>);
+    const auto play = [&](kiln::LoopVoice& voice, const RollingSound& sound, const SoundTuning::Rolling& tuning, bool on,
+                          float pulse) {
+        const RollingMix mix = rolling_mix(sound, rolling_.motion, rolling_.air);
+        const float swell = pulse * turn_swell(rolling_.angle, tuning.turn_swell);
+        voice.set_gain(on ? mix.gain * (tuning.max_gain / sound.max_gain) * swell : 0.0f);
+        voice.set_cutoff(mix.cutoff * tuning.brightness * swell);
+        voice.set_rate(1.0f + ((mix.rate - 1.0f) * tuning.speeding));
+    };
+    const bool steel = rolling_.tie.has_value();
+    play(*rolling_sound_, kRollingOnWood, sound_tuning_.wood, !steel, 1.0f);
+    if (rolling_steel_sound_ != nullptr) {
+        play(*rolling_steel_sound_, kRollingOnSteel, sound_tuning_.steel, steel,
+             tie_pulse(rolling_.tie.value_or(0.0f), sound_tuning_.rolling_tie_pulse));
+    }
+}
+
+void TawGame::mute_rolling() noexcept
+{
+    rolling_ = {};
+    for (kiln::LoopVoice* voice : {rolling_sound_, rolling_steel_sound_}) {
+        if (voice != nullptr) {
+            voice->set_gain(0.0f);
+        }
+    }
 }
 
 std::expected<void, std::string> TawGame::start_view_run()
@@ -735,6 +778,10 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
     lessons_ = {};
     level_name_ = level->name.empty() ? path.stem().string() : level->name;
     goal_ = level->goal;
+    if (marble_tuning_ == level_marble_) { // values tuned by hand stay for the next course
+        marble_tuning_ = level->marble;
+    }
+    level_marble_ = level->marble;
     checkpoints_ = level->checkpoints;
     if (auto lines = load_lines(upload, *level, materials_); !lines) {
         return lines;
@@ -863,9 +910,7 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     finish_seconds_ = 0.0;
     reset_movers();
     camera_defaults_ = follow_camera_.settings();
-    if (rolling_sound_ != nullptr) {
-        rolling_sound_->set_gain(0.0f); // one-shot sounds stop with the course; the loop follows the new marble
-    }
+    mute_rolling(); // one-shot sounds stop with the course; the loops follow the new marble
     update_title();
     return true;
 }
@@ -1148,9 +1193,8 @@ void TawGame::restart_run()
     run_tuned_ = false;
     lessons_ = {};
     previous_best_.reset();
-    camera_turn_.reset(); // a fall keeps the player's view, a restart doesn't
-    follow_camera_.settings().yaw = camera_turn_.yaw();
-    follow_camera_.settings().tilt = camera_turn_.tilt();
+    camera_turn_.aim(camera_defaults_.yaw);
+    face_course();
     respawn(spawn_position_);
     reset_movers();
     restart_ghost();
@@ -1722,6 +1766,13 @@ glm::vec3 TawGame::respawn_position() const noexcept
            glm::vec3{0.0f, kMarbleRadius, 0.0f};
 }
 
+void TawGame::face_course() noexcept
+{
+    camera_turn_.reset();
+    follow_camera_.settings().yaw = camera_turn_.yaw();
+    follow_camera_.settings().tilt = camera_turn_.tilt();
+}
+
 void TawGame::respawn(const glm::vec3& position)
 {
     const glm::quat upright{1.0f, 0.0f, 0.0f, 0.0f};
@@ -1968,9 +2019,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
             }
             load_saved_picture(ctx.control);
         }
-        if (rolling_sound_ != nullptr) {
-            rolling_sound_->set_gain(0.0f);
-        }
+        mute_rolling();
         update_rumble(ctx.gamepad, static_cast<float>(ctx.dt)); // only the Rumble entry's sample thump
         return;
     }
@@ -2034,7 +2083,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     }
     // After a restart, before the step: every tick that steps with tuned dynamics marks the run, a value tuned while
     // the menu was open included (G-108).
-    if (marble_tuning_ != MarbleTuning{} && run_.state() != RunState::Finished) {
+    if (marble_tuning_ != level_marble_ && run_.state() != RunState::Finished) {
         run_tuned_ = true;
     }
 
@@ -2112,7 +2161,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
         step_count_ = 0;
     }
     sync_marble();
-    update_rolling_sound();
+    update_rolling_sound(static_cast<float>(ctx.dt));
     update_impact(velocity_before, static_cast<float>(ctx.dt));
     update_rumble(view_run ? nullptr : ctx.gamepad, static_cast<float>(ctx.dt));
     run_.tick(ctx.dt);
@@ -2137,6 +2186,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
             kiln::log::info("Marble fell off at ({:.2f}, {:.2f}, {:.2f}): respawn", position.x, position.y,
                             position.z);
             run_.fell();
+            face_course();
             respawn(respawn_position());
             ghost_recorder_.cut();
             respawned = true;
@@ -2156,6 +2206,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 continue;
             }
             if (run_.reach_checkpoint(index, may_skip_checkpoints())) {
+                camera_turn_.aim(heading_over(checkpoints_[i], *last_marble_centre_, position));
                 play_cue(checkpoint_sound_, sound_tuning_.checkpoint_gain);
                 ghost_recorder_.reach_checkpoint(index, run_.seconds());
                 kiln::log::info("Checkpoint {} of {}", i + 1, checkpoints_.size());
@@ -2497,6 +2548,7 @@ std::span<const kiln::OverlayDraw> TawGame::build_debug_panel(const kiln::FrameC
                                .checkpoint = run_.checkpoint(),
                                .flying = flying_};
     draw_debug_panel(readout, DebugTunables{.marble = &marble_tuning_,
+                                            .marble_defaults = level_marble_,
                                             .sound = &sound_tuning_,
                                             .rumble = &rumble_tuning_,
                                             .camera = &follow_camera_.settings(),

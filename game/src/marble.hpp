@@ -48,11 +48,6 @@ inline constexpr float kSpinDeceleration = 3.0f; // rad/s²
 // it would skid.
 inline constexpr float kPushAcceleration = 5.0f; // m/s²
 inline constexpr float kPushTopSpeed = 8.0f;      // m/s
-// How fast a marble gathers speed at `speed` on the flat, fully pushed (m/s²).
-[[nodiscard]] constexpr float push_gain(float speed) noexcept
-{
-    return (kPushAcceleration * (1.0f - (speed / kPushTopSpeed))) - kRollingResistance - (kRollingDrag * speed);
-}
 // The assist: this much of the push is a force at the centre, spinning the marble only as much as rolling needs, so it
 // uses no grip. On the ground it changes nothing (the total stays kPushAcceleration); in the air it is all the
 // steering there is, while the torque part only spins the marble.
@@ -98,9 +93,22 @@ struct MarbleTuning {
     float cornering = kCornering;
     float jump_height = kJumpHeight; // 0: no jump
 
-    // A run with any value off its shipped default doesn't count (G-108): TawGame compares against MarbleTuning{}.
+    // A run with any value off its level's own doesn't count (G-108): TawGame compares against Level::marble.
     [[nodiscard]] bool operator==(const MarbleTuning&) const = default;
 };
+
+// How fast a marble gathers speed at `speed` on the flat, fully pushed (m/s²).
+[[nodiscard]] constexpr float push_gain(float speed, const MarbleTuning& tuning = {}) noexcept
+{
+    return (tuning.push_acceleration * (1.0f - (speed / tuning.push_top_speed))) - tuning.rolling_resistance -
+           (tuning.rolling_drag * speed);
+}
+// Where that levels off (m/s): 7.3 with the constants.
+[[nodiscard]] constexpr float flat_top_speed(const MarbleTuning& tuning = {}) noexcept
+{
+    return (tuning.push_acceleration - tuning.rolling_resistance) /
+           ((tuning.push_acceleration / tuning.push_top_speed) + tuning.rolling_drag);
+}
 
 // Adds the marble at rest with its centre at `centre`.
 [[nodiscard]] std::expected<kiln::physics::BodyId, std::string> add_marble(kiln::physics::World& world,
@@ -134,8 +142,9 @@ struct Ground {
 [[nodiscard]] glm::vec3 relative_velocity(const kiln::physics::World& world, kiln::physics::BodyId marble,
                                           const std::optional<Ground>& ground);
 
-// Throws the marble up, to `height` above where flat `ground` lets it go; what it moves at across stays. Off a rising ramp
-// or lift it keeps that upward speed too, but never a rebound's; on a falling one the jump is as strong as on the flat.
+// Throws the marble up, to `height` above where flat `ground` lets it go or, rolling downhill, above the slope under it; what
+// it moves at across stays. Off a rising ramp or lift it keeps that upward speed too, but never a rebound's; on a falling
+// lift the jump is as strong as on the flat.
 void jump(kiln::physics::World& world, kiln::physics::BodyId marble, const Ground& ground, float height);
 
 // When a press of the jump button makes the marble jump (the k... times and speeds above): the rules the game and the test

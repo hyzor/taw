@@ -278,7 +278,8 @@ private:
     void load_audio();
     // Sets the rolling loop's volume and playback rate from the marble's rolling speed over the ground — its travel
     // and its rotation, relative to the surface (after a step).
-    void update_rolling_sound();
+    void update_rolling_sound(float dt);
+    void face_course() noexcept; // the camera, at once: the way on from where the marble respawns
     // Runs `gamepad`'s motors (if any) from the last impact.
     void update_rumble(kiln::Gamepad* gamepad, float dt);
     // Knocks, heard and felt, if the step from `velocity_before` changed the marble's velocity like an impact (after a step).
@@ -454,6 +455,16 @@ private:
     // Sound (PLAN Track A): none if the device or a clip is missing. The voice lives as long as the device.
     std::optional<kiln::AudioDevice> audio_;
     kiln::LoopVoice* rolling_sound_ = nullptr;
+    kiln::LoopVoice* rolling_steel_sound_ = nullptr; // on the wires of a rail; without it the other plays there too
+    // The marble as it last rolled on something, and how long ago (s): long, before it has.
+    struct Rolling {
+        RollingMotion motion;
+        std::optional<float> tie; // m to the nearest tie, on the wires of a rail
+        float air = 1.0f;
+        float angle = 0.0f; // of its turn, radians
+    };
+    Rolling rolling_;
+    void mute_rolling() noexcept;
     // A surface's knock takes (those found), picked per knock by next_take(). Steel and floor without any fall back to
     // the block takes.
     struct KnockTakes {
@@ -509,6 +520,7 @@ private:
     std::unique_ptr<kiln::DebugUi> debug_ui_;
     std::array<kiln::OverlayDraw, 1> overlays_{};
     MarbleTuning marble_tuning_;
+    MarbleTuning level_marble_; // the level's own, which marble_tuning_ is unless the debug panel changed it
     JumpControl jump_;
     std::uint32_t generated_version_ = 0; // of the generator that made the course file, 0 for made courses
     LessonsDone lessons_;         // this run

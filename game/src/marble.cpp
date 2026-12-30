@@ -118,7 +118,11 @@ void jump(kiln::physics::World& world, kiln::physics::BodyId marble, const Groun
     glm::vec3 velocity = world.linear_velocity(marble);
     velocity -= ground.normal * std::max(glm::dot(velocity - ground.velocity, ground.normal), 0.0f); // the rebound
     const float gravity = -kiln::physics::WorldConfig{}.gravity.y;
-    velocity.y = std::max({velocity.y, ground.velocity.y, 0.0f}) +
+    // Rolling downhill it goes on down with the slope: without that the jump would be from standing still, and the ground
+    // would fall away under it, metres instead of `height` (user playtest).
+    const glm::vec3 moving = velocity - ground.velocity;
+    const float downhill = std::min((moving - (ground.normal * glm::dot(moving, ground.normal))).y, 0.0f);
+    velocity.y = std::max(velocity.y, std::max(ground.velocity.y, 0.0f) + downhill) +
                  std::sqrt(2.0f * gravity * std::max(height - ground.gap, 0.0f));
     world.set_linear_velocity(marble, velocity);
 }

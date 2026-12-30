@@ -40,6 +40,7 @@ struct Options {
     bool self_test = false; // run the self tests and exit
     std::string self_test_topic; // only this topic of them; empty: all
     std::optional<std::uint32_t> generator_sweep; // --generator-sweep: drive this many generated courses and exit
+    std::optional<std::uint8_t> sweep_difficulty;   // of this difficulty; none: of each in turn
     // --probe-size / --probe-interval (PLAN 10.2i): compared without a rebuild. Every 3rd frame by default: the
     // benchmark puts it at 0.43-0.50 ms against 1.28-1.46 ms every frame, with no visible lag (PLAN 10.2g, F-052).
     kiln::ReflectionProbeDesc probe{.capture_interval_frames = 3};
@@ -100,7 +101,7 @@ std::optional<Options> parse_options(std::span<char*> args)
         "[--marble-seed <n>] [--level <file.toml>] [--playground] [--test-scene] [--fullscreen] [--debug-menu] [--self-test [topic]] "
         "[--benchmark] [--probe-size <64..512, power of two>] [--probe-interval <frames>] [--samples <1..16>] [--no-occlusion] "
         "[--screenshots] [--view <name>] [--screenshot --camera <x,y,z> --target <x,y,z> [--marble <x,y,z>] [--at <seconds>]] "
-        "[--generate <difficulty 1..5>-<seed>] [--generator-sweep <n>] "
+        "[--generate <difficulty 1..5>-<seed>] [--generator-sweep <n> [difficulty]] "
         "[--ui hud|hud-missed|tutorial|tutorial-finish|finish|finish-creator|finish-slow|finish-pad|menu|menu-courses|menu-tutorial|menu-locked|menu-random|menu-saved|menu-marbles|menu-marbles-locked|menu-controls|menu-controls-pad|menu-settings] [--shots <directory>] [--size <width>x<height>]";
     Options options;
     // --screenshot's pose, checked once all arguments are read.
@@ -156,6 +157,14 @@ std::optional<Options> parse_options(std::span<char*> args)
             if (!options.generator_sweep || *options.generator_sweep < 1 || *options.generator_sweep > 1'000'000) {
                 kiln::log::error("Invalid --generator-sweep value (1 to 1000000 courses). {}", kUsage);
                 return std::nullopt;
+            }
+            if (next < args.size() && !std::string_view{args[next]}.starts_with('-')) {
+                options.sweep_difficulty = parse_number<std::uint8_t>(args[next++]);
+                if (!options.sweep_difficulty || *options.sweep_difficulty < 1 ||
+                    *options.sweep_difficulty > taw::kMaxCourseDifficulty) {
+                    kiln::log::error("Invalid --generator-sweep difficulty (1 to 5). {}", kUsage);
+                    return std::nullopt;
+                }
             }
         } else if (arg == "--playground") {
             options.game.shipped_level = "playground.toml";
@@ -317,7 +326,7 @@ int main(int argc, char** argv) try
     // Jolt's process-wide setup, before anything that simulates (and destroyed after it).
     const kiln::physics::Runtime physics_runtime;
     if (options->generator_sweep) {
-        return taw::sweep_courses(1, *options->generator_sweep) ? 0 : 1; // needs no window or GPU
+        return taw::sweep_courses(1, *options->generator_sweep, options->sweep_difficulty) ? 0 : 1; // needs no window or GPU
     }
 
     auto platform = kiln::Platform::init({.name = "Taw", .version = TAW_VERSION, .identifier = "io.github.hyzor.taw"});

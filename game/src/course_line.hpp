@@ -28,4 +28,8 @@ inline constexpr float kLineHeight = 1.8f;
 [[nodiscard]] bool crosses_line(const CourseLine& line, const glm::vec3& from, const glm::vec3& to,
                                 float radius) noexcept;
 
+// The course's heading at `line` (radians, a camera's yaw: 0 looks along -Z, positive turns left) for a marble that crossed it
+// from `from` to `to`: straight over it, onto the side the marble came out on.
+[[nodiscard]] float heading_over(const CourseLine& line, const glm::vec3& from, const glm::vec3& to) noexcept;
+
 } // namespace taw
