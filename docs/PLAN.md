@@ -359,7 +359,7 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
       - *blind side*: a gap straight into a leaning curve or a twist, landing on the lean.
     - **15.4e3 The track falls away behind the marble** 🚧 (Insane only; plan approved 2026-12-31). **15.4e3a, a version to play, with its sounds,** ✅ (2026-12-31;
       HANDBOOK G-131, [history](plan-history.md)).
-      - **15.4e3b** ⏳ rumble on a controller; the test driver racing the clock (its tries put the clock and the pieces back too), a new generator version with its digest and sweep; PERF.
+      - **15.4e3b** ⏳ rumble on a controller; the test driver racing the clock (its tries put the clock and the pieces back too), with a sweep; PERF.
       - *Done when* no course of a sweep of 1000 is impossible with the falling on; a tick and a frame cost no more than before within the noise (measured during a collapse); no allocation in play;
         a respawn and a restart put everything back (self test); and the user finds it urgent, not unfair.
       - *Open:* sections with something to wait for need enough slack. Where the track passes over itself, pieces fall through what is below: only drawn, but it may look wrong.

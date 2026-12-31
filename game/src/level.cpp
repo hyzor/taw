@@ -1020,6 +1020,9 @@ public:
     // The next piece added falls by itself, not with the others of its shapes.
     void loose_piece() { loose_.push_back(static_cast<std::uint32_t>(geometry_.mesh.indices.size())); }
 
+    // The open shapes follow one another along what they are of (PieceGroup::long_way).
+    void long_way() { long_way_ = true; }
+
     // Starts a collision shape; the pieces added until the next begin_shape()/finish() are its render pieces.
     // With `more`, all of them are the same pieces' shapes.
     void begin_shape(const CollisionShape& shape, std::span<const CollisionShape> more = {})
@@ -1088,6 +1091,7 @@ private:
                                         .index_count = static_cast<std::uint32_t>(geometry_.mesh.indices.size() - shape_first_index_),
                                         .first_shape = static_cast<std::uint32_t>(geometry_.shapes.size() - open_shapes_),
                                         .shape_count = static_cast<std::uint32_t>(open_shapes_),
+                                        .long_way = std::exchange(long_way_, false),
                                         .planks = std::exchange(loose_, {})});
         }
     }
@@ -1098,6 +1102,7 @@ private:
     std::size_t shape_first_index_ = 0;
     std::size_t open_shapes_ = 1;
     bool short_planks_;
+    bool long_way_ = false;
     std::vector<std::uint32_t> loose_; // where those pieces of the open shapes start
     bool open_ = false;
 };
@@ -1689,6 +1694,7 @@ void build_bend_rail(Builder& b, const Bend& bend, float side)
                                              .rise = (end.y - start.y) * longer}));
     }
     b.begin_shape(shapes.front(), std::span{shapes}.subspan(1));
+    b.long_way();
 
     // Its outline seen along it, corners rounded: a place and the way it faces, right and up.
     constexpr int kRound = 3; // steps round a corner

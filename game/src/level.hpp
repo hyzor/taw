@@ -432,6 +432,7 @@ struct PieceGroup {
     std::uint32_t index_count = 0;
     std::uint32_t first_shape = 0;
     std::uint32_t shape_count = 0;
+    bool long_way = false; // a rail or a fence: many short shapes along it, so it can be broken up between them
     std::vector<std::uint32_t> planks; // where each of its planks starts in the indices, if they fall one by one
 };
 

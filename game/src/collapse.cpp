@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <numeric>
 #include <optional>
 
@@ -248,7 +249,7 @@ BrokenMesh break_up(kiln::MeshData& mesh, std::span<const PieceGroup> groups, st
             first = std::min(first, seconds);
             last = std::max(last, seconds);
         }
-        const bool whole = !std::isfinite(last) || last - first <= kLongPass;
+        const bool whole = !group.long_way || !std::isfinite(last) || last - first <= kLongPass;
         const std::size_t count = whole ? 1 : static_cast<std::size_t>(std::ceil((last - first) / kPart));
         const float each = whole ? 1.0f : (last - first) / static_cast<float>(count);
         const std::size_t begin = parts.size();
@@ -261,7 +262,9 @@ BrokenMesh break_up(kiln::MeshData& mesh, std::span<const PieceGroup> groups, st
             parts[begin + i].falls = whole ? last : first + (each * static_cast<float>(i + 1));
         }
         for (std::uint32_t i = 0; i < group.shape_count; ++i) {
-            parts[part_at(falls[i])].shapes.push_back(group.first_shape + i);
+            const Bounds& bounds = shapes[group.first_shape + i];
+            const float middle = whole ? 0.0f : times.at((bounds.min + bounds.max) * 0.5f); // as its triangles below
+            parts[part_at(middle)].shapes.push_back(group.first_shape + i);
         }
         for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
             const glm::vec3 middle = (mesh.vertices[indices[i]].position + mesh.vertices[indices[i + 1]].position +

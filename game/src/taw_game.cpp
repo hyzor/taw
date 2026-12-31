@@ -39,6 +39,7 @@
 #include <format>
 #include <limits>
 #include <memory_resource>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <string>
@@ -1841,7 +1842,8 @@ std::expected<void, std::string> TawGame::load_wires(kiln::UploadBatch& upload, 
             groups.push_back({.first_index = static_cast<std::uint32_t>(first),
                               .index_count = static_cast<std::uint32_t>(all.indices.size() - first),
                               .first_shape = static_cast<std::uint32_t>(built.first[i]),
-                              .shape_count = static_cast<std::uint32_t>(end - built.first[i])});
+                              .shape_count = static_cast<std::uint32_t>(end - built.first[i]),
+                              .long_way = true});
         }
         return load_falling_track(upload, std::move(all), groups, shapes, *times, steel, *body);
     }
