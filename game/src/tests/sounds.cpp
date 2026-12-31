@@ -184,17 +184,22 @@ void test_impact_sound(Checker& c)
                 impact_surface(edge + (0.51f * edge_normal), kMarbleRadius, (3.0f * edge_normal) + edge_tangent, {},
                                speed_bump).surface == ImpactSurface::Walnut,
             "rolled off a speed bump onto the floor beside it, on the floor; landing on its edge, in walnut");
-    // A spinner's walnut box posed by its body (here a 2 m box along +X, 0.15 m half-thick, turned a quarter turn about
-    // Y at (10, 1, 0)): it now reaches along -Z, so the marble beside its tip there, pushed off it, knocks in walnut,
+    // A spinner's steel box posed by its body (here a 2 m box along +X, 0.15 m half-thick, turned a quarter turn about
+    // Y at (10, 1, 0)): it now reaches along -Z, so the marble beside its tip there, pushed off it, knocks as a steel beam,
     // and where the box pointed before doesn't.
     const CollisionShape arm{.kind = CollisionShape::Kind::Box,
                              .centre = {1.0f, 0.32f, 0.0f},
                              .half_extents = {1.0f, 0.3f, 0.15f}};
     const glm::quat quarter = glm::angleAxis(glm::radians(90.0f), glm::vec3{0.0f, 1.0f, 0.0f});
-    const std::array spinner{walnut_box(arm, glm::vec3{10.0f, 1.0f, 0.0f}, quarter)};
-    c.check(impact_surface({10.0f + 0.15f + kMarbleRadius, resting, -1.5f}, kMarbleRadius, east, {}, spinner).surface == ImpactSurface::Walnut &&
+    std::array spinner{walnut_box(arm, glm::vec3{10.0f, 1.0f, 0.0f}, quarter)};
+    spinner[0].steel = true;
+    c.check(impact_surface({10.0f + 0.15f + kMarbleRadius, resting, -1.5f}, kMarbleRadius, east, {}, spinner).surface == ImpactSurface::Beam &&
                 impact_surface({11.5f, resting, 0.15f + kMarbleRadius + 0.3f}, kMarbleRadius, east, {}, spinner).surface == ImpactSurface::Floor,
-            "against a turned spinner box, in walnut; where it no longer is, on the floor");
+            "against a turned spinner box, as a steel beam; where it no longer is, on the floor");
+    // A disk of 2 m: landing on it, and rolling against its rim from a lower floor; but not a landing beside it.
+    c.check(hits_disk({1.0f, kMarbleRadius, 0.0f}, 2.0f, up) && hits_disk({2.0f + kMarbleRadius, -0.1f, 0.0f}, 2.0f, east) &&
+                !hits_disk({2.0f + kMarbleRadius, -0.1f, 0.0f}, 2.0f, up) && !hits_disk({2.7f, kMarbleRadius, 0.0f}, 2.0f, up),
+            "a disk is hit on its top and its rim, not beside it");
     c.check(surface(2.0f + touching + 0.3f, resting, -3.0f, up) == ImpactSurface::Floor &&
                 surface(2.0f, 1.0f + 0.6f + kMarbleRadius + 0.3f, -3.0f, up) == ImpactSurface::Floor &&
                 surface(5.5f + kMarbleRadius + 0.3f, resting, -3.0f, east) == ImpactSurface::Floor &&

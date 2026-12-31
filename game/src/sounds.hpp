@@ -102,13 +102,20 @@ inline constexpr float kRollingTiePulse = 0.6f; // how strong; 0: none
 }
 
 // The impact knocks (A.2, HANDBOOK G-054), played once per impact, three takes per surface: walnut (the blocks and
-// the spinners' hubs), the steel pegs, and the rest of the wood (the planks of platforms, ramps, movers and spinner
-// arms: landing on them, or hitting a ramp's side). A take is picked per knock so repeated hits don't sound identical.
+// rails), steel, which sounds different as a peg, a spinner's beam, a disk's plate and a wire rail, and the rest of the wood
+// (the planks of platforms, ramps and movers: landing on them, or hitting a ramp's side). A take is picked per knock so repeated
+// hits don't sound identical.
 // All peak at the same level, so the impact speed alone sets their volume.
 inline constexpr std::array<std::string_view, 3> kImpactBlockSoundFiles{"impact_block_1.wav", "impact_block_2.wav",
                                                                         "impact_block_3.wav"};
 inline constexpr std::array<std::string_view, 3> kImpactSteelSoundFiles{"impact_steel_1.wav", "impact_steel_2.wav",
                                                                         "impact_steel_3.wav"};
+inline constexpr std::array<std::string_view, 3> kImpactBeamSoundFiles{"impact_beam_1.wav", "impact_beam_2.wav",
+                                                                      "impact_beam_3.wav"};
+inline constexpr std::array<std::string_view, 3> kImpactPlateSoundFiles{"impact_plate_1.wav", "impact_plate_2.wav",
+                                                                       "impact_plate_3.wav"};
+inline constexpr std::array<std::string_view, 3> kImpactWireSoundFiles{"impact_wire_1.wav", "impact_wire_2.wav",
+                                                                      "impact_wire_3.wav"};
 inline constexpr std::array<std::string_view, 3> kImpactFloorSoundFiles{"impact_floor_1.wav", "impact_floor_2.wav",
                                                                         "impact_floor_3.wav"};
 // A bumper's thunk as it throws the marble away (PLAN Step 21): not damped.
@@ -386,7 +393,8 @@ private:
     float cooldown_ = 0.0f;
 };
 
-enum class ImpactSurface : std::uint8_t { Floor, Walnut, Steel, Brass };
+// Steel: a peg. Beam: a spinner's arm or hub; Plate: a disk; Wire: a wire rail: steel too, but each with its own sound.
+enum class ImpactSurface : std::uint8_t { Floor, Walnut, Steel, Brass, Beam, Plate, Wire };
 [[nodiscard]] constexpr bool is_metal(ImpactSurface surface) noexcept
 {
     return surface != ImpactSurface::Floor && surface != ImpactSurface::Walnut;
@@ -404,6 +412,7 @@ struct WalnutBox {
     glm::vec3 centre{0.0f};
     glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
     glm::vec3 half_extents{0.0f};
+    bool steel = false; // not walnut after all: a spinner's arm or hub
 };
 
 // A block's box (`position` is the centre of its bottom face).
@@ -422,8 +431,8 @@ struct WalnutBox {
 }
 
 // What the marble (centre `marble`, radius `marble_radius`) hit, from where it is just after an impact and the
-// impact's push (`impulse`, the sudden change of its velocity; HANDBOOK G-054): a steel peg or a walnut box (a block, a
-// rail or a spinner's hub; its cherry arm knocks as floor planks) if the marble is against it (within kPegContactSlack
+// impact's push (`impulse`, the sudden change of its velocity; HANDBOOK G-054): a steel peg, a walnut box (a block or a
+// rail) or a spinner's steel one if the marble is against it (within kPegContactSlack
 // of touching) *and* the push came from it, pointing from the piece towards the marble within kImpactFacing; else the
 // floor planks. Being against a piece isn't enough:
 // a marble falling off a block lands on the floor right beside it, pushed up, not away from the block's side. The
@@ -434,6 +443,17 @@ struct WalnutBox {
 // ≈ 50° from straight up.
 inline constexpr float kPegContactSlack = 0.05f; // m: the marble has started bouncing off by the time we look
 inline constexpr float kImpactFacing = 0.85f;    // cos 32°: the push's direction against the direction off the piece
+
+// Whether the marble, `local` from the middle of a disk's top, was pushed (`impulse`) by the disk: off its top or its rim.
+[[nodiscard]] inline bool hits_disk(const glm::vec3& local, float disk_radius, const glm::vec3& impulse) noexcept
+{
+    const glm::vec2 across{local.x, local.z};
+    const float out = glm::length(across);
+    const glm::vec2 near = out > disk_radius ? across * (disk_radius / out) : across;
+    const glm::vec3 offset = local - glm::vec3{near.x, std::clamp(local.y, -kDiskThickness, 0.0f), near.y};
+    const float distance = glm::length(offset);
+    return distance <= kMarbleRadius + kPegContactSlack && glm::dot(offset, impulse) >= kImpactFacing * distance * glm::length(impulse);
+}
 
 [[nodiscard]] inline ImpactHit impact_surface(const glm::vec3& marble, float marble_radius, const glm::vec3& impulse,
                                               std::span<const Peg> pegs, std::span<const WalnutBox> walnut) noexcept
@@ -464,6 +484,9 @@ inline constexpr float kImpactFacing = 0.85f;    // cos 32°: the push's directi
         const glm::vec3 offset = local - glm::clamp(local, -box.half_extents, box.half_extents);
         if (hit_from(box.rotation * offset)) {
             const glm::vec3& h = box.half_extents;
+            if (box.steel) {
+                return {.surface = ImpactSurface::Beam};
+            }
             return {.surface = ImpactSurface::Walnut, .size = 2.0f * std::min({h.x, h.y, h.z})};
         }
     }
@@ -476,8 +499,8 @@ inline constexpr float kImpactFacing = 0.85f;    // cos 32°: the push's directi
 // Steel: the takes sound like a thin peg already, so the thinnest peg (0.15 m) plays as recorded and nothing plays
 // higher; bigger pegs drop steeply, so the sizes stay apart: 0.2 m ≈ 3 semitones lower, the 0.5 m peg at the 7
 // semitone floor (a playtest: 0.15 and 0.2 m sounded alike, and pitching the thin one up sounded shrill).
-// Walnut: 0.4 m plays as recorded, within ±4 semitones: a 0.8 m block ≈ 4 lower, a 0.6 m block 2.4 lower, the
-// spinner's 0.48 m hub 1 lower and a 0.18 m speed bump 4 higher. The floor plays as recorded.
+// Walnut: 0.4 m plays as recorded, within ±4 semitones: a 0.8 m block ≈ 4 lower, a 0.6 m block 2.4 lower
+// and a 0.18 m speed bump 4 higher. The floor plays as recorded.
 inline constexpr float kPegReferenceRadius = 0.15f;        // m
 inline constexpr float kPegSizeExponent = 0.6f;
 inline constexpr float kPegMinRate = 0.6674f;              // 2^(-7/12): 7 semitones down

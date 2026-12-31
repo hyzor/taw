@@ -488,6 +488,9 @@ void TawGame::load_audio()
     std::vector<kiln::SoundId> impact_steel = load_takes(kImpactSteelSoundFiles, kImpactSteelDamping);
     std::vector<kiln::SoundId> impact_floor = load_takes(kImpactFloorSoundFiles);
     std::vector<kiln::SoundId> impact_brass = load_takes(kImpactBrassSoundFiles);
+    std::vector<kiln::SoundId> impact_beam = load_takes(kImpactBeamSoundFiles);
+    std::vector<kiln::SoundId> impact_plate = load_takes(kImpactPlateSoundFiles);
+    std::vector<kiln::SoundId> impact_wire = load_takes(kImpactWireSoundFiles);
     std::vector<kiln::SoundId> block = load_takes(kBlockSoundFiles, 0.0f, kiln::SoundGroup::Ambient);
     // Ambient, so that however much falls, the marble's own knocks are heard.
     std::vector<kiln::SoundId> collapse = load_takes(kCollapseSoundFiles, 0.0f, kiln::SoundGroup::Ambient);
@@ -514,6 +517,9 @@ void TawGame::load_audio()
     impact_steel_sounds_.sounds = std::move(impact_steel);
     impact_floor_sounds_.sounds = std::move(impact_floor);
     impact_brass_sounds_.sounds = std::move(impact_brass);
+    impact_beam_sounds_.sounds = std::move(impact_beam);
+    impact_plate_sounds_.sounds = std::move(impact_plate);
+    impact_wire_sounds_.sounds = std::move(impact_wire);
     block_sounds_.sounds = std::move(block);
     creak_sounds_.sounds = std::move(creaks);
     creaks_ = static_cast<std::uint32_t>(std::chrono::system_clock::now().time_since_epoch().count()); // not the same ones every time the game starts
@@ -546,14 +552,21 @@ void TawGame::update_impact(const glm::vec3& velocity_before, bool kicked, float
 {
     // The surface picks the threshold (sounds.hpp) as well as the clip, so it is decided before the detector runs.
     const glm::vec3 position = physics().position(marble_body_);
-    walnut_.resize(walnut_blocks_); // the spinners' walnut hubs, where they are now (their cherry arms knock as wood)
+    walnut_.resize(walnut_blocks_); // the spinners' and gates' steel, where it is now
     for (const ActiveSpinner& s : spinners_) {
         const glm::vec3 pivot = physics().position(s.body);
         const glm::quat turn = physics().rotation(s.body);
         for (const CollisionShape& shape : s.shapes) {
-            if (shape.walnut) {
+            if (shape.kind == CollisionShape::Kind::Box) {
                 walnut_.push_back(walnut_box(shape, pivot, turn));
+                walnut_.back().steel = true;
             }
+        }
+    }
+    for (const ActiveMover& m : movers_) {
+        if (is_gate(m.mover)) {
+            walnut_.push_back(walnut_box(m.shape, physics().position(m.body), physics().rotation(m.body)));
+            walnut_.back().steel = true;
         }
     }
     const glm::vec3 after = physics().linear_velocity(marble_body_);
@@ -566,7 +579,13 @@ void TawGame::update_impact(const glm::vec3& velocity_before, bool kicked, float
                hits_wire(wires_, position, impulse, kPegContactSlack, kImpactFacing);
     };
     if (hit.surface == ImpactSurface::Floor && (on_wires(wires_, position) || struck_wire())) {
-        hit = {.surface = ImpactSurface::Steel, .size = 2.0f * kWireRadius};
+        hit = {.surface = ImpactSurface::Wire};
+    }
+    const auto on_disk = [&](const ActiveSpinner& s) {
+        return s.spinner.arms == 0 && hits_disk(position - s.spinner.position, s.spinner.length, impulse);
+    };
+    if (hit.surface == ImpactSurface::Floor && std::ranges::any_of(spinners_, on_disk)) {
+        hit = {.surface = ImpactSurface::Plate};
     }
     if (kicked) {
         hit = {.surface = ImpactSurface::Brass};
@@ -587,6 +606,9 @@ void TawGame::update_impact(const glm::vec3& velocity_before, bool kicked, float
     }
     KnockTakes& takes = surface == ImpactSurface::Steel   ? impact_steel_sounds_
                         : surface == ImpactSurface::Brass ? impact_brass_sounds_
+                        : surface == ImpactSurface::Beam  ? impact_beam_sounds_
+                        : surface == ImpactSurface::Plate ? impact_plate_sounds_
+                        : surface == ImpactSurface::Wire  ? impact_wire_sounds_
                         : surface == ImpactSurface::Floor ? impact_floor_sounds_
                                                           : impact_block_sounds_;
     const std::optional<kiln::SoundId> knock = takes.next().or_else([&] { return impact_block_sounds_.next(); });
@@ -931,7 +953,7 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
             falling_objects_.push_back({.falls = times->of(glm::min(low, low + mover.travel), glm::max(high, high + mover.travel)),
                                         .entity = mover_entity, .renderer = look, .body = *body, .middle = -0.5f * mover.size.y});
         }
-        movers_.push_back({.mover = mover, .entity = mover_entity, .body = *body});
+        movers_.push_back({.mover = mover, .entity = mover_entity, .body = *body, .shape = mover_geometry.shape});
         const MoverPeaks peaks = mover_peaks(mover);
         kiln::log::info("  mover {}: travel {:.1f} m, period {:.1f} s, dwell {:.1f} s: peak {:.2f} m/s, {:.2f} m/s²",
                         i, glm::length(mover.travel), mover.period, mover.dwell, peaks.speed, peaks.acceleration);
@@ -1778,10 +1800,10 @@ std::expected<void, std::string> TawGame::load_pegs(kiln::UploadBatch& upload, c
     walnut_.clear();
     std::size_t spinner_boxes = 0;
     for (const ActiveSpinner& s : spinners_) {
-        spinner_boxes += static_cast<std::size_t>(std::ranges::count_if(s.shapes, &CollisionShape::walnut));
+        spinner_boxes += static_cast<std::size_t>(std::ranges::count(s.shapes, CollisionShape::Kind::Box, &CollisionShape::kind));
     }
     const auto static_walnut = static_cast<std::size_t>(std::ranges::count_if(geometry.shapes, &CollisionShape::walnut));
-    walnut_.reserve(static_walnut + spinner_boxes);
+    walnut_.reserve(static_walnut + spinner_boxes + level.movers.size());
     for (const CollisionShape& shape : geometry.shapes) {
         if (shape.walnut) { // the blocks and rails, where the level body (at the origin, unturned) holds them
             walnut_.push_back(walnut_box(shape, glm::vec3{0.0f}, glm::quat{1.0f, 0.0f, 0.0f, 0.0f}));

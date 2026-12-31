@@ -429,6 +429,7 @@ private:
         Mover mover;
         kiln::Entity entity;
         kiln::physics::BodyId body;
+        CollisionShape shape;
     };
     std::vector<ActiveMover> movers_;
     // Spinners (Step 10.2c): the same, turning instead of travelling.
@@ -547,6 +548,9 @@ private:
     KnockTakes impact_steel_sounds_;
     KnockTakes impact_floor_sounds_;
     KnockTakes impact_brass_sounds_;
+    KnockTakes impact_beam_sounds_;
+    KnockTakes impact_plate_sounds_;
+    KnockTakes impact_wire_sounds_;
     KnockTakes block_sounds_;
     KnockTakes creak_sounds_;
     std::uint32_t creaks_ = 0; // which one is next

@@ -84,6 +84,9 @@ set(TAW_AUDIO_SOURCES assets/audio/checkpoint.wav assets/audio/finish.wav
     assets/audio/impact_block_1.wav assets/audio/impact_block_2.wav assets/audio/impact_block_3.wav
     assets/audio/impact_floor_1.wav assets/audio/impact_floor_2.wav assets/audio/impact_floor_3.wav
     assets/audio/impact_steel_1.wav assets/audio/impact_steel_2.wav assets/audio/impact_steel_3.wav
+    assets/audio/impact_beam_1.wav assets/audio/impact_beam_2.wav assets/audio/impact_beam_3.wav
+    assets/audio/impact_plate_1.wav assets/audio/impact_plate_2.wav assets/audio/impact_plate_3.wav
+    assets/audio/impact_wire_1.wav assets/audio/impact_wire_2.wav assets/audio/impact_wire_3.wav
     assets/audio/impact_brass_1.wav assets/audio/impact_brass_2.wav assets/audio/impact_brass_3.wav
     assets/audio/rolling.wav assets/audio/rolling_steel.wav assets/audio/wind.wav
     assets/audio/spinner.wav assets/audio/disk.wav
