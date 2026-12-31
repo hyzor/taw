@@ -451,6 +451,65 @@ void test_step_allocations_and_time(Checker& c)
               elapsed.count() / kSteps, kSteps);
 }
 
+// One of three planks of a static body goes and comes back: what sleeps on it falls, the others stay.
+void test_shape_switched_off(Checker& c)
+{
+    auto world = make_world(c, "world for a body with a shape switched off");
+    if (!world) {
+        return;
+    }
+    constexpr float kRadius = 0.25f;
+    std::array<Shape, 3> planks;
+    for (std::size_t i = 0; i < planks.size(); ++i) {
+        planks[i] = {.position = {static_cast<float>(i) * 2.0f, -0.1f, 0.0f}, .half_extents = {1.0f, 0.1f, 1.0f}};
+    }
+    auto track = world->add_static_body(planks, kWood);
+    auto resting = add_ball(*world, kRadius, {.position = {2.0f, kRadius, 0.0f}});
+    auto beside = add_ball(*world, kRadius, {.position = {4.0f, kRadius, 0.0f}});
+    if (!c.expect(track, "a track of three planks") || !c.expect(resting, "a ball") || !c.expect(beside, "another")) {
+        return;
+    }
+    for (int i = 0; i < 480; ++i) {
+        world->step(kDt);
+    }
+    c.check(!world->active(*resting) && !world->active(*beside), "both balls sleep on the track");
+    const std::uint64_t before = heap_allocation_count();
+    world->set_shape_enabled(*track, 1, false);
+    for (int i = 0; i < 120; ++i) {
+        world->step(kDt);
+    }
+    const std::uint64_t allocations = heap_allocation_count() - before;
+    c.check(!heap_tracking_enabled() || allocations == 0,
+            std::format("switching a shape off made {} heap allocations (expected 0)", allocations));
+    const float fallen = world->position(*resting).y;
+    c.check(std::abs(fallen - (kRadius - (0.5f * kGravity * 0.25f))) < 0.05f,
+            std::format("the ball on the plank that went falls freely (y = {:.2f} m after 0.5 s)", fallen));
+    c.check(std::abs(world->position(*beside).y - kRadius) < 0.001f, "the one on the next plank stays");
+    const auto ray_hits = [&] {
+        const auto hit = world->cast_ray({2.0f, 1.0f, 0.0f}, {0.0f, -1.15f, 0.0f});
+        return hit && hit->body == *track; // not the ball below
+    };
+    const auto sphere_hits = [&] {
+        const auto contact = world->collide_sphere({2.0f, kRadius, 0.0f}, kRadius, 0.01f);
+        return contact && contact->body == *track;
+    };
+    c.check(!ray_hits() && !sphere_hits(), "queries go through where it was");
+    // Fast enough to need continuous collision.
+    world->reset(*resting, {2.0f, 1.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f});
+    world->set_linear_velocity(*resting, {0.0f, -150.0f, 0.0f});
+    world->step(kDt);
+    world->step(kDt);
+    c.check(world->position(*resting).y < -0.2f, "a fast ball goes through too");
+    world->reset(*resting, {2.0f, 5.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f}); // out of the queries' way
+    world->set_shape_enabled(*track, 1, true);
+    c.check(ray_hits() && sphere_hits(), "switched on again, it is there");
+    world->reset(*resting, {2.0f, 1.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f});
+    world->set_linear_velocity(*resting, {0.0f, -150.0f, 0.0f});
+    world->step(kDt);
+    world->step(kDt);
+    c.check(world->position(*resting).y > 0.0f, "and stops a fast ball");
+}
+
 // Steps stay allocation-free with more moving bodies too: Jolt's per-step broadphase array grows with them (F-028).
 void test_many_bodies_allocations(Checker& c)
 {
@@ -828,6 +887,7 @@ bool run_physics_self_test()
     test_rounded_shapes_match_meshes(checker);
     test_no_tunnelling(checker);
     test_step_allocations_and_time(checker);
+    test_shape_switched_off(checker);
     test_many_bodies_allocations(checker);
     test_kinematic_carry(checker);
     test_kinematic_lift(checker);

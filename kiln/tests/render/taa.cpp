@@ -788,6 +788,13 @@ void test_motion_history(Checker& c)
     history.reset();
     const auto after_reset = frame({9.0f, 0.0f, 0.0f}, true);
     c.check(after_reset[0].previous_model == after_reset[0].model, "after reset() the previous model is the current one");
+    scene.set_mesh_renderer(a, MeshRenderer{.dynamic = true, .visible = false});
+    const auto hidden = frame({10.0f, 0.0f, 0.0f}, true);
+    scene.set_mesh_renderer(a, MeshRenderer{.dynamic = true});
+    const auto shown = frame({11.0f, 0.0f, 0.0f}, true);
+    c.check(hidden.size() == 1 && hidden[0].renderer_index == 1 && shown.size() == 2 &&
+                shown[0].previous_model == at({10.0f, 0.0f, 0.0f}),
+            "a hidden renderer isn't drawn, and moves on from where it was when it shows again");
     MotionHistory small;
     small.resize(1);
     std::pmr::vector<MeshDraw> draws{&arena};

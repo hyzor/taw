@@ -49,7 +49,7 @@ private:
     std::size_t staged_count_ = 0;
 };
 
-// Appends one MeshDraw per mesh renderer in `scene`, interpolated by `alpha` (FrameContext::alpha), with
+// Appends one MeshDraw per mesh renderer in `scene` that is visible, interpolated by `alpha` (FrameContext::alpha), with
 // renderer_index set. With `history`, previous_model comes from it and this frame's models are staged in it.
 void append_mesh_draws(const Scene& scene, float alpha, std::pmr::vector<MeshDraw>& draws,
                        MotionHistory* history = nullptr);

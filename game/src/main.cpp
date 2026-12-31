@@ -366,6 +366,7 @@ int main(int argc, char** argv) try
         **gpu, *window,
         {.present_mode = present_mode,
          .pipeline_cache_path = std::move(pipeline_cache_path),
+         .mesh_pool = taw::kMeshPool,
          .reflection_probe = options->probe,
          .taa_samples = options->taa_samples});
     if (!renderer) {

@@ -62,7 +62,7 @@ void with_game(kiln::GpuContext& gpu, kiln::Window& window, Checker& c, void (*r
         std::format("taw-game-test-{}", std::chrono::steady_clock::now().time_since_epoch().count());
     std::error_code ignored;
     std::filesystem::create_directories(root, ignored);
-    auto renderer = kiln::Renderer::create(gpu, window, {.present_mode = kiln::PresentMode::Fifo, .taa_samples = 1});
+    auto renderer = kiln::Renderer::create(gpu, window, {.present_mode = kiln::PresentMode::Fifo, .mesh_pool = kMeshPool, .taa_samples = 1});
     if (c.expect(renderer, "the game's renderer created") != nullptr) {
         TawGame game{**renderer, window, GameOptions{.progress_dir = root}};
         const auto loaded = game.load();
@@ -450,6 +450,7 @@ void game_tests(kiln::GpuContext& gpu, kiln::Window& window, Checker& c)
         t.test_view_after_fall();
         t.test_ghosts();
         t.test_generated_courses();
+        t.test_collapse();
     });
 }
 } // namespace taw::tests

@@ -45,9 +45,9 @@ inline constexpr float kRollingSilentBelow = 0.3f; // m/s: below, it fades out a
 inline constexpr float kRollingSlide = 0.5f;       // of the speed the marble slides at, added to the speed heard: it scrapes
 inline constexpr RollingSound kRollingOnWood{.max_gain = 0.42f, .gain_exponent = 1.0f, .low_cutoff = 350.0f, .high_cutoff = 5000.0f,
                                              .min_rate = 0.70f, .max_rate = 1.40f, .turn_swell = 0.25f, .lingers = 0.12f};
-// At one level steel is about 3 dB louder to the ear than wood, so it is kept lower. On a rail the marble skips for up to 0.1 s
-// at a time (measured on Insane courses).
-inline constexpr RollingSound kRollingOnSteel{.max_gain = 0.22f, .gain_exponent = 0.8f, .low_cutoff = 600.0f, .high_cutoff = 4500.0f,
+// Steel is kept about 3 dB quieter to the ear than wood. On a rail the marble skips for up to 0.1 s at a time (measured on Insane
+// courses).
+inline constexpr RollingSound kRollingOnSteel{.max_gain = 0.28f, .gain_exponent = 0.8f, .low_cutoff = 540.0f, .high_cutoff = 3700.0f,
                                               .min_rate = 0.80f, .max_rate = 1.25f, .turn_swell = 0.15f, .lingers = 0.25f};
 
 // The marble's motion over the surface under it, both relative to that (`normal`). A push, a brake or a landing makes it turn
@@ -112,8 +112,8 @@ inline constexpr std::array<std::string_view, 3> kImpactSteelSoundFiles{"impact_
 inline constexpr std::array<std::string_view, 3> kImpactFloorSoundFiles{"impact_floor_1.wav", "impact_floor_2.wav",
                                                                         "impact_floor_3.wav"};
 // The steel takes ring for a long time; at load they are damped by exp(-t / kImpactSteelDamping) on top of their own
-// decay (about -6 dB at 0.2 s, -14 dB at 0.5 s), so a peg hit stays a tap.
-inline constexpr float kImpactSteelDamping = 0.3f; // s
+// decay (about -6 dB at 0.1 s, -12 dB at 0.2 s), so a peg hit stays a tap.
+inline constexpr float kImpactSteelDamping = 0.15f; // s
 // The walnut takes are damped too, more gently against their short decay (about −4 dB at 50 ms, −9 dB at 0.1 s).
 inline constexpr float kImpactWalnutDamping = 0.1f; // s
 
@@ -132,7 +132,7 @@ inline constexpr float kImpactWalnutDamping = 0.1f; // s
 inline constexpr float kImpactWoodMinDelta = 2.5f;   // m/s: gentler touches make no sound
 inline constexpr float kImpactSteelMinDelta = 1.2f;  // m/s
 inline constexpr float kImpactWoodGainScale = 0.8f;  // × impact_gain(): wood knocks play slightly quieter
-inline constexpr float kImpactSteelGainScale = 0.5f; // × impact_gain(): the steel takes are bright; half (−6 dB)
+inline constexpr float kImpactSteelGainScale = 0.44f; // × impact_gain(): the steel takes are bright; less than half (−7 dB)
 inline constexpr float kImpactFullDelta = 6.0f;     // m/s: the loudest knock
 inline constexpr float kImpactGainExponent = 1.5f;
 inline constexpr float kImpactMaxGain = 1.0f;
@@ -176,7 +176,7 @@ inline constexpr std::array<WindLayer, 2> kWindLayers{{{.gain = 1.0f, .cutoff = 
             .phase = layer.phase};
 }
 
-inline constexpr float kPieceNear = 3.0f; // m from where a moving piece reaches: half as strong as there
+inline constexpr float kPieceNear = 5.0f; // m from where a moving piece reaches: half as strong as there
 inline constexpr float kPieceInaudible = 0.05f; // nearness()
 
 // What turns, a spinner's arms or a disk, sounds as long as it does, a loop each: louder and higher the faster it goes, fading
@@ -233,6 +233,42 @@ struct TurningSound {
     const float away = 0.5f - (0.5f * std::cos(past_marble(spinner, seconds, marble) * kTurn));
     return {.gain = gain * (1.0f - (spinner_swell * away)),
             .rate = (0.75f + (0.5f * share)) * (0.92f + (0.16f * hash01(index, 0)))};
+}
+
+// The wood creaks now and then, somewhere: faint, at any moment, nearer or further, from smaller or bigger planks.
+inline constexpr std::array<std::string_view, 5> kCreakSoundFiles{"creak_1.wav", "creak_2.wav", "creak_3.wav", "creak_4.wav",
+                                                                  "creak_5.wav"};
+inline constexpr float kCreakGain = 0.1f; // of the nearest
+struct Creak {
+    float wait = 0.0f; // s since the one before
+    float gain = 0.0f; // of kCreakGain
+    float rate = 1.0f;
+};
+[[nodiscard]] inline Creak creak(std::uint32_t which) noexcept
+{
+    return {.wait = 2.0f + (6.0f * hash01(which, 11)), .gain = 0.35f + (0.65f * hash01(which, 12)),
+            .rate = 0.6f + (0.45f * hash01(which, 13))};
+}
+
+// The track falling away behind the marble: knocks of dense wooden blocks, without their deep bass.
+// Every piece that goes knocks at once and a few times more against its neighbours (Rattle), so it follows how fast the track falls.
+inline constexpr std::array<std::string_view, 12> kCollapseSoundFiles{
+    "collapse_1.wav", "collapse_2.wav", "collapse_3.wav", "collapse_4.wav",  "collapse_5.wav",  "collapse_6.wav",
+    "collapse_7.wav", "collapse_8.wav", "collapse_9.wav", "collapse_10.wav", "collapse_11.wav", "collapse_12.wav"};
+// Steel rails that fall clank, deep and dull: they don't ring as a peg that is hit.
+inline constexpr std::array<std::string_view, 3> kCollapseSteelSoundFiles{"collapse_steel_1.wav", "collapse_steel_2.wav",
+                                                                          "collapse_steel_3.wav"};
+inline constexpr int kRattles = 2; // knocks of a wooden piece after its first
+struct Rattle {
+    float wait = 0.0f; // s after the piece went
+    float gain = 1.0f; // of its first knock's
+    float rate = 1.0f;
+};
+[[nodiscard]] inline Rattle rattle(std::uint32_t piece, int which) noexcept
+{
+    const std::uint32_t salt = 20U + (3U * static_cast<std::uint32_t>(which));
+    return {.wait = (0.13f * static_cast<float>(which)) + 0.03f + (0.13f * hash01(piece, salt)),
+            .gain = 0.45f + (0.35f * hash01(piece, salt + 1)), .rate = 0.75f + (0.55f * hash01(piece, salt + 2))};
 }
 
 // What travels whooshes once a move, loudest halfway, when it is fastest: the slower it goes the longer and deeper. A block that
@@ -315,7 +351,10 @@ struct SoundTuning {
     float steel_knock_gain = kImpactSteelGainScale;
     float checkpoint_gain = kCheckpointGain;
     float finish_gain = kFinishGain;
+    float crack_gain = 0.3f; // track falling away behind the marble
+    float rail_gain = 0.22f;  // and steel rails
     float wind_gain = kWindGain;
+    float creak_gain = kCreakGain;
     float spinner_gain = kSpinnerGain;
     float spinner_swell = kSpinnerSwell;
     float disk_gain = kDiskGain;

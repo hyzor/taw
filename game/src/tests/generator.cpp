@@ -184,9 +184,8 @@ void test_kickers_and_pegs(Checker& c)
     c.check(kickers > 5 && crossed.empty(), std::format("{} kickers' gaps take a jump; rolled over:{}", kickers, crossed));
     // Or a course within the limit might not load.
     constexpr std::int64_t kBesides = (20 * 1024 * 3) + 8192; // indices of the marble, and of flags and lines
-    const kiln::MeshPoolDesc pool = kiln::RendererDesc{}.mesh_pool;
-    c.check(oversized.empty() && (kMaxLevelPieces * kPieceIndices) + kBesides < pool.max_indices &&
-                (kMaxLevelPieces * kPieceVertices) + (kBesides / 5) < pool.max_vertices,
+    c.check(oversized.empty() && (kMaxCutPieces * kPieceIndices) + kBesides < kMeshPool.max_indices &&
+                (kMaxCutPieces * kPieceVertices) + (kBesides / 5) < kMeshPool.max_vertices,
             "a course's meshes are no larger than its pieces count for, and the most of those fit the mesh pool;" + oversized);
     c.check(misplaced.empty(), "every peg stands on the track, clear of the others;" + misplaced);
 }

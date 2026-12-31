@@ -71,6 +71,10 @@ Levels are TOML files in `game/levels/`. The format is described by the comments
 - The build copies levels next to the executable. To try an edit without rebuilding:
   `taw --level game/levels/level1.toml`.
 - A broken file stops the game with the file, line and key at fault.
+- `[collapse]` makes the track fall away behind the marble (Insane courses have it): `ways` are lists of `[x, y, z, seconds]` along the route, and each
+  piece falls at the time of the place nearest to it. Optional: `pace` (times as fast as those seconds), `head_start` (seconds it waits when the marble leaves the
+  start or a checkpoint), `lead` (how many seconds ahead the marble may get before it comes faster) and `catch_up` (how much faster for each second beyond that).
+  The debug panel (F1) has the same settings under "Falling track".
 - `[marble]` gives a level a marble that handles differently: `push` (m/s²), `top_speed` (m/s, where the push fades out), `assist` and
   `cornering` (m/s²); what it leaves out stays ordinary. Insane random courses have one.
 - A course's picture in the menu is taken from its `[[view]]` named `menu`. After changing that view or the layout, take it

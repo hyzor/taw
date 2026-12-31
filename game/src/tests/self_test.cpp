@@ -35,6 +35,7 @@ bool run_self_tests(kiln::GpuContext& gpu, kiln::Window& window, std::string_vie
     add("generator", generator_tests);
     add("marble", marble_tests);
     add("pieces", pieces_tests);
+    add("collapse", collapse_tests);
     add("camera", camera_tests);
     add("sounds", sounds_tests);
     add("shots", shots_tests);

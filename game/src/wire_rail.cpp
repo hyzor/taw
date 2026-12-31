@@ -379,18 +379,20 @@ kiln::MeshData wire_mesh(const WireRail& rail)
     return mesh;
 }
 
-std::expected<kiln::physics::BodyId, std::string> add_wire_body(kiln::physics::World& world, std::span<const WireRail> rails)
+WireShapes wire_shapes(std::span<const WireRail> rails)
 {
     using kiln::physics::Shape;
-    std::vector<Shape> shapes;
-    std::vector<std::array<glm::vec3, 8>> strips; // must outlive the call
+    WireShapes built;
+    std::vector<Shape>& shapes = built.shapes;
+    std::vector<std::array<glm::vec3, 8>>& strips = built.strips;
     std::size_t steps_in_all = 0;
     for (const WireRail& rail : rails) {
         steps_in_all += static_cast<std::size_t>(std::ceil(wire_length(rail) / kStep));
     }
     constexpr int kMostLanes = 5;
-    strips.reserve(steps_in_all * kMostLanes);
+    strips.reserve(steps_in_all * kMostLanes); // never grows: the shapes point into it
     for (const WireRail& rail : rails) {
+        built.first.push_back(shapes.size());
         for (const float side : {-1.0f, 1.0f}) {
             const std::vector<glm::vec3> line = wire_line(rail, side);
             for (std::size_t i = 0; i + 1 < line.size(); ++i) {
@@ -431,7 +433,12 @@ std::expected<kiln::physics::BodyId, std::string> add_wire_body(kiln::physics::W
             }
         }
     }
-    return world.add_static_body(shapes, kWireMaterial);
+    return built;
+}
+
+std::expected<kiln::physics::BodyId, std::string> add_wire_body(kiln::physics::World& world, std::span<const WireRail> rails)
+{
+    return world.add_static_body(wire_shapes(rails).shapes, kWireMaterial);
 }
 
 } // namespace taw

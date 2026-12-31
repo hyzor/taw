@@ -90,7 +90,7 @@ private:
 // from its trigger queue.
 class OneShotPlayer {
 public:
-    static constexpr std::size_t kMaxPlaying = 8;
+    static constexpr std::size_t kMaxPlaying = 16;
     static constexpr float kStealFadeSeconds = 0.005f;
     static constexpr float kMinRate = 0.25f;
     static constexpr float kMaxRate = 4.0f;

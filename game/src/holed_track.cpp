@@ -277,6 +277,116 @@ kiln::MeshData cut_plank(const kiln::MeshData& mesh, int along, float from, floa
     return plank;
 }
 
+void close_cuts(kiln::MeshData& plank, const HoledTrack& track, const glm::vec2& low, const glm::vec2& high)
+{
+    const std::array<glm::vec2, 2> edges{glm::vec2{-track.width * 0.5f, 0.0f}, glm::vec2{track.width * 0.5f, track.length}};
+    // An end of the wood along a cut: at `at`, rounded from `flat` on where that isn't the same place. The rounding is round
+    // a hole of `radius`, whose middle is `off` beside the cut at `middle`; or, with none, along an edge at `middle`.
+    struct End {
+        float at = 0.0f;
+        float flat = 0.0f;
+        float middle = 0.0f;
+        float off = 0.0f;
+        float radius = 0.0f;
+    };
+    struct Gap {
+        End before; // the wood that ends at the hole
+        End after;
+    };
+    std::vector<Gap> gaps;
+    std::vector<glm::vec2> outline; // along the cut, and how far down the rounding is there
+    constexpr int kSteps = 3; // as Mesher::edge()
+    // Between `least` and `most`, as the plank may end within the rounding.
+    const auto add_end = [&](const End& end, bool starts, float least, float most) {
+        if (end.at == end.flat) {
+            outline.emplace_back(end.at, 0.0f);
+            return;
+        }
+        for (int i = 0; i <= kSteps; ++i) {
+            const float turn = kTurn * 0.25f * static_cast<float>(starts ? kSteps - i : i) / static_cast<float>(kSteps);
+            const float place = std::clamp(glm::mix(end.flat, end.at, std::sin(turn)), least, most);
+            const float from_edge = glm::length(glm::vec2{place - end.middle, end.off}) - end.radius;
+            const float over = std::clamp(1.0f - (from_edge / kHoleBevel), 0.0f, 1.0f);
+            outline.emplace_back(place, kHoleBevel * (1.0f - std::sqrt(1.0f - (over * over))));
+        }
+    };
+    Mesher mesher{track};
+    for (const int across : {0, 1}) {
+        const int along = 1 - across;
+        const End first{.at = std::max(low[along], edges[0][along]), .flat = std::max(low[along], edges[0][along] + kHoleBevel),
+                        .middle = edges[0][along]};
+        const End last{.at = std::min(high[along], edges[1][along]), .flat = std::min(high[along], edges[1][along] - kHoleBevel),
+                       .middle = edges[1][along]};
+        for (const int side : {0, 1}) {
+            const float at = side == 0 ? low[across] : high[across];
+            if (at <= edges[0][across] + kHoleBevel || at >= edges[1][across] - kHoleBevel) {
+                continue; // the track's own edge, which is closed
+            }
+            gaps.clear();
+            for (const Hole& hole : track.holes) {
+                const glm::vec2 middle{hole.side, hole.ahead};
+                const float off = at - middle[across];
+                const auto half = [&](float radius) { return std::sqrt(std::max((radius * radius) - (off * off), 0.0f)); };
+                const float flat = half(hole.radius + kHoleBevel);
+                const float open = half(hole.radius);
+                if (flat > 0.0f) {
+                    const End before{.at = middle[along] - open, .flat = middle[along] - flat, .middle = middle[along],
+                                     .off = off, .radius = hole.radius};
+                    End after = before;
+                    after.at = middle[along] + open;
+                    after.flat = middle[along] + flat;
+                    gaps.push_back({.before = before, .after = after});
+                }
+            }
+            std::ranges::sort(gaps, {}, [](const Gap& gap) { return gap.before.at; });
+            glm::vec3 facing{0.0f};
+            (across == 0 ? facing.x : facing.z) = side == 0 ? -1.0f : 1.0f;
+            const bool onwards = facing.x - facing.z > 0.0f; // which way is right as seen from outside
+            const auto wall = [&](const End& from, const End& to) {
+                if (to.at <= from.at) {
+                    return;
+                }
+                outline.clear();
+                add_end(from, true, first.at, last.at);
+                // As often as the faces are split, or it would cut the corners of track that curves.
+                const float begin = outline.back().x;
+                const float flat = std::min(to.flat, last.at) - begin;
+                const int parts = std::max(1, static_cast<int>(std::ceil(flat / track.longest[along])));
+                for (int i = 1; i < parts; ++i) {
+                    outline.emplace_back(begin + (flat * static_cast<float>(i) / static_cast<float>(parts)), 0.0f);
+                }
+                add_end(to, false, first.at, last.at);
+                std::array<std::uint32_t, 2> before{};
+                for (std::size_t i = 0; i < outline.size(); ++i) {
+                    glm::vec2 place{at};
+                    place[along] = outline[i].x;
+                    const std::array<std::uint32_t, 2> now{mesher.vertex(place, outline[i].y - kCurvedThickness, facing),
+                                                           mesher.vertex(place, -outline[i].y, facing)};
+                    if (i > 0) {
+                        const auto& left = onwards ? before : now;
+                        const auto& right = onwards ? now : before;
+                        mesher.quad(left[0], right[0], right[1], left[1]);
+                    }
+                    before = now;
+                }
+            };
+            End from = first;
+            for (const Gap& gap : gaps) {
+                if (gap.after.flat <= from.flat || gap.before.flat >= last.flat) {
+                    continue; // beside the plank
+                }
+                wall(from, gap.before);
+                from = gap.after;
+            }
+            wall(from, last);
+        }
+    }
+    const kiln::MeshData walls = mesher.take();
+    const auto offset = static_cast<std::uint32_t>(plank.vertices.size());
+    plank.vertices.append_range(walls.vertices);
+    plank.indices.append_range(std::views::transform(walls.indices, [offset](std::uint32_t index) { return offset + index; }));
+}
+
 std::vector<std::array<glm::vec3, 8>> holed_hulls(const HoledTrack& track, float rounding)
 {
     std::vector<std::array<glm::vec3, 8>> hulls;

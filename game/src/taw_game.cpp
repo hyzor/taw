@@ -19,6 +19,7 @@
 #include <kiln/platform/image.hpp>
 #include <kiln/platform/platform.hpp>
 #include <kiln/platform/window.hpp>
+#include <kiln/procgen/mesh_merge.hpp>
 #include <kiln/procgen/icosphere.hpp>
 #include <kiln/procgen/rounded_prism.hpp>
 #include <kiln/render/gpu_context.hpp>
@@ -26,6 +27,7 @@
 #include <kiln/render/upload.hpp>
 
 #include <glm/geometric.hpp>
+#include <glm/vector_relational.hpp>
 
 #include <algorithm>
 #include <array>
@@ -313,6 +315,7 @@ std::expected<void, std::string> TawGame::load()
         return scene;
     }
     motion_history_.resize(scene_.mesh_renderers().size()); // every renderer exists now
+    reset_collapse();
     auto uploaded = upload.submit();
     if (!uploaded) {
         return std::unexpected("mesh upload: " + uploaded.error());
@@ -413,10 +416,9 @@ void TawGame::load_audio()
     // The clip's loudest grains are part of the sound: at 12× RMS the soft clip touches at most 0.02% of its
     // samples (measured on the clips tried), so the grain passes essentially untouched.
     kiln::LoopVoice& rolling = device->add_loop(kiln::prepare_loop(*clip, {.rms = 0.08f, .peak_limit = 12.0f}));
-    // Cut to loop as it is: no seam to blend.
     kiln::LoopVoice* rolling_steel = nullptr;
     if (auto steel = kiln::Sound::load_wav(*base / "audio" / kRollingSteelSoundFile)) {
-        rolling_steel = &device->add_loop(kiln::prepare_loop(*steel, {.rms = 0.08f, .peak_limit = 12.0f, .seam_seconds = 0.0f}));
+        rolling_steel = &device->add_loop(kiln::prepare_loop(*steel, {.rms = 0.08f, .peak_limit = 12.0f}));
     } else {
         kiln::log::warn("{}; playing without it", steel.error());
     }
@@ -465,6 +467,10 @@ void TawGame::load_audio()
     std::vector<kiln::SoundId> impact_steel = load_takes(kImpactSteelSoundFiles, kImpactSteelDamping);
     std::vector<kiln::SoundId> impact_floor = load_takes(kImpactFloorSoundFiles);
     std::vector<kiln::SoundId> block = load_takes(kBlockSoundFiles, 0.0f, kiln::SoundGroup::Ambient);
+    // Ambient, so that however much falls, the marble's own knocks are heard.
+    std::vector<kiln::SoundId> collapse = load_takes(kCollapseSoundFiles, 0.0f, kiln::SoundGroup::Ambient);
+    std::vector<kiln::SoundId> collapse_steel = load_takes(kCollapseSteelSoundFiles, 0.0f, kiln::SoundGroup::Ambient);
+    std::vector<kiln::SoundId> creaks = load_takes(kCreakSoundFiles, 0.0f, kiln::SoundGroup::Ambient);
     const std::optional<kiln::SoundId> short_deck = load_one_shot(kShortDeckSoundFile, 0.0f, kiln::SoundGroup::Ambient);
     const std::optional<kiln::SoundId> long_deck = load_one_shot(kLongDeckSoundFile, 0.0f, kiln::SoundGroup::Ambient);
     const std::optional<kiln::SoundId> checkpoint = load_one_shot(kCheckpointSoundFile);
@@ -486,6 +492,11 @@ void TawGame::load_audio()
     impact_steel_sounds_.sounds = std::move(impact_steel);
     impact_floor_sounds_.sounds = std::move(impact_floor);
     block_sounds_.sounds = std::move(block);
+    creak_sounds_.sounds = std::move(creaks);
+    creaks_ = static_cast<std::uint32_t>(std::chrono::system_clock::now().time_since_epoch().count()); // not the same ones every time the game starts
+    creak_wait_ = creak(creaks_).wait;
+    collapse_sounds_.sounds = std::move(collapse);
+    collapse_steel_sounds_.sounds = std::move(collapse_steel);
     short_deck_sound_ = short_deck;
     long_deck_sound_ = long_deck;
     checkpoint_sound_ = checkpoint;
@@ -620,6 +631,17 @@ void TawGame::update_wind(double dt) noexcept
     }
 }
 
+void TawGame::update_creaks(double dt) noexcept
+{
+    creak_wait_ -= static_cast<float>(dt);
+    if (creak_wait_ > 0.0f || window_.minimized()) {
+        return;
+    }
+    const Creak sound = creak(creaks_++);
+    play_cue(creak_sounds_.next(), sound_tuning_.creak_gain * sound.gain, sound.rate);
+    creak_wait_ = creak(creaks_).wait;
+}
+
 void TawGame::update_turning_sounds(double dt) noexcept
 {
     const double now = static_cast<double>(mover_ticks_) * dt;
@@ -633,7 +655,8 @@ void TawGame::update_turning_sounds(double dt) noexcept
         const Spinner& spinner = spinners_[i].spinner;
         TurningSound& voice = spinner.arms == 0 ? disks[disk++ % disks.size()] : arms[arm++ % arms.size()];
         const float nearness = turning_nearness(spinner, marble);
-        if (nearness < kPieceInaudible) {
+        const bool fell = !physics().shape_enabled(spinners_[i].body, 0);
+        if (fell || nearness < kPieceInaudible) {
             continue;
         }
         crowd += nearness;
@@ -658,17 +681,18 @@ void TawGame::update_whooshes(double dt) noexcept
 {
     const double now = static_cast<double>(mover_ticks_) * dt;
     const glm::vec3 marble = physics().position(marble_body_);
-    const auto near = [&](const Mover& mover) {
-        const float value = nearness(distance_to_travel(mover, marble));
-        return value < kPieceInaudible ? 0.0f : value;
+    const auto near = [&](const ActiveMover& mover) {
+        const float value = nearness(distance_to_travel(mover.mover, marble));
+        const bool fell = !physics().shape_enabled(mover.body, 0);
+        return fell || value < kPieceInaudible ? 0.0f : value;
     };
     float crowd = 0.0f; // as for what turns
     for (const ActiveMover& m : movers_) {
-        crowd += near(m.mover);
+        crowd += near(m);
     }
     const float share = 1.0f / std::sqrt(std::max(crowd, 1.0f));
     for (std::size_t i = 0; i < movers_.size(); ++i) {
-        const float loudness = near(movers_[i].mover) * share;
+        const float loudness = near(movers_[i]) * share;
         const Whoosh sound = whoosh(movers_[i].mover, now, dt, static_cast<std::uint32_t>(i));
         if (!sound.starts || loudness == 0.0f) {
             continue;
@@ -775,7 +799,7 @@ std::expected<TawGame::PreparedCourse, std::string> TawGame::prepare_course(cons
     if (!level) {
         return std::unexpected("level: " + level.error());
     }
-    LevelGeometry geometry = build_level(*level);
+    LevelGeometry geometry = build_level(level->collapse ? cut_for_collapse(*level) : *level);
     return PreparedCourse{.level = std::move(*level), .geometry = std::move(geometry), .file = path};
 }
 
@@ -816,17 +840,41 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
         kiln::log::warn("Course '{}' is revision {} now, {} at startup: restart to save records on it", level_id_,
                         level->revision, progress_.revision(*course_index_).value_or(0));
     }
-    auto mesh = renderer_.meshes().add(upload, geometry.mesh);
-    if (!mesh) {
-        return std::unexpected("level mesh: " + mesh.error());
+    auto level_body = add_level_body(physics(), geometry);
+    if (!level_body) {
+        return std::unexpected("level collision: " + level_body.error());
     }
-    // One entity, one draw: the whole level is one merged mesh in level space.
-    const kiln::Entity entity = scene_.create(kiln::Transform{});
-    scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = *mesh, .material = wood_material,
-                                                        .params = wood_params(0)});
-
-    if (auto body = add_level_body(physics(), geometry); !body) {
-        return std::unexpected("level collision: " + body.error());
+    collapse_tuning_ = level->collapse ? level->collapse->tuning : CollapseTuning{};
+    level_collapse_ = collapse_tuning_;
+    const kiln::MeshRenderer wood{.material = wood_material, .params = wood_params(0)};
+    const FallTimes* times = nullptr;
+    if (level->collapse) {
+        times = &fall_times_.emplace(*level, *level->collapse);
+        if (auto falling = load_falling_track(upload, geometry.mesh, geometry.groups, shape_bounds(geometry), *times, wood, *level_body);
+            !falling) {
+            return falling;
+        }
+        checkpoint_falls_.assign(times->checkpoints().begin(), times->checkpoints().end());
+        const glm::vec3 around{1.0f, 0.5f, 1.0f};
+        collapse_rests_.push_back({.min = level->start - around, .max = level->start + around});
+        for (const CourseLine& checkpoint : level->checkpoints) {
+            const auto under = std::ranges::find_if(times->safe(), [&](const Bounds& safe) {
+                return glm::all(glm::greaterThanEqual(checkpoint.position, safe.min - 0.1f)) &&
+                       glm::all(glm::lessThanEqual(checkpoint.position, safe.max + 0.1f));
+            });
+            collapse_rests_.push_back(under != times->safe().end()
+                                          ? *under
+                                          : Bounds{.min = checkpoint.position - around, .max = checkpoint.position + around});
+        }
+    } else {
+        // One entity, one draw: the whole level is one merged mesh in level space.
+        auto mesh = renderer_.meshes().add(upload, geometry.mesh);
+        if (!mesh) {
+            return std::unexpected("level mesh: " + mesh.error());
+        }
+        kiln::MeshRenderer whole = wood;
+        whole.mesh = *mesh;
+        scene_.set_mesh_renderer(scene_.create(kiln::Transform{}), whole);
     }
     movers_.reserve(level->movers.size());
     for (std::size_t i = 0; i < level->movers.size(); ++i) {
@@ -843,10 +891,16 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
         const kiln::Entity mover_entity =
             scene_.create(kiln::Transform{.position = mover.position + mover_offset(mover, 0.0)});
         // Draw seeds after the level's (0), so movers sharing a mesh layout still look different.
-        scene_.set_mesh_renderer(mover_entity,
-                                 kiln::MeshRenderer{.mesh = *mover_mesh, .material = wood_material,
-                                                    .params = wood_params(static_cast<std::uint32_t>(i) + 1),
-                                                    .dynamic = true});
+        const kiln::MeshRenderer look{.mesh = *mover_mesh, .material = wood_material,
+                                      .params = wood_params(static_cast<std::uint32_t>(i) + 1), .dynamic = true};
+        scene_.set_mesh_renderer(mover_entity, look);
+        if (times != nullptr) {
+            const glm::vec3 half{mover.size.x * 0.5f, 0.0f, mover.size.z * 0.5f};
+            const glm::vec3 low = mover.position - half - glm::vec3{0.0f, mover.size.y, 0.0f};
+            const glm::vec3 high = mover.position + half;
+            falling_objects_.push_back({.falls = times->of(glm::min(low, low + mover.travel), glm::max(high, high + mover.travel)),
+                                        .entity = mover_entity, .renderer = look, .body = *body, .middle = -0.5f * mover.size.y});
+        }
         movers_.push_back({.mover = mover, .entity = mover_entity, .body = *body});
         const MoverPeaks peaks = mover_peaks(mover);
         kiln::log::info("  mover {}: travel {:.1f} m, period {:.1f} s, dwell {:.1f} s: peak {:.2f} m/s, {:.2f} m/s²",
@@ -868,8 +922,18 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
             kiln::Transform{.position = spinner.position, .rotation = spinner_rotation(spinner, 0.0)});
         // Draw seeds after the movers'.
         const auto seed = static_cast<std::uint32_t>(level->movers.size() + i) + 1;
-        scene_.set_mesh_renderer(spinner_entity, kiln::MeshRenderer{.mesh = *spinner_mesh, .material = wood_material,
-                                                                    .params = wood_params(seed), .dynamic = true});
+        const kiln::MeshRenderer look{.mesh = *spinner_mesh, .material = wood_material, .params = wood_params(seed), .dynamic = true};
+        scene_.set_mesh_renderer(spinner_entity, look);
+        if (times != nullptr) {
+            // A disk is the track itself; what turns over the track goes with the plank its post stands on.
+            const float wide = spinner.arms == 0 ? spinner.length : 0.5f;
+            const glm::vec3 reach{wide, 0.0f, wide};
+            falling_objects_.push_back(
+                {.falls = times->of(spinner.position - reach - glm::vec3{0.0f, kDiskThickness, 0.0f}, spinner.position + reach),
+                 .entity = spinner_entity, .renderer = look, .body = *body,
+                 .shape_count = static_cast<std::uint32_t>(spinner_geometry.shapes.size()),
+                 .spinner = static_cast<std::uint32_t>(i)});
+        }
         spinners_.push_back(
             {.spinner = spinner, .entity = spinner_entity, .body = *body, .shapes = spinner_geometry.shapes, .pegs = {},
              .peg_body = {}});
@@ -877,10 +941,10 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
         kiln::log::info("  spinner {}: {} arm(s) of {:.1f} m at {:.0f} deg/s: tip {:.2f} m/s, a pass every {:.2f} s", i,
                         spinner.arms, spinner.length, spinner.speed, peaks.tip_speed, peaks.pass_interval);
     }
-    if (auto pegs = load_pegs(upload, *level, geometry, materials_.brushed_steel); !pegs) {
+    if (auto pegs = load_pegs(upload, *level, geometry, materials_.brushed_steel, times); !pegs) {
         return pegs;
     }
-    if (auto wires = load_wires(upload, *level, geometry); !wires) {
+    if (auto wires = load_wires(upload, *level, geometry, times); !wires) {
         return wires;
     }
     spawn_position_ = level->start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
@@ -913,11 +977,15 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
                     level->name, path.string(), level->platforms.size(), level->ramps.size(), level->halfpipes.size(),
                     level->blocks.size(),
                     level->movers.size(), level->spinners.size(), level->pegs.size(), level->checkpoints.size(),
-                    mesh->vertex_count,
-                    mesh->index_count / 3, geometry.shapes.size(), size.x, size.y, size.z, kill_height_);
+                    geometry.mesh.vertices.size(),
+                    geometry.mesh.indices.size() / 3, geometry.shapes.size(), size.x, size.y, size.z, kill_height_);
     if (course_index_.has_value() && !options_.benchmark && !options_.screenshots) {
         progress_.set_last_course(*course_index_); // a shipped course was entered (PLAN 10.3e)
         save_progress_now();
+    }
+    if (times != nullptr) {
+        kiln::log::info("The track falls away in {} pieces, up to the finish in {:.1f} s", falling_tracks_.front().broken.pieces.size(),
+                        times->at(level->goal.position));
     }
     ghost_recorder_.reserve(checkpoints_.size()); // once: later courses reuse the buffer
     load_ghost();
@@ -959,6 +1027,11 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     // environment, UI and audio stay (PLAN 10.3d).
     movers_.clear();
     spinners_.clear();
+    falling_tracks_.clear();
+    falling_objects_.clear();
+    checkpoint_falls_.clear();
+    fall_times_.reset();
+    collapse_rests_.clear();
     flags_.clear();
     checkpoint_draws_.clear();
     last_marble_centre_.reset();
@@ -1020,6 +1093,7 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     flag_seconds_ = 0.0;
     finish_seconds_ = 0.0;
     reset_movers();
+    reset_collapse();
     camera_defaults_ = follow_camera_.settings();
     mute_loops(); // one-shot sounds stop with the course; the loops follow the new marble
     update_title();
@@ -1308,6 +1382,7 @@ void TawGame::restart_run()
     face_course();
     respawn(spawn_position_);
     reset_movers();
+    reset_collapse();
     restart_ghost();
     kiln::log::info("Run restarted");
 }
@@ -1658,9 +1733,10 @@ std::expected<void, std::string> TawGame::load_lines(kiln::UploadBatch& upload, 
 }
 
 std::expected<void, std::string> TawGame::load_pegs(kiln::UploadBatch& upload, const Level& level,
-                                                    const LevelGeometry& geometry, std::uint32_t steel)
+                                                    const LevelGeometry& geometry, std::uint32_t steel,
+                                                    const FallTimes* times)
 {
-    auto body = add_peg_body(physics(), geometry);
+    const auto body = add_peg_body(physics(), geometry);
     if (!body) {
         return std::unexpected("peg collision: " + body.error());
     }
@@ -1678,6 +1754,7 @@ std::expected<void, std::string> TawGame::load_pegs(kiln::UploadBatch& upload, c
         }
     }
     walnut_blocks_ = walnut_.size();
+    std::uint32_t standing_pegs = 0; // so far: the index of the next one in their body
     for (std::size_t i = 0; i < level.pegs.size(); ++i) {
         auto mesh = renderer_.meshes().add(upload, geometry.pegs[i].mesh);
         if (!mesh) {
@@ -1685,12 +1762,20 @@ std::expected<void, std::string> TawGame::load_pegs(kiln::UploadBatch& upload, c
         }
         const std::optional<std::size_t> disk = geometry.pegs[i].disk;
         const kiln::Entity entity = scene_.create(kiln::Transform{.position = level.pegs[i].position});
-        scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = *mesh,
-                                                            .color = glm::vec4{kPegAlbedo, 1.0f},
-                                                            .roughness = kPegRoughness,
-                                                            .material = steel,
-                                                            .params = {static_cast<float>(i), 0.0f, 0.0f, 0.0f},
-                                                            .dynamic = disk.has_value()});
+        const kiln::MeshRenderer look{.mesh = *mesh,
+                                      .color = glm::vec4{kPegAlbedo, 1.0f},
+                                      .roughness = kPegRoughness,
+                                      .material = steel,
+                                      .params = {static_cast<float>(i), 0.0f, 0.0f, 0.0f},
+                                      .dynamic = disk.has_value() || times != nullptr};
+        scene_.set_mesh_renderer(entity, look);
+        if (times != nullptr && !disk && *body) {
+            const Peg& peg = level.pegs[i];
+            const glm::vec3 around{peg.radius, 0.0f, peg.radius};
+            falling_objects_.push_back({.falls = times->of(peg.position - around, peg.position + around), .entity = entity,
+                                        .renderer = look, .body = **body, .first_shape = standing_pegs++,
+                                        .stands = peg.position, .middle = 0.5f * peg.height});
+        }
         if (disk) {
             ActiveSpinner& under = spinners_[*disk];
             under.pegs.push_back(
@@ -1704,32 +1789,277 @@ std::expected<void, std::string> TawGame::load_pegs(kiln::UploadBatch& upload, c
             return std::unexpected("collision of the pegs on a disk: " + riding.error());
         }
         spinners_[i].peg_body = *riding;
+        for (std::uint32_t peg = 0; times != nullptr && *riding && peg < spinners_[i].pegs.size(); ++peg) {
+            const kiln::Entity entity = spinners_[i].pegs[peg].entity;
+            const auto disk = std::ranges::find(falling_objects_, spinners_[i].entity, &FallingObject::entity);
+            const auto drawn = std::ranges::find(scene_.mesh_renderer_entities(), entity);
+            falling_objects_.push_back(
+                {.falls = disk->falls, .entity = entity,
+                 .renderer = scene_.mesh_renderers()[static_cast<std::size_t>(drawn - scene_.mesh_renderer_entities().begin())],
+                 .body = **riding, .first_shape = peg, .spinner = static_cast<std::uint32_t>(i)});
+        }
     }
     return {};
 }
 
 std::expected<void, std::string> TawGame::load_wires(kiln::UploadBatch& upload, const Level& level,
-                                                     const LevelGeometry& geometry)
+                                                     const LevelGeometry& geometry, const FallTimes* times)
 {
     wires_ = level.wires;
     if (level.wires.empty()) {
         return {};
     }
-    if (auto body = add_wire_body(physics(), level.wires); !body) {
+    auto body = add_wire_body(physics(), level.wires);
+    if (!body) {
         return std::unexpected("wire rail collision: " + body.error());
+    }
+    const kiln::MeshRenderer steel{
+        .color = glm::vec4{kWireF0, 1.0f}, .roughness = kWireRoughness, .material = materials_.polished_steel};
+    if (times != nullptr) {
+        using kiln::physics::Shape;
+        const WireShapes built = wire_shapes(level.wires);
+        std::vector<Bounds> shapes;
+        shapes.reserve(built.shapes.size());
+        for (const Shape& shape : built.shapes) {
+            Bounds& bounds = shapes.emplace_back(kEmptyBounds);
+            const glm::vec3 along = shape.kind == Shape::Kind::Cylinder
+                                        ? glm::abs(shape.rotation * glm::vec3{0.0f, shape.half_height, 0.0f}) : glm::vec3{0.0f};
+            if (shape.points.empty()) {
+                bounds = {.min = shape.position - along, .max = shape.position + along};
+            }
+            for (const glm::vec3& point : shape.points) {
+                bounds.min = glm::min(bounds.min, point);
+                bounds.max = glm::max(bounds.max, point);
+            }
+        }
+        kiln::MeshData all; // one mesh for every rail, as one body
+        std::vector<PieceGroup> groups;
+        for (std::size_t i = 0; i < geometry.wires.size(); ++i) {
+            const std::size_t first = all.indices.size();
+            const std::size_t end = i + 1 < built.first.size() ? built.first[i + 1] : built.shapes.size();
+            kiln::procgen::append(all, geometry.wires[i], glm::mat4{1.0f});
+            groups.push_back({.first_index = static_cast<std::uint32_t>(first),
+                              .index_count = static_cast<std::uint32_t>(all.indices.size() - first),
+                              .first_shape = static_cast<std::uint32_t>(built.first[i]),
+                              .shape_count = static_cast<std::uint32_t>(end - built.first[i])});
+        }
+        return load_falling_track(upload, std::move(all), groups, shapes, *times, steel, *body);
     }
     for (std::size_t i = 0; i < geometry.wires.size(); ++i) {
         auto mesh = renderer_.meshes().add(upload, geometry.wires[i]);
         if (!mesh) {
             return std::unexpected(std::format("wire rail {} mesh: {}", i, mesh.error()));
         }
-        const kiln::Entity entity = scene_.create(kiln::Transform{});
-        scene_.set_mesh_renderer(entity, kiln::MeshRenderer{.mesh = *mesh,
-                                                            .color = glm::vec4{kWireF0, 1.0f},
-                                                            .roughness = kWireRoughness,
-                                                            .material = materials_.polished_steel});
+        kiln::MeshRenderer look = steel;
+        look.mesh = *mesh;
+        scene_.set_mesh_renderer(scene_.create(kiln::Transform{}), look);
     }
     return {};
+}
+
+std::expected<void, std::string> TawGame::load_falling_track(kiln::UploadBatch& upload, kiln::MeshData mesh,
+                                                             std::span<const PieceGroup> groups, std::span<const Bounds> shapes,
+                                                             const FallTimes& times, kiln::MeshRenderer look,
+                                                             kiln::physics::BodyId body)
+{
+    FallingTrack track{.broken = break_up(mesh, groups, shapes, times), .renderer = look, .body = body};
+    auto range = renderer_.meshes().add(upload, mesh);
+    if (!range) {
+        return std::unexpected("level mesh: " + range.error());
+    }
+    track.renderer.mesh = *range;
+    track.standing = scene_.create(kiln::Transform{});
+    scene_.set_mesh_renderer(track.standing, track.renderer);
+    kiln::MeshRenderer hidden = track.renderer;
+    hidden.visible = false;
+    hidden.dynamic = true;
+    track.pieces.reserve(track.broken.pieces.size());
+    for (std::size_t i = 0; i < track.broken.pieces.size(); ++i) {
+        track.pieces.push_back(scene_.create(kiln::Transform{}));
+        scene_.set_mesh_renderer(track.pieces.back(), hidden);
+    }
+    track.fallen.resize(track.broken.pieces.size());
+    falling_tracks_.push_back(std::move(track));
+    return {};
+}
+
+void TawGame::show_standing(FallingTrack& track)
+{
+    kiln::MeshRenderer look = track.renderer;
+    const std::vector<FallingPiece>& pieces = track.broken.pieces;
+    const std::uint32_t first = track.stirred < pieces.size() ? pieces[track.stirred].first_index : look.mesh.index_count;
+    look.mesh.first_index += first;
+    look.mesh.index_count -= first;
+    scene_.set_mesh_renderer(track.standing, look);
+}
+
+void TawGame::reset_collapse()
+{
+    if (!collapses()) {
+        return;
+    }
+    const std::optional<std::uint32_t> checkpoint = run_.checkpoint();
+    const std::size_t next = checkpoint ? *checkpoint + 1 : 0;
+    collapse_clock_.rest_at(checkpoint ? checkpoint_falls_[*checkpoint] : 0.0f,
+                            next < checkpoint_falls_.size() ? checkpoint_falls_[next] : kNeverFalls);
+    crack_wait_ = 0.0f;
+    rattles_ = 0;
+    const float now = collapse_clock_.seconds();
+    for (FallingTrack& track : falling_tracks_) {
+        const std::vector<FallingPiece>& pieces = track.broken.pieces;
+        kiln::MeshRenderer hidden = track.renderer;
+        hidden.visible = false;
+        hidden.dynamic = true;
+        const auto gone = static_cast<std::size_t>(std::ranges::count_if(pieces, [&](const FallingPiece& p) { return p.falls <= now; }));
+        for (std::size_t i = 0; i < pieces.size(); ++i) {
+            for (const std::uint32_t shape : std::span{track.broken.shapes}.subspan(pieces[i].first_shape, pieces[i].shape_count)) {
+                physics().set_shape_enabled(track.body, shape, i >= gone);
+            }
+            if (i < track.stirred) {
+                scene_.set_mesh_renderer(track.pieces[i], hidden);
+                scene_.teleport(track.pieces[i], {});
+            }
+            track.fallen[i] = 0.0f;
+        }
+        track.stirred = gone;
+        track.gone = gone;
+        track.hidden = gone;
+        show_standing(track);
+    }
+    for (FallingObject& object : falling_objects_) {
+        const bool gone = object.falls <= now;
+        for (std::uint32_t i = 0; i < object.shape_count; ++i) {
+            physics().set_shape_enabled(object.body, object.first_shape + i, !gone);
+        }
+        kiln::MeshRenderer look = object.renderer;
+        if (gone) {
+            look.visible = false;
+        }
+        scene_.set_mesh_renderer(object.entity, look);
+        if (const std::optional<glm::vec3> stands = object.stands) {
+            scene_.teleport(object.entity, {.position = *stands});
+        }
+        object.fallen = gone ? std::optional{kFallVisible} : std::nullopt;
+    }
+    draw_movers_in_place(); // they may have been drawn falling
+}
+
+void TawGame::update_collapse(float dt)
+{
+    if (!fall_times_) {
+        return;
+    }
+    const glm::vec3 marble = physics().position(marble_body_);
+    const auto checkpoint = run_.checkpoint();
+    const Bounds& rest = collapse_rests_[checkpoint ? *checkpoint + 1U : 0U];
+    const bool left = marble.x < rest.min.x || marble.x > rest.max.x || marble.z < rest.min.z || marble.z > rest.max.z;
+    collapse_clock_.tick(dt, left, fall_times_->at(marble - glm::vec3{0.0f, kMarbleRadius, 0.0f}), collapse_tuning_);
+    const float now = collapse_clock_.seconds();
+    const float until = collapse_clock_.until();
+    const float shakes_from = std::min(now + (kFallShake * collapse_clock_.rate()), until);
+    crack_wait_ -= dt;
+    for (std::size_t i = 0; i < rattles_;) {
+        Rattle& knock = rattling_[i];
+        knock.wait -= dt;
+        if (knock.wait > 0.0f) {
+            ++i;
+            continue;
+        }
+        play_cue(collapse_sounds_.next(), knock.gain, knock.rate);
+        knock = rattling_[--rattles_];
+    }
+    for (std::size_t which = 0; which < falling_tracks_.size(); ++which) {
+        FallingTrack& track = falling_tracks_[which];
+        const std::vector<FallingPiece>& pieces = track.broken.pieces;
+        const std::size_t stood = track.stirred;
+        while (track.stirred < pieces.size() && pieces[track.stirred].falls <= shakes_from) {
+            const FallingPiece& piece = pieces[track.stirred];
+            kiln::MeshRenderer look = track.renderer;
+            look.mesh.first_index += piece.first_index;
+            look.mesh.index_count = piece.index_count;
+            look.dynamic = true;
+            scene_.set_mesh_renderer(track.pieces[track.stirred], look);
+            ++track.stirred;
+        }
+        if (track.stirred != stood) {
+            show_standing(track);
+        }
+        while (track.gone < track.stirred && pieces[track.gone].falls <= now) {
+            const FallingPiece& piece = pieces[track.gone];
+            for (const std::uint32_t shape : std::span{track.broken.shapes}.subspan(piece.first_shape, piece.shape_count)) {
+                physics().set_shape_enabled(track.body, shape, false);
+            }
+            ++track.gone;
+            // Heard from further off than a moving piece: it is mostly out of sight.
+            constexpr float kHeardFrom = 12.0f;  // m, half as loud there
+            constexpr float kCrackEvery = 0.08f; // s: a board of many short planks would drown the rest
+            if (crack_wait_ <= 0.0f && piece.index_count > 0) {
+                const float far = glm::distance(piece.centre, marble) / kHeardFrom;
+                const auto seed = static_cast<std::uint32_t>(track.gone);
+                const bool wood = which == 0;
+                const float loud = (wood ? sound_tuning_.crack_gain : sound_tuning_.rail_gain) *
+                                   (0.7f + (0.3f * hash01(seed, 8))) / (1.0f + (far * far));
+                play_cue((wood ? collapse_sounds_ : collapse_steel_sounds_).next(), loud, 0.75f + (0.45f * hash01(seed, 7)));
+                for (int knock = 0; wood && knock < kRattles && rattles_ < rattling_.size(); ++knock) {
+                    Rattle next = rattle(seed, knock);
+                    next.gain *= loud;
+                    rattling_[rattles_++] = next;
+                }
+                crack_wait_ = kCrackEvery;
+            }
+        }
+        for (std::size_t i = track.hidden; i < track.stirred; ++i) {
+            const auto seed = static_cast<std::uint32_t>((which << 16U) + i);
+            if (i >= track.gone) {
+                scene_.transform(track.pieces[i]) =
+                    fall_pose((now - pieces[i].falls) / collapse_clock_.rate(), pieces[i].centre, seed);
+                continue;
+            }
+            track.fallen[i] += dt;
+            scene_.transform(track.pieces[i]) = fall_pose(track.fallen[i], pieces[i].centre, seed);
+        }
+        while (track.hidden < track.gone && track.fallen[track.hidden] >= kFallVisible) {
+            kiln::MeshRenderer hidden = track.renderer;
+            hidden.visible = false;
+            hidden.dynamic = true;
+            scene_.set_mesh_renderer(track.pieces[track.hidden], hidden);
+            ++track.hidden;
+        }
+    }
+    for (std::uint32_t i = 0; i < falling_objects_.size(); ++i) {
+        FallingObject& object = falling_objects_[i];
+        if (object.falls > shakes_from || object.fallen.value_or(0.0f) >= kFallVisible) {
+            continue;
+        }
+        kiln::Transform& drawn = scene_.transform(object.entity);
+        if (object.falls <= now && !object.fallen) {
+            for (std::uint32_t shape = 0; shape < object.shape_count; ++shape) {
+                physics().set_shape_enabled(object.body, object.first_shape + shape, false);
+            }
+            object.fallen = 0.0f;
+            object.from = {.position = object.stands.value_or(drawn.position), .rotation = drawn.rotation};
+            object.velocity = object.stands ? glm::vec3{0.0f} : physics().linear_velocity(object.body);
+        }
+        if (!object.fallen) { // shaking, with the track below
+            const kiln::Transform still{.position = object.stands.value_or(drawn.position), .rotation = drawn.rotation};
+            drawn = tumble_pose((now - object.falls) / collapse_clock_.rate(), still, still.position, 0.0f, i);
+            continue;
+        }
+        const float fallen = *object.fallen + dt;
+        object.fallen = fallen;
+        if (object.spinner) { // what turned it broke: it stays at the angle it had
+            const Spinner& spinner = spinners_[*object.spinner].spinner;
+            drawn = tumble_pose(fallen, object.from, spinner.position, spinner.arms == 0 ? 0.15f : 0.7f, *object.spinner);
+        } else {
+            const glm::vec3 place = object.from.position + (object.velocity * fallen);
+            drawn = spin_pose(fallen, {.position = place}, place + glm::vec3{0.0f, object.middle, 0.0f}, i);
+        }
+        if (fallen >= kFallVisible) {
+            kiln::MeshRenderer hidden = object.renderer;
+            hidden.visible = false;
+            scene_.set_mesh_renderer(object.entity, hidden);
+        }
+    }
 }
 
 std::expected<void, std::string> TawGame::load_test_scene(kiln::UploadBatch& upload, const Materials& materials)
@@ -1907,12 +2237,12 @@ void TawGame::move_movers(double dt)
     for (const ActiveMover& m : movers_) {
         const glm::vec3 position = m.mover.position + mover_offset(m.mover, end_time);
         physics().move_kinematic(m.body, position, upright, static_cast<float>(dt));
-        scene_.transform(m.entity).position = position;
+        scene_.transform(m.entity) = {.position = position}; // whole: it may have been drawn falling (update_collapse())
     }
     for (const ActiveSpinner& s : spinners_) {
         const glm::quat rotation = spinner_rotation(s.spinner, end_time);
         physics().move_kinematic(s.body, s.spinner.position, rotation, static_cast<float>(dt));
-        scene_.transform(s.entity).rotation = rotation;
+        scene_.transform(s.entity) = {.position = s.spinner.position, .rotation = rotation}; // whole, as above
         if (s.peg_body) {
             physics().move_kinematic(*s.peg_body, s.spinner.position, rotation, static_cast<float>(dt));
         }
@@ -1929,19 +2259,28 @@ void TawGame::reset_movers()
 {
     mover_ticks_ = 0;
     for (const ActiveMover& m : movers_) {
-        const glm::vec3 start = m.mover.position + mover_offset(m.mover, 0.0);
-        physics().reset(m.body, start, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
-        scene_.teleport(m.entity, kiln::Transform{.position = start});
+        physics().reset(m.body, m.mover.position + mover_offset(m.mover, 0.0), glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
     }
     for (const ActiveSpinner& s : spinners_) {
         const glm::quat start = spinner_rotation(s.spinner, 0.0);
         physics().reset(s.body, s.spinner.position, start);
-        scene_.teleport(s.entity, kiln::Transform{.position = s.spinner.position, .rotation = start});
         if (s.peg_body) {
             physics().reset(*s.peg_body, s.spinner.position, start);
         }
+    }
+    draw_movers_in_place();
+}
+
+void TawGame::draw_movers_in_place()
+{
+    for (const ActiveMover& m : movers_) {
+        scene_.teleport(m.entity, {.position = physics().position(m.body)});
+    }
+    for (const ActiveSpinner& s : spinners_) {
+        const glm::quat rotation = physics().rotation(s.body);
+        scene_.teleport(s.entity, {.position = s.spinner.position, .rotation = rotation});
         for (const ActiveSpinner::RidingPeg& peg : s.pegs) {
-            const kiln::Transform pose = riding_pose(s, peg, start);
+            const kiln::Transform pose = riding_pose(s, peg, rotation);
             scene_.teleport(peg.entity, pose);
             pegs_[peg.index].position = pose.position;
         }
@@ -1959,6 +2298,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
 {
     scene_.begin_tick();
     update_wind(ctx.dt);
+    if (!menu_.open()) {
+        update_creaks(ctx.dt);
+    }
 
     // A benchmark or screenshot run takes no input but Esc: its views and the marble's rest must not be disturbed.
     const bool view_run = benchmark_.has_value();
@@ -2254,6 +2596,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     apply_rolling_resistance(physics(), marble_body_, marble_mass_, static_cast<float>(ctx.dt), !pushing,
                              marble_tuning_);
     move_movers(ctx.dt);
+    update_collapse(static_cast<float>(ctx.dt));
     const glm::vec3 velocity_before = physics().linear_velocity(marble_body_); // after a respawn: no false knock
     const auto step_start = std::chrono::steady_clock::now();
     physics().step(static_cast<float>(ctx.dt));
@@ -2302,6 +2645,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
             run_.fell();
             face_course();
             respawn(respawn_position());
+            reset_collapse();
             ghost_recorder_.cut();
             respawned = true;
         }
@@ -2320,6 +2664,10 @@ void TawGame::tick(const kiln::TickContext& ctx)
                 continue;
             }
             if (run_.reach_checkpoint(index, may_skip_checkpoints())) {
+                if (collapses()) {
+                    collapse_clock_.reach(checkpoint_falls_[i],
+                                          i + 1 < checkpoint_falls_.size() ? checkpoint_falls_[i + 1] : kNeverFalls);
+                }
                 camera_turn_.aim(heading_over(checkpoints_[i], *last_marble_centre_, position));
                 play_cue(checkpoint_sound_, sound_tuning_.checkpoint_gain);
                 ghost_recorder_.reach_checkpoint(index, run_.seconds());
@@ -2665,6 +3013,8 @@ std::span<const kiln::OverlayDraw> TawGame::build_debug_panel(const kiln::FrameC
                                             .marble_defaults = level_marble_,
                                             .sound = &sound_tuning_,
                                             .rumble = &rumble_tuning_,
+                                            .collapse = collapses() ? &collapse_tuning_ : nullptr,
+                                            .collapse_defaults = level_collapse_,
                                             .camera = &follow_camera_.settings(),
                                             .camera_defaults = camera_defaults_,
                                             .ambient_occlusion = &options_.ambient_occlusion,
@@ -2712,6 +3062,7 @@ void TawGame::show_view(const View& view)
     // And from a fresh run: no checkpoint flag left green by an earlier view, so a view looks the same run alone
     // (--view) or after others. A held marble never crosses a checkpoint line, so every flag stays red.
     run_.restart();
+    reset_collapse();
     last_marble_centre_.reset();
     update_lines(0.0); // now, not on the next tick: a frame rendered before it must not show the old flags
     flag_seconds_ = 0.0; // the flags sway from the same start in every view, like the movers

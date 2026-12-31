@@ -21,6 +21,8 @@
 #include <Jolt/Physics/Collision/ObjectLayer.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/ShapeFilter.h>
+#include <Jolt/Physics/Collision/SimShapeFilter.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
@@ -311,11 +313,12 @@ std::expected<JPH::RefConst<JPH::Shape>, std::string> create_shape(const JPH::Sh
 
 static_assert(kMaxConvexRadius == JPH::cDefaultConvexRadius, "Jolt clamps convex radii to cDefaultConvexRadius");
 
-// `density` (kg/m³) only matters to a body with a mass.
-std::expected<JPH::RefConst<JPH::Shape>, std::string> create_shape(const Shape& shape, float density)
+// `density` (kg/m³) only matters to a body with a mass. `tag`: the shape's user data (ShapeSlot).
+std::expected<JPH::RefConst<JPH::Shape>, std::string> create_shape(const Shape& shape, float density, std::size_t tag)
 {
-    const auto create = [density](auto settings) {
+    const auto create = [density, tag](auto settings) {
         settings.SetDensity(density);
+        settings.mUserData = tag;
         return create_shape(settings);
     };
     // Written so that NaN is out of range too.
@@ -362,9 +365,55 @@ std::expected<JPH::RefConst<JPH::Shape>, std::string> create_shape(const Shape& 
     return std::unexpected("unknown shape kind");
 }
 
+// What a World keeps of each shape of its bodies, to switch it off (World::set_shape_enabled()). A Jolt shape's user data is
+// its index here plus one, a body's user data the index of its first shape.
+struct ShapeSlot {
+    JPH::AABox bounds; // in the space the shape was given in: the world's for a static body, the body's for others
+    bool enabled = true;
+};
+
+bool enabled(const std::vector<ShapeSlot>& slots, const JPH::Shape* shape) noexcept
+{
+    const JPH::uint64 tag = shape->GetUserData(); // 0: a compound, whose pieces are asked for next
+    return tag == 0 || slots[static_cast<std::size_t>(tag - 1)].enabled;
+}
+
+// For the simulation, continuous collision included.
+class SimulatedShapes final : public JPH::SimShapeFilter {
+public:
+    explicit SimulatedShapes(const std::vector<ShapeSlot>& slots) noexcept : slots_{&slots} {}
+
+    bool ShouldCollide(const JPH::Body&, const JPH::Shape* a, const JPH::SubShapeID&, const JPH::Body&,
+                       const JPH::Shape* b, const JPH::SubShapeID&) const override
+    {
+        return enabled(*slots_, a) && enabled(*slots_, b);
+    }
+
+private:
+    const std::vector<ShapeSlot>* slots_;
+};
+
+// For queries: the shape asking has no slot.
+class QueriedShapes final : public JPH::ShapeFilter {
+public:
+    explicit QueriedShapes(const std::vector<ShapeSlot>& slots) noexcept : slots_{&slots} {}
+
+    bool ShouldCollide(const JPH::Shape* shape, const JPH::SubShapeID&) const override { return enabled(*slots_, shape); }
+    bool ShouldCollide(const JPH::Shape*, const JPH::SubShapeID&, const JPH::Shape* shape,
+                       const JPH::SubShapeID&) const override
+    {
+        return enabled(*slots_, shape);
+    }
+
+private:
+    const std::vector<ShapeSlot>* slots_;
+};
+
 // Highest angular speed Jolt allows a body. Its default (15π rad/s) would cap a 0.5 m ball's rolling speed at
 // ~24 m/s and a smaller ball's much lower; this only guards against numerical blow-ups.
 constexpr float kMaxAngularVelocity = 200.0f * std::numbers::pi_v<float>;
+// What sleeps this near a shape that is switched may rest on it, in metres: contacts keep a small gap.
+constexpr float kWakeMargin = 0.05f;
 // Jobs alive at once in the single-threaded job system (each is run as soon as it is added).
 constexpr JPH::uint kMaxJobs = JPH::cMaxPhysicsJobs;
 
@@ -407,11 +456,28 @@ struct World::Impl {
     ObjectPairs object_pairs;
     JPH::TempAllocatorImplWithMallocFallback temp_allocator;
     JPH::JobSystemSingleThreaded jobs;
+    std::vector<ShapeSlot> slots; // every body's shapes, in the order they were added
+    SimulatedShapes simulated_shapes{slots};
     JPH::PhysicsSystem system;
     bool reported_step_error = false;
 
     [[nodiscard]] JPH::BodyInterface& bodies() noexcept { return system.GetBodyInterfaceNoLock(); }
     [[nodiscard]] const JPH::BodyInterface& bodies() const noexcept { return system.GetBodyInterfaceNoLock(); }
+
+    [[nodiscard]] std::expected<BodyId, std::string> add_body(JPH::BodyCreationSettings& settings,
+                                                              JPH::EActivation activation,
+                                                              std::span<const ShapeSlot> shapes, std::string_view what)
+    {
+        settings.mUserData = slots.size();
+        const JPH::BodyID body = bodies().CreateAndAddBody(settings, activation);
+        if (body.IsInvalid()) {
+            return std::unexpected(std::format("{}: the world's body limit is reached", what));
+        }
+        slots.insert(slots.end(), shapes.begin(), shapes.end());
+        // Nothing to forget yet, but Jolt's list for it grows now rather than at a set_shape_enabled() in play.
+        bodies().InvalidateContactCache(body);
+        return to_kiln(body);
+    }
 };
 
 std::expected<World, std::string> World::create(const WorldConfig& config)
@@ -429,6 +495,7 @@ std::expected<World, std::string> World::create(const WorldConfig& config)
     auto impl = std::make_unique<Impl>(config);
     impl->system.Init(config.max_bodies, 0, config.max_body_pairs, config.max_contact_constraints,
                       impl->broad_phase_layers, impl->object_vs_broad_phase, impl->object_pairs);
+    impl->system.SetSimShapeFilter(&impl->simulated_shapes);
     impl->system.SetGravity(to_jolt(config.gravity));
     impl->system.SetCombineRestitution([](const JPH::Body& a, const JPH::SubShapeID&, const JPH::Body& b,
                                           const JPH::SubShapeID&) {
@@ -455,6 +522,7 @@ float to_jolt_restitution(const BodyMaterial& material) noexcept
 // One Jolt shape from a body's pieces, in the body's space.
 struct BodyShape {
     JPH::RefConst<JPH::Shape> shape;
+    std::vector<ShapeSlot> slots; // one per piece, for the World to keep once the body exists
     // Where the single piece's origin is in the body's space (identity for a compound, which places its pieces).
     JPH::Vec3 position = JPH::Vec3::sZero();
     JPH::Quat rotation = JPH::Quat::sIdentity();
@@ -464,55 +532,66 @@ struct BodyShape {
 constexpr float kDefaultDensity = 1000.0f;
 
 // A compound needs two or more sub-shapes; a single shape keeps its own placement, which the caller applies.
+// `first_slot`: the index its first piece gets among the World's.
 std::expected<BodyShape, std::string> create_body_shape(std::span<const Shape> shapes, std::string_view what,
-                                                        float density = kDefaultDensity)
+                                                        std::size_t first_slot, float density = kDefaultDensity)
 {
     if (shapes.empty()) {
         return std::unexpected(std::format("{}: no shapes", what));
     }
+    std::vector<ShapeSlot> slots;
+    slots.reserve(shapes.size());
+    const auto add_slot = [&](const JPH::Shape& shape, const Shape& placed) {
+        slots.push_back({.bounds = shape.GetWorldSpaceBounds(
+                             JPH::Mat44::sRotationTranslation(to_jolt(placed.rotation), to_jolt(placed.position)) *
+                                 JPH::Mat44::sTranslation(shape.GetCenterOfMass()),
+                             JPH::Vec3::sOne())});
+    };
     if (shapes.size() == 1) {
-        auto single = create_shape(shapes.front(), density);
+        auto single = create_shape(shapes.front(), density, first_slot + 1);
         if (!single) {
             return std::unexpected(std::format("{} shape: {}", what, single.error()));
         }
+        add_slot(**single, shapes.front());
         return BodyShape{.shape = *single,
+                         .slots = std::move(slots),
                          .position = to_jolt(shapes.front().position),
                          .rotation = to_jolt(shapes.front().rotation)};
     }
     JPH::StaticCompoundShapeSettings compound;
     for (std::size_t i = 0; i < shapes.size(); ++i) {
-        auto sub_shape = create_shape(shapes[i], density);
+        auto sub_shape = create_shape(shapes[i], density, first_slot + i + 1);
         if (!sub_shape) {
             return std::unexpected(std::format("{} shape {}: {}", what, i, sub_shape.error()));
         }
+        add_slot(**sub_shape, shapes[i]);
         compound.AddShape(to_jolt(shapes[i].position), to_jolt(shapes[i].rotation), sub_shape->GetPtr());
     }
     auto created = create_shape(compound);
     if (!created) {
         return std::unexpected(std::format("{}: {}", what, created.error()));
     }
-    return BodyShape{.shape = *created};
+    return BodyShape{.shape = *created, .slots = std::move(slots)};
 }
 
 // Likewise for a body that moves: its origin is where the caller places the body, so a single piece placed off that
 // origin is wrapped in a rotated/translated shape to keep its offset.
-std::expected<JPH::RefConst<JPH::Shape>, std::string> create_moving_shape(std::span<const Shape> shapes,
-                                                                          std::string_view what,
-                                                                          float density = kDefaultDensity)
+std::expected<BodyShape, std::string> create_moving_shape(std::span<const Shape> shapes, std::string_view what,
+                                                          std::size_t first_slot, float density = kDefaultDensity)
 {
-    auto shape = create_body_shape(shapes, what, density);
+    auto shape = create_body_shape(shapes, what, first_slot, density);
     if (!shape) {
         return std::unexpected(shape.error());
     }
     if (shape->position == JPH::Vec3::sZero() && shape->rotation == JPH::Quat::sIdentity()) {
-        return shape->shape;
+        return shape;
     }
     auto offset =
         create_shape(JPH::RotatedTranslatedShapeSettings{shape->position, shape->rotation, shape->shape.GetPtr()});
     if (!offset) {
         return std::unexpected(std::format("{}: {}", what, offset.error()));
     }
-    return *offset;
+    return BodyShape{.shape = *offset, .slots = std::move(shape->slots)};
 }
 
 } // namespace
@@ -520,7 +599,7 @@ std::expected<JPH::RefConst<JPH::Shape>, std::string> create_moving_shape(std::s
 std::expected<BodyId, std::string> World::add_static_body(std::span<const Shape> shapes,
                                                           const BodyMaterial& material)
 {
-    auto shape = create_body_shape(shapes, "static body");
+    auto shape = create_body_shape(shapes, "static body", impl_->slots.size());
     if (!shape) {
         return std::unexpected(shape.error());
     }
@@ -529,31 +608,23 @@ std::expected<BodyId, std::string> World::add_static_body(std::span<const Shape>
                                        kStaticLayer};
     settings.mFriction = material.friction;
     settings.mRestitution = to_jolt_restitution(material);
-    const JPH::BodyID body = impl_->bodies().CreateAndAddBody(settings, JPH::EActivation::DontActivate);
-    if (body.IsInvalid()) {
-        return std::unexpected("static body: the world's body limit is reached");
-    }
-    return to_kiln(body);
+    return impl_->add_body(settings, JPH::EActivation::DontActivate, shape->slots, "static body");
 }
 
 std::expected<BodyId, std::string> World::add_kinematic_body(std::span<const Shape> shapes,
                                                              const BodyMaterial& material, const glm::vec3& position,
                                                              const glm::quat& rotation)
 {
-    auto shape = create_moving_shape(shapes, "kinematic body");
+    auto shape = create_moving_shape(shapes, "kinematic body", impl_->slots.size());
     if (!shape) {
         return std::unexpected(shape.error());
     }
-    JPH::BodyCreationSettings settings{*shape, to_jolt(position), to_jolt(rotation), JPH::EMotionType::Kinematic,
+    JPH::BodyCreationSettings settings{shape->shape, to_jolt(position), to_jolt(rotation), JPH::EMotionType::Kinematic,
                                        kMovingLayer};
     settings.mFriction = material.friction;
     settings.mRestitution = to_jolt_restitution(material);
     settings.mMaxAngularVelocity = kMaxAngularVelocity;
-    const JPH::BodyID body = impl_->bodies().CreateAndAddBody(settings, JPH::EActivation::Activate);
-    if (body.IsInvalid()) {
-        return std::unexpected("kinematic body: the world's body limit is reached");
-    }
-    return to_kiln(body);
+    return impl_->add_body(settings, JPH::EActivation::Activate, shape->slots, "kinematic body");
 }
 
 std::expected<BodyId, std::string> World::add_dynamic_body(const DynamicBodyDesc& desc)
@@ -561,15 +632,15 @@ std::expected<BodyId, std::string> World::add_dynamic_body(const DynamicBodyDesc
     if (!(desc.density > 0.0f)) {
         return std::unexpected("dynamic body: the density must be positive");
     }
-    auto shape = create_moving_shape(desc.shapes, "dynamic body", desc.density);
+    auto shape = create_moving_shape(desc.shapes, "dynamic body", impl_->slots.size(), desc.density);
     if (!shape) {
         return std::unexpected(shape.error());
     }
     // A flat or empty shape: Jolt would assert on the body's inertia instead.
-    if (const float mass = (*shape)->GetMassProperties().mMass; !(mass > 0.0f) || !std::isfinite(mass)) {
+    if (const float mass = shape->shape->GetMassProperties().mMass; !(mass > 0.0f) || !std::isfinite(mass)) {
         return std::unexpected(std::format("dynamic body: its shapes have no usable volume (mass {} kg)", mass));
     }
-    JPH::BodyCreationSettings settings{*shape, to_jolt(desc.position), to_jolt(desc.rotation),
+    JPH::BodyCreationSettings settings{shape->shape, to_jolt(desc.position), to_jolt(desc.rotation),
                                        JPH::EMotionType::Dynamic, kMovingLayer};
     settings.mFriction = desc.material.friction;
     settings.mRestitution = to_jolt_restitution(desc.material);
@@ -580,11 +651,7 @@ std::expected<BodyId, std::string> World::add_dynamic_body(const DynamicBodyDesc
     settings.mMaxAngularVelocity = kMaxAngularVelocity;
     // Smooth rolling across the seams between a static body's pieces (no ghost contacts on internal edges).
     settings.mEnhancedInternalEdgeRemoval = true;
-    const JPH::BodyID body = impl_->bodies().CreateAndAddBody(settings, JPH::EActivation::Activate);
-    if (body.IsInvalid()) {
-        return std::unexpected("dynamic body: the world's body limit is reached");
-    }
-    return to_kiln(body);
+    return impl_->add_body(settings, JPH::EActivation::Activate, shape->slots, "dynamic body");
 }
 
 bool World::step(float dt) noexcept
@@ -638,6 +705,32 @@ bool World::active(BodyId body) const noexcept
 bool World::kinematic(BodyId body) const noexcept
 {
     return impl_->bodies().GetMotionType(to_jolt(body)) == JPH::EMotionType::Kinematic;
+}
+
+void World::set_shape_enabled(BodyId body, std::size_t shape, bool enabled) noexcept
+{
+    const JPH::BodyID id = to_jolt(body);
+    const std::size_t slot = static_cast<std::size_t>(impl_->bodies().GetUserData(id)) + shape;
+    KILN_ASSERT(slot < impl_->slots.size(), "the body has no such shape");
+    ShapeSlot& changed = impl_->slots[slot];
+    if (changed.enabled == enabled) {
+        return;
+    }
+    changed.enabled = enabled;
+    // A pair that hasn't moved keeps its contacts from the step before without asking the filter again, and what sleeps
+    // isn't looked at.
+    impl_->bodies().InvalidateContactCache(id);
+    const bool in_world_space = impl_->bodies().GetMotionType(id) == JPH::EMotionType::Static;
+    JPH::AABox around = in_world_space ? changed.bounds : changed.bounds.Transformed(impl_->bodies().GetWorldTransform(id));
+    around.ExpandBy(JPH::Vec3::sReplicate(kWakeMargin));
+    impl_->bodies().ActivateBodiesInAABox(around, {}, {});
+}
+
+bool World::shape_enabled(BodyId body, std::size_t shape) const noexcept
+{
+    const std::size_t slot = static_cast<std::size_t>(impl_->bodies().GetUserData(to_jolt(body))) + shape;
+    KILN_ASSERT(slot < impl_->slots.size(), "the body has no such shape");
+    return impl_->slots[slot].enabled;
 }
 
 void World::reset(BodyId body, const glm::vec3& position, const glm::quat& rotation) noexcept
@@ -696,11 +789,13 @@ std::optional<RayHit> World::cast_ray(const glm::vec3& origin, const glm::vec3& 
                                       BodyId ignore) const noexcept
 {
     const JPH::RRayCast ray{to_jolt(origin), to_jolt(direction)};
-    JPH::RayCastResult result;
+    JPH::ClosestHitCollisionCollector<JPH::CastRayCollector> collector;
     const JPH::IgnoreSingleBodyFilter filter{to_jolt(ignore)}; // an invalid ID matches no body
-    if (!impl_->system.GetNarrowPhaseQuery().CastRay(ray, result, {}, {}, filter)) {
+    impl_->system.GetNarrowPhaseQuery().CastRay(ray, {}, collector, {}, {}, filter, QueriedShapes{impl_->slots});
+    if (!collector.HadHit()) {
         return std::nullopt;
     }
+    const JPH::RayCastResult& result = collector.mHit;
     const JPH::RVec3 point = ray.GetPointOnRay(result.mFraction);
     const JPH::BodyLockRead lock{impl_->system.GetBodyLockInterfaceNoLock(), result.mBodyID};
     if (!lock.Succeeded()) {
@@ -723,7 +818,8 @@ std::optional<SphereContact> World::collide_sphere(const glm::vec3& centre, floa
     JPH::ClosestHitCollisionCollector<JPH::CollideShapeCollector> collector;
     impl_->system.GetNarrowPhaseQuery().CollideShape(&sphere, JPH::Vec3::sOne(),
                                                      JPH::RMat44::sTranslation(to_jolt(centre)), settings,
-                                                     JPH::RVec3::sZero(), collector);
+                                                     JPH::RVec3::sZero(), collector, {}, {}, {},
+                                                     QueriedShapes{impl_->slots});
     if (!collector.HadHit()) {
         return std::nullopt;
     }

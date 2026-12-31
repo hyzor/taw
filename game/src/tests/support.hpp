@@ -72,6 +72,7 @@ void levels_tests(Checker& c);
 void generator_tests(Checker& c);
 void marble_tests(Checker& c);
 void pieces_tests(Checker& c);
+void collapse_tests(Checker& c);
 void camera_tests(Checker& c);
 void sounds_tests(Checker& c);
 void shots_tests(Checker& c);

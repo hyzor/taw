@@ -4,6 +4,7 @@
 // sound numbers, drawn with Dear ImGui through kiln::DebugUi. In Debug and Release builds; tuning isn't saved (a value
 // worth keeping goes into its constant by hand).
 
+#include "level.hpp"
 #include "marble.hpp"
 #include "rumble.hpp"
 #include "sounds.hpp"
@@ -41,6 +42,8 @@ struct DebugTunables {
     MarbleTuning marble_defaults; // the level's
     SoundTuning* sound = nullptr;
     RumbleTuning* rumble = nullptr;
+    CollapseTuning* collapse = nullptr; // on a course whose track falls away
+    CollapseTuning collapse_defaults;   // the level's
     kiln::FollowSettings* camera = nullptr;
     kiln::FollowSettings camera_defaults;
     bool* ambient_occlusion = nullptr;

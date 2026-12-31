@@ -12,7 +12,7 @@ The marble and the levels are procedurally generated.
 > implementation side, and engine work is pulled by design needs from there.
 > Status markers: ✅ done · 🚧 in progress · ⏳ planned.
 
-**Now:** next is the course generator, for speed, variety and jumps: 15.4's plan is approved and 15.4a (measuring) done; 15.4b (jumping can't skip a checkpoint) too; 15.4c (runs at difficulty 3) is done as well; 15.4d, all themes and difficulties, is in progress (15.4d1 and 15.4d2, the themes at difficulty 3, are done; 15.4d3, all five difficulties, is done; 15.4e makes Insane really hard: a faster marble, broken rails, holes in the way and no waiting (15.4e1 and the first part of 15.4e2) are in and liked; filling its bare track is next). The five courses have
+**Now:** next is the course generator, for speed, variety and jumps: 15.4's plan is approved and 15.4a (measuring) done; 15.4b (jumping can't skip a checkpoint) too; 15.4c (runs at difficulty 3) is done as well; 15.4d, all themes and difficulties, is in progress (15.4d1 and 15.4d2, the themes at difficulty 3, are done; 15.4d3, all five difficulties, is done; 15.4e makes Insane really hard: a faster marble, broken rails, holes in the way and no waiting (15.4e1 and the first part of 15.4e2) are in and liked; so is the track that falls away behind the marble (15.4e3a), whose test driver and rumble are next, then its bare track). The five courses have
 their new medal times (17.4). Also open are 15.2 and 15.3, the mouse camera
 (16.2), the menu and marble collection (18, in progress) and pickups (19, plan to be approved). The free jump (17): the marble jumps by default and all five courses are rebuilt for it. Runs on Windows are collected under
 [Open checks](#open-checks).
@@ -206,9 +206,7 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
 - 15.1 🚧 all of the above, merged (#148, 2026-12-24); the user's verdict is open. Second playtest (user, 2026-12-25): falls skipped whole
   courses, narrow platforms were too rare, and a first fix was too linear. Now small skips only, planks, climbs and loops. Third
   playtest (same day): not fun yet, see 15.4. **Done when:** a sweep of 1000 courses has no failure on either route, and the user finds them fun.
-- 15.2 ⏳ a trial: **the track falls away behind the marble**, so nothing can be crawled. Pieces shake, then drop, sooner at higher
-  difficulties; corners and checkpoints stay solid; a respawn puts the track ahead back. Needs the pieces as bodies of their own. The user judges a
-  rough version first.
+- 15.2 ⏳ a trial: the track falls away behind the marble. Now 15.4e3, on Insane first.
 - 15.3 ⏳ **curved track** (user, 2026-12-24): curved paths, spirals, and a steel rail that guides the marble along, as in a pinball
   machine. New level pieces first (a swept mesh with matching collision, smooth to roll on), for hand-made courses too, then sections of the
   generator. Needs a plan of its own: the generator checks space in upright boxes, so a curve is laid as several.
@@ -359,8 +357,13 @@ the saved progress (the newest 10 stay) and loaded from it. "Save this course" c
       - *deck to deck*: two or three shuttles in a row, no track between them;
       - *disk to disk*: disks edge to edge, turning opposite ways, with pegs;
       - *blind side*: a gap straight into a leaning curve or a twist, landing on the lean.
-    - **15.4e3 The track falls away behind the marble** (15.2's trial, on Insane first): a section shakes, then drops, a few seconds after the marble should have
-      left it, so nothing can be crawled. Checkpoints stay, and a respawn puts the track ahead back. Needs each section as a body and a mesh of its own.
+    - **15.4e3 The track falls away behind the marble** 🚧 (Insane only; plan approved 2026-12-31). **15.4e3a, a version to play, with its sounds,** ✅ (2026-12-31;
+      HANDBOOK G-131, [history](plan-history.md)).
+      - **15.4e3b** ⏳ rumble on a controller; the test driver racing the clock (its tries put the clock and the pieces back too), a new generator version with its digest and sweep; PERF.
+      - *Done when* no course of a sweep of 1000 is impossible with the falling on; a tick and a frame cost no more than before within the noise (measured during a collapse); no allocation in play;
+        a respawn and a restart put everything back (self test); and the user finds it urgent, not unfair.
+      - *Open:* sections with something to wait for need enough slack. Where the track passes over itself, pieces fall through what is below: only drawn, but it may look wrong.
+        Not yet run on Windows.
 
     *Done when* a sweep of 1000 courses has no failure; on 5 the driver averages 6.5 m/s or more, at most 15% of the track is bare and at most 10% is 2.4 m or wider; it falls several times on the way;
     and the user calls three courses in a row insane.
@@ -577,6 +580,16 @@ A.1 rolling, A.2 impacts, A.3 checkpoint and finish sounds and A.4 moving pieces
 changes, compared by ear.
 
 ### Later (not in the first pass)
+- **Ideas of the user** (2026-12-31), each needs a plan first:
+  - *A particle system* in Kiln, general, as any game wants one. Planned uses here: pickups when taken (Step 19), an effect for dying, on spikes or
+    by falling, a celebration at the finish line; also dust and splinters where the track falls (15.4e3) and at impacts.
+  - *Spikes:* an obstacle that kills: touching one counts as a fall, back to the last checkpoint. Some stand still, others go up and down through the
+    platform, as the cherry blocks do (`[[mover]]`).
+  - *Speed boosts:* a square area on a platform with an arrow pointing forward, which speeds up the marble that rolls over it.
+- **The falling track beyond Insane** (user decision 2026-12-31; after 15.4e3b, as the test driver must race it first). On Insane it is part of the difficulty and can't be
+  turned off. No separate modes: every course has its clock, best and ghost already, so a time attack would be the same game twice.
+  - *A "Falling track" switch* where a random course is generated, for the lower difficulties: a pace for each, and a best and a ghost of its own, as it is another challenge.
+  - *A hand-made course built around it.* The five courses stay as they are: they are made to wait on, and their routes aren't timed.
 - **Kiln's real split,** when a second game changes Kiln, or others want to contribute to it: `hyzor/kiln` becomes the source and Taw takes it as a
   submodule at `kiln/`, at the hash already published. It needs its own CI, review settings, AGENTS.md and handbook (HANDBOOK A-116).
 - Brushed brass edge strip on the movers (split from 10.2e, user decision 2026-12-18): `brushed_steel.frag` with a

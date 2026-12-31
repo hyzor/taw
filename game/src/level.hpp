@@ -290,6 +290,26 @@ struct Prompt {
     float radius = 5.0f;
 };
 
+// How fast a course's track falls away behind the marble. It never waits, and the further ahead the marble gets the faster it
+// comes, so being quick doesn't end the chase.
+struct CollapseTuning {
+    float pace = 1.0f;       // times as fast as the ways' own seconds
+    float head_start = 1.0f; // s it waits when the marble sets off from the start or a checkpoint
+    float lead = 1.5f;       // of the ways' seconds: this far ahead the marble may get before the track comes faster
+    float catch_up = 0.8f;   // added to the pace for every second further ahead
+    friend constexpr bool operator==(const CollapseTuning&, const CollapseTuning&) = default;
+};
+struct TimedPlace {
+    glm::vec3 position{0.0f}; // on the surface
+    float seconds = 0.0f;     // from the start
+};
+// Track that falls away behind the marble (`[collapse]`, PLAN 15.4e3): what stands nearest to a place of `ways` goes when the
+// clock gets there (collapse.hpp). A course that forks has a way for each lane.
+struct Collapse {
+    CollapseTuning tuning;
+    std::vector<std::vector<TimedPlace>> ways; // at least one, of at least two places each
+};
+
 struct Level {
     std::string name;
     // The layout's revision (`revision`, PLAN 10.9): a course bumps it when a redesign makes old times incomparable,
@@ -301,6 +321,8 @@ struct Level {
     // How the marble handles here (`[marble]`: `push`, `top_speed`, `assist`, `cornering`): the constants when the file
     // doesn't say, as in every hand-made course. The hardest random courses have a faster one (PLAN 15.4e1).
     MarbleTuning marble;
+    std::optional<Collapse> collapse; // none: the track stays
+    bool short_planks = false; // not in the file: track with holes is laid of short planks that can fall one by one
     glm::vec3 start{0.0f}; // on the surface: the marble's centre goes one radius above
     std::vector<Prompt> prompts; // `[[prompt]]`; a level with any is a tutorial: no clock, best or ghost
     CourseLine goal;       // the finish line (PLAN 10.8a), across the platform it sits on
@@ -338,8 +360,11 @@ struct Level {
 [[nodiscard]] std::string_view difficulty_name(std::uint8_t difficulty) noexcept;
 
 // Most planks and blocks in a level, everything else counted as as many as its mesh is worth, so that they fit the
-// renderer's mesh pool (1 Mi indices, 256 Ki vertices) next to the marble (61 Ki indices) and the flags. Level 1 has 45.
+// renderer's mesh pool (kMeshPool) next to the marble (61 Ki indices) and the flags. Level 1 has 45.
 inline constexpr std::int64_t kMaxLevelPieces = 1400;
+// Cut up to fall away (cut_for_collapse()) a level has more: the pool has room for this many.
+inline constexpr std::int64_t kMaxCutPieces = 2900;
+inline constexpr kiln::MeshPoolDesc kMeshPool{.max_vertices = 512 * 1024, .max_indices = 2 * 1024 * 1024}; // 26 MiB
 // No level's meshes have more than this for each of its pieces: a plank has 112 and 612.
 inline constexpr std::int64_t kPieceVertices = 170;
 inline constexpr std::int64_t kPieceIndices = 660;
@@ -401,6 +426,15 @@ struct PegGeometry {
 // A peg's geometry at its position (build_level() builds every peg with it).
 [[nodiscard]] PegGeometry build_peg(const Peg& peg);
 
+// Pieces of the level that belong together, one platform or board: a run of its shapes, and the triangles that show them.
+struct PieceGroup {
+    std::uint32_t first_index = 0;
+    std::uint32_t index_count = 0;
+    std::uint32_t first_shape = 0;
+    std::uint32_t shape_count = 0;
+    std::vector<std::uint32_t> planks; // where each of its planks starts in the indices, if they fall one by one
+};
+
 struct LevelGeometry {
     kiln::MeshData mesh;                   // every static piece, painted for wood.frag, in level space
     std::vector<MoverGeometry> movers;     // in Level::movers order
@@ -410,6 +444,7 @@ struct LevelGeometry {
     // one per platform, ramp, block, rail and halfpipe plank row; a twisted board has a few
     std::vector<CollisionShape> shapes;
     std::vector<Bounds> piece_bounds;      // the rendered vertices' bounds of each shape's pieces, in `shapes` order
+    std::vector<PieceGroup> groups;        // of `mesh` and `shapes`, in order
     Bounds bounds; // of the whole mesh, every mover's whole travel, every spinner's sweep and every peg
     float kill_height = 0.0f;              // resolved (the level's, or the default)
 };
