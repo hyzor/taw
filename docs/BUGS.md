@@ -124,6 +124,11 @@ listed here; their reasoning lives in the review thread.
   direction depends on which joint `add_seam()` handles first (corner pixels at middle distance; not visible so far)
   ([PR #133](https://github.com/hyzor/taw/pull/133#discussion_r5019883201)).
 
+## Random courses
+
+- [ ] `--generate 5-56` can't be finished on the bold route in the clang Release build (the loop at (-161, -43, -31)), but can in the GCC
+  build: probably a rounding difference, not confirmed (`--generator-sweep 150 5`; found 2026-12-31, `main` too).
+
 ## Controllers and settings
 
 - [ ] The controller self tests (stick push, camera turn, menu, rumble) fail now and then with a real controller connected: its

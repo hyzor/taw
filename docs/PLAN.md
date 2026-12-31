@@ -578,6 +578,20 @@ Kiln is developed here, in `kiln/`, builds and tests by itself, has nothing of T
 [hyzor/kiln](https://github.com/hyzor/kiln) after each merge that changes it (HANDBOOK A-116; [archived](plan-history.md#step-20-kiln-in-its-own-repository-completed-sub-steps)).
 The rules that keep it agnostic are in AGENTS.md ("Kiln stays agnostic"). **Open:** the real split, under [Later](#later-not-in-the-first-pass).
 
+### Step 21: Brass, the pieces that react · 🚧 in progress (plan approved 2026-12-31)
+Brass gets one meaning (user, 2026-12-31): **brass reacts to the marble** (HANDBOOK G-132). First a bumper; the speed boost (under
+[Later](#later-not-in-the-first-pass)) is the next candidate, in the same brass.
+
+- 21.1 ✅ done (2026-12-31) **The bumper,** in the playground; with it black and yellow stripes on spinners, disks and gates, disks that pull harder, and
+  new steel sounds ([archived](plan-history.md#step-21-brass-from-plan-211)).
+- 21.2 ⏳ **Bumpers on a track that falls away** (until then a level can't have both), **and on random courses:** a section with bumpers, Insane first (it "needs
+  other obstacles", G-127), and some in place of pegs in a peg field. **The five courses stay as they are,** so their times and ghosts stay.
+  - *Done when:* a sweep of 1000 courses has no failure, and the user finds the kicks fair.
+  - *Risk:* a kick off the track may feel unfair, so each bumper gets track, a rail or a wall where it throws.
+  - *Files:* `course_generator`, `level`; `kiln/` isn't touched.
+
+**Not in it:** brass on movers' edges (below, under Later): it would say "this reacts" where nothing does.
+
 ### Track A: Audio
 A.1 rolling, A.2 impacts, A.3 checkpoint and finish sounds and A.4 moving pieces and wind are built and tuned by ear
 ([archived](plan-history.md#track-a-audio-completed-sub-steps)). Later sounds follow the same pattern: a recorded or generated clip with minimal live
