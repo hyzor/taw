@@ -121,7 +121,10 @@ void sound_tuning(SoundTuning& s)
     tune("disks", s.disk_gain, d.disk_gain, 0.0f, 1.0f, "%.2f");
     tune("moving blocks", s.block_gain, d.block_gain, 0.0f, 1.0f, "%.2f");
     tune("lifts and shuttles", s.deck_gain, d.deck_gain, 0.0f, 1.0f, "%.2f");
+    tune("falling track", s.crack_gain, d.crack_gain, 0.0f, 2.0f, "%.2f");
+    tune("falling rails", s.rail_gain, d.rail_gain, 0.0f, 2.0f, "%.2f");
     tune("wind", s.wind_gain, d.wind_gain, 0.0f, 0.5f, "%.3f");
+    tune("creaking wood", s.creak_gain, d.creak_gain, 0.0f, 1.0f, "%.2f");
 }
 
 void rumble_tuning(RumbleTuning& r)
@@ -155,6 +158,12 @@ void draw_debug_panel(const DebugReadout& readout, const DebugTunables& tunables
     ImGui::SeparatorText("Tuning (not saved)");
     if (tunables.marble != nullptr && ImGui::CollapsingHeader("Push and rolling")) {
         marble_tuning(*tunables.marble, tunables.marble_defaults);
+    }
+    if (tunables.collapse != nullptr && ImGui::CollapsingHeader("Falling track", ImGuiTreeNodeFlags_DefaultOpen)) {
+        tune("pace", tunables.collapse->pace, tunables.collapse_defaults.pace, 0.1f, 3.0f, "%.2f");
+        tune("head start (s)", tunables.collapse->head_start, tunables.collapse_defaults.head_start, 0.0f, 10.0f, "%.1f");
+        tune("lead before it catches up (s)", tunables.collapse->lead, tunables.collapse_defaults.lead, 0.0f, 10.0f, "%.1f");
+        tune("catching up", tunables.collapse->catch_up, tunables.collapse_defaults.catch_up, 0.0f, 3.0f, "%.2f");
     }
     if (tunables.camera != nullptr && ImGui::CollapsingHeader("Camera")) {
         camera_tuning(*tunables.camera, tunables.camera_defaults);

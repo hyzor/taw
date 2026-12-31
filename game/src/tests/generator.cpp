@@ -184,9 +184,8 @@ void test_kickers_and_pegs(Checker& c)
     c.check(kickers > 5 && crossed.empty(), std::format("{} kickers' gaps take a jump; rolled over:{}", kickers, crossed));
     // Or a course within the limit might not load.
     constexpr std::int64_t kBesides = (20 * 1024 * 3) + 8192; // indices of the marble, and of flags and lines
-    const kiln::MeshPoolDesc pool = kiln::RendererDesc{}.mesh_pool;
-    c.check(oversized.empty() && (kMaxLevelPieces * kPieceIndices) + kBesides < pool.max_indices &&
-                (kMaxLevelPieces * kPieceVertices) + (kBesides / 5) < pool.max_vertices,
+    c.check(oversized.empty() && (kMaxCutPieces * kPieceIndices) + kBesides < kMeshPool.max_indices &&
+                (kMaxCutPieces * kPieceVertices) + (kBesides / 5) < kMeshPool.max_vertices,
             "a course's meshes are no larger than its pieces count for, and the most of those fit the mesh pool;" + oversized);
     c.check(misplaced.empty(), "every peg stands on the track, clear of the others;" + misplaced);
 }
@@ -207,7 +206,7 @@ void test_course_generator(Checker& c)
     for (const char ch : text) {
         digest = hash32(digest ^ static_cast<unsigned char>(ch));
     }
-    constexpr std::uint32_t kPinned = 0xc6e9877f;
+    constexpr std::uint32_t kPinned = 0x4c13422d;
     c.check(digest == kPinned, std::format("the pinned recipe gives the pinned course (digest {:#010x})", digest));
     c.check(course_name(recipe, 5) == "Random 3 · 48213" && course_name({.difficulty = 4, .seed = 7}, 7) == "Random 4 · 7" &&
                 course_name({.difficulty = 3, .seed = 1}, 6) == "Random 3 · Speed · 1" &&

@@ -3149,8 +3149,8 @@ std::uint32_t most_skipped(std::uint32_t section, std::uint32_t sections) noexce
 
 namespace {
 
-// About how long the test driver takes the safe way, which is a little longer than a careful player.
-float route_seconds(const GeneratedCourse& course)
+// About when the test driver, which takes a little longer than a careful player, gets to each point of the safe way.
+std::vector<float> route_times(const GeneratedCourse& course)
 {
     constexpr float kFaster = 3.0f; // m/s^2, on the way to a faster point
     constexpr float kSlower = 2.0f; // and to a slower one
@@ -3169,6 +3169,7 @@ float route_seconds(const GeneratedCourse& course)
     for (std::size_t i = route.size() - 1; i > 0; --i) {
         limit(i, i - 1, kSlower);
     }
+    std::vector<float> times(route.size());
     float seconds = 0.0f;
     for (std::size_t i = 1; i < route.size(); ++i) {
         const float metres = glm::distance(route[i - 1].position, route[i].position);
@@ -3178,8 +3179,78 @@ float route_seconds(const GeneratedCourse& course)
         seconds += route[i].looped ? 1.5f : 0.0f;
         const bool rides = route[i].wait == Wait::Board || route[i].wait == Wait::Leave;
         seconds += rides ? 0.7f : (route[i].pieces > 1 ? -2.5f : 0.0f);
+        times[i] = seconds;
     }
-    return seconds;
+    return times;
+}
+
+// The ways the track falls along: the safe one at the test driver's times, going round every loop, and the bold one, whose own
+// lanes take as long as the safe ones beside them.
+Collapse collapse_of(const GeneratedCourse& course)
+{
+    std::vector<float> times = route_times(course);
+    for (std::size_t i = 1; i < times.size(); ++i) {
+        times[i] = std::max(times[i], times[i - 1]); // a row of spinners counts as less than its way
+    }
+    const std::span<const RoutePoint> safe{course.safe_route};
+    const std::span<const RoutePoint> bold{course.bold_route};
+    // The driver takes steel rails at 9.5 m/s, half as fast again as the rest; a player has to steer to stay on them (playtest).
+    constexpr float kRailSlack = 0.5f; // more time there
+    float slack = 0.0f;
+    for (std::size_t i = 1; i < times.size(); ++i) {
+        const float took = times[i] - (times[i - 1] - slack);
+        slack += safe[i].section == SectionKind::Wires ? kRailSlack * took : 0.0f;
+        times[i] += slack;
+    }
+    Collapse collapse;
+    std::vector<TimedPlace>& way = collapse.ways.emplace_back();
+    for (std::size_t i = 0; i < safe.size(); ++i) {
+        if (safe[i].looped && i > 0) {
+            const Loop& loop = course.level.loops[safe[i].piece];
+            constexpr int kRound = 16;
+            for (int step = 0; step <= kRound; ++step) {
+                const float share = static_cast<float>(step) / static_cast<float>(kRound);
+                way.push_back({.position = mm(loop_place(loop, 360.0f * share)),
+                               .seconds = std::lerp(times[i - 1], times[i], 0.2f + (0.6f * share))});
+            }
+        }
+        way.push_back({.position = safe[i].position, .seconds = times[i]});
+    }
+    // Where the two part, up to where they meet again.
+    std::size_t met = 0; // the last point of the safe way that is on both
+    for (std::size_t i = 1; i < bold.size(); ++i) {
+        const auto on_safe = [&](const RoutePoint& point) {
+            const auto found = std::ranges::find(safe.subspan(met), point.position, &RoutePoint::position);
+            return found == safe.subspan(met).end() ? safe.size()
+                                                    : met + static_cast<std::size_t>(found - safe.subspan(met).begin());
+        };
+        if (const std::size_t same = on_safe(bold[i]); same < safe.size()) {
+            met = same;
+            continue;
+        }
+        std::vector<glm::vec3> lane{bold[i - 1].position};
+        std::size_t end = i;
+        std::size_t meets = safe.size();
+        for (; end < bold.size() && meets == safe.size(); ++end) {
+            lane.push_back(bold[end].position);
+            meets = on_safe(bold[end]);
+        }
+        float length = 0.0f;
+        for (std::size_t j = 1; j < lane.size(); ++j) {
+            length += glm::distance(lane[j - 1], lane[j]);
+        }
+        const float from = times[met];
+        const float to = meets < safe.size() ? times[meets] : times.back();
+        std::vector<TimedPlace>& aside = collapse.ways.emplace_back();
+        float along = 0.0f;
+        for (std::size_t j = 0; j < lane.size(); ++j) {
+            along += j > 0 ? glm::distance(lane[j - 1], lane[j]) : 0.0f;
+            aside.push_back({.position = lane[j], .seconds = std::lerp(from, to, length > 0.0f ? along / length : 0.0f)});
+        }
+        met = meets < safe.size() ? meets : met;
+        i = end - 1;
+    }
+    return collapse;
 }
 
 } // namespace
@@ -3239,7 +3310,7 @@ GeneratedCourse generate_course(const CourseRecipe& recipe)
             ++dropped;
             continue;
         }
-        course->seconds = route_seconds(*course);
+        course->seconds = route_times(*course).back();
         const float over = course->seconds - wanted;
         // Of those near enough in time, one whose finish isn't far from its start.
         const float beyond = std::max(start_to_finish(*course) - (kFar * pace * course->seconds), 0.0f);
@@ -3262,6 +3333,10 @@ GeneratedCourse generate_course(const CourseRecipe& recipe)
     }
     nearest->level.name = course_name(valid);
     nearest->level.difficulty = valid.difficulty;
+    if (valid.difficulty == kMaxCourseDifficulty) { // PLAN 15.4e3: on Insane first
+        nearest->level.collapse = collapse_of(*nearest);
+        nearest->level.collapse->tuning = {.pace = 0.9f}; // a little slower than the test driver, but it catches up
+    }
     nearest->layouts = layout + 1;
     nearest->dropped = dropped;
     return std::move(*nearest);

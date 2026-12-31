@@ -12,6 +12,8 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include <array>
+#include <cstddef>
 #include <expected>
 #include <optional>
 #include <span>
@@ -78,6 +80,14 @@ struct WirePlace {
 // As smooth as the pegs, but the marble settles between the wires at once. A bounce would throw it off them, too: where one
 // straight part of a wire meets the next, the contact with the edge ahead counts as a hit at the marble's full speed.
 inline constexpr kiln::physics::BodyMaterial kWireMaterial{.friction = 0.3f, .deadening = true};
+
+// The rails' collision shapes, rail after rail, as add_wire_body() adds them.
+struct WireShapes {
+    std::vector<kiln::physics::Shape> shapes;
+    std::vector<std::array<glm::vec3, 8>> strips;  // what the hulls among them point to
+    std::vector<std::size_t> first;                // of each rail
+};
+[[nodiscard]] WireShapes wire_shapes(std::span<const WireRail> rails);
 
 // Adds the rails to `world` as one static body.
 [[nodiscard]] std::expected<kiln::physics::BodyId, std::string> add_wire_body(kiln::physics::World& world,

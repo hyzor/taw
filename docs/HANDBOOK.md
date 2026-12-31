@@ -374,6 +374,14 @@ whooshes once a move, loudest halfway, when it is fastest, and stretched to the 
 **Finding:** a clip with a rhythm of its own fights the motion's. Even it out first (its level divided by its own envelope) and let the motion make the rhythm.
 **Wind:** one faint clip in two drifting layers half its length apart, or its gusts are heard to repeat.
 
+### G-131 · 2026-12-31 · On Insane the track falls away behind the marble, and no body falls
+**Decision (user):** pieces drop in succession along the route, timed by the route's own speeds. The clock runs faster the further ahead the marble is, or a
+quick player never feels it; checkpoints stand and stop it, as a breather. A respawn puts back what lies after the checkpoint.
+**Physics:** the level stays one static body, as Jolt smooths seams only inside a body. A fallen piece's shape is switched off (`World::set_shape_enabled()`)
+and its fall is only drawn. The mesh's indices are sorted by falling time, so what stands is one range and one draw.
+**Finding:** whatever writes a falling object's place must write the whole transform each tick: lowering only the height left respawned objects
+solid but invisible. A mesh cut for falling needs its cut ends closed, along the rounded edges too.
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform

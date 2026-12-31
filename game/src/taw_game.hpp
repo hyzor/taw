@@ -4,6 +4,7 @@
 
 #include "benchmark.hpp"
 #include "camera_turn.hpp"
+#include "collapse.hpp"
 #include "course_generator.hpp"
 #include "courses.hpp"
 #include "debug_panel.hpp"
@@ -244,10 +245,11 @@ private:
     // The level's (or test scene's) steel pegs: one entity per peg, as brushed_steel.frag turns its marks around each
     // peg's own axis, and one body.
     [[nodiscard]] std::expected<void, std::string> load_pegs(kiln::UploadBatch& upload, const Level& level,
-                                                             const LevelGeometry& geometry, std::uint32_t steel);
+                                                             const LevelGeometry& geometry, std::uint32_t steel,
+                                                             const FallTimes* times = nullptr);
     // The level's wire rails: an entity each, and one body.
     [[nodiscard]] std::expected<void, std::string> load_wires(kiln::UploadBatch& upload, const Level& level,
-                                                              const LevelGeometry& geometry);
+                                                              const LevelGeometry& geometry, const FallTimes* times);
     // The test scene's floor, blocks, ramp and spheres as one static body (its pegs are their own, steel).
     [[nodiscard]] std::expected<void, std::string> add_test_scene_body();
     // The physics world (exists after load()).
@@ -263,6 +265,7 @@ private:
     void move_movers(double dt);
     // Puts every mover and spinner back at its run-time-0 pose at rest (R restarts the run, and them with it).
     void reset_movers();
+    void draw_movers_in_place(); // where their bodies are, at once
     // Shows the run in the title bar if its text changed.
     void update_title();
     // Which device the on-screen hints name: the one used last.
@@ -442,6 +445,57 @@ private:
         return {.position = disk.spinner.position + (rotation * peg.place), .rotation = rotation};
     }
     std::vector<ActiveSpinner> spinners_;
+    // The track falling away behind the marble (PLAN 15.4e3, collapse.hpp); empty on a course that stays. The boards' mesh,
+    // then the wire rails'.
+    struct FallingTrack {
+        BrokenMesh broken;
+        kiln::MeshRenderer renderer; // the whole mesh
+        kiln::Entity standing;       // draws what hasn't stirred yet, the end of the mesh
+        std::vector<kiln::Entity> pieces; // each draws its own part from when it shakes until it is out of sight
+        std::vector<float> fallen;        // s since each went
+        kiln::physics::BodyId body;
+        // Pieces before these have stirred, gone and are out of sight.
+        std::size_t stirred = 0;
+        std::size_t gone = 0;
+        std::size_t hidden = 0;
+    };
+    std::vector<FallingTrack> falling_tracks_;
+    // What stands on the track or moves over it goes with it: pegs, spinners, disks, shuttles.
+    struct FallingObject {
+        float falls = kNeverFalls;
+        kiln::Entity entity;
+        kiln::MeshRenderer renderer;
+        kiln::physics::BodyId body;
+        std::uint32_t first_shape = 0; // of the body's
+        std::uint32_t shape_count = 1;
+        std::optional<glm::vec3> stands; // where, unless move_movers() places its entity every tick
+        float middle = 0.0f; // m from its place up to its middle, for one that isn't a spinner
+        std::optional<std::uint32_t> spinner; // of spinners_: this one, or the disk it rides on, which it falls with
+        std::optional<float> fallen; // s since it went
+        kiln::Transform from;          // how it was then
+        glm::vec3 velocity{0.0f};      // and how fast, unless it is a spinner, which only turned
+    };
+    std::vector<FallingObject> falling_objects_;
+    std::optional<FallTimes> fall_times_;
+    std::vector<float> checkpoint_falls_;  // the clock at each checkpoint
+    std::vector<Bounds> collapse_rests_;   // where the clock waits while the marble is there: the start, then each checkpoint
+    CollapseClock collapse_clock_;
+    CollapseTuning collapse_tuning_;
+    CollapseTuning level_collapse_; // the level's own
+    float crack_wait_ = 0.0f;       // s until the next piece may be heard to go
+    std::array<Rattle, 32> rattling_{}; // knocks still to come of pieces that went; the first rattles_ of them
+    std::size_t rattles_ = 0;
+    [[nodiscard]] bool collapses() const noexcept { return !falling_tracks_.empty(); }
+    // Breaks `mesh` up and adds it to the scene; `shapes` are the bounds of those of `body`.
+    [[nodiscard]] std::expected<void, std::string> load_falling_track(kiln::UploadBatch& upload, kiln::MeshData mesh,
+                                                                      std::span<const PieceGroup> groups,
+                                                                      std::span<const Bounds> shapes, const FallTimes& times,
+                                                                      kiln::MeshRenderer look, kiln::physics::BodyId body);
+    // The course as it is at the run's last checkpoint: all before it gone, all after it standing.
+    void reset_collapse();
+    // After move_movers(), before the step.
+    void update_collapse(float dt);
+    void show_standing(FallingTrack& track);
     std::uint64_t mover_ticks_ = 0; // ticks of mover and spinner time: reset by R, not by a fall
     // Physics step time, logged every kStepReportTicks ticks.
     std::chrono::steady_clock::duration step_time_total_{};
@@ -461,6 +515,7 @@ private:
     std::array<kiln::LoopVoice*, kDiskVoices> disk_sounds_{};
     double wind_seconds_ = 0.0;
     void update_wind(double dt) noexcept;
+    void update_creaks(double dt) noexcept; // not while the menu is open
     void update_turning_sounds(double dt) noexcept;
     void update_whooshes(double dt) noexcept;
     // The marble as it last rolled on something, and how long ago (s): long, before it has.
@@ -484,6 +539,11 @@ private:
     KnockTakes impact_steel_sounds_;
     KnockTakes impact_floor_sounds_;
     KnockTakes block_sounds_;
+    KnockTakes creak_sounds_;
+    std::uint32_t creaks_ = 0; // which one is next
+    float creak_wait_ = 0.0f;  // s until then
+    KnockTakes collapse_sounds_;
+    KnockTakes collapse_steel_sounds_;
     std::optional<kiln::SoundId> short_deck_sound_;
     std::optional<kiln::SoundId> long_deck_sound_;
     std::optional<kiln::SoundId> checkpoint_sound_; // the cues (A.3); none if the clip is missing

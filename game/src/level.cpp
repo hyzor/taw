@@ -1014,6 +1014,15 @@ public:
         kiln::procgen::append(geometry_.mesh, piece, transform);
     }
 
+    explicit Builder(bool short_planks = false) : short_planks_{short_planks} {}
+    [[nodiscard]] bool short_planks() const noexcept { return short_planks_; } // Level::short_planks
+
+    // The next piece added falls by itself, not with the others of its shapes.
+    void loose_piece() { loose_.push_back(static_cast<std::uint32_t>(geometry_.mesh.indices.size())); }
+
+    // The open shapes follow one another along what they are of (PieceGroup::long_way).
+    void long_way() { long_way_ = true; }
+
     // Starts a collision shape; the pieces added until the next begin_shape()/finish() are its render pieces.
     // With `more`, all of them are the same pieces' shapes.
     void begin_shape(const CollisionShape& shape, std::span<const CollisionShape> more = {})
@@ -1023,6 +1032,7 @@ public:
         geometry_.shapes.append_range(more);
         open_shapes_ = 1 + more.size();
         shape_first_vertex_ = geometry_.mesh.vertices.size();
+        shape_first_index_ = geometry_.mesh.indices.size();
         open_ = true;
     }
 
@@ -1077,13 +1087,23 @@ private:
             geometry_.piece_bounds.insert(geometry_.piece_bounds.end(), open_shapes_,
                                           vertex_bounds(std::span{geometry_.mesh.vertices}.subspan(shape_first_vertex_)));
             open_ = false;
+            geometry_.groups.push_back({.first_index = static_cast<std::uint32_t>(shape_first_index_),
+                                        .index_count = static_cast<std::uint32_t>(geometry_.mesh.indices.size() - shape_first_index_),
+                                        .first_shape = static_cast<std::uint32_t>(geometry_.shapes.size() - open_shapes_),
+                                        .shape_count = static_cast<std::uint32_t>(open_shapes_),
+                                        .long_way = std::exchange(long_way_, false),
+                                        .planks = std::exchange(loose_, {})});
         }
     }
 
     LevelGeometry geometry_;
     std::uint32_t next_seed_ = 0;
     std::size_t shape_first_vertex_ = 0;
+    std::size_t shape_first_index_ = 0;
     std::size_t open_shapes_ = 1;
+    bool short_planks_;
+    bool long_way_ = false;
+    std::vector<std::uint32_t> loose_; // where those pieces of the open shapes start
     bool open_ = false;
 };
 
@@ -1324,8 +1344,13 @@ int hill_board_count(const Hill& hill)
 }
 
 // Lays track with holes, its planks along it or across. `yaw_at` is which way it runs there.
-void build_holed(Builder& b, const HoledTrack& track, bool planks_along, const std::function<float(float ahead)>& yaw_at)
+void build_holed(Builder& b, HoledTrack track, bool planks_along, const std::function<float(float ahead)>& yaw_at)
 {
+    constexpr float kShort = 1.4f; // m
+    const bool short_planks = b.short_planks();
+    if (short_planks) {
+        track.longest = glm::min(track.longest, glm::vec2{kShort});
+    }
     std::vector<CollisionShape> shapes;
     for (std::array<glm::vec3, 8> corners : holed_hulls(track, kPlankBevel)) {
         const glm::vec3 centre = corners[0];
@@ -1344,9 +1369,32 @@ void build_holed(Builder& b, const HoledTrack& track, bool planks_along, const s
     for (int i = 0; i < planks; ++i) {
         const float low = from + (each * static_cast<float>(i));
         kiln::MeshData plank = cut_plank(mesh, planks_along ? 0 : 1, low - kSeamOverlap, low + each + kSeamOverlap);
-        if (!plank.vertices.empty()) {
-            b.add(std::move(plank), WoodSpecies::Maple, planks_along ? GrainAxis::Z : GrainAxis::X, glm::mat4{1.0f},
-                  yaw_at(planks_along ? 0.0f : low + (each * 0.5f)));
+        const float yawed = yaw_at(planks_along ? 0.0f : low + (each * 0.5f));
+        const GrainAxis grain = planks_along ? GrainAxis::Z : GrainAxis::X;
+        if (!short_planks) {
+            if (!plank.vertices.empty()) {
+                b.add(std::move(plank), WoodSpecies::Maple, grain, glm::mat4{1.0f}, yawed);
+            }
+            continue;
+        }
+        const int along = planks_along ? 1 : 0;
+        const float start = planks_along ? 0.0f : -track.width * 0.5f;
+        const float end = start + (planks_along ? track.length : track.width);
+        const int count = static_cast<int>(std::ceil((end - start) / kShort));
+        const float piece = (end - start) / static_cast<float>(count);
+        const float stagger = static_cast<float>(i % 3) / 3.0f;
+        for (int k = 0; k < (i % 3 == 0 ? count : count + 1); ++k) {
+            const float at = start + (piece * (static_cast<float>(k) - stagger));
+            const float near = std::max(at, start);
+            const float far = std::min(at + piece, end);
+            kiln::MeshData cut = cut_plank(plank, along, near - kSeamOverlap, far + kSeamOverlap);
+            if (cut.vertices.empty()) {
+                continue; // all hole
+            }
+            close_cuts(cut, track, planks_along ? glm::vec2{low, near} : glm::vec2{near, low},
+                       planks_along ? glm::vec2{low + each, far} : glm::vec2{far, low + each});
+            b.loose_piece();
+            b.add(std::move(cut), WoodSpecies::Maple, grain, glm::mat4{1.0f}, yawed);
         }
     }
 }
@@ -1646,6 +1694,7 @@ void build_bend_rail(Builder& b, const Bend& bend, float side)
                                              .rise = (end.y - start.y) * longer}));
     }
     b.begin_shape(shapes.front(), std::span{shapes}.subspan(1));
+    b.long_way();
 
     // Its outline seen along it, corners rounded: a place and the way it faces, right and up.
     constexpr int kRound = 3; // steps round a corner
@@ -1832,6 +1881,76 @@ std::expected<MarbleTuning, std::string> parse_marble(const Parser& p, const tom
     return marble;
 }
 
+std::expected<Collapse, std::string> parse_collapse(const Parser& p, const toml::node& node)
+{
+    constexpr std::string_view kWhat = "[collapse]";
+    const toml::table* table = node.as_table();
+    if (table == nullptr) {
+        return std::unexpected(p.error_at(node.source(), "'collapse' must be a table"));
+    }
+    if (auto ok = p.check_keys(*table, {"pace", "head_start", "lead", "catch_up", "ways"}, kWhat); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    Collapse collapse;
+    CollapseTuning& tuning = collapse.tuning;
+    struct Field {
+        std::string_view key;
+        float* value;
+        double min;
+        double max;
+    };
+    for (const Field& field : {Field{.key = "pace", .value = &tuning.pace, .min = 0.1, .max = 10.0},
+                               Field{.key = "head_start", .value = &tuning.head_start, .min = 0.0, .max = 60.0},
+                               Field{.key = "lead", .value = &tuning.lead, .min = 0.0, .max = 60.0},
+                               Field{.key = "catch_up", .value = &tuning.catch_up, .min = 0.0, .max = 10.0}}) {
+        if (const toml::node* given = table->get(field.key); given != nullptr) {
+            auto value = p.number(*given, field.key, field.min, field.max);
+            if (!value) {
+                return std::unexpected(std::move(value.error()));
+            }
+            *field.value = *value;
+        }
+    }
+    auto ways = p.require(*table, "ways", kWhat);
+    if (!ways) {
+        return std::unexpected(std::move(ways.error()));
+    }
+    const auto wrong = [&](const toml::node& at) {
+        return std::unexpected(p.error_at(at.source(), "'ways' must be lists of at least two [x, y, z, seconds], the seconds rising"));
+    };
+    const toml::array* lists = (*ways)->as_array();
+    if (lists == nullptr || lists->empty()) {
+        return wrong(**ways);
+    }
+    for (const toml::node& list : *lists) {
+        const toml::array* places = list.as_array();
+        if (places == nullptr || places->size() < 2) {
+            return wrong(list);
+        }
+        std::vector<TimedPlace>& way = collapse.ways.emplace_back();
+        for (const toml::node& node_of_place : *places) {
+            const toml::array* place = node_of_place.as_array();
+            if (place == nullptr || place->size() != 4) {
+                return wrong(node_of_place);
+            }
+            std::array<float, 4> values{};
+            for (std::size_t i = 0; i < values.size(); ++i) {
+                auto value = i < 3 ? p.number(*place->get(i), "ways", -kMaxCoordinate, kMaxCoordinate)
+                                   : p.number(*place->get(i), "ways", 0.0, 10'000.0);
+                if (!value) {
+                    return std::unexpected(std::move(value.error()));
+                }
+                values.at(i) = *value;
+            }
+            if (!way.empty() && values[3] < way.back().seconds) {
+                return wrong(node_of_place);
+            }
+            way.push_back({.position = {values[0], values[1], values[2]}, .seconds = values[3]});
+        }
+    }
+    return collapse;
+}
+
 // `[medals]`: creator < gold < silver < bronze, in seconds, all four stated, at most kMaxMedalSeconds.
 std::expected<MedalTimes, std::string> parse_medals(const Parser& p, const toml::node& node)
 {
@@ -1883,7 +2002,7 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     }
     const toml::table& root = parsed.table();
     if (auto ok = p.check_keys(root,
-                               {"name", "revision", "difficulty", "medals", "marble", "kill_height", "camera_yaw",
+                               {"name", "revision", "difficulty", "medals", "marble", "collapse", "kill_height", "camera_yaw",
                                 "start", "prompt", "goal", "checkpoint",
                                 "platform", "ramp", "halfpipe", "bend", "hill", "twist", "board", "loop", "wire",
                                 "block", "rail", "mover", "spinner", "peg",
@@ -1929,6 +2048,13 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
             return std::unexpected(std::move(handling.error()));
         }
         level.marble = *handling;
+    }
+    if (const toml::node* collapse = root.get("collapse"); collapse != nullptr) {
+        auto falling = parse_collapse(p, *collapse);
+        if (!falling) {
+            return std::unexpected(std::move(falling.error()));
+        }
+        level.collapse = std::move(*falling);
     }
     if (const toml::node* kill = root.get("kill_height"); kill != nullptr) {
         auto value = p.number(*kill, "kill_height", -kMaxCoordinate, kMaxCoordinate);
@@ -2276,6 +2402,19 @@ std::string serialize_level(const Level& level, std::string_view comment)
         add("\n[marble]\npush = {}\ntop_speed = {}\nassist = {}\ncornering = {}\n", level.marble.push_acceleration,
             level.marble.push_top_speed, level.marble.assist_acceleration, level.marble.cornering);
     }
+    if (level.collapse) {
+        add("\n[collapse]\npace = {}\nhead_start = {}\nlead = {}\ncatch_up = {}\nways = [\n", level.collapse->tuning.pace,
+            level.collapse->tuning.head_start, level.collapse->tuning.lead, level.collapse->tuning.catch_up);
+        for (const std::vector<TimedPlace>& way : level.collapse->ways) {
+            add("  [\n");
+            for (const TimedPlace& place : way) {
+                add("    [{}, {}, {}, {}],\n", place.position.x + 0.0f, place.position.y + 0.0f, place.position.z + 0.0f,
+                    place.seconds);
+            }
+            add("  ],\n");
+        }
+        add("]\n");
+    }
     add("\n[start]\nposition = {}\n", vec3(level.start));
     for (const Prompt& prompt : level.prompts) {
         add("\n[[prompt]]\nteaches = \"{}\"\nposition = {}\nradius = {}\n",
@@ -2393,7 +2532,7 @@ std::expected<std::filesystem::path, std::string> levels_directory()
 
 LevelGeometry build_level(const Level& level)
 {
-    Builder b;
+    Builder b{level.short_planks};
     for (const Platform& platform : level.platforms) {
         build_platform(b, platform);
     }

@@ -1,5 +1,6 @@
 add_executable(taw
     src/benchmark.cpp
+    src/collapse.cpp
     src/course_driver.cpp
     src/course_files.cpp
     src/course_generator.cpp
@@ -23,6 +24,7 @@ add_executable(taw
     src/taw_game.cpp
     src/wire_rail.cpp
     src/tests/camera.cpp
+    src/tests/collapse.cpp
     src/tests/controller.cpp
     src/tests/game.cpp
     src/tests/generator.cpp
@@ -82,7 +84,12 @@ set(TAW_AUDIO_SOURCES assets/audio/checkpoint.wav assets/audio/finish.wav
     assets/audio/rolling.wav assets/audio/rolling_steel.wav assets/audio/wind.wav
     assets/audio/spinner.wav assets/audio/disk.wav
     assets/audio/whoosh_1.wav assets/audio/whoosh_2.wav assets/audio/whoosh_3.wav
-    assets/audio/deck_short.wav assets/audio/deck_long.wav)
+    assets/audio/deck_short.wav assets/audio/deck_long.wav
+    assets/audio/collapse_1.wav assets/audio/collapse_2.wav assets/audio/collapse_3.wav assets/audio/collapse_4.wav
+    assets/audio/collapse_5.wav assets/audio/collapse_6.wav assets/audio/collapse_7.wav assets/audio/collapse_8.wav
+    assets/audio/collapse_9.wav assets/audio/collapse_10.wav assets/audio/collapse_11.wav assets/audio/collapse_12.wav
+    assets/audio/collapse_steel_1.wav assets/audio/collapse_steel_2.wav assets/audio/collapse_steel_3.wav
+    assets/audio/creak_1.wav assets/audio/creak_2.wav assets/audio/creak_3.wav assets/audio/creak_4.wav assets/audio/creak_5.wav)
 set(TAW_AUDIO_OUTPUTS)
 foreach(clip ${TAW_AUDIO_SOURCES})
     get_filename_component(name ${clip} NAME)

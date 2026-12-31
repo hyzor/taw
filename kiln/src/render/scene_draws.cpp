@@ -54,6 +54,9 @@ void append_mesh_draws(const Scene& scene, float alpha, std::pmr::vector<MeshDra
             previous = history->previous(i, model);
             history->stage(i, model);
         }
+        if (!renderers[i].visible) {
+            continue; // its motion is kept up to date for when it shows again
+        }
         draws.push_back(MeshDraw{.model = model,
                                  .mesh = renderers[i].mesh,
                                  .color = renderers[i].color,

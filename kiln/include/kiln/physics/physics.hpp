@@ -148,6 +148,12 @@ public:
     [[nodiscard]] bool active(BodyId body) const noexcept;                // simulating (not asleep, not static)
     [[nodiscard]] bool kinematic(BodyId body) const noexcept;             // added by add_kinematic_body()
 
+    // Switches one shape of a body off, or on again: `shape` is its index among those the body was made of. Nothing
+    // collides with a shape that is off, and queries don't see it: a piece breaks out of a level without the level
+    // becoming many bodies (whose seams a rolling body would feel). Wakes what sleeps on it. No heap allocation.
+    void set_shape_enabled(BodyId body, std::size_t shape, bool enabled) noexcept;
+    [[nodiscard]] bool shape_enabled(BodyId body, std::size_t shape) const noexcept;
+
     // Moves a kinematic body so that it reaches `position` and `rotation` at the end of the next step of `dt`
     // seconds: it gets the velocity that takes it there, so what rests on it is carried. Call before each step, with
     // that step's dt; a body not moved keeps its velocity. `dt` must be positive.

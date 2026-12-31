@@ -34,6 +34,7 @@ struct GameTests {
     void test_view_after_fall();
     void test_ghosts();
     void test_generated_courses();
+    void test_collapse();   // collapse.cpp
     void test_controller(); // controller.cpp
 };
 

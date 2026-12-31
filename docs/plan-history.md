@@ -2918,6 +2918,38 @@ pattern: a clip with minimal live manipulation, compared as 2–3 rendered varia
   Its rate follows how fast the marble turns, and sliding (steel grips little) makes it louder and brighter. `F1` has its loudness.
   It sounds on for up to 0.25 s in the air, as a marble on a rail skips. The loop on wood follows the marble the same way (user, 2026-12-30),
   and both swell once in each turn of the marble: hearing how fast it rolls matters most, then the sense of speed (user).
+- **15.4e3 The track falls away behind the marble**, its plan and 15.4e3a ✅ (built and approved 2026-12-31; 15.4e3b is in PLAN) (plan approved by the user 2026-12-31; before the rest of 15.4e2, for a sense of urgency; takes in 15.2's trial). Goal: on Insane the
+  wooden pieces shake and drop one after another from behind, with everything on them, and whoever is slow goes down with them.
+  - *One clock.* The level file's `[collapse]` table holds the settings and the route as timed places (`ways`, from the route's own speeds, so it goes faster down a slope, as the marble does). Every piece
+    falls at the time of the place nearest to it. A clock runs through them; a piece shakes for about 0.5 s, then drops. The further ahead the
+    marble gets, the faster the clock runs, so being quick doesn't end the chase (user, after trying one that ran evenly); it starts 1 s after the marble leaves the start.
+  - *Checkpoints* are a breather (user): they stay up, and the clock waits there until the marble leaves. After a fall the course is as it was at that checkpoint: all
+    before it gone, all after it back. A restart puts back all of it.
+  - *Pieces* of about 1.5 m, halfpipes 3 m: long platforms, descents and curves are cut when the level loads, so the file and the generated layouts stay as they were. Rails, blocks, pegs, wire rails,
+    shuttles, spinners and disks take the time of the track they stand on or follow, and drop with it.
+  - *Physics: no falling bodies.* The level stays one static body, as Jolt smooths seams only inside a body; hundreds of small ones could make the marble hop at
+    each seam. A dropped piece's shape is switched off instead: Kiln gets a way to do that for one shape of a body (Jolt's `SimShapeFilter`, which its
+    continuous collision asks too, and a cleared contact cache, or a marble at rest would stay on nothing). The fall is only drawn: gravity
+    and a little tilt, from the clock. Falling pieces don't push the marble.
+  - *Drawing: nearly free.* The level's indices are sorted by falling time, so what still stands is one range and one draw, as now. Only the pieces falling at that moment
+    (about ten) are draws of their own, from places reserved at load: no allocation in play. A cut course has up to about 1800 planks, so Taw's mesh pool is twice Kiln's default (26 MiB).
+  - *Heard more than seen:* the camera looks ahead, so the falling is mostly behind it. Cracks and knocks from behind, louder as it gets nearer, and the shaking under the marble,
+    carry the urgency; rumble too on a controller.
+  - **15.4e3a A rough version to play** on Insane: Kiln's switch with its test, the timed route and the cutting, the clock, the drop, the shake and existing knocks as sound; the
+    settings in the F1 panel. The user judges whether it is fun before anything more is built.
+  - **15.4e3b The rest, if it is:** sounds of its own, rumble, the test driver racing the clock (its tries put the clock and the pieces back too), a new generator version
+    with its digest and sweep, PERF, GAME_DESIGN, HANDBOOK.
+  - *Done when* no course of a sweep of 1000 is impossible with the falling on; a tick and a frame cost no more than now within the noise (measured before and after); no allocation in play;
+    a respawn and a restart put everything back (self test); and the user finds it urgent, not unfair.
+  - *Risks:* more cuts mean more seams. Sections with something to wait for need enough slack. Where the track passes over itself, pieces fall
+    through what is below: only drawn, but it may look wrong.
+  - *Files:* Kiln's `physics` and its test; `level`, `course_generator`, `course_driver`, `taw_game`, `debug_panel`, `sounds`, a new `collapse` with its test.
+  - *As built,* after the user's playtests: head start 1 s, the clock speeds up by 0.8 for each second the marble is more than 1.5 s ahead (4 times at most). Generated courses run at 0.9 of
+    the route's pace, with half as much time again on steel rails, which couldn't be outrun. Track with holes is laid of short planks (1.4 m) that fall one by one, and wide
+    platforms are cut across too: whole boards broke into long splinters. Planks tilt as they fall; pegs, lifts and shuttles spin evenly, each its own way; spinners and disks stop
+    turning and wobble. Sounds of its own came early (12 wood knocks, 3 of steel, 5 creaks of the standing track), layered, without deep bass.
+  - *Measured* (Linux, 40 Insane courses): the longest falling piece is 3.7 m corner to corner; at most 789 pieces, 173 000 vertices, 805 000 indices and 2025 shapes a course.
+    The time of a tick and a frame during a collapse isn't measured yet.
 *Found on the way:* on Windows 5 courses of 1000 fail (5-220 and 5-270 at a loop, 5-705 and 4-849 on a long descent, 4-924 at a hole), against 3 in the
 sweep above. The two on 4 are still there after 15.4e1, which leaves difficulties 1 to 4 as they were.
 - *The courses it couldn't finish* (2026-12-30): 6 of 200, most of them the generator's doing. Gaps were made for a speed the marble doesn't have there (12 m/s for

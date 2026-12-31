@@ -32,6 +32,9 @@ struct HoledTrack {
 // The part of such a mesh whose uv component `along` (0 or 1) is between `from` and `to`: one plank of it.
 [[nodiscard]] kiln::MeshData cut_plank(const kiln::MeshData& mesh, int along, float from, float to);
 
+// Closes the sides where such a plank was cut out of the mesh, between `low` and `high` (side, ahead): seen once it falls.
+void close_cuts(kiln::MeshData& plank, const HoledTrack& track, const glm::vec2& low, const glm::vec2& high);
+
 // Convex parts that fill it but for the holes, eight corners each. With their edges rounded by `rounding` they meet as
 // one surface.
 [[nodiscard]] std::vector<std::array<glm::vec3, 8>> holed_hulls(const HoledTrack& track, float rounding);

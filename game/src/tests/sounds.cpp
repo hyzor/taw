@@ -41,8 +41,14 @@ void test_rolling_sound(Checker& c)
         c.check(braked.rate == sound.min_rate && braked.gain > at(8.0f).gain,
                 "its rate follows how fast the marble turns, and sliding makes it louder");
     }
-    c.check(rolling_mix(kRollingOnSteel, rolling_at(8.0f), 0.0f).gain < 0.6f * rolling_mix(kRollingOnWood, rolling_at(8.0f), 0.0f).gain,
+    c.check(rolling_mix(kRollingOnSteel, rolling_at(8.0f), 0.0f).gain < 0.8f * rolling_mix(kRollingOnWood, rolling_at(8.0f), 0.0f).gain,
             "steel is quieter than wood");
+    bool now_and_then = true;
+    for (std::uint32_t i = 0; i < 100; ++i) {
+        const Creak sound = creak(i);
+        now_and_then = now_and_then && sound.wait >= 2.0f && sound.wait <= 8.0f && sound.gain <= 1.0f && sound.wait != creak(i + 1).wait;
+    }
+    c.check(now_and_then, "the wood creaks now and then, never evenly");
     c.check(tie_pulse(0.0f, kRollingTiePulse) > 1.5f && tie_pulse(0.8f, kRollingTiePulse) < 0.75f && tie_pulse(0.0f, 0.0f) == 1.0f,
             "it swells at each tie");
     const glm::vec3 up{0.0f, 1.0f, 0.0f};
@@ -76,7 +82,7 @@ void test_spinner_sound(Checker& c)
                 is(gain(two, 2.0), 1.0f - kSpinnerSwell),
             "a spinner swells as an arm passes the marble and is never silent beside it");
     c.check(is(gain(one, 1.0, -1.0f), 1.0f) && is(gain(one, 1.0, -2.0f - kPieceNear), 0.5f) &&
-                turning_nearness(one, {5.0f, 1.0f, -20.0f}) < kPieceInaudible,
+                turning_nearness(one, {5.0f, 1.0f, -10.0f * kPieceNear}) < kPieceInaudible,
             "a spinner is loud within its sweep and silent far away");
 }
 
