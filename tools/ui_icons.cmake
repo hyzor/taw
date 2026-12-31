@@ -74,11 +74,13 @@ execute_process(
 
 # A taken checkpoint's flag: the red one (made elsewhere, see the icons' README) with its cloth turned green, as the flags on
 # the course do. The cloth is what is far redder than the wood and brass around it.
+# Its outline is the red one's: the recolouring leaves specks around it.
 execute_process(
     COMMAND ${MAGICK} ${icons}/flag_checkpoint.png
             "(" -clone 0 -modulate 90,80,166.7 ")"
             "(" -clone 0 -alpha off -fx "r > 2.6 * max(g, b)" -blur 0x0.6 ")"
-            -compose Over -composite -strip -depth 8 PNG32:${icons}/flag_checkpoint_taken.png
+            -compose Over -composite ${icons}/flag_checkpoint.png -compose CopyAlpha -composite -background none -alpha background
+            -strip -depth 8 PNG32:${icons}/flag_checkpoint_taken.png
     COMMAND_ERROR_IS_FATAL ANY)
 
 # The Courses entry's track (made with the menu's other icons, see the README) with one of the game's own glass marbles on
