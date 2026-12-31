@@ -2336,11 +2336,12 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     // Bound the generated geometry before building it: a few huge platforms would otherwise generate millions of
     // planks before the mesh pool could reject them.
     const std::int64_t pieces = level_pieces(level);
-    if (pieces > kMaxLevelPieces) {
+    const std::int64_t most = level.collapse ? kMaxLevelPieces : kMaxCutPieces; // the others aren't cut up
+    if (pieces > most) {
         return std::unexpected(
             p.error_at(root.source(), std::format("the level is too large: {} planks, blocks, rails and pegs "
                                                   "(at most {})",
-                                                  pieces, kMaxLevelPieces)));
+                                                  pieces, most)));
     }
     return level;
 }

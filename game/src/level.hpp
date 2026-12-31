@@ -381,8 +381,9 @@ struct Level {
 
 // Most planks and blocks in a level, everything else counted as as many as its mesh is worth, so that they fit the
 // renderer's mesh pool (kMeshPool) next to the marble (61 Ki indices) and the flags. Level 1 has 45.
+// This many where the track falls away, and in generated courses, which can all be played so:
 inline constexpr std::int64_t kMaxLevelPieces = 1400;
-// Cut up to fall away (cut_for_collapse()) a level has more: the pool has room for this many.
+// Cut up to fall away (cut_for_collapse()) such a level has more. The pool has room for this many, and so may any other have.
 inline constexpr std::int64_t kMaxCutPieces = 2900;
 inline constexpr kiln::MeshPoolDesc kMeshPool{.max_vertices = 512 * 1024, .max_indices = 2 * 1024 * 1024}; // 26 MiB
 // No level's meshes have more than this for each of its pieces: a plank has 112 and 612.
