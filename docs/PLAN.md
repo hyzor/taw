@@ -512,11 +512,7 @@ its selection. The keys, stick, D-pad and mouse work on all of them, and the hin
 
 - 18.7 ✅ done (2026-12-31, #195) **Crafted icons:** maple, walnut and brass, on the HUD and before the main menu's entries.
 - 18.8 ✅ done (2026-12-31, #196) **Black-grey slate and carved walnut frames** on the menu, the finish card and the HUD (A-118).
-- 18.9 🚧 **Crafted medals** (chosen by the user, 2026-12-31)**:** gold, silver and bronze coins in a thin walnut ring, and the creator's in emerald
-  green with a glass marble. Turned down: solid metal without wood, and metal on a walnut face. The discs in rows of text are the same coins.
-  - *Finish card:* one headline instead of up to three lines of praise (user): the creator's time, a record or the course complete.
-  - *Files:* `hud.cpp`, `game/assets/icons` (the pictures, their README, the old sources out), `tools/ui_icons.cmake`, `icons.hpp` (the medal is a little wider).
-  - *Done when:* the four metals are told apart in a row at 720p, `tools/verify.sh` passes, and the user approved them in the game.
+- 18.9 ✅ done (2026-12-31, #197) **Crafted medals** in metal and walnut, and one headline on the finish card.
 
 **Our own UI, not a library:** Kiln's `ui` already has the look, scales with the window and draws in one call. RmlUi (HTML-like screens) would replace
 all of it and still need our renderer and materials; Dear ImGui stays for debugging. The parts above are few. To reconsider if screens multiply.
