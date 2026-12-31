@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/taw-logo.jpg" alt="Taw — Marble Platformer" width="512">
+  <img src="docs/taw-logo.jpg" alt="Taw" width="640">
 </p>
 
 # Taw

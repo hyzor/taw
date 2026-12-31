@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/kiln-logo.jpg" alt="Kiln — 3D Game Engine" width="640">
+  <img src="docs/kiln-logo.jpg" alt="Kiln" width="640">
 </p>
 
 # Kiln
