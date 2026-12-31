@@ -24,6 +24,8 @@ constexpr float kPadY = 34.0f;
 constexpr float kRowGap = 9.0f;
 constexpr float kColumnGap = 36.0f; // between an entry's columns
 constexpr float kMedalGap = 14.0f;  // between its time and its medal
+constexpr float kIconShare = 1.3f;  // an entry's icon, in line heights: a little into the gaps around it
+constexpr float kIconGap = 14.0f;   // between it and the label
 constexpr float kTitleGap = 26.0f;
 // Of the title's line box: how far down its tallest letter ("t") starts, and the height its letters take.
 constexpr float kTitleRise = 0.18f;
@@ -187,6 +189,7 @@ void draw_contents(kiln::Ui& ui, float x, float y, std::uint8_t difficulty)
 // An entry as drawn: a name, then a course's difficulty, its best time or a setting's value, and a medal.
 struct Menu::Row {
     std::string_view label;
+    std::optional<std::uint32_t> icon; // before the label
     std::string_view value; // or `seconds`
     std::optional<double> seconds;
     std::optional<std::uint8_t> difficulty;
@@ -416,19 +419,19 @@ Menu::Row Menu::make_row(std::size_t entry, const View& view) const
 {
     switch (kind_of(entry, view.courses.size())) {
     case Kind::Resume:
-        return {.label = "Resume"};
+        return {.label = "Resume", .icon = kResumeIcon};
     case Kind::Restart:
-        return {.label = "Restart", .group_end = true};
+        return {.label = "Restart", .icon = kRestartIcon, .group_end = true};
     case Kind::Courses:
-        return {.label = "Courses"};
+        return {.label = "Courses", .icon = kCoursesIcon};
     case Kind::Marbles:
-        return {.label = "Marbles"};
+        return {.label = "Marbles", .icon = kMarblesIcon};
     case Kind::Controls:
-        return {.label = "Controls"};
+        return {.label = "Controls", .icon = kControlsIcon};
     case Kind::Settings:
-        return {.label = "Settings", .group_end = true};
+        return {.label = "Settings", .icon = kSettingsIcon, .group_end = true};
     case Kind::Quit:
-        return {.label = "Quit"};
+        return {.label = "Quit", .icon = kQuitIcon};
     case Kind::Course: {
         const std::size_t course = entry - 1;
         const bool locked = !view.progress.unlocked(course);
@@ -493,7 +496,13 @@ float Menu::draw_rows(kiln::Ui& ui, std::span<const Row> rows, std::size_t first
                          .top = (y - (kRowGap * 0.5f)) * pixels,
                          .right = (right + bleed) * pixels,
                          .bottom = (y + line + (kRowGap * 0.5f)) * pixels};
-        ui.text(left, y, row.label,
+        float label_x = left;
+        if (row.icon) {
+            const float size = line * kIconShare;
+            ui.icon(left, y + ((line - size) * 0.5f), size, *row.icon);
+            label_x += size + kIconGap;
+        }
+        ui.text(label_x, y, row.label,
                 row.locked    ? (chosen ? kTextColor : kLockedColor)
                 : row.playing ? kPlayingColor
                 : chosen      ? kSelectedColor
@@ -529,7 +538,7 @@ void Menu::draw_small(kiln::Ui& ui, const View& view)
     float separators = 0.0f;
     for (std::size_t i = 0; i < rows.size(); ++i) {
         rows[i] = make_row(i, view);
-        labels = std::max(labels, ui.text_width(rows[i].label));
+        labels = std::max(labels, ui.text_width(rows[i].label) + (rows[i].icon ? (line * kIconShare) + kIconGap : 0.0f));
         values = std::max(values, ui.text_width(rows[i].value));
         separators += rows[i].group_end ? kSectionGap - kRowGap : 0.0f;
     }
