@@ -94,10 +94,10 @@ void test_hud_format(Checker& c)
     c.check(format_hud_time(buffer, run) == "12.50", "finished: hundredths");
     // The record line: one tick faster shows apart from the best even where the hundredths look the same.
     const double best = 41.0 + (55.0 * kDt); // 41.229 s
-    c.check(format_record_gain(buffer, best - kDt, best) == "New record! -0.004 s" &&
-                format_record_gain(buffer, best - 1.25, best) == "New record! -1.250 s" &&
-                format_record_gain(buffer, best, best) == "New record!" &&
-                format_record_gain(buffer, best, std::nullopt) == "New record!",
+    c.check(format_record_gain(buffer, best - kDt, best) == "-0.004 s" &&
+                format_record_gain(buffer, best - 1.25, best) == "-1.250 s" &&
+                format_record_gain(buffer, best, best).empty() &&
+                format_record_gain(buffer, best, std::nullopt).empty(),
             "the record line shows the time gained to the millisecond, and nothing gained at the same time");
 
     // Splits (PLAN 10.8b): both times rounded to the hundredth first, so a split matches the card's time and best.

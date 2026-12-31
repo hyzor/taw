@@ -850,7 +850,8 @@ from it. `git subtree split` gives the same hashes every time, so a later split 
 **Decision (user, from variants in the game):** supersedes A-103's thin frame and lighter slate, on the menu, the finish card and the HUD alike.
 Turned down: green and navy felt, dark walnut boards, and black marble: its veins distracted from the text, and drawing them from noise made the
 Courses screen's overlay five times as slow (5.8 to 31 ms at 1080p on a Ryzen 9800X3D's integrated GPU). Icons are maple, walnut and brass objects in
-one style (`game/assets/icons/README.md` says how each is made), not renders of the game's glass, apart from the marble on the Courses track.
+one style (`game/assets/icons/README.md` says how each is made), not renders of the game's glass, apart from the marble on the Courses track and the creator's
+medal. Medals are real metal in a thin walnut ring.
 
 ## Findings
 

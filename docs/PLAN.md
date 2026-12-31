@@ -510,25 +510,13 @@ its selection. The keys, stick, D-pad and mouse work on all of them, and the hin
   **Needs first:** medal times (set 2026-12-27, 17.4) or Step 19's collectibles. The special marble for every hidden medal
   stays a later idea.
 
-- 18.7 🚧 **Crafted icons** (look chosen by the user, 2026-12-31)**:** the icons become small objects of maple, walnut and brass, like the
-  courses, made with the `icon` command in DevNotes (`_shared/game-icons`). They replace the stopwatch the user didn't like, and the menu gets some.
-  - *In the game:* the stopwatch and the flags (red, green once taken, checkered) are swapped, at the same sizes and places.
-  - *On Main:* an icon before each entry: all in the one wooden style; the only glass is the marble on the Courses track (user).
-    The other screens keep their rows of text, as a course, a difficulty or a switch says more in words.
-  - *Files:* `game/assets/icons` (the PNGs, their README, the old sources out), `tools/ui_icons.cmake` (only the medals, arrow and padlock are cut or
-    drawn there from now on, and the green flag coloured), `icons.hpp`, `game/CMakeLists.txt`, `menu.cpp`. Nothing in Kiln changes.
-  - *Not in it:* pause, sound and music are made and approved, but nothing shows them: they come with the volume settings. The medals, the arrow
-    and the padlock keep their look until the user has seen these in the game.
-  - *Done when:* every icon reads at a row's height at 720p and 1080p, a menu frame still allocates nothing, `tools/verify.sh` passes, and the user
-    approved it in the game.
-
-- 18.8 🚧 **Black-grey slate and walnut frames** (user, 2026-12-31)**:** the menu's screens and the finish card are a darker slate in a dark walnut
-  frame over twice as wide, its grain and mitres in sight. The race panel and the notices match, in a narrower frame; the course shows through the
-  race panel less than before, or its slate looks blue. Tried in the game and turned down: green felt, navy felt, dark walnut boards, black marble.
-  - *Files:* `ui_style.hpp` (the look), `menu.cpp` and `hud.cpp` (the spacing), Kiln's `ui.frag`: a frame with `grain` is carved wood, with
-    growth rings, fibres, pores and joints at the corners.
-  - *Done when:* every screen fits at 720p, 1080p and in a narrow window, the cost is in PERF.md, `tools/verify.sh` passes, and the
-    user approved it in the game.
+- 18.7 ✅ done (2026-12-31, #195) **Crafted icons:** maple, walnut and brass, on the HUD and before the main menu's entries.
+- 18.8 ✅ done (2026-12-31, #196) **Black-grey slate and carved walnut frames** on the menu, the finish card and the HUD (A-118).
+- 18.9 🚧 **Crafted medals** (chosen by the user, 2026-12-31)**:** gold, silver and bronze coins in a thin walnut ring, and the creator's in emerald
+  green with a glass marble. Turned down: solid metal without wood, and metal on a walnut face. The discs in rows of text are the same coins.
+  - *Finish card:* one headline instead of up to three lines of praise (user): the creator's time, a record or the course complete.
+  - *Files:* `hud.cpp`, `game/assets/icons` (the pictures, their README, the old sources out), `tools/ui_icons.cmake`, `icons.hpp` (the medal is a little wider).
+  - *Done when:* the four metals are told apart in a row at 720p, `tools/verify.sh` passes, and the user approved them in the game.
 
 **Our own UI, not a library:** Kiln's `ui` already has the look, scales with the window and draws in one call. RmlUi (HTML-like screens) would replace
 all of it and still need our renderer and materials; Dear ImGui stays for debugging. The parts above are few. To reconsider if screens multiply.

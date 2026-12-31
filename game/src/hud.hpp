@@ -3,8 +3,8 @@
 // The in-game HUD (PLAN 10.3c, 11.1): while running, a small top-left panel with the course name, the clock and the best
 // run's split times, with how far ahead or behind them this run is (10.8b), and "Checkpoint missed" at the top while one
 // is (17.1); on finish, a card in the middle of the
-// screen: "Course complete!", the medal earned, the time, "New record!" with what it gained or else the split against
-// the best, the next medal's time beside its disc, and the keys to go on. Falls count (they break a tie in time) but
+// screen: one headline ("Course complete!", "New record!" or "Creator's time beaten!"), the medal earned, the time, the
+// split against the best, the next medal's time beside its disc, and the keys to go on. Falls count (they break a tie in time) but
 // are shown nowhere in the game's UI (user, 2026-12-22); the title bar and the log keep them. Built with Kiln's own UI
 // overlay. Hidden in benchmark and screenshot runs and toggled with H (clean F12 shots).
 
@@ -36,9 +36,9 @@ inline constexpr std::string_view kHudHeadingFontFile = "FiraSans-SemiBold.ttf";
 // no heap).
 [[nodiscard]] std::string_view format_hud_time(std::span<char> buffer, const Run& run);
 
-// The finish card's record line: "New record!", then the time gained on the previous best, to the millisecond ("New
-// record! -0.004 s": the card's hundredths can show two ticks apart as equal). Alone on a first finish, and on a record
-// at the same time (fewer falls). Plain ASCII (the card's Medium size has no other glyphs). Written into `buffer`
+// The finish card's line under a record's time: what it gained on the previous best, to the millisecond ("-0.004 s": the
+// card's hundredths can show two ticks apart as equal). Empty on a first finish, and on a record at the same time (fewer
+// falls). Plain ASCII (the card's Medium size has no other glyphs). Written into `buffer`
 // (truncated if it doesn't fit; no heap).
 [[nodiscard]] std::string_view format_record_gain(std::span<char> buffer, double seconds,
                                                   std::optional<double> previous_seconds);
@@ -100,7 +100,7 @@ struct HudFinish {
 // order, then the finish: under the panel's clock, each shows the time to beat until crossed, then the split against it.
 // A checkpoint is always listed, red until taken, numbered if there are several, and one missed or skipped says so; a finish
 // without a best is left out. The card shows its own split against `finish.previous_best`, except on a record
-// (`finish.new_best`: the record line already gives the gain).
+// (`finish.new_best`: what it gained, to the millisecond).
 void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run,
               const HudFinish& finish = {}, std::span<const HudSplit> splits = {});
 

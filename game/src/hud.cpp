@@ -210,10 +210,9 @@ std::string_view format_record_gain(std::span<char> buffer, double seconds,
 {
     if (previous_seconds.has_value() && seconds < *previous_seconds) {
         return written(buffer, std::format_to_n(buffer.data(), static_cast<std::ptrdiff_t>(buffer.size()),
-                                                "New record! -{:.3f} s", *previous_seconds - seconds));
+                                                "-{:.3f} s", *previous_seconds - seconds));
     }
-    return written(buffer,
-                   std::format_to_n(buffer.data(), static_cast<std::ptrdiff_t>(buffer.size()), "New record!"));
+    return {};
 }
 
 namespace {
@@ -222,13 +221,24 @@ namespace {
 // Little text on purpose: icons and colours say which medal and whether the time was ahead or behind.
 void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
 {
-    constexpr std::string_view kHeader = "Course complete!";
     const Medal medal = finish.medals.has_value() ? medal_for(run.seconds(), *finish.medals) : Medal::None;
     const std::optional<std::uint32_t> icon = medal_icon(medal);
     std::array<char, 32> time_buffer{};
     const std::string_view time = format_hud_time(time_buffer, run);
 
-    // One line under the time: a tuned run's notice, a record with what it gained, or the split against the best.
+    // One headline, the best news there is. The creator's medal isn't announced before it is earned, so earning it says what
+    // it is for. A first finish is always a best: that isn't news.
+    std::string_view header = "Course complete!";
+    glm::vec4 header_color = kKeyColor;
+    if (medal == Medal::Creator) {
+        header = "Creator's time beaten!";
+        header_color = medal_color(medal);
+    } else if (finish.new_best && finish.previous_best.has_value() && !finish.tuned) {
+        header = "New record!";
+        header_color = kRecordColor;
+    }
+
+    // One line under the time: a tuned run's notice, what a record gained, or the split against the best.
     std::array<char, 48> result_buffer{};
     std::string_view result;
     glm::vec4 result_color = kStatusColor;
@@ -243,9 +253,6 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
             result_color = split_color(*split);
         }
     }
-    // The creator's medal isn't announced before it is earned, so earning it says what it is for.
-    const std::string_view creator =
-        medal == Medal::Creator ? std::string_view{"Creator's time beaten!"} : std::string_view{};
 
     // The last line: the next medal's disc with the time it needs.
     const std::optional<MedalGoal> goal = finish.medals.has_value() ? next_medal(medal, *finish.medals) : std::nullopt;
@@ -275,9 +282,8 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
     const float line = ui.line_height();
     const float goal_width = goal_icon ? line + kDiscGap + ui.text_width(goal_text) : 0.0f;
     const float column_width = std::max({clock_width(ui, time, TextSize::Large), ui.text_width(result, TextSize::Medium),
-                                         ui.text_width(creator, TextSize::Medium), goal_width});
+                                         goal_width});
     const float column_height = large_line + (result.empty() ? 0.0f : medium_line) +
-                                (creator.empty() ? 0.0f : medium_line) +
                                 (goal_icon ? kCardRowGap + line : 0.0f);
     const float icon_width = icon ? (kMedalSize * kMedalIconAspect) + kMedalGap : 0.0f;
     const float body_width = icon_width + column_width;
@@ -286,7 +292,7 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
     for (const Piece& piece : hints) {
         hints_width += ui.text_width(piece.text) + piece.gap_after;
     }
-    const float header_width = ui.text_width(kHeader, TextSize::Medium);
+    const float header_width = ui.text_width(header, TextSize::Medium);
     const float width = std::max({header_width, body_width, hints_width}) + (2.0f * kCardPadX);
     const float height = medium_line + kCardHeaderGap + body_height + kCardHintGap + line + (2.0f * kCardPadY);
     const float centre = ui.width_units() * 0.5f;
@@ -296,7 +302,7 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
     ui.plate(centre - (width * 0.5f), top, width, height, kWindowStyle);
 
     const float left = centre - (body_width * 0.5f);
-    ui.text(centre, top + kCardPadY, kHeader, kKeyColor, Align::Center, TextSize::Medium);
+    ui.text(centre, top + kCardPadY, header, header_color, Align::Center, TextSize::Medium);
     const float body_y = top + kCardPadY + medium_line + kCardHeaderGap;
     // Lines start at the medal's side; without a medal they are centred.
     const auto line_x = [&](float line_width) {
@@ -307,11 +313,6 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
     y += large_line;
     if (!result.empty()) {
         ui.text(line_x(ui.text_width(result, TextSize::Medium)), y, result, result_color, Align::Left, TextSize::Medium);
-        y += medium_line;
-    }
-    if (!creator.empty()) {
-        ui.text(line_x(ui.text_width(creator, TextSize::Medium)), y, creator, medal_color(medal), Align::Left,
-                TextSize::Medium);
         y += medium_line;
     }
     if (goal_icon) {

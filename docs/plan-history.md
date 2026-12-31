@@ -3181,3 +3181,24 @@ than the DualSense.
   - *`kiln/README.md`:* what Kiln is, building it, starting a game from the example, and that changes and issues go to `hyzor/taw`.
   - *Result:* the merge published 120 commits by itself, the tree equal to `kiln/`. A fresh clone built without warnings of ours in Debug and Release in
     about a minute each, fetching its dependencies, and passed both tests (Linux). In CI the step for Kiln alone took 2 min with an empty cache.
+
+### Track 18: icons and frames (from PLAN 18.7 and 18.8)
+
+- 18.7 ✅ done (2026-12-31, #195) **Crafted icons** (look chosen by the user, 2026-12-31)**:** the icons become small objects of maple, walnut and brass, like the
+  courses, made with the `icon` command in DevNotes (`_shared/game-icons`). They replace the stopwatch the user didn't like, and the menu gets some.
+  - *In the game:* the stopwatch and the flags (red, green once taken, checkered) are swapped, at the same sizes and places.
+  - *On Main:* an icon before each entry: all in the one wooden style; the only glass is the marble on the Courses track (user).
+    The other screens keep their rows of text, as a course, a difficulty or a switch says more in words.
+  - *Files:* `game/assets/icons` (the PNGs, their README, the old sources out), `tools/ui_icons.cmake` (only the medals, arrow and padlock are cut or
+    drawn there from now on, and the green flag coloured), `icons.hpp`, `game/CMakeLists.txt`, `menu.cpp`. Nothing in Kiln changes.
+  - *Not in it:* pause, sound and music are made and approved, but nothing shows them: they come with the volume settings. The medals, the arrow
+    and the padlock keep their look until the user has seen these in the game.
+  - *Done when:* every icon reads at a row's height at 720p and 1080p, a menu frame still allocates nothing, `tools/verify.sh` passes, and the user
+    approved it in the game.
+- 18.8 ✅ done (2026-12-31, #196) **Black-grey slate and walnut frames** (user, 2026-12-31)**:** the menu's screens and the finish card are a darker slate in a dark walnut
+  frame over twice as wide, its grain and mitres in sight. The race panel and the notices match, in a narrower frame; the course shows through the
+  race panel less than before, or its slate looks blue. Tried in the game and turned down: green felt, navy felt, dark walnut boards, black marble.
+  - *Files:* `ui_style.hpp` (the look), `menu.cpp` and `hud.cpp` (the spacing), Kiln's `ui.frag`: a frame with `grain` is carved wood, with
+    growth rings, fibres, pores and joints at the corners.
+  - *Done when:* every screen fits at 720p, 1080p and in a narrow window, the cost is in PERF.md, `tools/verify.sh` passes, and the
+    user approved it in the game.

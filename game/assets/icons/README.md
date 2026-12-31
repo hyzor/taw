@@ -4,8 +4,8 @@ What the game ships: 256x256 PNGs with a clear 4 px margin, copied to `<build>/i
 
 | Files | Shows | Made by |
 |---|---|---|
-| `medal_*`, `disc_*` | Whole medals; the disc alone, for rows of text | Cut from `sources/` by `cmake -P tools/ui_icons.cmake` |
-| `arrow_back`, `lock` | The way back in the menu; a locked marble | Drawn by the same script |
+| `medal_*`, `disc_*` | Whole medals; the disc alone, for rows of text | The same model, one medal turned into the others, below |
+| `arrow_back`, `lock` | The way back in the menu; a locked marble | Drawn by `cmake -P tools/ui_icons.cmake` |
 | `timer` | The stopwatch beside the running clock | The `icon` command, below |
 | `flag_checkpoint`, `flag_finish` | Beside the splits | The `icon` command |
 | `flag_checkpoint_taken` | A checkpoint once taken | `flag_checkpoint` with its cloth coloured green, by `tools/ui_icons.cmake` |
@@ -30,4 +30,13 @@ brass. The same description, shape and take give the same picture again:
 
 `menu_courses` is that picture (`sources/courses_track.png`) with the game's own `marble_2` laid over its ball by `tools/ui_icons.cmake`.
 
-The medals in `sources/` were made with Google's generative AI (as their embedded C2PA metadata says).
+The medals share one outline: the gold one was made first, and the model turned it into the others, so only the metal and the middle change.
+
+- **Gold:** a thick round coin of polished solid gold set in a dark walnut wood ring, a large bold raised numeral 1 in the middle, a simple raised laurel
+  branch on each side, hanging from a short V-shaped ribbon of woven navy blue fabric with one red stripe by a small metal loop. The coin was then enlarged
+  by 17% inside its ring, for more metal and less wood (user).
+- **Silver:** the gold becomes polished sterling silver, the 1 a 2.
+- **Bronze:** light, bright, freshly polished bronze, a warm orange copper-amber; the 1 a 3.
+- **Creator:** deep emerald green metal, a green glass marble wearing a small crown instead of the numeral, a black ribbon with a green stripe.
+
+All four are cut with the gold one's ribbon and an exact circle, as silver is too close to the white behind it to be cut by colour.

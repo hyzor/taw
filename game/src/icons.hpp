@@ -40,7 +40,7 @@ inline constexpr std::array<std::string_view, 29> kIconFiles{
 };
 
 // The share of its square a whole medal's icon fills across (its height fills it, but for the margin).
-inline constexpr float kMedalIconAspect = 0.58f;
+inline constexpr float kMedalIconAspect = 0.63f;
 
 inline constexpr std::uint32_t kTimerIcon = 8;
 inline constexpr std::uint32_t kCheckpointFlagIcon = 9;
