@@ -2597,6 +2597,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     // Letting go brakes the marble on the flat (G-013).
     apply_rolling_resistance(physics(), marble_body_, marble_mass_, static_cast<float>(ctx.dt), !pushing,
                              marble_tuning_);
+    drag_round(physics(), marble_body_, static_cast<float>(ctx.dt), marble_tuning_.disk_drag);
     move_movers(ctx.dt);
     update_collapse(static_cast<float>(ctx.dt));
     const glm::vec3 velocity_before = physics().linear_velocity(marble_body_); // after a respawn: no false knock

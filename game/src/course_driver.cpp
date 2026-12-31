@@ -718,6 +718,7 @@ std::expected<DriveResult, std::string> drive_course(const Level& level, std::sp
         world->add_torque(*marble, p.torque);
         jump_control.update(*world, *marble, follower.take_jump(), kDt, kJumpHeight);
         apply_rolling_resistance(*world, *marble, mass, kDt, glm::length(input) < 0.05f, level.marble);
+        drag_round(*world, *marble, kDt);
         // As TawGame::move_movers(): to where each is at the end of this tick.
         const double end_time = static_cast<double>(tick) * static_cast<double>(kDt);
         for (std::size_t i = 0; i < movers.size(); ++i) {
@@ -1020,6 +1021,7 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
                 falling = world->linear_velocity(*marble).y; // not a kick
             }
             apply_rolling_resistance(*world, *marble, mass, kDt, false, tuning);
+            drag_round(*world, *marble, kDt);
             world->step(kDt);
         }
         return std::nullopt;

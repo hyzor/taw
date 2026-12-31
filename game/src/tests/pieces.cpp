@@ -423,6 +423,46 @@ void test_pegs(Checker& c)
             "the marble bounces off steel with steel's restitution, off wood with wood's");
 }
 
+// A marble rolled straight across a turning disk is swept aside by the disk's drag.
+void test_disk_drag(Checker& c)
+{
+    kiln::log::info("Taw self test: a turning disk's drag");
+    const Spinner disk{.length = 2.4f, .speed = 80.0f, .arms = 0};
+    Level level;
+    level.spinners.push_back(disk);
+    const LevelGeometry geometry = build_level(level);
+    constexpr float kDt = 1.0f / 240.0f;
+    const auto swept = [&](float strength) -> float { // metres aside where it leaves the disk; -1: it didn't
+        auto world = kiln::physics::World::create();
+        if (!world) {
+            return -1.0f;
+        }
+        const auto body = add_spinner_body(*world, disk, geometry.spinners[0]);
+        const auto marble = add_marble(*world, {-2.3f, kMarbleRadius, 0.0f});
+        if (!body || !marble) {
+            return -1.0f;
+        }
+        world->set_linear_velocity(*marble, {4.0f, 0.0f, 0.0f});
+        world->set_angular_velocity(*marble, {0.0f, 0.0f, -4.0f / kMarbleRadius});
+        const float mass = world->mass(*marble);
+        for (int tick = 1; tick <= 5 * 240; ++tick) {
+            apply_rolling_resistance(*world, *marble, mass, kDt, false);
+            drag_round(*world, *marble, kDt, strength);
+            world->move_kinematic(*body, disk.position, spinner_rotation(disk, static_cast<double>(tick) * static_cast<double>(kDt)), kDt);
+            world->step(kDt);
+            const glm::vec3 at = world->position(*marble);
+            if (glm::length(glm::vec2{at.x, at.z}) > disk.length) {
+                return std::abs(at.z);
+            }
+        }
+        return -1.0f;
+    };
+    const float plain = swept(0.0f);
+    const float dragged = swept(1.0f);
+    c.check(plain >= 0.0f && dragged > plain + 0.5f,
+            std::format("a disk sweeps a marble rolling across it aside ({:.2f} m; {:.2f} m without its drag)", dragged, plain));
+}
+
 // Each piece's own limits, one case apiece: a value the piece can't take is an error, not a broken course.
 // Halfpipes (PLAN 17.4): the planks lie where the keys say, whichever way the pipe runs, and a marble rolls down one
 // smoothly: it swings between the walls without leaving them, and gains the speed the drop gives.
@@ -790,6 +830,7 @@ void pieces_tests(Checker& c)
     test_movers(c);
     test_spinners(c);
     test_pegs(c);
+    test_disk_drag(c);
     test_halfpipes(c);
     test_curves(c);
     test_holed_track(c);

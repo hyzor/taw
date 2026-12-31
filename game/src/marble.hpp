@@ -39,6 +39,11 @@ inline constexpr float kBrakeMaxSlope = 0.105f; // radians, 6°
 // still up to a = 7/5 × (0.15 + 1.0 + 2.1) ≈ 4.5 m/s² (a smoothstep shuttle's peak is 6 × travel / time²). A
 // starting point for playtests, not a measured value.
 inline constexpr float kMoverGrip = 2.1f; // m/s²
+// On a turning disk a rolling marble is hardly taken along: rolling lets the floor slip away under it, all but 2/7. This drags it
+// round as well, grip-free, towards the speed of the wood under it, until it is flung off (user, 2026-12-31): by so much of the
+// difference per second, and no harder than it can still be steered against.
+inline constexpr float kDiskDrag = 0.9f;     // 1/s
+inline constexpr float kDiskMostDrag = 1.8f; // m/s²
 // Spinning (about the contact normal, like a top) slows at this angular rate: the contact patch's drilling friction
 // (G-011), so a marble that glanced off something doesn't keep spinning in place.
 inline constexpr float kSpinDeceleration = 3.0f; // rad/s²
@@ -92,6 +97,7 @@ struct MarbleTuning {
     float reverse_acceleration = kReverseAcceleration;
     float cornering = kCornering;
     float jump_height = kJumpHeight; // 0: no jump
+    float disk_drag = 1.0f;          // times kDiskDrag and kDiskMostDrag
 
     // A run with any value off its level's own doesn't count (G-108): TawGame compares against Level::marble.
     [[nodiscard]] bool operator==(const MarbleTuning&) const = default;
@@ -132,6 +138,9 @@ struct Ground {
     bool moving = false;                // a kinematic body (a mover): the release brake grips harder (kMoverGrip)
     float gap = 0.0f;                   // how far the marble is above it: none when touching
 };
+
+// What a turning disk under the marble does to it in one tick of `dt` seconds (kDiskDrag, times `strength`; call before each step).
+void drag_round(kiln::physics::World& world, kiln::physics::BodyId marble, float dt, float strength = 1.0f);
 
 // The surface the marble touches, or nothing while it is in the air. With a larger `within`, one that far below it counts.
 [[nodiscard]] std::optional<Ground> ground_contact(const kiln::physics::World& world, kiln::physics::BodyId marble,
