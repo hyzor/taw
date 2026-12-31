@@ -1,5 +1,6 @@
 add_executable(taw
     src/benchmark.cpp
+    src/bumper.cpp
     src/collapse.cpp
     src/course_driver.cpp
     src/course_files.cpp
@@ -54,8 +55,9 @@ kiln_add_shaders(taw SOURCES
     shaders/glass_backdrop_test.frag
     shaders/glass_shadow.frag
     shaders/enamel.frag
+    shaders/lamp.frag
     shaders/line.frag
-    shaders/polished_steel.frag
+    shaders/polished_metal.frag
     shaders/wood.frag
     INCLUDE_DIRS ${KILN_SHADER_INCLUDE_DIR})
 
@@ -82,6 +84,7 @@ set(TAW_AUDIO_SOURCES assets/audio/checkpoint.wav assets/audio/finish.wav
     assets/audio/impact_block_1.wav assets/audio/impact_block_2.wav assets/audio/impact_block_3.wav
     assets/audio/impact_floor_1.wav assets/audio/impact_floor_2.wav assets/audio/impact_floor_3.wav
     assets/audio/impact_steel_1.wav assets/audio/impact_steel_2.wav assets/audio/impact_steel_3.wav
+    assets/audio/impact_brass_1.wav assets/audio/impact_brass_2.wav assets/audio/impact_brass_3.wav
     assets/audio/rolling.wav assets/audio/rolling_steel.wav assets/audio/wind.wav
     assets/audio/spinner.wav assets/audio/disk.wav
     assets/audio/whoosh_1.wav assets/audio/whoosh_2.wav assets/audio/whoosh_3.wav

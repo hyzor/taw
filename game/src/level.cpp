@@ -873,6 +873,30 @@ std::expected<Peg, std::string> parse_peg(const Parser& p, const toml::table& t)
     return peg;
 }
 
+std::expected<Bumper, std::string> parse_bumper(const Parser& p, const toml::table& t)
+{
+    constexpr std::string_view kWhat = "a [[bumper]]";
+    if (auto ok = p.check_keys(t, {"position", "radius", "kick"}, kWhat); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
+    if (!position) {
+        return std::unexpected(std::move(position.error()));
+    }
+    Bumper bumper{.position = *position};
+    for (const auto& [key, min, max, value] : {std::tuple{std::string_view{"radius"}, 0.25, 1.5, &bumper.radius},
+                                               std::tuple{std::string_view{"kick"}, 1.0, 15.0, &bumper.kick}}) {
+        if (const toml::node* node = t.get(key); node != nullptr) {
+            auto number = p.number(*node, key, min, max);
+            if (!number) {
+                return std::unexpected(std::move(number.error()));
+            }
+            *value = *number;
+        }
+    }
+    return bumper;
+}
+
 } // namespace
 
 std::expected<void, std::string> check_view_direction(glm::vec3 camera, glm::vec3 target)
@@ -1067,6 +1091,12 @@ public:
             const Bounds local = vertex_bounds(pegs[i].mesh.vertices);
             geometry_.bounds.min = glm::min(geometry_.bounds.min, local.min + level.pegs[i].position);
             geometry_.bounds.max = glm::max(geometry_.bounds.max, local.max + level.pegs[i].position);
+        }
+        for (const Bumper& bumper : level.bumpers) {
+            const CollisionShape& shape = geometry_.bumpers.emplace_back(build_bumper(bumper)).shape;
+            const glm::vec3 half{shape.radius, shape.half_height, shape.radius};
+            geometry_.bounds.min = glm::min(geometry_.bounds.min, shape.centre - half);
+            geometry_.bounds.max = glm::max(geometry_.bounds.max, shape.centre + half);
         }
         for (const WireRail& rail : level.wires) {
             const Bounds wire = vertex_bounds(geometry_.wires.emplace_back(wire_mesh(rail)).vertices);
@@ -2005,7 +2035,7 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
                                {"name", "revision", "difficulty", "medals", "marble", "collapse", "kill_height", "camera_yaw",
                                 "start", "prompt", "goal", "checkpoint",
                                 "platform", "ramp", "halfpipe", "bend", "hill", "twist", "board", "loop", "wire",
-                                "block", "rail", "mover", "spinner", "peg",
+                                "block", "rail", "mover", "spinner", "peg", "bumper",
                                 "view"},
                                "the level");
         !ok) {
@@ -2241,6 +2271,20 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     if (!pegs) {
         return std::unexpected(std::move(pegs.error()));
     }
+    auto bumpers = p.each(root, "bumper", [&](const toml::table& t) -> std::expected<void, std::string> {
+        auto bumper = parse_bumper(p, t);
+        if (!bumper) {
+            return std::unexpected(std::move(bumper.error()));
+        }
+        if (level.collapse) { // until PLAN 21.2: they would be left standing in the air
+            return std::unexpected(p.error_at(t.source(), "a track that falls away can't have a [[bumper]] yet"));
+        }
+        level.bumpers.push_back(*bumper);
+        return {};
+    });
+    if (!bumpers) {
+        return std::unexpected(std::move(bumpers.error()));
+    }
     auto views = p.each(root, "view", [&](const toml::table& t) -> std::expected<void, std::string> {
         auto view = parse_view(p, t);
         if (!view) {
@@ -2305,6 +2349,7 @@ std::int64_t level_pieces(const Level& level)
 {
     // What isn't made of planks counts as as many as its mesh is worth, by the larger of kPieceVertices and kPieceIndices.
     constexpr std::int64_t kPeg = 6;
+    constexpr std::int64_t kBumper = 44; // its turned parts
     constexpr std::int64_t kArms = 2; // and their hub
     constexpr std::int64_t kDisk = 10;
     constexpr std::int64_t kLoop = 114;       // whatever its size
@@ -2317,7 +2362,8 @@ std::int64_t level_pieces(const Level& level)
                (holes.empty() ? 0 : static_cast<std::int64_t>(std::ceil(curved_area * kHoledSquareMetre)));
     };
     auto pieces = static_cast<std::int64_t>(level.blocks.size() + level.rails.size()) +
-                  (kPeg * static_cast<std::int64_t>(level.pegs.size()));
+                  (kPeg * static_cast<std::int64_t>(level.pegs.size())) +
+                  (kBumper * static_cast<std::int64_t>(level.bumpers.size()));
     for (const Spinner& spinner : level.spinners) {
         pieces += spinner.arms == 0 ? kDisk : kArms;
     }
@@ -2502,6 +2548,9 @@ std::string serialize_level(const Level& level, std::string_view comment)
     for (const Peg& p : level.pegs) {
         add("\n[[peg]]\nposition = {}\nradius = {}\nheight = {}\n", vec3(p.position), p.radius, p.height);
     }
+    for (const Bumper& b : level.bumpers) {
+        add("\n[[bumper]]\nposition = {}\nradius = {}\nkick = {}\n", vec3(b.position), b.radius, b.kick);
+    }
     for (const View& v : level.views) {
         add("\n[[view]]\nname = \"{}\"\ncamera = {}\ntarget = {}\nmarble = {}\n", v.name, vec3(v.camera),
             vec3(v.target), vec3(v.marble));
@@ -2633,14 +2682,14 @@ glm::vec3 place_on_disk(const Spinner& disk, const glm::vec3& position) noexcept
 
 namespace {
 
-kiln::physics::Shape peg_shape(const PegGeometry& peg, const glm::vec3& centre)
+kiln::physics::Shape post_shape(const CollisionShape& post, const glm::vec3& centre)
 {
     return {.kind = kiln::physics::Shape::Kind::Cylinder,
             .position = centre,
-            .rotation = peg.shape.rotation,
-            .radius = peg.shape.radius,
-            .half_height = peg.shape.half_height,
-            .convex_radius = peg.shape.convex_radius};
+            .rotation = post.rotation,
+            .radius = post.radius,
+            .half_height = post.half_height,
+            .convex_radius = post.convex_radius};
 }
 
 } // namespace
@@ -2651,7 +2700,7 @@ add_disk_peg_body(kiln::physics::World& world, const Spinner& disk, std::size_t 
     std::vector<kiln::physics::Shape> shapes;
     for (const PegGeometry& peg : geometry.pegs) {
         if (peg.disk == index) {
-            shapes.push_back(peg_shape(peg, place_on_disk(disk, peg.shape.centre)));
+            shapes.push_back(post_shape(peg.shape, place_on_disk(disk, peg.shape.centre)));
         }
     }
     if (shapes.empty()) {
@@ -2671,11 +2720,29 @@ std::expected<std::optional<kiln::physics::BodyId>, std::string> add_peg_body(ki
     shapes.reserve(geometry.pegs.size());
     for (const PegGeometry& peg : geometry.pegs) {
         if (!peg.disk) {
-            shapes.push_back(peg_shape(peg, peg.shape.centre));
+            shapes.push_back(post_shape(peg.shape, peg.shape.centre));
         }
     }
     if (shapes.empty()) {
         return std::nullopt;
+    }
+    auto body = world.add_static_body(shapes, kSteelMaterial);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return *body;
+}
+
+std::expected<std::optional<kiln::physics::BodyId>, std::string> add_bumper_body(kiln::physics::World& world,
+                                                                                const LevelGeometry& geometry)
+{
+    if (geometry.bumpers.empty()) {
+        return std::nullopt;
+    }
+    std::vector<kiln::physics::Shape> shapes;
+    shapes.reserve(geometry.bumpers.size());
+    for (const BumperGeometry& bumper : geometry.bumpers) {
+        shapes.push_back(post_shape(bumper.shape, bumper.shape.centre));
     }
     auto body = world.add_static_body(shapes, kSteelMaterial);
     if (!body) {

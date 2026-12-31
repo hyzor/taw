@@ -263,6 +263,15 @@ struct Peg {
     float height = 0.6f;
 };
 
+// A brass bumper (PLAN Step 21): a thick, low post that throws the marble straight away from itself (bumper.hpp). `position` is
+// the centre of its bottom face, as a peg's.
+struct Bumper {
+    glm::vec3 position{0.0f};
+    float radius = 0.45f;
+    float kick = 6.0f; // m/s, the speed it throws the marble away at
+};
+inline constexpr float kBumperHeight = 0.85f; // the marble's middle, 0.5 m up, always meets its upright side
+
 // The rounding of a peg's rims (mesh and collision alike).
 inline constexpr float kPegRimRadius = 0.02f;
 
@@ -355,6 +364,7 @@ struct Level {
     std::vector<Mover> movers;
     std::vector<Spinner> spinners;
     std::vector<Peg> pegs;
+    std::vector<Bumper> bumpers;
     std::vector<View> views; // benchmark views, in file order
 };
 
@@ -436,6 +446,18 @@ struct PegGeometry {
 // A peg's geometry at its position (build_level() builds every peg with it).
 [[nodiscard]] PegGeometry build_peg(const Peg& peg);
 
+// A bumper's parts, each in its own space with the origin at Bumper::position, and its collision cylinder in level space: a pop
+// bumper as in a pinball machine, a lamp in a brass bezel over a brass ring, on a black post and foot. The ring is as
+// wide as the cylinder and as high as the marble's middle, so it is what the marble meets.
+struct BumperGeometry {
+    kiln::MeshData black; // the foot and the post. All white: the draws give the colors
+    kiln::MeshData brass; // the foot's edge, the collars, the rods and the bezel
+    kiln::MeshData ring;  // brass too: what kicks
+    kiln::MeshData lamp;  // for lamp.frag
+    CollisionShape shape;
+};
+[[nodiscard]] BumperGeometry build_bumper(const Bumper& bumper);
+
 // Pieces of the level that belong together, one platform or board: a run of its shapes, and the triangles that show them.
 struct PieceGroup {
     std::uint32_t first_index = 0;
@@ -451,6 +473,7 @@ struct LevelGeometry {
     std::vector<MoverGeometry> movers;     // in Level::movers order
     std::vector<SpinnerGeometry> spinners; // in Level::spinners order
     std::vector<PegGeometry> pegs;         // in Level::pegs order
+    std::vector<BumperGeometry> bumpers;   // in Level::bumpers order
     std::vector<kiln::MeshData> wires;     // in Level::wires order, in level space: the draw gives the steel its color
     // one per platform, ramp, block, rail and halfpipe plank row; a twisted board has a few
     std::vector<CollisionShape> shapes;
@@ -569,6 +592,10 @@ add_disk_peg_body(kiln::physics::World& world, const Spinner& disk, std::size_t 
 // wood's, whose material differs). None if there are none.
 [[nodiscard]] std::expected<std::optional<kiln::physics::BodyId>, std::string>
 add_peg_body(kiln::physics::World& world, const LevelGeometry& geometry);
+
+// Adds the level's bumpers as one static body, as lively as steel; the kick is kick_off_bumpers()'s. None if there are none.
+[[nodiscard]] std::expected<std::optional<kiln::physics::BodyId>, std::string>
+add_bumper_body(kiln::physics::World& world, const LevelGeometry& geometry);
 
 // Adds the level's collision shapes to `world` as one static body (HANDBOOK A-048), so the marble rolls across the
 // seams between pieces without catching on them.

@@ -57,7 +57,7 @@ inline constexpr float kRumbleSteelSeconds = 0.13f;
 // `air_time`: how long the marble had been off the ground.
 [[nodiscard]] constexpr float rumble_min_delta(ImpactSurface surface, float air_time) noexcept
 {
-    if (surface == ImpactSurface::Steel) {
+    if (is_metal(surface)) {
         return kRumbleSteelMinDelta;
     }
     if (air_time >= kRumbleLandingAirTime) {

@@ -97,6 +97,7 @@ struct MarbleTuning {
     float reverse_acceleration = kReverseAcceleration;
     float cornering = kCornering;
     float jump_height = kJumpHeight; // 0: no jump
+    float bumper_kick = 1.0f;        // times each bumper's own
     float disk_drag = 1.0f;          // times kDiskDrag and kDiskMostDrag
 
     // A run with any value off its level's own doesn't count (G-108): TawGame compares against Level::marble.

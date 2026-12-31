@@ -111,6 +111,9 @@ inline constexpr std::array<std::string_view, 3> kImpactSteelSoundFiles{"impact_
                                                                         "impact_steel_3.wav"};
 inline constexpr std::array<std::string_view, 3> kImpactFloorSoundFiles{"impact_floor_1.wav", "impact_floor_2.wav",
                                                                         "impact_floor_3.wav"};
+// A bumper's thunk as it throws the marble away (PLAN Step 21): not damped.
+inline constexpr std::array<std::string_view, 3> kImpactBrassSoundFiles{"impact_brass_1.wav", "impact_brass_2.wav",
+                                                                        "impact_brass_3.wav"};
 // The steel takes ring for a long time; at load they are damped by exp(-t / kImpactSteelDamping) on top of their own
 // decay (about -6 dB at 0.1 s, -12 dB at 0.2 s), so a peg hit stays a tap.
 inline constexpr float kImpactSteelDamping = 0.15f; // s
@@ -348,6 +351,7 @@ struct SoundTuning {
     float rolling_tie_pulse = kRollingTiePulse;
     float wood_knock_gain = kImpactWoodGainScale;
     float steel_knock_gain = kImpactSteelGainScale;
+    float brass_knock_gain = 0.3f; // a bumper's thunk, about as loud as the hardest wood knock
     float checkpoint_gain = kCheckpointGain;
     float finish_gain = kFinishGain;
     float crack_gain = 0.3f; // track falling away behind the marble
@@ -382,10 +386,14 @@ private:
     float cooldown_ = 0.0f;
 };
 
-enum class ImpactSurface : std::uint8_t { Floor, Walnut, Steel };
+enum class ImpactSurface : std::uint8_t { Floor, Walnut, Steel, Brass };
+[[nodiscard]] constexpr bool is_metal(ImpactSurface surface) noexcept
+{
+    return surface != ImpactSurface::Floor && surface != ImpactSurface::Walnut;
+}
 
 // What an impact hit: the surface and the size of the piece, which sets the knock's pitch (knock_rate()): a peg's
-// radius, a walnut box's thickness (its smallest dimension); 0 for the floor.
+// radius, a walnut box's thickness (its smallest dimension); 0 for the floor and for brass (a bumper that kicked).
 struct ImpactHit {
     ImpactSurface surface = ImpactSurface::Floor;
     float size = 0.0f; // m
