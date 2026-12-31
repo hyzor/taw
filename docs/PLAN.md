@@ -522,6 +522,14 @@ its selection. The keys, stick, D-pad and mouse work on all of them, and the hin
   - *Done when:* every icon reads at a row's height at 720p and 1080p, a menu frame still allocates nothing, `tools/verify.sh` passes, and the user
     approved it in the game.
 
+- 18.8 🚧 **Black-grey slate and walnut frames** (user, 2026-12-31)**:** the menu's screens and the finish card are a darker slate in a dark walnut
+  frame over twice as wide, its grain and mitres in sight. The race panel and the notices match, in a narrower frame; the course shows through the
+  race panel less than before, or its slate looks blue. Tried in the game and turned down: green felt, navy felt, dark walnut boards, black marble.
+  - *Files:* `ui_style.hpp` (the look), `menu.cpp` and `hud.cpp` (the spacing), Kiln's `ui.frag`: a frame with `grain` is carved wood, with
+    growth rings, fibres, pores and joints at the corners.
+  - *Done when:* every screen fits at 720p, 1080p and in a narrow window, the cost is in PERF.md, `tools/verify.sh` passes, and the
+    user approved it in the game.
+
 **Our own UI, not a library:** Kiln's `ui` already has the look, scales with the window and draws in one call. RmlUi (HTML-like screens) would replace
 all of it and still need our renderer and materials; Dear ImGui stays for debugging. The parts above are few. To reconsider if screens multiply.
 

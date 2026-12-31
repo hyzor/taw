@@ -19,8 +19,9 @@ namespace taw {
 namespace {
 
 // Layout in Kiln UI units (1 unit = 1/1080 of the window height).
-constexpr float kPadX = 40.0f;
-constexpr float kPadY = 34.0f;
+constexpr float kPadX = kWindowFrame + 36.0f; // from the panel's edge to its text
+constexpr float kBleed = 20.0f;              // the highlight's reach beyond the text
+constexpr float kPadY = kWindowFrame + 25.0f;
 constexpr float kRowGap = 9.0f;
 constexpr float kColumnGap = 36.0f; // between an entry's columns
 constexpr float kMedalGap = 14.0f;  // between its time and its medal
@@ -38,13 +39,12 @@ constexpr float kErrorGap = 12.0f;
 constexpr float kSectionGap = 30.0f;
 constexpr float kSeparatorThickness = 1.5f;
 
-constexpr kiln::UiPlateStyle kPanelStyle = plate_style({.radius = 18.0f, .frame = 9.0f, .shadow = 34.0f});
 constexpr std::string_view kTitle = "taw"; // as the logo writes it; the screens under it have plain headings
 constexpr float kMinContentWidth = 340.0f; // so the panel doesn't shrink to a sliver on the shorter screens
 constexpr float kHintBottom = 54.0f;       // from the window's bottom to the hints'
 constexpr float kHintGap = 40.0f;
 // The courses' wide screen: the list, and the chosen course beside it.
-constexpr float kWideWidth = 1560.0f;
+constexpr float kWideWidth = 1480.0f + (2.0f * kPadX); // the frame never takes from what is in it
 constexpr float kWideMargin = 40.0f;  // to the window's sides, when that is narrower
 constexpr float kWideRise = 30.0f;    // above the middle, clear of the hints
 constexpr float kListWidth = 470.0f;
@@ -110,7 +110,7 @@ constexpr glm::vec4 kDotColor{0.80f, 0.58f, 0.28f, 1.0f};
 constexpr glm::vec4 kEmptyDotColor{0.12f, 0.125f, 0.13f, 1.0f};
 constexpr glm::vec4 kErrorColor{0.85f, 0.35f, 0.30f, 1.0f};
 constexpr glm::vec4 kLockedColor{0.45f, 0.45f, 0.44f, 0.55f};
-constexpr glm::vec4 kSeparatorColor{0.40f, 0.40f, 0.42f, 0.45f};
+constexpr glm::vec4 kSeparatorColor{0.62f, 0.46f, 0.24f, 0.45f};
 
 // A course's 1-5 rating as so many of five dots.
 void draw_difficulty(kiln::Ui& ui, float x, float centre_y, std::uint8_t difficulty, float alpha)
@@ -473,7 +473,6 @@ float Menu::draw_rows(kiln::Ui& ui, std::span<const Row> rows, std::size_t first
 {
     const float line = ui.line_height();
     const float pixels = 1.0f / ui.pixel();
-    const float bleed = kPadX * 0.5f; // the highlight's reach beyond the text
     const bool medals = std::ranges::any_of(rows, [](const Row& row) { return row.medal != Medal::None; });
     const float value_right = right - (medals ? kMedalGap + line : 0.0f);
     first_row_ = first;
@@ -483,7 +482,7 @@ float Menu::draw_rows(kiln::Ui& ui, std::span<const Row> rows, std::size_t first
     for (std::size_t i = 0; i < rows.size(); ++i) {
         if (first + i == selected()) {
             draw_highlight(ui, view,
-                           {.x = left - bleed, .y = highlight_y - 3.0f, .width = right - left + (2.0f * bleed), .height = line + 6.0f},
+                           {.x = left - kBleed, .y = highlight_y - 3.0f, .width = right - left + (2.0f * kBleed), .height = line + 6.0f},
                            kSelectedStyle);
         }
         highlight_y += line + kRowGap + (rows[i].group_end ? kSectionGap - kRowGap : 0.0f);
@@ -492,9 +491,9 @@ float Menu::draw_rows(kiln::Ui& ui, std::span<const Row> rows, std::size_t first
         const Row& row = rows[i];
         const bool chosen = first + i == selected();
         // The mouse finds an entry anywhere across the highlight, and between two at their halfway line.
-        row_areas_[i] = {.left = (left - bleed) * pixels,
+        row_areas_[i] = {.left = (left - kBleed) * pixels,
                          .top = (y - (kRowGap * 0.5f)) * pixels,
-                         .right = (right + bleed) * pixels,
+                         .right = (right + kBleed) * pixels,
                          .bottom = (y + line + (kRowGap * 0.5f)) * pixels};
         float label_x = left;
         if (row.icon) {
@@ -557,12 +556,12 @@ void Menu::draw_small(kiln::Ui& ui, const View& view)
                          (error_.empty() ? 0.0f : kErrorGap + line);
     const float x = (ui.width_units() - width) * 0.5f;
     const float y = (kiln::Ui::kHeightUnits - height) * 0.5f;
-    ui.plate(x, y, width, height, kPanelStyle);
+    ui.plate(x, y, width, height, kWindowStyle);
     if (main) {
         ui.relief_text(x + (width * 0.5f), y + kPadY - (title_line * kTitleRise), kTitle, kTitleStyle,
                        kiln::Ui::Align::Center);
     } else {
-        draw_back(ui, x + (kPadX * 0.5f), y + kPadY - 4.0f);
+        draw_back(ui, x + kPadX - kBleed, y + kPadY - 4.0f);
         ui.text(x + (width * 0.5f), y + kPadY, kHeading, kPlayingColor, kiln::Ui::Align::Center, TextSize::Medium);
     }
     const float end =
@@ -589,8 +588,8 @@ void Menu::draw_marbles(kiln::Ui& ui, const View& view)
         (2.0f * kPadY) + medium + kTitleGap + (rows * cell_height) + ((rows - 1.0f) * kCellGap);
     const float x = (ui.width_units() - width) * 0.5f;
     const float y = ((kiln::Ui::kHeightUnits - height) * 0.5f) - kWideRise;
-    ui.plate(x, y, width, height, kPanelStyle);
-    draw_back(ui, x + (kPadX * 0.5f), y + kPadY - 4.0f);
+    ui.plate(x, y, width, height, kWindowStyle);
+    draw_back(ui, x + kPadX - kBleed, y + kPadY - 4.0f);
     ui.text(x + (width * 0.5f), y + kPadY, "Marbles", kPlayingColor, kiln::Ui::Align::Center, TextSize::Medium);
 
     const float pixels = 1.0f / ui.pixel();
@@ -691,8 +690,8 @@ void Menu::draw_controls(kiln::Ui& ui, const View& view)
     const float height = (2.0f * kPadY) + medium + kTitleGap + rows_height - kRowGap;
     const float x = (ui.width_units() - width) * 0.5f;
     float y = ((kiln::Ui::kHeightUnits - height) * 0.5f) - kWideRise;
-    ui.plate(x, y, width, height, kPanelStyle);
-    draw_back(ui, x + (kPadX * 0.5f), y + kPadY - 4.0f);
+    ui.plate(x, y, width, height, kWindowStyle);
+    draw_back(ui, x + kPadX - kBleed, y + kPadY - 4.0f);
     ui.text(x + (width * 0.5f), y + kPadY, "Controls", kPlayingColor, kiln::Ui::Align::Center, TextSize::Medium);
     y += kPadY + medium + kTitleGap;
 
@@ -733,11 +732,11 @@ void Menu::draw_courses(kiln::Ui& ui, const View& view)
         (2.0f * kPadY) + medium + kTitleGap + body + (error_.empty() ? 0.0f : kErrorGap + line);
     const float x = (ui.width_units() - width) * 0.5f;
     const float y = std::max(((kiln::Ui::kHeightUnits - height) * 0.5f) - kWideRise, 0.0f);
-    ui.plate(x, y, width, height, kPanelStyle);
+    ui.plate(x, y, width, height, kWindowStyle);
 
     const float pixels = 1.0f / ui.pixel();
-    draw_back(ui, x + (kPadX * 0.5f), y + kPadY - 4.0f);
-    float tab_x = x + (kPadX * 0.5f) + medium + 8.0f + kTabPad + kBackGap;
+    draw_back(ui, x + kPadX - kBleed, y + kPadY - 4.0f);
+    float tab_x = x + kPadX - kBleed + medium + 8.0f + kTabPad + kBackGap;
     for (std::size_t i = 0; i < kTabs.size(); ++i) {
         const float tab_width = ui.text_width(kTabNames[i], TextSize::Medium);
         const bool shown = kTabs[i] == screen_;
@@ -786,7 +785,7 @@ void Menu::draw_courses(kiln::Ui& ui, const View& view)
     if (shown < count) { // where in the list this is
         const float track = static_cast<float>(shown) * (line + kRowGap);
         const float share = track / static_cast<float>(count);
-        ui.panel(list_right + (kPadX * 0.5f) + 6.0f, top + (static_cast<float>(first) * share), 4.0f,
+        ui.panel(list_right + kBleed + 6.0f, top + (static_cast<float>(first) * share), 4.0f,
                  static_cast<float>(shown) * share, kSeparatorColor);
     }
     if (detail >= kLeastDetail) {

@@ -69,6 +69,14 @@ the same sample data by a temporary patch.
 | 2026-12-22 | 11.1, first | slate and wood in the shader | 0.039 | 0.240 | 0.414 | materials worked out for the whole quad; not shipped |
 | 2026-12-22 | 11.1 | the same, only where they show | 0.023 | 0.109 | 0.248 | shipped; the menu also dims the whole screen |
 
+Another machine, not comparable with the rows above: the Ryzen 7 9800X3D's integrated GPU (RADV), the rest the same.
+
+| Date | Step | Config | hud (ms) | finish (ms) | menu (ms) | menu-courses (ms) | Notes |
+|---|---|---|---|---|---|---|---|
+| 2026-12-31 | 18.7 | thin frames | 0.155 | 0.790 | 1.342 | 5.760 | GCC build; the others Clang |
+| 2026-12-31 | 18.8, tried | black marble veins | 0.808 | 4.328 | 5.528 | 31.256 | not shipped |
+| 2026-12-31 | 18.8 | slate, thick carved walnut frames | 0.241 | 1.133 | 1.756 | 6.829 | |
+
 ## Benchmark runs
 
 `taw --benchmark` (PLAN 10.2i): `levels/benchmark.toml`'s views, each averaged over 3 s after a 1 s settle. All rows:

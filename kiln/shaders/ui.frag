@@ -60,17 +60,49 @@ float mottle(vec2 p)
     return 0.35 + (1.15 * clouds) + (0.22 * grit) + (0.30 * cleft);
 }
 
-// The frame's grain (likewise): fibres along each side, as in wood; the sides meet in mitres, as a joiner would cut them.
-float frame_grain(vec2 p, vec2 half_size)
+// The frame as wood (what to multiply its colour by), likewise: a board along each side, cut from its own piece and meeting
+// the next in a mitre, as a joiner would cut them. `aa` is a pixel in units.
+vec3 frame_wood(vec2 p, vec2 half_size, float frame, float aa)
 {
     const vec2 q = abs(p) - half_size;
     const bool upright = q.x > q.y;
     const float along = upright ? p.y + half_size.y : p.x + half_size.x; // from the top-left, as the mottle's
     const float across = max(q.x, q.y);
-    const float side = upright ? (p.x < 0.0 ? 1.0 : 2.0) : (p.y < 0.0 ? 3.0 : 4.0);
-    const float grain = lattice_fbm(vec3(along * 0.018, across * 0.38, side * 17.0), 3);
-    const float pores = lattice_noise(vec3(along * 0.09, across * 0.9, side * 31.0));
-    return 0.45 + (0.95 * grain) + (0.18 * pores);
+    const float board = 17.0 * (upright ? (p.x < 0.0 ? 1.0 : 2.0) : (p.y < 0.0 ? 3.0 : 4.0));
+    // Growth rings, sliced lengthwise: lines along the board that wander, crowd together and close into arches. Each darkens
+    // slowly towards its late wood, then starts again.
+    const float wander = (6.0 * lattice_fbm(vec3(along * 0.0036, across * 0.018, board), 2)) +
+                         (0.7 * lattice_fbm(vec3(along * 0.018, across * 0.10, board + 5.0), 2));
+    const float ring = fract((across * 0.17) + wander);
+    const float turn = clamp(aa * 0.20, 0.10, 0.45);
+    const float late = smoothstep(0.25, 1.0 - turn, ring) * (1.0 - smoothstep(1.0 - turn, 1.0, ring));
+    const float streak = lattice_fbm(vec3(along * 0.0075, across * 0.11, board + 9.0), 3); // heartwood, darker and lighter
+    const float fibres = lattice_fbm(vec3(along * 0.035, across * 1.10, board + 2.0), 3);
+    const float pores = smoothstep(0.66, 0.90, lattice_noise(vec3(along * 0.085, across * 1.70, board + 7.0))); // short dark dashes
+    float tone = (0.58 + (1.05 * streak)) * (0.78 + (0.56 * fibres));
+    tone *= (1.0 - (0.36 * late)) * (1.0 - (0.28 * pores));
+    tone *= 0.98 + (0.24 * lattice_noise(vec3(board, 0.5, 0.5))); // no two boards are quite the same shade
+    // The joint: a hairline where two boards meet.
+    const float joint = 1.0 - smoothstep(0.35, 0.60 + aa, abs(q.x - q.y) * 0.7071);
+    tone *= 1.0 - (0.55 * joint * step(-frame, min(q.x, q.y)));
+    // Lighter wood is more golden, darker wood cooler.
+    return tone * mix(vec3(0.94, 1.0, 1.10), vec3(1.12, 1.0, 0.84), clamp(tone * 0.6, 0.0, 1.0));
+}
+
+// A carved moulding's slope, from 1 (facing out) to -1 (facing in), at `t` across it from the outside: a rounded edge, a
+// gently crowned face, a groove, and a bead against the fill.
+float carved_slope(float t)
+{
+    if (t < 0.26) {
+        return mix(1.0, 0.16, t / 0.26);
+    }
+    if (t < 0.70) {
+        return mix(0.16, -0.16, (t - 0.26) / 0.44);
+    }
+    if (t < 0.77) {
+        return -0.85;
+    }
+    return mix(0.95, -0.95, (t - 0.77) / 0.23);
 }
 
 vec4 plate(vec2 p, vec2 pixel)
@@ -110,14 +142,17 @@ vec4 plate(vec2 p, vec2 pixel)
         face *= mix(0.62 - (0.22 * dot(n, kLight)), 1.0, sqrt(rim));
     }
     if (on_frame > 0.0) {
-        // A rounded moulding: its outer half faces out, its inner half faces in.
+        // A plain frame is a rounded moulding: its outer half faces out, its inner half faces in. A wooden one is carved.
         const vec2 n = edge_normal(p, half_size, radius);
         const float t = clamp(-d / frame, 0.0, 1.0);
-        const float slope = 1.0 - (2.0 * t);
+        const float slope = mix(1.0 - (2.0 * t), carved_slope(t), in_kind.w);
         const float lit = dot(n, kLight) * slope;
-        const float grain = in_kind.w > 0.0 ? mix(1.0, frame_grain(p, half_size), in_kind.w) : 1.0;
-        vec3 moulding = in_frame_color.rgb * grain * (1.0 + (0.75 * lit));
-        moulding += vec3(0.10, 0.085, 0.06) * pow(max(lit, 0.0), 6.0); // a glossy finish catching a warm light
+        const vec3 wood = in_kind.w > 0.0 ? mix(vec3(1.0), frame_wood(p, half_size, frame, aa), in_kind.w) : vec3(1.0);
+        const float groove = (t - 0.75) / max(0.035, aa / frame);
+        const float shade = 1.0 - (0.55 * in_kind.w * exp(-groove * groove)); // little light gets down there
+        vec3 moulding = in_frame_color.rgb * wood * shade * (1.0 + (0.75 * lit));
+        // A finish catching a warm light, less where the wood is dark and open.
+        moulding += vec3(0.10, 0.085, 0.06) * pow(max(lit, 0.0), 6.0) * mix(1.0, clamp(wood.g, 0.3, 1.2), in_kind.w);
         face = mix(face, moulding, on_frame);
         face_alpha = mix(face_alpha, in_frame_color.a, on_frame);
     }
