@@ -26,17 +26,18 @@ using Align = kiln::Ui::Align;
 
 // Layout in Kiln UI units (1 unit = 1/1080 of the window height, so the same proportions at every resolution).
 constexpr float kMargin = 24.0f;
-constexpr float kPadX = 20.0f;
-constexpr float kPadY = 14.0f;
+constexpr float kPanelFrame = 9.0f;
+constexpr float kPadX = kPanelFrame + 16.0f;
+constexpr float kPadY = kPanelFrame + 10.0f;
 constexpr float kLineGap = 2.0f;
-constexpr float kPanelOpacity = 0.7f;    // the course shows through the panel a little (user, 2026-12-25)
+constexpr float kSlateOpacity = 0.88f;   // the course shows through the panel a little (user, 2026-12-25), not its frame
 constexpr float kNoticeTop = 150.0f;     // a notice, centred: near the marble's part of the view, clear of it
 constexpr float kSplitGap = 24.0f;       // between a split's flag and its time
 constexpr float kNumberGap = 6.0f;       // between a checkpoint's flag and its number
 constexpr std::size_t kMaxSplitRows = kGhostMaxCheckpoints + 1; // all of them, always in view: a level has 16 at most
 // The finish card: roomier, the medal earned left of its lines.
-constexpr float kCardPadX = 48.0f;
-constexpr float kCardPadY = 32.0f;
+constexpr float kCardPadX = kWindowFrame + 40.0f;
+constexpr float kCardPadY = kWindowFrame + 24.0f;
 constexpr float kCardRowGap = 8.0f;
 constexpr float kCardHintGap = 26.0f;
 constexpr float kCardHeaderGap = 14.0f;
@@ -51,10 +52,14 @@ constexpr float kUnitGap = 4.0f;
 constexpr float kTimerGap = 10.0f;    // between the stopwatch and the running clock
 constexpr float kTimerShare = 0.8f;   // the stopwatch's height in the clock's line: near the flags' below it
 
-// Slate plates in a thin wood frame (PLAN 11.1); linear colours on the sRGB swapchain: warm off-white text
-// and a clear green record.
-constexpr kiln::UiPlateStyle kPanelStyle = plate_style({.radius = 9.0f, .frame = 4.5f, .shadow = 12.0f}); // small and quiet
-constexpr kiln::UiPlateStyle kCardStyle = plate_style({.radius = 18.0f, .frame = 9.0f, .shadow = 34.0f});
+// The menu's slate and walnut (PLAN 11.1, 18.8), in a narrower frame for the small panels; linear colours on the sRGB
+// swapchain: warm off-white text and a clear green record.
+constexpr kiln::UiPlateStyle kPanelStyle = plate_style({.radius = 14.0f, .frame = kPanelFrame, .shadow = 18.0f});
+constexpr kiln::UiPlateStyle kRacePanelStyle = [] {
+    kiln::UiPlateStyle style = kPanelStyle;
+    style.fill.a = kSlateOpacity;
+    return style;
+}();
 constexpr glm::vec4 kTitleColor{0.86f, 0.84f, 0.78f, 1.0f};
 constexpr glm::vec4 kStatusColor{0.68f, 0.67f, 0.63f, 1.0f};
 constexpr glm::vec4 kRecordColor{0.22f, 0.78f, 0.28f, 1.0f};
@@ -172,9 +177,7 @@ void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run,
         std::max({ui.text_width(course_name), clock_x + clock_width(ui, time, TextSize::Medium), splits_width});
     const float height = line + kLineGap + time_line + (static_cast<float>(row_count) * (kLineGap + line)) +
                          (2.0f * kPadY);
-    ui.set_opacity(kPanelOpacity); // the plate alone: the text stays solid
-    ui.plate(kMargin, kMargin, width + (2.0f * kPadX), height, kPanelStyle);
-    ui.set_opacity(1.0f);
+    ui.plate(kMargin, kMargin, width + (2.0f * kPadX), height, kRacePanelStyle);
     const float left = kMargin + kPadX;
     float y = kMargin + kPadY;
     ui.text(left, y, course_name, kStatusColor);
@@ -290,7 +293,7 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
     const FinishMotion motion = finish_motion(finish.seconds);
     const float top = ((kiln::Ui::kHeightUnits - height) * 0.5f) + motion.card_drop;
     ui.set_opacity(motion.card_opacity);
-    ui.plate(centre - (width * 0.5f), top, width, height, kCardStyle);
+    ui.plate(centre - (width * 0.5f), top, width, height, kWindowStyle);
 
     const float left = centre - (body_width * 0.5f);
     ui.text(centre, top + kCardPadY, kHeader, kKeyColor, Align::Center, TextSize::Medium);
@@ -513,7 +516,7 @@ void draw_tutorial_finish(kiln::Ui& ui, const InputHints& keys)
     const float height = medium + kCardHintGap + ui.line_height() + (2.0f * kCardPadY);
     const float centre = ui.width_units() * 0.5f;
     const float top = (kiln::Ui::kHeightUnits - height) * 0.5f;
-    ui.plate(centre - (width * 0.5f), top, width, height, kCardStyle);
+    ui.plate(centre - (width * 0.5f), top, width, height, kWindowStyle);
     ui.text(centre, top + kCardPadY, kHeader, kKeyColor, Align::Center, TextSize::Medium);
     const float y = top + kCardPadY + medium + kCardHintGap;
     float x = centre - (hints * 0.5f);

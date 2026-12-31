@@ -846,6 +846,12 @@ from it. `git subtree split` gives the same hashes every time, so a later split 
 **Quirk:** `-O1` alone is not enough: CMake's Debug flags hold `/Ob0`, which keeps every small function a call even at `-O1`. `/clang:-finline` undoes it.
 `/clang:` options come last on the command line, so they win over CMake's. cl.exe keeps `/Od` (its `/RTC1` can't be combined with optimization).
 
+### A-118 · 2026-12-31 · The UI is black-grey slate in thick walnut frames; icons are crafted wood
+**Decision (user, from variants in the game):** supersedes A-103's thin frame and lighter slate, on the menu, the finish card and the HUD alike.
+Turned down: green and navy felt, dark walnut boards, and black marble: its veins distracted from the text, and drawing them from noise made the
+Courses screen's overlay five times as slow (5.8 to 31 ms at 1080p on a Ryzen 9800X3D's integrated GPU). Icons are maple, walnut and brass objects in
+one style (`game/assets/icons/README.md` says how each is made), not renders of the game's glass, apart from the marble on the Courses track.
+
 ## Findings
 
 ### F-003 · 2026-12-10 · Dependency build quirks: Jolt and SDL

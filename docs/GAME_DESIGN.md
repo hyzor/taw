@@ -375,7 +375,7 @@ with wood texture applied.
 - HUD replaces the title bar (PLAN 10.3c, rudimentary; styled in Step 11): time, splits, course name, small and quiet, in a typeface and
   palette that match the wooden/slate identity. No HUD element may cover the marble's landing zone.
 - Menus: course select with best time and medal per course (falls left out: less text, user 2026-12-22), marble seed/palette choice, settings. Keep the
-  menu as crafted as the courses: wood, slate, dawn sky, the logo.
+  menu as crafted as the courses: black-grey slate in a thick walnut frame, crafted wood icons, dawn sky, the logo (user, 2026-12-31).
 - Finish moment: a clear, brief celebration — time and medal, next-course
   prompt — without taking control away for long. Retry is one key, immediately.
 - **Audio** (PLAN Track A; the rolling loop first, HANDBOOK G-049): glass rolling on wood tied to speed — a

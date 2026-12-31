@@ -50,7 +50,7 @@ struct UiPlateStyle {
     float frame = 2.0f;   // the bevelled frame's width, inside the plate's rectangle; 0: none
     float shadow = 18.0f; // how far the soft shadow reaches outside; 0: none
     float mottle = 0.0f;  // cloudy patches, grit and faint cleft lines on the fill, as in split stone
-    float grain = 0.0f;   // fibres along the frame's sides, as in wood, meeting in mitres
+    float grain = 0.0f;   // the frame as carved wood: rings, fibres and pores along its sides, which meet in mitres
 };
 
 // The look of Ui::relief_text(). Colours are linear RGBA.
