@@ -71,10 +71,10 @@ finish → time + falls → next course, or retry for a cleaner run
   are counted and the clock keeps running: a fall is a time penalty, not a life. Falls are not
   shown in the UI (user, 2026-12-22): the time says it all. There are no lives and no game over.
 - **Finishing** stops the camera where it is and shows a card in the middle of the screen, short on text
-  (user, 2026-12-22): "Course complete!", the medal earned, the time large, under it the green "New
-  record!" with what it gained (to the millisecond, since the card's hundredths can show two ticks apart as equal) or
-  else the split against the best, the next medal's disc and time, and the keys: R restart, Enter next (PLAN 10.3f,
-  11.1). The card
+  (user, 2026-12-22): one headline, the medal earned, the time large, under it the split against the best (green on a record, and to
+  the millisecond, since the card's hundredths can show two ticks apart as equal), the next medal's disc and time, and the keys: R restart, Enter next (PLAN 10.3f,
+  11.1). The headline is the best news there is (user, 2026-12-31): "Creator's time beaten!", else "New record!", else "Course
+  complete!", as on a first finish. The card
   rises in and the medal drops onto it, 0.75 s in all, while the keys already work (11.2). The marble no longer rolls on input and isn't respawned until the player picks one. A best
   (time, then falls) is recorded per course (PLAN 10.3e). Par times and medals come once
   courses are stable (see §9).
@@ -405,8 +405,7 @@ with wood texture applied.
   are several, and a missed one says "missed", or "skipped" on a random course, where that is allowed (G-119). So the player
   always knows their pace (user, 2026-12-22; before, a split showed for 4 s): the best run's time there until
   crossed, then the difference to it ("-1.23 s" green ahead, "+0.45 s" red behind, "0.00 s" grey even), ghost drawn
-  or hidden; the finish card shows the split against the previous best under the time, except on a record,
-  whose "New record! -0.617 s" line already says it (user playtest 2026-12-20). Both times are
+  or hidden; the finish card shows the split against the previous best under the time, once (user playtest 2026-12-20). Both times are
   compared as shown, to the hundredth, so a split never disagrees with the times on screen.
 - **Fair records** (G-108): a run with the marble's dynamics tuned in the debug panel saves nothing (no best,
   ghost or unlock), so every record is set with the shipped feel.
