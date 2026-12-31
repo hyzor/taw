@@ -1793,8 +1793,8 @@ void build_rail(Builder& b, const Rail& rail)
           glm::translate(glm::mat4{1.0f}, centre) * glm::mat4_cast(rotation), rail.yaw);
 }
 
-// A spinner at the origin: a cherry arm along +X (both ways with two arms) on a taller walnut hub, both clearing the
-// surface by kSpinnerClearance.
+// A spinner at the origin: an arm along +X (both ways with two arms) on a taller hub, both clearing the surface by
+// kSpinnerClearance. All of enamelled steel: enamel.frag draws it, and doesn't look at the wood painted on here.
 void build_spinner(Builder& b, const Spinner& spinner)
 {
     if (spinner.arms == 0) {
@@ -1803,7 +1803,7 @@ void build_spinner(Builder& b, const Spinner& spinner)
                        .half_height = kDiskThickness * 0.5f, .convex_radius = kBlockBevel});
         b.add(kiln::procgen::cylinder({.radius = spinner.length, .height = kDiskThickness, .rim_radius = kBlockBevel,
                                        .segments = 128}),
-              WoodSpecies::Cherry, GrainAxis::X, glm::translate(glm::mat4{1.0f}, centre));
+              WoodSpecies::Maple, GrainAxis::X, glm::translate(glm::mat4{1.0f}, centre));
         return;
     }
     const float arm_length = spinner.arms == 2 ? 2.0f * spinner.length : spinner.length;
@@ -1811,7 +1811,7 @@ void build_spinner(Builder& b, const Spinner& spinner)
     const glm::vec3 arm_centre{spinner.arms == 2 ? 0.0f : spinner.length * 0.5f, kSpinnerClearance + arm_half.y, 0.0f};
     b.begin_shape({.kind = CollisionShape::Kind::Box, .centre = arm_centre, .half_extents = arm_half,
                    .convex_radius = kBlockBevel});
-    b.add(kiln::procgen::bevelled_box(arm_half, kBlockBevel), WoodSpecies::Cherry, GrainAxis::X,
+    b.add(kiln::procgen::bevelled_box(arm_half, kBlockBevel), WoodSpecies::Maple, GrainAxis::X,
           glm::translate(glm::mat4{1.0f}, arm_centre));
     // The hub stands a little wider and taller than the arm, so the axis reads.
     constexpr float kHubRise = 0.1f;
@@ -1820,7 +1820,7 @@ void build_spinner(Builder& b, const Spinner& spinner)
     const glm::vec3 hub_centre{0.0f, kSpinnerClearance + hub_half.y, 0.0f};
     b.begin_shape({.kind = CollisionShape::Kind::Box, .centre = hub_centre, .half_extents = hub_half,
                    .convex_radius = kBlockBevel, .walnut = true});
-    b.add(kiln::procgen::bevelled_box(hub_half, kBlockBevel), WoodSpecies::Walnut, GrainAxis::Y,
+    b.add(kiln::procgen::bevelled_box(hub_half, kBlockBevel), WoodSpecies::Maple, GrainAxis::Y,
           glm::translate(glm::mat4{1.0f}, hub_centre));
 }
 
@@ -2577,6 +2577,11 @@ LevelGeometry build_level(const Level& level)
         Builder mb;
         build_platform(mb, Platform{.position = glm::vec3{0.0f}, .size = mover.size}, WoodSpecies::Cherry);
         LevelGeometry built = mb.finish(Level{}, {}, {});
+        if (is_gate(mover)) { // one piece, not planks
+            built.mesh = {};
+            kiln::procgen::append(built.mesh, kiln::procgen::bevelled_box(0.5f * mover.size, kBlockBevel),
+                                  glm::translate(glm::mat4{1.0f}, {0.0f, -0.5f * mover.size.y, 0.0f}));
+        }
         movers.push_back({.mesh = std::move(built.mesh), .shape = built.shapes.front()});
     }
     std::vector<SpinnerGeometry> spinners;

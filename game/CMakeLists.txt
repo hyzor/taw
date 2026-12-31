@@ -53,6 +53,7 @@ kiln_add_shaders(taw SOURCES
     shaders/glass.frag
     shaders/glass_backdrop_test.frag
     shaders/glass_shadow.frag
+    shaders/enamel.frag
     shaders/line.frag
     shaders/polished_steel.frag
     shaders/wood.frag

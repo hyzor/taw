@@ -298,11 +298,16 @@ std::expected<void, std::string> TawGame::load()
     if (!polished_steel) {
         return std::unexpected("polished steel material: " + polished_steel.error());
     }
+    auto enamel = renderer_.add_material({.fragment_shader = "enamel.frag", .debug_name = "enamel"});
+    if (!enamel) {
+        return std::unexpected("enamel material: " + enamel.error());
+    }
     auto line = renderer_.add_material({.fragment_shader = "line.frag", .debug_name = "line"});
     if (!line) {
         return std::unexpected("line material: " + line.error());
     }
     const Materials materials{.wood = *wood, .brushed_steel = *brushed_steel, .polished_steel = *polished_steel,
+                              .enamel = *enamel,
                               .line = *line};
     materials_ = materials; // course switching rebuilds scenes with these (PLAN 10.3d)
     // Glass casts no shadow map shadow: it shades the sun as a SunOccluder (render()).
@@ -892,8 +897,9 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
         const kiln::Entity mover_entity =
             scene_.create(kiln::Transform{.position = mover.position + mover_offset(mover, 0.0)});
         // Draw seeds after the level's (0), so movers sharing a mesh layout still look different.
-        const kiln::MeshRenderer look{.mesh = *mover_mesh, .material = wood_material,
-                                      .params = wood_params(static_cast<std::uint32_t>(i) + 1), .dynamic = true};
+        const bool gate = is_gate(mover);
+        const kiln::MeshRenderer look{.mesh = *mover_mesh, .material = gate ? materials_.enamel : wood_material,
+                                      .params = gate ? glm::vec4{0.0f} : wood_params(static_cast<std::uint32_t>(i) + 1), .dynamic = true};
         scene_.set_mesh_renderer(mover_entity, look);
         if (times != nullptr) {
             const glm::vec3 half{mover.size.x * 0.5f, 0.0f, mover.size.z * 0.5f};
@@ -921,9 +927,8 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
         }
         const kiln::Entity spinner_entity = scene_.create(
             kiln::Transform{.position = spinner.position, .rotation = spinner_rotation(spinner, 0.0)});
-        // Draw seeds after the movers'.
-        const auto seed = static_cast<std::uint32_t>(level->movers.size() + i) + 1;
-        const kiln::MeshRenderer look{.mesh = *spinner_mesh, .material = wood_material, .params = wood_params(seed), .dynamic = true};
+        const kiln::MeshRenderer look{.mesh = *spinner_mesh, .material = materials_.enamel,
+                                       .params = {spinner.arms == 0 ? spinner.length : 0.0f, 0.0f, 0.0f, 0.0f}, .dynamic = true};
         scene_.set_mesh_renderer(spinner_entity, look);
         if (times != nullptr) {
             // A disk is the track itself; what turns over the track goes with the plank its post stands on.

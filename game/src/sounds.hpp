@@ -278,7 +278,6 @@ inline constexpr std::string_view kShortDeckSoundFile = "deck_short.wav";
 inline constexpr std::string_view kLongDeckSoundFile = "deck_long.wav";
 inline constexpr float kBlockGain = 0.3f;   // of a fast one, right beside it
 inline constexpr float kDeckGain = 0.2f;    // on a fast one
-inline constexpr float kBlockHeight = 0.6f; // m: a mover at least as tall stands in the way; a lower one is a deck to ride
 
 enum class MoverKind : std::uint8_t { Block, ShortDeck, LongDeck };
 struct Whoosh {

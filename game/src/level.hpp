@@ -21,7 +21,9 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -216,6 +218,14 @@ struct Mover {
 // Where a mover is at `seconds` of run time, relative to its start position: travel × progress. Deterministic: a pure
 // function of the time, so runs replay identically and don't depend on the frame rate.
 [[nodiscard]] glm::vec3 mover_offset(const Mover& mover, double seconds) noexcept;
+
+// At least this tall a mover stands in the way; a lower one is a deck to ride.
+inline constexpr float kBlockHeight = 0.6f; // m
+// Whether it is a gate, a block that comes up through the track and goes down again: of enamelled steel, not cherry.
+[[nodiscard]] inline bool is_gate(const Mover& mover) noexcept
+{
+    return mover.size.y >= kBlockHeight && std::abs(mover.travel.y) > std::max(std::abs(mover.travel.x), std::abs(mover.travel.z));
+}
 
 // The mover's peak speed and acceleration (smoothstep: 1.5 and 6 × travel / time per leg, and per leg squared).
 struct MoverPeaks {

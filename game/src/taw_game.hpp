@@ -163,6 +163,7 @@ private:
         std::uint32_t wood = 0;
         std::uint32_t brushed_steel = 0;
         std::uint32_t polished_steel = 0;
+        std::uint32_t enamel = 0;
         std::uint32_t line = 0;
     };
     // Scene contents, after the materials exist: the level file's merged mesh, or the lighting test scene.
