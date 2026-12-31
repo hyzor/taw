@@ -9,12 +9,12 @@
 
 A desktop marble game: roll a glass marble through wooden courses, against the clock.
 
-Taw runs on **Kiln**, its own small game and rendering engine built on Vulkan. The marble, the wood and the
+Taw runs on [**Kiln**](https://github.com/hyzor/kiln), its own small game and rendering engine built on Vulkan. The marble, the wood and the
 course geometry are generated procedurally: no textures and no hand-made models.
 
 > *A taw is the shooter marble, the one you play with. Glass marbles are made in a kiln.*
 
-**Status:** early development, with five playable courses. Runs on Linux and Windows.
+**Status:** early development. Five courses, a tutorial, and endless random courses in five difficulties. Runs on Linux and Windows.
 
 ## Controls
 

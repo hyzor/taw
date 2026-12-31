@@ -3182,7 +3182,7 @@ than the DualSense.
   - *Result:* the merge published 120 commits by itself, the tree equal to `kiln/`. A fresh clone built without warnings of ours in Debug and Release in
     about a minute each, fetching its dependencies, and passed both tests (Linux). In CI the step for Kiln alone took 2 min with an empty cache.
 
-### Track 18: icons and frames (from PLAN 18.7 and 18.8)
+### Step 18: icons, frames and medals (from PLAN 18.7 to 18.9)
 
 - 18.7 ✅ done (2026-12-31, #195) **Crafted icons** (look chosen by the user, 2026-12-31)**:** the icons become small objects of maple, walnut and brass, like the
   courses, made with the `icon` command in DevNotes (`_shared/game-icons`). They replace the stopwatch the user didn't like, and the menu gets some.
@@ -3202,3 +3202,8 @@ than the DualSense.
     growth rings, fibres, pores and joints at the corners.
   - *Done when:* every screen fits at 720p, 1080p and in a narrow window, the cost is in PERF.md, `tools/verify.sh` passes, and the
     user approved it in the game.
+- 18.9 ✅ done (2026-12-31, #197) **Crafted medals** (chosen by the user, 2026-12-31)**:** gold, silver and bronze coins in a thin walnut ring, and the creator's in emerald
+  green with a glass marble. Turned down: solid metal without wood, and metal on a walnut face. The discs in rows of text are the same coins.
+  - *Finish card:* one headline instead of up to three lines of praise (user): the creator's time, a record or the course complete.
+  - *Files:* `hud.cpp`, `game/assets/icons` (the pictures, their README, the old sources out), `tools/ui_icons.cmake`, `icons.hpp` (the medal is a little wider).
+  - *Done when:* the four metals are told apart in a row at 720p, `tools/verify.sh` passes, and the user approved them in the game.
