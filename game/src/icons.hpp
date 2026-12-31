@@ -20,7 +20,7 @@
 
 namespace taw {
 
-inline constexpr std::array<std::string_view, 22> kIconFiles{
+inline constexpr std::array<std::string_view, 29> kIconFiles{
     // Whole medals: tall, for the finish card.
     "medal_bronze.png", "medal_silver.png", "medal_gold.png", "medal_creator.png",
     // The discs alone: readable at a text row's height.
@@ -31,6 +31,9 @@ inline constexpr std::array<std::string_view, 22> kIconFiles{
     "arrow_back.png",      // the menu's way back
     "lock.png",            // over a locked marble
     "flag_checkpoint_taken.png", // green, once it is taken
+    // Before the main menu's entries.
+    "menu_resume.png", "menu_restart.png", "menu_courses.png", "menu_marbles.png", "menu_controls.png",
+    "menu_settings.png", "menu_quit.png",
     // The designed marbles (kNamedMarbles), in order; tools/marble_pictures.cmake takes them.
     "marble_1.png", "marble_2.png", "marble_3.png", "marble_4.png", "marble_5.png", "marble_6.png", "marble_7.png",
     "marble_8.png",
@@ -45,11 +48,22 @@ inline constexpr std::uint32_t kFinishFlagIcon = 10;
 inline constexpr std::uint32_t kBackIcon = 11;
 inline constexpr std::uint32_t kLockIcon = 12;
 inline constexpr std::uint32_t kTakenFlagIcon = 13;
-inline constexpr std::uint32_t kFirstMarbleIcon = 14;
+inline constexpr std::uint32_t kResumeIcon = 14;
+inline constexpr std::uint32_t kRestartIcon = 15;
+inline constexpr std::uint32_t kCoursesIcon = 16;
+inline constexpr std::uint32_t kMarblesIcon = 17;
+inline constexpr std::uint32_t kControlsIcon = 18;
+inline constexpr std::uint32_t kSettingsIcon = 19;
+inline constexpr std::uint32_t kQuitIcon = 20;
+inline constexpr std::uint32_t kFirstMarbleIcon = 21;
 static_assert(kFirstMarbleIcon + kNamedMarbles.size() == kIconFiles.size());
 static_assert(kIconFiles[kTimerIcon] == "timer.png" && kIconFiles[kCheckpointFlagIcon] == "flag_checkpoint.png" &&
               kIconFiles[kFinishFlagIcon] == "flag_finish.png" && kIconFiles[kBackIcon] == "arrow_back.png" &&
               kIconFiles[kLockIcon] == "lock.png" && kIconFiles[kTakenFlagIcon] == "flag_checkpoint_taken.png" &&
+              kIconFiles[kResumeIcon] == "menu_resume.png" && kIconFiles[kRestartIcon] == "menu_restart.png" &&
+              kIconFiles[kCoursesIcon] == "menu_courses.png" && kIconFiles[kMarblesIcon] == "menu_marbles.png" &&
+              kIconFiles[kControlsIcon] == "menu_controls.png" && kIconFiles[kSettingsIcon] == "menu_settings.png" &&
+              kIconFiles[kQuitIcon] == "menu_quit.png" &&
               kIconFiles[kFirstMarbleIcon] == "marble_1.png");
 
 // Kiln::Ui icon indices. None for no medal.

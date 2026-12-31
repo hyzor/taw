@@ -510,6 +510,18 @@ its selection. The keys, stick, D-pad and mouse work on all of them, and the hin
   **Needs first:** medal times (set 2026-12-27, 17.4) or Step 19's collectibles. The special marble for every hidden medal
   stays a later idea.
 
+- 18.7 🚧 **Crafted icons** (look chosen by the user, 2026-12-31)**:** the icons become small objects of maple, walnut and brass, like the
+  courses, made with the `icon` command in DevNotes (`_shared/game-icons`). They replace the stopwatch the user didn't like, and the menu gets some.
+  - *In the game:* the stopwatch and the flags (red, green once taken, checkered) are swapped, at the same sizes and places.
+  - *On Main:* an icon before each entry: all in the one wooden style; the only glass is the marble on the Courses track (user).
+    The other screens keep their rows of text, as a course, a difficulty or a switch says more in words.
+  - *Files:* `game/assets/icons` (the PNGs, their README, the old sources out), `tools/ui_icons.cmake` (only the medals, arrow and padlock are cut or
+    drawn there from now on, and the green flag coloured), `icons.hpp`, `game/CMakeLists.txt`, `menu.cpp`. Nothing in Kiln changes.
+  - *Not in it:* pause, sound and music are made and approved, but nothing shows them: they come with the volume settings. The medals, the arrow
+    and the padlock keep their look until the user has seen these in the game.
+  - *Done when:* every icon reads at a row's height at 720p and 1080p, a menu frame still allocates nothing, `tools/verify.sh` passes, and the user
+    approved it in the game.
+
 **Our own UI, not a library:** Kiln's `ui` already has the look, scales with the window and draws in one call. RmlUi (HTML-like screens) would replace
 all of it and still need our renderer and materials; Dear ImGui stays for debugging. The parts above are few. To reconsider if screens multiply.
 

@@ -56,18 +56,6 @@ cut(${creator} disc_creator.png ${cutout} -crop 354x354+511+383 +repage
     -compose DstIn -composite -compose Over)
 file(REMOVE ${mask})
 
-# The timer's stopwatch is a JPEG with a painted checkerboard and a drop shadow, both close to its dark outline: cut out by
-# its shape (the ring with its hole, the crown and its stem, the side button, the case), a pixel inside where they mix.
-set(timer ${icons}/sources/Minimalist_stopwatch_icon_a7cfe0d7.jpg)
-cut(${timer} timer.png
-    "(" -size 1376x768 xc:black -fill white -draw "circle 687.6,149.4 687.6,90.4"
-        -fill black -draw "circle 687.8,149.4 687.8,106.9"
-        -fill white -draw "roundrectangle 655.5,136.5 720.5,172 7,7" -draw "rectangle 666,170 711,205"
-        -draw "polygon 839.4,203.4 846.6,203.4 872.4,227.6 872,232.4 860,246.6 856,246.6 826.6,222.4 826.6,218.8"
-        -draw "polygon 830.4,227 817,240.6 841,261 852,245.6"
-        -draw "circle 688,414.5 688,195" ")"
-    -alpha off -compose CopyOpacity -composite -compose Over -crop 446x549+465+88 +repage)
-
 # The menu's back arrow, drawn here in the menu's text colour.
 execute_process(
     COMMAND ${MAGICK} -size 256x256 xc:none -fill none -stroke "#dddcd6" -strokewidth 26
@@ -84,27 +72,18 @@ execute_process(
             -strip -depth 8 PNG32:${icons}/lock.png
     COMMAND_ERROR_IS_FATAL ANY)
 
-# The split table's flags, a JPEG with a painted checkerboard and drop shadows: cut out by their outlines. Their poles are
-# cut shorter than drawn, so the flags are larger at a text row's height, and both crops start at the pole, so the flags
-# line up below each other.
-set(flags ${icons}/sources/Checkered_and_red_checkpoint_flags_0d7ab48d.jpg)
-set(checkered_outline
-    "253,230.5 280,219.8 307.5,216.5 333.8,219.2 360.8,225.8 387.5,233.5"
-    "414.2,241 440,245.5 467.5,247.5 495,243 520,233"
-    "520,431.7 495,441.7 467.5,446.2 440,444.2 414.2,439.7 387.5,432.2"
-    "360.8,424.5 333.8,417.9 307.5,415.2 280,418.5 253,429.2")
-list(JOIN checkered_outline " " checkered_outline)
-cut(${flags} flag_finish.png -alpha set
-    "(" -size 1376x768 xc:none -fill white -draw "roundrectangle 230,205 253.5,220 3,3" -draw "rectangle 233,219 252,567"
-        -draw "polygon ${checkered_outline}" ")"
-    -compose DstIn -composite -compose Over -crop 294x294+228+203 +repage)
-cut(${flags} flag_checkpoint.png -alpha set
-    "(" -size 1376x768 xc:none -fill white -draw "roundrectangle 898,205 921.5,220 3,3" -draw "rectangle 901.5,219 920,567"
-        -draw "polygon 920,229.5 1162.5,328 920,426 925.5,393 927.5,329 925.5,278" ")"
-    -compose DstIn -composite -compose Over -crop 294x294+896+203 +repage)
-
-# A taken checkpoint's flag: the same with its cloth (right of the pole) turned green, as the flags on the course do.
+# A taken checkpoint's flag: the red one (made elsewhere, see the icons' README) with its cloth turned green, as the flags on
+# the course do. The cloth is what is far redder than the wood and brass around it.
 execute_process(
-    COMMAND ${MAGICK} ${icons}/flag_checkpoint.png -region 231x256+25+0 -modulate 90,80,166.7 +region
-            -strip -depth 8 PNG32:${icons}/flag_checkpoint_taken.png
+    COMMAND ${MAGICK} ${icons}/flag_checkpoint.png
+            "(" -clone 0 -modulate 90,80,166.7 ")"
+            "(" -clone 0 -alpha off -fx "r > 2.6 * max(g, b)" -blur 0x0.6 ")"
+            -compose Over -composite -strip -depth 8 PNG32:${icons}/flag_checkpoint_taken.png
+    COMMAND_ERROR_IS_FATAL ANY)
+
+# The Courses entry's track (made with the menu's other icons, see the README) with one of the game's own glass marbles on
+# its end, over the plain ball it was made with.
+execute_process(
+    COMMAND ${MAGICK} ${icons}/sources/courses_track.png "(" ${icons}/marble_2.png -filter Lanczos -resize 104x104 ")"
+            -geometry +148+148 -compose Over -composite -strip -depth 8 PNG32:${icons}/menu_courses.png
     COMMAND_ERROR_IS_FATAL ANY)
