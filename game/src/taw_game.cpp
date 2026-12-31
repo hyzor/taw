@@ -638,13 +638,26 @@ void TawGame::update_rolling_sound(float dt)
     }
     const std::optional<float> tie =
         rolling_steel_sound_ != nullptr ? tie_distance(wires_, physics().position(marble_body_)) : std::nullopt;
-    if (const std::optional<Ground> ground = ground_contact(physics(), marble_body_)) {
+    const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
+    // Up on one wire it isn't between them, and has nothing straight below it.
+    const std::optional<WireTouch> touch = rolling_steel_sound_ != nullptr && (!ground || !tie)
+                                               ? wire_touch(wires_, physics().position(marble_body_))
+                                               : std::nullopt;
+    if (touch) {
+        rolling_ = {.motion = rolling_motion(physics().linear_velocity(marble_body_), physics().angular_velocity(marble_body_),
+                                             touch->normal, kMarbleRadius),
+                    .tie = touch->tie,
+                    .air = 0.0f,
+                    .angle = rolling_.angle,
+                    .heard_turning = rolling_.heard_turning};
+    } else if (ground) {
         rolling_ = {.motion = rolling_motion(relative_velocity(physics(), marble_body_, ground),
                                              physics().angular_velocity(marble_body_) - ground->angular_velocity,
                                              ground->normal, kMarbleRadius),
                     .tie = tie,
                     .air = 0.0f,
-                    .angle = rolling_.angle};
+                    .angle = rolling_.angle,
+                    .heard_turning = rolling_.heard_turning};
     } else {
         // What it rolled on last sounds on for a moment, as it did.
         rolling_.air += dt;
@@ -653,19 +666,23 @@ void TawGame::update_rolling_sound(float dt)
         }
     }
     rolling_.angle = std::fmod(rolling_.angle + (rolling_.motion.turning / kMarbleRadius * dt), 2.0f * std::numbers::pi_v<float>);
+    rolling_.heard_turning += (rolling_.motion.turning - rolling_.heard_turning) * (1.0f - std::exp(-dt / kTurningHeard));
+    RollingMotion heard = rolling_.motion;
+    heard.turning = rolling_.heard_turning;
     const auto play = [&](kiln::LoopVoice& voice, const RollingSound& sound, const SoundTuning::Rolling& tuning, bool on,
-                          float pulse) {
-        const RollingMix mix = rolling_mix(sound, rolling_.motion, rolling_.air);
-        const float swell = pulse * turn_swell(rolling_.angle, tuning.turn_swell);
+                          float pulse, float swells) {
+        const RollingMix mix = rolling_mix(sound, heard, rolling_.air);
+        const float swell = pulse * turn_swell(rolling_.angle, tuning.turn_swell * swells);
         voice.set_gain(on ? mix.gain * (tuning.max_gain / sound.max_gain) * swell : 0.0f);
         voice.set_cutoff(mix.cutoff * tuning.brightness * swell);
         voice.set_rate(1.0f + ((mix.rate - 1.0f) * tuning.speeding));
     };
     const bool steel = rolling_.tie.has_value();
-    play(*rolling_sound_, kRollingOnWood, sound_tuning_.wood, !steel, 1.0f);
+    play(*rolling_sound_, kRollingOnWood, sound_tuning_.wood, !steel, 1.0f, 1.0f);
     if (rolling_steel_sound_ != nullptr) {
+        const float left = swells_left(heard.travelling);
         play(*rolling_steel_sound_, kRollingOnSteel, sound_tuning_.steel, steel,
-             tie_pulse(rolling_.tie.value_or(0.0f), sound_tuning_.rolling_tie_pulse));
+             tie_pulse(rolling_.tie.value_or(0.0f), sound_tuning_.rolling_tie_pulse * left), left);
     }
 }
 

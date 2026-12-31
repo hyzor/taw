@@ -68,6 +68,14 @@ struct WirePlace {
 // Whether it lies there.
 [[nodiscard]] bool on_wires(std::span<const WireRail> rails, const glm::vec3& marble) noexcept;
 
+// The marble touching a rail behind its funnel, be it on both wires, on top of only one or against one's side: there ground_contact()
+// may find nothing under it, and on_wires() says no, but it rolls on steel all the same.
+struct WireTouch {
+    glm::vec3 normal{0.0f, 1.0f, 0.0f}; // from the wire it is nearest to towards the marble
+    float tie = 0.0f;                   // as tie_distance()
+};
+[[nodiscard]] std::optional<WireTouch> wire_touch(std::span<const WireRail> rails, const glm::vec3& marble) noexcept;
+
 // Whether `push` (what an impact changed the marble's velocity by) came from a rail: the marble's middle is within `slack` of
 // touching one, anywhere along it, its ends, its funnel or the posts that stands on, and is pushed away from what it touches
 // (the cosine between the two at least `facing`).

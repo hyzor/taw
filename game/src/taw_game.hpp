@@ -533,6 +533,7 @@ private:
         std::optional<float> tie; // m to the nearest tie, on the wires of a rail
         float air = 1.0f;
         float angle = 0.0f; // of its turn, radians
+        float heard_turning = 0.0f; // motion.turning, following it over kTurningHeard
     };
     Rolling rolling_;
     void mute_loops() noexcept;

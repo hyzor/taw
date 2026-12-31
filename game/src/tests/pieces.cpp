@@ -881,6 +881,16 @@ void test_wire_rail(Checker& c)
     const auto between = tie_distance(level->wires, wire_place(rail, kWireMouth + 1.3f).position + glm::vec3{0.0f, kMarbleRadius, 0.0f});
     c.check(at_tie && *at_tie < 0.05f && between && *between > 0.6f && !tie_distance(level->wires, {3.0f, kMarbleRadius, -5.0f}),
             "a marble on the wires knows how far the nearest tie is");
+    // Up on one wire: 0.38 m aside, a wire's and its own radius above that wire's middle.
+    const auto on_one = [&](float side, float above) {
+        const WirePlace place = wire_place(rail, 5.0f);
+        return place.position + (place.right * (side * 0.5f * kWireGauge)) + (place.up * (0.089f + kWireRadius + kMarbleRadius + above));
+    };
+    const auto on_left = wire_touch(level->wires, on_one(-1.0f, 0.0f));
+    const auto on_right = wire_touch(level->wires, on_one(1.0f, 0.0f));
+    c.check(on_left && on_right && on_left->normal.y > 0.95f && on_right->normal.y > 0.95f && !on_wires(level->wires, on_one(1.0f, 0.0f)) &&
+                !wire_touch(level->wires, on_one(1.0f, 0.1f)) && !wire_touch(level->wires, {3.0f, kMarbleRadius, -5.0f}),
+            "a marble up on one wire still touches the rail; one that hops off it or lies beside it doesn't");
     const float length = wire_length(rail);
     for (const float steer : {-1.0f, 0.0f, 1.0f}) {
         float furthest = 0.0f; // from the middle of the wires, once past the funnel

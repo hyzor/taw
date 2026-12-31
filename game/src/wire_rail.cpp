@@ -272,6 +272,14 @@ Riding riding(std::span<const WireRail> rails, const glm::vec3& marble) noexcept
     return {};
 }
 
+// How far a place on a rail is from its nearest tie, metres along it.
+float to_tie(const WireRail& rail, float along) noexcept
+{
+    const Ties ties = ties_of(rail);
+    const float nearest = std::clamp(std::round((along - ties.first) / ties.apart), 0.0f, static_cast<float>(ties.spaces));
+    return std::abs(along - ties.first - (nearest * ties.apart));
+}
+
 } // namespace
 
 glm::vec2 guided_push(std::span<const WireRail> rails, const glm::vec3& marble, const glm::vec2& push) noexcept
@@ -291,9 +299,35 @@ std::optional<float> tie_distance(std::span<const WireRail> rails, const glm::ve
     if (rail == nullptr) {
         return std::nullopt;
     }
-    const Ties ties = ties_of(*rail);
-    const float nearest = std::clamp(std::round((along - ties.first) / ties.apart), 0.0f, static_cast<float>(ties.spaces));
-    return std::abs(along - ties.first - (nearest * ties.apart));
+    return to_tie(*rail, along);
+}
+
+std::optional<WireTouch> wire_touch(std::span<const WireRail> rails, const glm::vec3& marble) noexcept
+{
+    constexpr float kSlack = 0.02f; // m
+    const glm::vec3 lowest = marble - glm::vec3{0.0f, kMarbleRadius, 0.0f};
+    for (const WireRail& rail : rails) {
+        if (!passes(rail, lowest, 2.0f * kMarbleRadius)) {
+            continue;
+        }
+        const float along = nearest_along_wire(rail, lowest);
+        if (along < mouth_length(rail) * 0.75f) {
+            continue;
+        }
+        glm::vec3 nearest{std::numeric_limits<float>::max(), 0.0f, 0.0f};
+        for (const float side : {-1.0f, 1.0f}) {
+            for (int i = -4; i <= 4; ++i) { // in a curve the nearest place on a wire isn't quite beside that on the middle
+                const float place = std::clamp(along + (0.05f * static_cast<float>(i)), 0.0f, wire_length(rail));
+                if (const glm::vec3 offset = marble - wire_middle(rail, place, side); glm::length(offset) < glm::length(nearest)) {
+                    nearest = offset;
+                }
+            }
+        }
+        if (const float distance = glm::length(nearest); distance > 1e-3f && distance <= kHold + kSlack) {
+            return WireTouch{.normal = nearest / distance, .tie = to_tie(rail, along)};
+        }
+    }
+    return std::nullopt;
 }
 
 bool on_wires(std::span<const WireRail> rails, const glm::vec3& marble) noexcept

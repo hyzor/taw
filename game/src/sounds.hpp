@@ -36,7 +36,9 @@ struct RollingSound {
     float low_cutoff;    // Hz, at rest: a dull rumble (LoopVoice::set_cutoff())
     float high_cutoff;   // at full speed
     float min_rate;      // at rest, tempo and pitch together
-    float max_rate;      // at full speed
+    float max_rate;      // turning at `full_turning`
+    float full_turning;  // m/s, the marble's surface: how fast it turns, not travels
+    float rate_exponent; // of the share of that: below 1 it climbs most while slow, and little when fast already
     float turn_swell;    // how much louder and softer it gets in each turn of the marble (turn_swell())
     float lingers;       // s in the air until it is silent: a rolling marble skips, and cutting out each time is heard
 };
@@ -44,11 +46,15 @@ inline constexpr float kRollingFullSpeed = 13.0f;  // m/s
 inline constexpr float kRollingSilentBelow = 0.3f; // m/s: below, it fades out as the marble comes to rest
 inline constexpr float kRollingSlide = 0.5f;       // of the speed the marble slides at, added to the speed heard: it scrapes
 inline constexpr RollingSound kRollingOnWood{.max_gain = 0.42f, .gain_exponent = 1.0f, .low_cutoff = 350.0f, .high_cutoff = 5000.0f,
-                                             .min_rate = 0.70f, .max_rate = 1.40f, .turn_swell = 0.25f, .lingers = 0.12f};
+                                             .min_rate = 0.70f, .max_rate = 1.40f, .full_turning = kRollingFullSpeed, .rate_exponent = 1.0f,
+                                             .turn_swell = 0.25f, .lingers = 0.12f};
 // Steel is kept about 3 dB quieter to the ear than wood. On a rail the marble skips for up to 0.1 s at a time (measured on Insane
-// courses).
-inline constexpr RollingSound kRollingOnSteel{.max_gain = 0.28f, .gain_exponent = 0.8f, .low_cutoff = 540.0f, .high_cutoff = 3700.0f,
-                                              .min_rate = 0.80f, .max_rate = 1.25f, .turn_swell = 0.15f, .lingers = 0.25f};
+// courses). It is brighter than wood, and speeds up more: a rail is a ride. Between the wires the marble rolls on a smaller circle of
+// itself, 0.37 m, and turns 1.36 times as fast as on a floor. The rate stops at 1.65: well above, it is out of tune and harsh. The
+// clip must be noise more than hum: a hum whose rate climbs is a tape speeding up (HANDBOOK G-133).
+inline constexpr RollingSound kRollingOnSteel{.max_gain = 0.28f, .gain_exponent = 0.8f, .low_cutoff = 900.0f, .high_cutoff = 9000.0f,
+                                              .min_rate = 0.50f, .max_rate = 1.65f, .full_turning = 1.36f * kRollingFullSpeed, .rate_exponent = 0.6f,
+                                              .turn_swell = 0.35f, .lingers = 0.25f};
 
 // The marble's motion over the surface under it, both relative to that (`normal`). A push, a brake or a landing makes it turn
 // faster or slower than it travels until the surface has gripped it, on steel for longer. The velocity along the normal (a small
@@ -82,7 +88,8 @@ struct RollingMix {
     const float gone = std::min(air / sound.lingers, 1.0f);
     return {.gain = sound.max_gain * fade * std::pow(share, sound.gain_exponent) * (1.0f - (gone * gone)),
             .cutoff = sound.low_cutoff * std::pow(sound.high_cutoff / sound.low_cutoff, share),
-            .rate = glm::mix(sound.min_rate, sound.max_rate, std::min(motion.turning / kRollingFullSpeed, 1.0f))};
+            .rate = glm::mix(sound.min_rate, sound.max_rate,
+                             std::pow(std::min(motion.turning / sound.full_turning, 1.0f), sound.rate_exponent))};
 }
 
 // What the marble's place in its turn (`angle`, radians) makes of the loop. No ball is quite round, and the ear takes how fast it
@@ -91,6 +98,14 @@ struct RollingMix {
 {
     return std::max(1.0f + (strength * std::sin(angle)), 0.0f);
 }
+
+// How much of the swells of turns and ties is left on a rail at `speed` (m/s): when they come many times a second they are a warble.
+[[nodiscard]] inline float swells_left(float speed) noexcept
+{
+    return 1.0f - (0.75f * glm::smoothstep(6.0f, 12.0f, speed));
+}
+// How long the marble's turning takes to be heard (s): a landing makes it jump about.
+inline constexpr float kTurningHeard = 0.15f;
 
 // What a tie under a rail, `distance` metres off, makes of its loop: a swell as the marble passes it, a dip between two.
 inline constexpr float kRollingTiePulse = 0.6f; // how strong; 0: none
