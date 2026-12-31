@@ -2,6 +2,7 @@
 
 #include "tests/support.hpp"
 
+#include "bumper.hpp"
 #include "level.hpp"
 #include "marble.hpp"
 #include "wire_rail.hpp"
@@ -423,6 +424,142 @@ void test_pegs(Checker& c)
             "the marble bounces off steel with steel's restitution, off wood with wood's");
 }
 
+// A marble rolled straight across a turning disk is swept aside by the disk's drag.
+void test_disk_drag(Checker& c)
+{
+    kiln::log::info("Taw self test: a turning disk's drag");
+    const Spinner disk{.length = 2.4f, .speed = 80.0f, .arms = 0};
+    Level level;
+    level.spinners.push_back(disk);
+    const LevelGeometry geometry = build_level(level);
+    constexpr float kDt = 1.0f / 240.0f;
+    const auto swept = [&](float strength) -> float { // metres aside where it leaves the disk; -1: it didn't
+        auto world = kiln::physics::World::create();
+        if (!world) {
+            return -1.0f;
+        }
+        const auto body = add_spinner_body(*world, disk, geometry.spinners[0]);
+        const auto marble = add_marble(*world, {-2.3f, kMarbleRadius, 0.0f});
+        if (!body || !marble) {
+            return -1.0f;
+        }
+        world->set_linear_velocity(*marble, {4.0f, 0.0f, 0.0f});
+        world->set_angular_velocity(*marble, {0.0f, 0.0f, -4.0f / kMarbleRadius});
+        const float mass = world->mass(*marble);
+        for (int tick = 1; tick <= 5 * 240; ++tick) {
+            apply_rolling_resistance(*world, *marble, mass, kDt, false);
+            drag_round(*world, *marble, kDt, strength);
+            world->move_kinematic(*body, disk.position, spinner_rotation(disk, static_cast<double>(tick) * static_cast<double>(kDt)), kDt);
+            world->step(kDt);
+            const glm::vec3 at = world->position(*marble);
+            if (glm::length(glm::vec2{at.x, at.z}) > disk.length) {
+                return std::abs(at.z);
+            }
+        }
+        return -1.0f;
+    };
+    const float plain = swept(0.0f);
+    const float dragged = swept(1.0f);
+    c.check(plain >= 0.0f && dragged > plain + 0.5f,
+            std::format("a disk sweeps a marble rolling across it aside ({:.2f} m; {:.2f} m without its drag)", dragged, plain));
+}
+
+// Bumpers (PLAN Step 21): read, written and built as the numbers say, and what they do to a marble: thrown straight away at the
+// kick's speed however fast it came, still rolling at that speed later; not from the top; and never faster and faster.
+void test_bumpers(Checker& c)
+{
+    kiln::log::info("Taw self test: bumpers");
+    constexpr std::string_view kBumpers = "[[platform]]\nposition = [0, 0, 0]\nsize = [24, 0.3, 24]\n"
+                                          "[[bumper]]\nposition = [0, 0, 0]\n"
+                                          "[[bumper]]\nposition = [2.4, 0, 0]\nradius = 0.5\nkick = 7\n"
+                                          "[start]\nposition = [0, 0, 9]\n[goal]\nposition = [0, 0, 9]\n";
+    auto level = parse_level(kBumpers, "bumpers.toml");
+    if (!c.expect(level, "a level with bumpers parses")) {
+        return;
+    }
+    const auto again = parse_level(serialize_level(*level, ""), "again.toml");
+    c.check(level->bumpers.size() == 2 && level->bumpers[0].kick == Bumper{}.kick && level->bumpers[1].radius == 0.5f &&
+                again && again->bumpers.size() == 2 && again->bumpers[1].kick == 7.0f && again->bumpers[1].radius == 0.5f &&
+                again->bumpers[1].position == level->bumpers[1].position,
+            "bumpers are read, with a default radius and kick, and written back the same");
+
+    Level fewer = *level;
+    fewer.bumpers.pop_back();
+    const std::int64_t counted = level_pieces(*level) - level_pieces(fewer);
+    const BumperGeometry built = build_bumper(level->bumpers[0]);
+    std::int64_t vertices = 0;
+    std::int64_t indices = 0;
+    for (const kiln::MeshData* part : {&built.black, &built.brass, &built.ring, &built.lamp}) {
+        vertices += static_cast<std::int64_t>(part->vertices.size());
+        indices += static_cast<std::int64_t>(part->indices.size());
+    }
+    c.check(vertices <= counted * kPieceVertices && indices <= counted * kPieceIndices,
+            std::format("a bumper's mesh fits what a level counts for it ({} vertices, {} indices, {} pieces)", vertices, indices, counted));
+
+    constexpr float kDt = 1.0f / 240.0f;
+    struct Run {
+        glm::vec3 thrown{0.0f}; // right after the first kick
+        glm::vec3 later{0.0f};  // half a second after it
+        float fastest = 0.0f;
+        float highest = 0.0f; // its centre
+        int kicks = 0;
+    };
+    const auto roll = [&](std::size_t bumpers, const glm::vec3& from, const glm::vec3& velocity, int ticks) -> std::optional<Run> {
+        Level some = *level;
+        some.bumpers.resize(bumpers);
+        const LevelGeometry geometry = build_level(some);
+        auto world = kiln::physics::World::create();
+        if (!world || !add_level_body(*world, geometry) || !add_bumper_body(*world, geometry)) {
+            return std::nullopt;
+        }
+        auto marble = add_marble(*world, from);
+        if (!marble) {
+            return std::nullopt;
+        }
+        world->set_linear_velocity(*marble, velocity);
+        world->set_angular_velocity(*marble, {velocity.z / kMarbleRadius, 0.0f, -velocity.x / kMarbleRadius});
+        Run run;
+        int since = 0;
+        for (int i = 0; i < ticks; ++i) {
+            const glm::vec3 before = world->linear_velocity(*marble);
+            world->step(kDt);
+            const bool kicked = kick_off_bumpers(*world, *marble, before, some.bumpers).has_value();
+            const glm::vec3 now = world->linear_velocity(*marble);
+            if (kicked && run.kicks++ == 0) {
+                run.thrown = now;
+            }
+            since += run.kicks > 0 ? 1 : 0;
+            if (since == 120) {
+                run.later = now;
+            }
+            run.highest = std::max(run.highest, world->position(*marble).y);
+            run.fastest = std::max(run.fastest, glm::length(glm::vec2{now.x, now.z}));
+        }
+        return run;
+    };
+    const float kick = Bumper{}.kick;
+    const glm::vec3 before_it{0.0f, kMarbleRadius, 2.0f};
+    const auto slow = roll(1, before_it, {0.0f, 0.0f, -1.0f}, 480);
+    const auto fast = roll(1, before_it, {0.0f, 0.0f, -7.0f}, 240);
+    // Down its middle onto the top; and between the two, 1.45 m apart, for ten seconds.
+    const auto on_top = roll(1, {0.0f, kBumperHeight + kMarbleRadius + 0.4f, 0.0f}, glm::vec3{0.0f}, 240);
+    const auto between = roll(2, {1.2f, kMarbleRadius, 0.0f}, {2.0f, 0.0f, 0.0f}, 2400);
+    if (!slow || !fast || !on_top || !between) {
+        c.check(false, "a marble rolls at bumpers");
+        return;
+    }
+    kiln::log::info("         thrown at {:.2f} and {:.2f} m/s, then {:.2f} and {:.2f}; between two: {} kicks, {:.2f} m/s and {:.3f} m up at most",
+                    slow->thrown.z, fast->thrown.z, slow->later.z, fast->later.z, between->kicks, between->fastest, between->highest);
+    const auto straight = [&](const Run& run) {
+        return run.kicks == 1 && std::abs(run.thrown.z - kick) < 0.05f && std::abs(run.thrown.x) < 0.05f &&
+               run.thrown.y < 0.05f && run.later.z > 0.9f * kick;
+    };
+    c.check(straight(*slow) && straight(*fast), "a slow and a fast marble leave a bumper at its kick, once, and keep rolling so");
+    c.check(on_top->kicks == 0, "its top kicks nothing");
+    c.check(between->kicks > 20 && between->fastest < (kBumperMostKicks * 7.0f) + 0.1f && between->highest < kMarbleRadius + 0.05f,
+            "back and forth between two bumpers it gets no faster and never climbs them");
+}
+
 // Each piece's own limits, one case apiece: a value the piece can't take is an error, not a broken course.
 // Halfpipes (PLAN 17.4): the planks lie where the keys say, whichever way the pipe runs, and a marble rolls down one
 // smoothly: it swings between the walls without leaving them, and gains the speed the drop gives.
@@ -744,6 +881,16 @@ void test_wire_rail(Checker& c)
     const auto between = tie_distance(level->wires, wire_place(rail, kWireMouth + 1.3f).position + glm::vec3{0.0f, kMarbleRadius, 0.0f});
     c.check(at_tie && *at_tie < 0.05f && between && *between > 0.6f && !tie_distance(level->wires, {3.0f, kMarbleRadius, -5.0f}),
             "a marble on the wires knows how far the nearest tie is");
+    // Up on one wire: 0.38 m aside, a wire's and its own radius above that wire's middle.
+    const auto on_one = [&](float side, float above) {
+        const WirePlace place = wire_place(rail, 5.0f);
+        return place.position + (place.right * (side * 0.5f * kWireGauge)) + (place.up * (0.089f + kWireRadius + kMarbleRadius + above));
+    };
+    const auto on_left = wire_touch(level->wires, on_one(-1.0f, 0.0f));
+    const auto on_right = wire_touch(level->wires, on_one(1.0f, 0.0f));
+    c.check(on_left && on_right && on_left->normal.y > 0.95f && on_right->normal.y > 0.95f && !on_wires(level->wires, on_one(1.0f, 0.0f)) &&
+                !wire_touch(level->wires, on_one(1.0f, 0.1f)) && !wire_touch(level->wires, {3.0f, kMarbleRadius, -5.0f}),
+            "a marble up on one wire still touches the rail; one that hops off it or lies beside it doesn't");
     const float length = wire_length(rail);
     for (const float steer : {-1.0f, 0.0f, 1.0f}) {
         float furthest = 0.0f; // from the middle of the wires, once past the funnel
@@ -790,6 +937,8 @@ void pieces_tests(Checker& c)
     test_movers(c);
     test_spinners(c);
     test_pegs(c);
+    test_bumpers(c);
+    test_disk_drag(c);
     test_halfpipes(c);
     test_curves(c);
     test_holed_track(c);

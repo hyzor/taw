@@ -3207,3 +3207,27 @@ than the DualSense.
   - *Finish card:* one headline instead of up to three lines of praise (user): the creator's time, a record or the course complete.
   - *Files:* `hud.cpp`, `game/assets/icons` (the pictures, their README, the old sources out), `tools/ui_icons.cmake`, `icons.hpp` (the medal is a little wider).
   - *Done when:* the four metals are told apart in a row at 720p, `tools/verify.sh` passes, and the user approved them in the game.
+
+### Step 21: brass (from PLAN 21.1)
+
+- 21.1 ✅ done (2026-12-31) **The bumper** (plan approved by the user, 2026-12-31)**:** a thick, low post, as in a pinball machine, that throws the marble straight away
+  from itself. A steel peg gives back at most 70% of the speed it is hit with; a bumper gives speed, however gently it is touched.
+  - *The piece:* `[[bumper]]` with `position` (the centre of its foot, as a peg's), `radius` (0.45 m) and `kick` (6 m/s). 0.85 m high, so the marble's middle
+    always meets its upright side; its collision is a peg's cylinder.
+  - *The kick:* a function of its own, called after each physics step by the game and by the test driver alike, so both play the same.
+    - When the marble touches the side, its speed away from the post's axis becomes `kick`, or stays what the bounce left if that is more. It is *set*,
+      never added: bumpers close together can't build up speed without end.
+    - Level only, never up. Its speed along the side stays, so a glancing hit still turns the marble the way one expects.
+    - The marble's spin is turned to match, or grip would take about half of the kick back (from 5 m/s in, 6 out ends near 3).
+    - On top it is an ordinary post: landing there kicks nothing. Only a marble that was moving towards the post is kicked, so none is kicked twice.
+    - The lift it gets from climbing the brass by its spin is taken away: without that, the third kick between two bumpers threw it over the top.
+  - *The look* (user, from concepts): a pinball bumper that looks dangerous. A black post and foot, deep reflective brass rings and a red lamp that
+    pulses. At a hit the ring shoots out and springs back within 0.25 s, and the lamp flares. Drawn only: the collision doesn't move. Turned
+    down: more brass, a slim steel post on a walnut foot, a striped post.
+  - *The sound* (user): a mechanical thunk with a short cling; a bell was turned down. A sharp tap on the controller.
+  - *Stripes* (user): spinners, disks and gates (blocks that come up through the floor) are enamelled steel in black and yellow; stripes on wood were turned down.
+  - *Disks* (user): they pull the marble along harder (`kDiskDrag`). Up to 3 m/s² was too strong, 1.8 is right.
+  - *Steel sounds* (user): a spinner, a disk and a rail each have a hit of their own; a new roll on the rails that follows how fast the marble turns, also
+    when it leans on one wire (HANDBOOK G-133).
+  - *Playground:* stations for bumpers, disks, sliders, gates and a wire rail. A level whose track doesn't fall may have 2900 pieces instead of 1400.
+  - *Done when:* the user has played it and likes how it kicks, looks and sounds.

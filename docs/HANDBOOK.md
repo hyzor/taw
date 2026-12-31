@@ -382,6 +382,19 @@ and its fall is only drawn. The mesh's indices are sorted by falling time, so wh
 **Finding:** whatever writes a falling object's place must write the whole transform each tick: lowering only the height left respawned objects
 solid but invisible. A mesh cut for falling needs its cut ends closed, along the rounded edges too.
 
+### G-132 · 2026-12-31 · Brass reacts, stripes warn; a disk pulls harder than physics would
+**Decision (user):** brass is for what reacts to the marble, with a red lamp where that is dangerous (bumpers). Black and yellow stripes, on enamelled steel and
+never on wood, are for what turns or comes up through the floor and pushes: spinners, disks, gates. Cherry stays for what carries or crosses. Supersedes the
+cherry and walnut spinner of G-027.
+**A bumper's kick is set, not added,** and the marble's spin is turned with it, or grip takes half of it back.
+**Finding:** a rolling marble gets only 2/7 of a turning floor's motion, so disks felt harmless at any speed. `drag_round()` adds a pull of its own.
+
+### G-133 · 2026-12-31 · A rolling loop must be noise, not hum, and a rail has to be asked for each wire
+**Finding:** a loop whose energy sits in a few tones sounds like a tape speeding up once its rate follows the marble; a noisy one doesn't. Even so, a rate well above
+1.65 is out of tune. The rate follows how fast the marble *turns*, 1.36 times as fast between the wires as on a floor, smoothed over 0.15 s for landings.
+**Finding:** a marble up on one wire has nothing straight below it: `ground_contact()` finds no floor, and the rail fell silent. `wire_touch()` measures to
+each wire instead.
+
 ## Architecture and tooling decisions
 
 ### G-109 · 2026-12-20 · Checkpoints and the finish are lines across their platform

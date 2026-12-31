@@ -156,13 +156,16 @@ public:
     }
 
 private:
+    static constexpr float kBumperHitSeconds = 0.25f; // a bumper's ring, out and back
     // Sets the marble's glass params from marble_seed_ and logs its look.
     void apply_marble_seed();
     // The materials the scenes draw with (Renderer::add_material() indices).
     struct Materials {
         std::uint32_t wood = 0;
         std::uint32_t brushed_steel = 0;
-        std::uint32_t polished_steel = 0;
+        std::uint32_t polished_metal = 0;
+        std::uint32_t lamp = 0;
+        std::uint32_t enamel = 0;
         std::uint32_t line = 0;
     };
     // Scene contents, after the materials exist: the level file's merged mesh, or the lighting test scene.
@@ -250,6 +253,11 @@ private:
     // The level's wire rails: an entity each, and one body.
     [[nodiscard]] std::expected<void, std::string> load_wires(kiln::UploadBatch& upload, const Level& level,
                                                               const LevelGeometry& geometry, const FallTimes* times);
+    // The level's bumpers: their parts, the ring and the lamp on their own as the ring shoots out and
+    // the lamp flares when hit, and one body.
+    [[nodiscard]] std::expected<void, std::string> load_bumpers(kiln::UploadBatch& upload, const Level& level,
+                                                                const LevelGeometry& geometry);
+    void update_bumpers(float dt); // springing back, and calming down
     // The test scene's floor, blocks, ramp and spheres as one static body (its pegs are their own, steel).
     [[nodiscard]] std::expected<void, std::string> add_test_scene_body();
     // The physics world (exists after load()).
@@ -286,7 +294,7 @@ private:
     // Runs `gamepad`'s motors (if any) from the last impact.
     void update_rumble(kiln::Gamepad* gamepad, float dt);
     // Knocks, heard and felt, if the step from `velocity_before` changed the marble's velocity like an impact (after a step).
-    void update_impact(const glm::vec3& velocity_before, float dt);
+    void update_impact(const glm::vec3& velocity_before, bool kicked, float dt);
     // --benchmark / --screenshots: picks the views (the level's, one of them, or --screenshot's), prepares the
     // screenshot directory and creates the runner.
     [[nodiscard]] std::expected<void, std::string> start_view_run();
@@ -421,6 +429,7 @@ private:
         Mover mover;
         kiln::Entity entity;
         kiln::physics::BodyId body;
+        CollisionShape shape;
     };
     std::vector<ActiveMover> movers_;
     // Spinners (Step 10.2c): the same, turning instead of travelling.
@@ -524,6 +533,7 @@ private:
         std::optional<float> tie; // m to the nearest tie, on the wires of a rail
         float air = 1.0f;
         float angle = 0.0f; // of its turn, radians
+        float heard_turning = 0.0f; // motion.turning, following it over kTurningHeard
     };
     Rolling rolling_;
     void mute_loops() noexcept;
@@ -538,6 +548,10 @@ private:
     KnockTakes impact_block_sounds_;
     KnockTakes impact_steel_sounds_;
     KnockTakes impact_floor_sounds_;
+    KnockTakes impact_brass_sounds_;
+    KnockTakes impact_beam_sounds_;
+    KnockTakes impact_plate_sounds_;
+    KnockTakes impact_wire_sounds_;
     KnockTakes block_sounds_;
     KnockTakes creak_sounds_;
     std::uint32_t creaks_ = 0; // which one is next
@@ -552,6 +566,15 @@ private:
     void play_cue(std::optional<kiln::SoundId> cue, float gain, float rate = 1.0f) noexcept;
     ImpactDetector impact_detector_;
     std::vector<WireRail> wires_; // the level's, for the same
+    std::vector<Bumper> bumpers_; // the level's
+    struct BumperDraw {
+        kiln::Entity ring;
+        kiln::Entity lamp;
+        kiln::MeshRenderer lamp_look; // as it waits
+        float radius = 0.0f;
+        float since_hit = kBumperHitSeconds; // s
+    };
+    std::vector<BumperDraw> bumper_draws_; // in bumpers_ order
     std::vector<Peg> pegs_; // the level's (or test scene's) steel pegs: an impact against one knocks in steel
     // Walnut an impact knocks on, not floor: the level's blocks, then each spinner's boxes posed every tick (the
     // capacity is reserved at load, so the per-tick refill doesn't allocate).

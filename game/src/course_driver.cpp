@@ -1,5 +1,6 @@
 #include "course_driver.hpp"
 
+#include "bumper.hpp"
 #include "marble.hpp"
 
 #include <kiln/core/log.hpp>
@@ -441,6 +442,7 @@ Bare bare_track(const GeneratedCourse& course)
                    touches(nearest_on_bend(bend, point));
         };
         return std::ranges::any_of(level.pegs, [&](const Peg& peg) { return near(peg.position); }) ||
+               std::ranges::any_of(level.bumpers, [&](const Bumper& bumper) { return near(bumper.position); }) ||
                std::ranges::any_of(level.blocks, near_block) ||
                std::ranges::any_of(level.spinners, [&](const Spinner& each) { return near(each.position, each.length); }) ||
                std::ranges::any_of(level.movers, near_mover) ||
@@ -578,6 +580,9 @@ std::expected<DriveResult, std::string> drive_course(const Level& level, std::sp
     }
     if (auto pegs = add_peg_body(*world, geometry); !pegs) {
         return std::unexpected("peg collision: " + pegs.error());
+    }
+    if (auto bumpers = add_bumper_body(*world, geometry); !bumpers) {
+        return std::unexpected("bumper collision: " + bumpers.error());
     }
     if (!level.wires.empty()) {
         if (auto wires = add_wire_body(*world, level.wires); !wires) {
@@ -718,6 +723,7 @@ std::expected<DriveResult, std::string> drive_course(const Level& level, std::sp
         world->add_torque(*marble, p.torque);
         jump_control.update(*world, *marble, follower.take_jump(), kDt, kJumpHeight);
         apply_rolling_resistance(*world, *marble, mass, kDt, glm::length(input) < 0.05f, level.marble);
+        drag_round(*world, *marble, kDt);
         // As TawGame::move_movers(): to where each is at the end of this tick.
         const double end_time = static_cast<double>(tick) * static_cast<double>(kDt);
         for (std::size_t i = 0; i < movers.size(); ++i) {
@@ -732,7 +738,9 @@ std::expected<DriveResult, std::string> drive_course(const Level& level, std::sp
             const Spinner& disk = level.spinners[each.disk];
             world->move_kinematic(each.body, disk.position, spinner_rotation(disk, end_time), kDt);
         }
+        const glm::vec3 velocity_before = world->linear_velocity(*marble);
         world->step(kDt);
+        kick_off_bumpers(*world, *marble, velocity_before, level.bumpers);
         const glm::vec3 position = world->position(*marble);
         const float speed = glm::length(world->linear_velocity(*marble));
         result.metres += static_cast<double>(glm::distance(last, position));
@@ -780,6 +788,9 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
         }
         if (auto pegs = add_peg_body(*each, geometry); !pegs) {
             return std::unexpected("peg collision: " + pegs.error());
+        }
+        if (auto bumpers = add_bumper_body(*each, geometry); !bumpers) {
+            return std::unexpected("bumper collision: " + bumpers.error());
         }
         if (course.level.wires.empty()) {
             continue;
@@ -1020,7 +1031,10 @@ std::expected<std::optional<Skip>, std::string> find_skip(const GeneratedCourse&
                 falling = world->linear_velocity(*marble).y; // not a kick
             }
             apply_rolling_resistance(*world, *marble, mass, kDt, false, tuning);
+            drag_round(*world, *marble, kDt);
+            const glm::vec3 velocity_before = world->linear_velocity(*marble);
             world->step(kDt);
+            kick_off_bumpers(*world, *marble, velocity_before, course.level.bumpers);
         }
         return std::nullopt;
     };

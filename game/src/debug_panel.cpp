@@ -74,6 +74,8 @@ void marble_tuning(MarbleTuning& m, const MarbleTuning& d)
     tune("reverse brake (m/s^2)", m.reverse_acceleration, d.reverse_acceleration, 0.0f, 8.0f, "%.2f");
     tune("cornering (m/s^2)", m.cornering, d.cornering, 0.0f, 12.0f, "%.2f");
     tune("jump height (m, 0 = off)", m.jump_height, d.jump_height, 0.0f, 1.0f, "%.2f");
+    tune("bumper kick (times)", m.bumper_kick, d.bumper_kick, 0.2f, 2.0f, "%.2f");
+    tune("disk drag (times)", m.disk_drag, d.disk_drag, 0.0f, 3.0f, "%.2f");
     tune("rolling resistance (m/s^2)", m.rolling_resistance, d.rolling_resistance, 0.0f, 2.0f, "%.3f");
     tune("rolling drag (1/s)", m.rolling_drag, d.rolling_drag, 0.0f, 1.0f, "%.3f");
     tune("release brake (m/s^2)", m.brake_resistance, d.brake_resistance, 0.0f, 4.0f, "%.2f");
@@ -114,6 +116,7 @@ void sound_tuning(SoundTuning& s)
     tune("rolling on steel tie pulse", s.rolling_tie_pulse, d.rolling_tie_pulse, 0.0f, 1.5f, "%.2f");
     tune("wood knock", s.wood_knock_gain, d.wood_knock_gain, 0.0f, 2.0f, "%.2f");
     tune("steel knock", s.steel_knock_gain, d.steel_knock_gain, 0.0f, 2.0f, "%.2f");
+    tune("brass bumper", s.brass_knock_gain, d.brass_knock_gain, 0.0f, 1.0f, "%.2f");
     tune("checkpoint", s.checkpoint_gain, d.checkpoint_gain, 0.0f, 2.0f, "%.2f");
     tune("finish", s.finish_gain, d.finish_gain, 0.0f, 2.0f, "%.2f");
     tune("spinners", s.spinner_gain, d.spinner_gain, 0.0f, 1.0f, "%.2f");

@@ -1,10 +1,13 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 
-// Bright polished steel: the wire rails. A mirror, unlike the pegs' dark brushed steel (brushed_steel.frag): sharp
+// Bright polished metal: the steel wire rails and the brass bumpers. A mirror, unlike the pegs' dark brushed steel (brushed_steel.frag): sharp
 // reflections of the sky and of the ground under it, and a hard glint of the sun. A thin round wire shows all of that across
 // a few pixels, bright above and dark below, which is what tells it from the clouds behind it.
-// Per draw: pc.color is its reflectance head on, pc.roughness its perceptual roughness.
+// Per draw: pc.color is its reflectance head on, pc.roughness its perceptual roughness, pc.params.x how much of what it sees below
+// the horizon is floor, beyond a wire's share (1: all), pc.params.y how much of its surroundings' colour is taken out: yellow
+// brass under a blue sky would look green. pc.params.z how much deeper its darks are (0: none): the environment has nothing dark
+// to mirror between the sky and the floor, which is what tells polished metal from yellow paint.
 
 #include "lighting.glsl"
 
@@ -29,17 +32,20 @@ void main()
     const vec3 dy = dFdy(n);
     const float turn = min(0.5 * (dot(dx, dx) + dot(dy, dy)), 0.18);
     const float roughness = sqrt(sqrt(clamp(pow(pc.roughness, 4.0) + turn * turn, 0.0, 1.0)));
-    const Conductor steel = Conductor(in_color.rgb, vec3(0.9), roughness, 0.0);
+    const Conductor metal = Conductor(in_color.rgb, vec3(0.9), roughness, 0.0);
 
-    const vec3 direct = brdf_directional_conductor(steel, n, t, v, l, kSunSinRadius) * sun_light(in_world_position, n, l);
+    const vec3 direct = brdf_directional_conductor(metal, n, t, v, l, kSunSinRadius) * sun_light(in_world_position, n, l);
 
     const vec3 r = reflect(-v, n);
     const float mips = float(textureQueryLevels(specular_cube));
     vec3 mirrored = textureLod(specular_cube, r, roughness * (mips - 1.0)).rgb;
     const vec3 wood = kWoodAlbedo * (pc.frame.sun_color.rgb * max(l.y, 0.0) / kPi +
                                      textureLod(irradiance_cube, vec3(0.0, 1.0, 0.0), 0.0).rgb);
-    mirrored = mix(mirrored, wood, kWoodShare * smoothstep(0.1, 0.8, -r.y));
+    mirrored = mix(mirrored, wood, mix(kWoodShare * smoothstep(0.1, 0.8, -r.y), smoothstep(-0.05, 0.15, -r.y), pc.params.x));
+    mirrored = mix(mirrored, vec3(dot(mirrored, vec3(0.2126, 0.7152, 0.0722))), pc.params.y);
+    const float dark = smoothstep(0.0, 0.55, r.y) + 0.75 * smoothstep(0.12, 0.6, -r.y);
+    mirrored *= mix(1.0, 0.10 + 1.15 * dark, pc.params.z);
     const vec2 ab = textureLod(brdf_lut, vec2(clamp(dot(n, v), 1e-4, 1.0), roughness), 0.0).rg;
     const vec3 ambient = ball_ambient(in_world_position, n) * screen_ambient();
-    out_color = vec4(direct + (steel.f0 * ab.x + ab.y) * mirrored * ambient, 1.0);
+    out_color = vec4(direct + (metal.f0 * ab.x + ab.y) * mirrored * ambient, 1.0);
 }

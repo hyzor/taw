@@ -1,5 +1,6 @@
 #include "taw_game.hpp"
 
+#include "bumper.hpp"
 #include "course_files.hpp"
 
 #include "icons.hpp"
@@ -141,9 +142,19 @@ constexpr std::array kTestPegs{
 // Pegs: dark brushed steel (brushed_steel.frag), which stands out against the planks and the sky.
 constexpr glm::vec3 kPegAlbedo{0.05f, 0.05f, 0.052f};
 constexpr float kPegRoughness = 0.27f;
-// Wire rails: bright polished steel (polished_steel.frag), its reflectance head on.
+// Wire rails: bright polished steel (polished_metal.frag), its reflectance head on.
 constexpr glm::vec3 kWireF0{0.62f, 0.615f, 0.605f};
 constexpr float kWireRoughness = 0.07f;
+// Bumpers: polished brass (polished_metal.frag), a little softer than the wires so that it reads as yellow, not as sky.
+constexpr glm::vec3 kBrassF0{0.86f, 0.52f, 0.14f};
+constexpr float kBrassRoughness = 0.13f;
+constexpr glm::vec3 kBumperBlackF0{0.035f}; // black enamel
+constexpr glm::vec3 kLampRed{0.80f, 0.003f, 0.002f};
+constexpr float kLampFlare = 5.0f; // times its usual light, when hit
+// Its ring shoots out this far, this fast, and springs back slowly: only drawn, and slower than the kick, so it never cuts into
+// the marble it throws.
+constexpr float kBumperPush = 0.1f;          // m
+constexpr float kBumperPushSeconds = 0.025f; // out
 // The shadow map also covers this much around the level's bounds, so a marble on an edge still casts its shadow.
 constexpr float kShadowMargin = 1.0f;
 // Around the marble the shadows come from a view of their own (kiln::NearShadow), 1 cm a texel on every course; the
@@ -294,15 +305,24 @@ std::expected<void, std::string> TawGame::load()
     if (!brushed_steel) {
         return std::unexpected("brushed steel material: " + brushed_steel.error());
     }
-    auto polished_steel = renderer_.add_material({.fragment_shader = "polished_steel.frag", .debug_name = "polished steel"});
-    if (!polished_steel) {
-        return std::unexpected("polished steel material: " + polished_steel.error());
+    auto polished_metal = renderer_.add_material({.fragment_shader = "polished_metal.frag", .debug_name = "polished metal"});
+    if (!polished_metal) {
+        return std::unexpected("polished metal material: " + polished_metal.error());
+    }
+    auto enamel = renderer_.add_material({.fragment_shader = "enamel.frag", .debug_name = "enamel"});
+    if (!enamel) {
+        return std::unexpected("enamel material: " + enamel.error());
+    }
+    auto lamp = renderer_.add_material({.fragment_shader = "lamp.frag", .debug_name = "lamp"});
+    if (!lamp) {
+        return std::unexpected("lamp material: " + lamp.error());
     }
     auto line = renderer_.add_material({.fragment_shader = "line.frag", .debug_name = "line"});
     if (!line) {
         return std::unexpected("line material: " + line.error());
     }
-    const Materials materials{.wood = *wood, .brushed_steel = *brushed_steel, .polished_steel = *polished_steel,
+    const Materials materials{.wood = *wood, .brushed_steel = *brushed_steel, .polished_metal = *polished_metal, .lamp = *lamp,
+                              .enamel = *enamel,
                               .line = *line};
     materials_ = materials; // course switching rebuilds scenes with these (PLAN 10.3d)
     // Glass casts no shadow map shadow: it shades the sun as a SunOccluder (render()).
@@ -467,6 +487,10 @@ void TawGame::load_audio()
     std::vector<kiln::SoundId> impact_block = load_takes(kImpactBlockSoundFiles, kImpactWalnutDamping);
     std::vector<kiln::SoundId> impact_steel = load_takes(kImpactSteelSoundFiles, kImpactSteelDamping);
     std::vector<kiln::SoundId> impact_floor = load_takes(kImpactFloorSoundFiles);
+    std::vector<kiln::SoundId> impact_brass = load_takes(kImpactBrassSoundFiles);
+    std::vector<kiln::SoundId> impact_beam = load_takes(kImpactBeamSoundFiles);
+    std::vector<kiln::SoundId> impact_plate = load_takes(kImpactPlateSoundFiles);
+    std::vector<kiln::SoundId> impact_wire = load_takes(kImpactWireSoundFiles);
     std::vector<kiln::SoundId> block = load_takes(kBlockSoundFiles, 0.0f, kiln::SoundGroup::Ambient);
     // Ambient, so that however much falls, the marble's own knocks are heard.
     std::vector<kiln::SoundId> collapse = load_takes(kCollapseSoundFiles, 0.0f, kiln::SoundGroup::Ambient);
@@ -492,6 +516,10 @@ void TawGame::load_audio()
     impact_block_sounds_.sounds = std::move(impact_block);
     impact_steel_sounds_.sounds = std::move(impact_steel);
     impact_floor_sounds_.sounds = std::move(impact_floor);
+    impact_brass_sounds_.sounds = std::move(impact_brass);
+    impact_beam_sounds_.sounds = std::move(impact_beam);
+    impact_plate_sounds_.sounds = std::move(impact_plate);
+    impact_wire_sounds_.sounds = std::move(impact_wire);
     block_sounds_.sounds = std::move(block);
     creak_sounds_.sounds = std::move(creaks);
     creaks_ = static_cast<std::uint32_t>(std::chrono::system_clock::now().time_since_epoch().count()); // not the same ones every time the game starts
@@ -520,18 +548,25 @@ std::optional<kiln::SoundId> TawGame::KnockTakes::next() noexcept
     return sounds[last];
 }
 
-void TawGame::update_impact(const glm::vec3& velocity_before, float dt)
+void TawGame::update_impact(const glm::vec3& velocity_before, bool kicked, float dt)
 {
     // The surface picks the threshold (sounds.hpp) as well as the clip, so it is decided before the detector runs.
     const glm::vec3 position = physics().position(marble_body_);
-    walnut_.resize(walnut_blocks_); // the spinners' walnut hubs, where they are now (their cherry arms knock as wood)
+    walnut_.resize(walnut_blocks_); // the spinners' and gates' steel, where it is now
     for (const ActiveSpinner& s : spinners_) {
         const glm::vec3 pivot = physics().position(s.body);
         const glm::quat turn = physics().rotation(s.body);
         for (const CollisionShape& shape : s.shapes) {
-            if (shape.walnut) {
+            if (shape.kind == CollisionShape::Kind::Box) {
                 walnut_.push_back(walnut_box(shape, pivot, turn));
+                walnut_.back().steel = true;
             }
+        }
+    }
+    for (const ActiveMover& m : movers_) {
+        if (is_gate(m.mover)) {
+            walnut_.push_back(walnut_box(m.shape, physics().position(m.body), physics().rotation(m.body)));
+            walnut_.back().steel = true;
         }
     }
     const glm::vec3 after = physics().linear_velocity(marble_body_);
@@ -544,29 +579,44 @@ void TawGame::update_impact(const glm::vec3& velocity_before, float dt)
                hits_wire(wires_, position, impulse, kPegContactSlack, kImpactFacing);
     };
     if (hit.surface == ImpactSurface::Floor && (on_wires(wires_, position) || struck_wire())) {
-        hit = {.surface = ImpactSurface::Steel, .size = 2.0f * kWireRadius};
+        hit = {.surface = ImpactSurface::Wire};
+    }
+    const auto on_disk = [&](const ActiveSpinner& s) {
+        return s.spinner.arms == 0 && hits_disk(position - s.spinner.position, s.spinner.length, impulse);
+    };
+    if (hit.surface == ImpactSurface::Floor && std::ranges::any_of(spinners_, on_disk)) {
+        hit = {.surface = ImpactSurface::Plate};
+    }
+    if (kicked) {
+        hit = {.surface = ImpactSurface::Brass};
     }
     const ImpactSurface surface = hit.surface;
-    const bool steel = surface == ImpactSurface::Steel;
+    const bool metal = is_metal(surface);
     // Felt from a lower strength than heard (rumble.hpp), so it has a detector of its own.
     const float felt_from = rumble_min_delta(surface, air_time_.seconds());
     if (const auto felt = rumble_detector_.update(velocity_before, after, gravity, dt, felt_from)) {
-        rumble_.hit(*felt, felt_from, steel);
+        rumble_.hit(*felt, felt_from, metal);
     }
     air_time_.update(ground_contact(physics(), marble_body_).has_value(), dt);
     const std::optional<float> delta =
         impact_detector_.update(velocity_before, after, gravity, dt,
-                                steel ? kImpactSteelMinDelta : kImpactWoodMinDelta);
+                                metal ? kImpactSteelMinDelta : kImpactWoodMinDelta);
     if (!delta) {
         return;
     }
     KnockTakes& takes = surface == ImpactSurface::Steel   ? impact_steel_sounds_
+                        : surface == ImpactSurface::Brass ? impact_brass_sounds_
+                        : surface == ImpactSurface::Beam  ? impact_beam_sounds_
+                        : surface == ImpactSurface::Plate ? impact_plate_sounds_
+                        : surface == ImpactSurface::Wire  ? impact_wire_sounds_
                         : surface == ImpactSurface::Floor ? impact_floor_sounds_
                                                           : impact_block_sounds_;
     const std::optional<kiln::SoundId> knock = takes.next().or_else([&] { return impact_block_sounds_.next(); });
     if (knock && audio_) {
-        audio_->play(*knock,
-                     impact_gain(*delta) * (steel ? sound_tuning_.steel_knock_gain : sound_tuning_.wood_knock_gain),
+        const float gain = surface == ImpactSurface::Brass ? sound_tuning_.brass_knock_gain
+                           : metal                         ? sound_tuning_.steel_knock_gain
+                                                           : sound_tuning_.wood_knock_gain;
+        audio_->play(*knock, impact_gain(*delta) * gain,
                      knock_rate(hit)); // a full queue drops it
     }
 }
@@ -588,13 +638,26 @@ void TawGame::update_rolling_sound(float dt)
     }
     const std::optional<float> tie =
         rolling_steel_sound_ != nullptr ? tie_distance(wires_, physics().position(marble_body_)) : std::nullopt;
-    if (const std::optional<Ground> ground = ground_contact(physics(), marble_body_)) {
+    const std::optional<Ground> ground = ground_contact(physics(), marble_body_);
+    // Up on one wire it isn't between them, and has nothing straight below it.
+    const std::optional<WireTouch> touch = rolling_steel_sound_ != nullptr && (!ground || !tie)
+                                               ? wire_touch(wires_, physics().position(marble_body_))
+                                               : std::nullopt;
+    if (touch) {
+        rolling_ = {.motion = rolling_motion(physics().linear_velocity(marble_body_), physics().angular_velocity(marble_body_),
+                                             touch->normal, kMarbleRadius),
+                    .tie = touch->tie,
+                    .air = 0.0f,
+                    .angle = rolling_.angle,
+                    .heard_turning = rolling_.heard_turning};
+    } else if (ground) {
         rolling_ = {.motion = rolling_motion(relative_velocity(physics(), marble_body_, ground),
                                              physics().angular_velocity(marble_body_) - ground->angular_velocity,
                                              ground->normal, kMarbleRadius),
                     .tie = tie,
                     .air = 0.0f,
-                    .angle = rolling_.angle};
+                    .angle = rolling_.angle,
+                    .heard_turning = rolling_.heard_turning};
     } else {
         // What it rolled on last sounds on for a moment, as it did.
         rolling_.air += dt;
@@ -603,19 +666,23 @@ void TawGame::update_rolling_sound(float dt)
         }
     }
     rolling_.angle = std::fmod(rolling_.angle + (rolling_.motion.turning / kMarbleRadius * dt), 2.0f * std::numbers::pi_v<float>);
+    rolling_.heard_turning += (rolling_.motion.turning - rolling_.heard_turning) * (1.0f - std::exp(-dt / kTurningHeard));
+    RollingMotion heard = rolling_.motion;
+    heard.turning = rolling_.heard_turning;
     const auto play = [&](kiln::LoopVoice& voice, const RollingSound& sound, const SoundTuning::Rolling& tuning, bool on,
-                          float pulse) {
-        const RollingMix mix = rolling_mix(sound, rolling_.motion, rolling_.air);
-        const float swell = pulse * turn_swell(rolling_.angle, tuning.turn_swell);
+                          float pulse, float swells) {
+        const RollingMix mix = rolling_mix(sound, heard, rolling_.air);
+        const float swell = pulse * turn_swell(rolling_.angle, tuning.turn_swell * swells);
         voice.set_gain(on ? mix.gain * (tuning.max_gain / sound.max_gain) * swell : 0.0f);
         voice.set_cutoff(mix.cutoff * tuning.brightness * swell);
         voice.set_rate(1.0f + ((mix.rate - 1.0f) * tuning.speeding));
     };
     const bool steel = rolling_.tie.has_value();
-    play(*rolling_sound_, kRollingOnWood, sound_tuning_.wood, !steel, 1.0f);
+    play(*rolling_sound_, kRollingOnWood, sound_tuning_.wood, !steel, 1.0f, 1.0f);
     if (rolling_steel_sound_ != nullptr) {
+        const float left = swells_left(heard.travelling);
         play(*rolling_steel_sound_, kRollingOnSteel, sound_tuning_.steel, steel,
-             tie_pulse(rolling_.tie.value_or(0.0f), sound_tuning_.rolling_tie_pulse));
+             tie_pulse(rolling_.tie.value_or(0.0f), sound_tuning_.rolling_tie_pulse * left), left);
     }
 }
 
@@ -892,8 +959,9 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
         const kiln::Entity mover_entity =
             scene_.create(kiln::Transform{.position = mover.position + mover_offset(mover, 0.0)});
         // Draw seeds after the level's (0), so movers sharing a mesh layout still look different.
-        const kiln::MeshRenderer look{.mesh = *mover_mesh, .material = wood_material,
-                                      .params = wood_params(static_cast<std::uint32_t>(i) + 1), .dynamic = true};
+        const bool gate = is_gate(mover);
+        const kiln::MeshRenderer look{.mesh = *mover_mesh, .material = gate ? materials_.enamel : wood_material,
+                                      .params = gate ? glm::vec4{0.0f} : wood_params(static_cast<std::uint32_t>(i) + 1), .dynamic = true};
         scene_.set_mesh_renderer(mover_entity, look);
         if (times != nullptr) {
             const glm::vec3 half{mover.size.x * 0.5f, 0.0f, mover.size.z * 0.5f};
@@ -902,7 +970,7 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
             falling_objects_.push_back({.falls = times->of(glm::min(low, low + mover.travel), glm::max(high, high + mover.travel)),
                                         .entity = mover_entity, .renderer = look, .body = *body, .middle = -0.5f * mover.size.y});
         }
-        movers_.push_back({.mover = mover, .entity = mover_entity, .body = *body});
+        movers_.push_back({.mover = mover, .entity = mover_entity, .body = *body, .shape = mover_geometry.shape});
         const MoverPeaks peaks = mover_peaks(mover);
         kiln::log::info("  mover {}: travel {:.1f} m, period {:.1f} s, dwell {:.1f} s: peak {:.2f} m/s, {:.2f} m/s²",
                         i, glm::length(mover.travel), mover.period, mover.dwell, peaks.speed, peaks.acceleration);
@@ -921,9 +989,8 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
         }
         const kiln::Entity spinner_entity = scene_.create(
             kiln::Transform{.position = spinner.position, .rotation = spinner_rotation(spinner, 0.0)});
-        // Draw seeds after the movers'.
-        const auto seed = static_cast<std::uint32_t>(level->movers.size() + i) + 1;
-        const kiln::MeshRenderer look{.mesh = *spinner_mesh, .material = wood_material, .params = wood_params(seed), .dynamic = true};
+        const kiln::MeshRenderer look{.mesh = *spinner_mesh, .material = materials_.enamel,
+                                       .params = {spinner.arms == 0 ? spinner.length : 0.0f, 0.0f, 0.0f, 0.0f}, .dynamic = true};
         scene_.set_mesh_renderer(spinner_entity, look);
         if (times != nullptr) {
             // A disk is the track itself; what turns over the track goes with the plank its post stands on.
@@ -947,6 +1014,9 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
     }
     if (auto wires = load_wires(upload, *level, geometry, times); !wires) {
         return wires;
+    }
+    if (auto bumpers = load_bumpers(upload, *level, geometry); !bumpers) {
+        return bumpers;
     }
     spawn_position_ = level->start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
     views_ = level->views;
@@ -1038,6 +1108,8 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     last_marble_centre_.reset();
     pegs_.clear();
     wires_.clear();
+    bumpers_.clear();
+    bumper_draws_.clear();
     walnut_.clear();
     walnut_blocks_ = 0;
     scene_.clear();
@@ -1745,10 +1817,10 @@ std::expected<void, std::string> TawGame::load_pegs(kiln::UploadBatch& upload, c
     walnut_.clear();
     std::size_t spinner_boxes = 0;
     for (const ActiveSpinner& s : spinners_) {
-        spinner_boxes += static_cast<std::size_t>(std::ranges::count_if(s.shapes, &CollisionShape::walnut));
+        spinner_boxes += static_cast<std::size_t>(std::ranges::count(s.shapes, CollisionShape::Kind::Box, &CollisionShape::kind));
     }
     const auto static_walnut = static_cast<std::size_t>(std::ranges::count_if(geometry.shapes, &CollisionShape::walnut));
-    walnut_.reserve(static_walnut + spinner_boxes);
+    walnut_.reserve(static_walnut + spinner_boxes + level.movers.size());
     for (const CollisionShape& shape : geometry.shapes) {
         if (shape.walnut) { // the blocks and rails, where the level body (at the origin, unturned) holds them
             walnut_.push_back(walnut_box(shape, glm::vec3{0.0f}, glm::quat{1.0f, 0.0f, 0.0f, 0.0f}));
@@ -1803,6 +1875,72 @@ std::expected<void, std::string> TawGame::load_pegs(kiln::UploadBatch& upload, c
     return {};
 }
 
+std::expected<void, std::string> TawGame::load_bumpers(kiln::UploadBatch& upload, const Level& level,
+                                                       const LevelGeometry& geometry)
+{
+    if (const auto body = add_bumper_body(physics(), geometry); !body) {
+        return std::unexpected("bumper collision: " + body.error());
+    }
+    bumpers_ = level.bumpers;
+    for (std::size_t i = 0; i < bumpers_.size(); ++i) {
+        const BumperGeometry& built = geometry.bumpers[i];
+        const glm::vec3 stands = bumpers_[i].position;
+        const auto add = [&](const kiln::MeshData& part,
+                             kiln::MeshRenderer look) -> std::expected<std::pair<kiln::Entity, kiln::MeshRenderer>, std::string> {
+            auto mesh = renderer_.meshes().add(upload, part);
+            if (!mesh) {
+                return std::unexpected(std::format("bumper {} mesh: {}", i, mesh.error()));
+            }
+            look.mesh = *mesh;
+            const kiln::Entity entity = scene_.create(kiln::Transform{.position = stands});
+            scene_.set_mesh_renderer(entity, look);
+            return std::pair{entity, look};
+        };
+        const kiln::MeshRenderer brass{.color = glm::vec4{kBrassF0, 1.0f},
+                                       .roughness = kBrassRoughness,
+                                       .material = materials_.polished_metal,
+                                       .params = {1.0f, 0.85f, 1.0f, 0.0f}};
+        kiln::MeshRenderer enamel = brass;
+        enamel.color = glm::vec4{kBumperBlackF0, 1.0f};
+        const auto black = add(built.black, enamel);
+        const auto fittings = add(built.brass, brass);
+        kiln::MeshRenderer moving = brass;
+        moving.dynamic = true;
+        const auto ring = add(built.ring, moving);
+        const auto lamp = add(built.lamp, {.color = glm::vec4{kLampRed, 1.0f},
+                                           .material = materials_.lamp,
+                                           .params = {0.0f, 1.3f * static_cast<float>(i), 0.0f, 0.0f}}); // not all in step
+        for (const auto* part : {&black, &fittings, &ring, &lamp}) {
+            if (!*part) {
+                return std::unexpected(part->error());
+            }
+        }
+        bumper_draws_.push_back(
+            {.ring = ring->first, .lamp = lamp->first, .lamp_look = lamp->second, .radius = bumpers_[i].radius});
+        // On its top it knocks as a steel peg does. After the level's pegs, which are found by their place in the list.
+        pegs_.push_back({.position = stands, .radius = bumpers_[i].radius, .height = kBumperHeight});
+    }
+    return {};
+}
+
+void TawGame::update_bumpers(float dt)
+{
+    for (BumperDraw& bumper : bumper_draws_) {
+        if (bumper.since_hit >= kBumperHitSeconds) {
+            continue;
+        }
+        bumper.since_hit = std::min(bumper.since_hit + dt, kBumperHitSeconds);
+        // Out at once, then back, slowing down: none of it is left at kBumperHitSeconds.
+        const float back = (kBumperHitSeconds - bumper.since_hit) / (kBumperHitSeconds - kBumperPushSeconds);
+        const float out = std::min(bumper.since_hit / kBumperPushSeconds, back * back);
+        kiln::MeshRenderer look = bumper.lamp_look;
+        look.params.x = kLampFlare * out;
+        scene_.set_mesh_renderer(bumper.lamp, look);
+        const float wider = 1.0f + (out * kBumperPush / bumper.radius);
+        scene_.transform(bumper.ring).scale = {wider, 1.0f, wider};
+    }
+}
+
 std::expected<void, std::string> TawGame::load_wires(kiln::UploadBatch& upload, const Level& level,
                                                      const LevelGeometry& geometry, const FallTimes* times)
 {
@@ -1815,7 +1953,7 @@ std::expected<void, std::string> TawGame::load_wires(kiln::UploadBatch& upload, 
         return std::unexpected("wire rail collision: " + body.error());
     }
     const kiln::MeshRenderer steel{
-        .color = glm::vec4{kWireF0, 1.0f}, .roughness = kWireRoughness, .material = materials_.polished_steel};
+        .color = glm::vec4{kWireF0, 1.0f}, .roughness = kWireRoughness, .material = materials_.polished_metal};
     if (times != nullptr) {
         using kiln::physics::Shape;
         const WireShapes built = wire_shapes(level.wires);
@@ -2597,6 +2735,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     // Letting go brakes the marble on the flat (G-013).
     apply_rolling_resistance(physics(), marble_body_, marble_mass_, static_cast<float>(ctx.dt), !pushing,
                              marble_tuning_);
+    drag_round(physics(), marble_body_, static_cast<float>(ctx.dt), marble_tuning_.disk_drag);
     move_movers(ctx.dt);
     update_collapse(static_cast<float>(ctx.dt));
     const glm::vec3 velocity_before = physics().linear_velocity(marble_body_); // after a respawn: no false knock
@@ -2607,6 +2746,12 @@ void TawGame::tick(const kiln::TickContext& ctx)
         physics().reset(marble_body_, *held, glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
     }
     const auto step_time = std::chrono::steady_clock::now() - step_start;
+    const std::optional<std::size_t> kicked =
+        kick_off_bumpers(physics(), marble_body_, velocity_before, bumpers_, marble_tuning_.bumper_kick);
+    if (kicked) {
+        bumper_draws_[*kicked].since_hit = 0.0f;
+    }
+    update_bumpers(static_cast<float>(ctx.dt));
     step_time_total_ += step_time;
     step_time_max_ = std::max(step_time_max_, step_time);
     if (++step_count_ == kStepReportTicks) {
@@ -2621,7 +2766,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
     update_rolling_sound(static_cast<float>(ctx.dt));
     update_turning_sounds(ctx.dt);
     update_whooshes(ctx.dt);
-    update_impact(velocity_before, static_cast<float>(ctx.dt));
+    update_impact(velocity_before, kicked.has_value(), static_cast<float>(ctx.dt));
     update_rumble(view_run ? nullptr : ctx.gamepad, static_cast<float>(ctx.dt));
     run_.tick(ctx.dt);
 

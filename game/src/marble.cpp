@@ -64,6 +64,24 @@ glm::vec3 relative_velocity(const kiln::physics::World& world, kiln::physics::Bo
     return ground ? velocity - ground->velocity : velocity;
 }
 
+void drag_round(kiln::physics::World& world, kiln::physics::BodyId marble, float dt, float strength)
+{
+    const std::optional<Ground> ground = world.active(marble) ? ground_contact(world, marble) : std::nullopt;
+    if (!ground || !ground->moving || std::abs(ground->angular_velocity.y) < 1e-3f) {
+        return;
+    }
+    const glm::vec3 velocity = world.linear_velocity(marble);
+    glm::vec3 behind = ground->velocity - velocity;
+    behind -= glm::dot(behind, ground->normal) * ground->normal;
+    glm::vec3 gained = behind * std::min(kDiskDrag * strength * dt, 1.0f);
+    if (const float most = kDiskMostDrag * strength * dt; glm::length(gained) > most) {
+        gained *= most / glm::length(gained);
+    }
+    // With the spin that rolling at that speed takes, or the floor's grip would take most of it back.
+    world.set_linear_velocity(marble, velocity + gained);
+    world.set_angular_velocity(marble, world.angular_velocity(marble) + (glm::cross(ground->normal, gained) / kMarbleRadius));
+}
+
 void apply_rolling_resistance(kiln::physics::World& world, kiln::physics::BodyId marble, float mass, float dt,
                               bool braking, const MarbleTuning& tuning)
 {

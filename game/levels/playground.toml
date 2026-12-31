@@ -8,6 +8,9 @@
 #   right (+X):   a slope ladder, five ramps side by side at 10, 14, 21, 27 and 33 degrees, each to a pad
 #   left (-X):    five parallel bridges 2.0, 1.4, 1.2, 1.0 and 0.9 m wide, to a shared far pad; from there
 #                 forward, the movers: a short shuttle, a long shuttle, a sideways shuttle and a lift
+#   far left:     on past the shared pad, two turning disks edge to edge, a slow and a fast one, to a pad
+#                 and back from that shared pad, a lane with two blocks that sweep across it and three steel gates that come up
+#   ahead right:  a steel wire rail from the hub: round a bend, down a spiral and through an S to a pad 7 m below
 #   ahead (-Z):   an avenue: gates 1.8 / 1.4 / 1.2 / 1.05 m on the left, speed bumps on the right, a hole,
 #                 three jump lanes (gaps 1.0 / 1.4 / 1.8 m, drop 0.8 m) to a checkpoint, a staircase with a
 #                 missing step, a 26 degree climb to the goal
@@ -16,6 +19,7 @@
 #                 right, a big peg at the end; then a halfpipe, 20 m downhill to a pad
 #   behind right: a 1.2 m bridge with walnut rails to a yard with two angled rails (0.15 and 0.3 m tall), and two
 #                 banked lanes off the yard, 15 and 25 degrees, their low edges flush with it
+#   behind left:  a bridge to a walled yard with brass bumpers: one alone, a pair and a triangle
 # A fall respawns at the start, or on the checkpoint (cherry pad, red flag) past the jump lanes once it is reached (Step
 # 10.3a); R restarts from the start.
 #
@@ -336,6 +340,102 @@ dwell = 1.5
 position = [-14.5, 2.0, -41.6]  # the ledge
 size = [3.0, 0.3, 4.0]
 
+# ---- Far left: turning disks -------------------------------------------------------------------------------------
+# On from the bridges' far pad (its edge is at x = -16): two disks of 2.4 m radius, edge to edge and turning opposite ways, to a pad.
+# A disk drags the marble round with it and flings it off: cross where it turns the way ahead, or fight it.
+
+[[spinner]]                    # 80 degrees/s: 3.4 m/s at its rim
+position = [-18.44, 0.0, 0.0]
+length = 2.4
+speed = 80.0
+direction = "clockwise"
+arms = 0
+
+[[spinner]]                    # 200 degrees/s: 8.4 m/s at its rim
+position = [-23.28, 0.0, 0.0]
+length = 2.4
+speed = 200.0
+direction = "counterclockwise"
+arms = 0
+
+[[platform]]
+position = [-27.22, 0.0, 0.0]  # the end, x -28.72..-25.72
+size = [3.0, 0.3, 5.0]
+
+# ---- Far left, back: sliders and gates ---------------------------------------------------------------------------
+# A 2.6 m lane back from the bridges' far pad (z 5..26). First two cherry blocks that sweep across it from either side (z 8.2
+# and 11.8), then three steel gates that come up through slits in it and go down again (z 15.6, 19.2 and 22.8).
+
+[[platform]]
+position = [-15.6, 0.0, 10.215]
+size = [2.6, 0.3, 10.43]
+[[platform]]
+position = [-15.6, 0.0, 17.4]
+size = [2.6, 0.3, 3.26]
+[[platform]]
+position = [-15.6, 0.0, 21.0]
+size = [2.6, 0.3, 3.26]
+[[platform]]
+position = [-15.6, 0.0, 24.485]
+size = [2.6, 0.3, 3.03]
+
+[[mover]]                      # sliders
+position = [-17.5, 1.0, 8.2]
+size = [1.2, 0.95, 0.6]
+travel = [3.8, 0.0, 0.0]
+period = 4.4
+dwell = 0.8
+[[mover]]
+position = [-13.7, 1.0, 11.8]
+size = [1.2, 0.95, 0.6]
+travel = [-3.8, 0.0, 0.0]
+period = 4.4
+dwell = 0.8
+
+[[mover]]                      # gates
+position = [-15.6, -0.02, 15.6]
+size = [2.6, 0.9, 0.3]
+travel = [0.0, 0.9, 0.0]
+period = 3.6
+dwell = 1.3
+[[mover]]
+position = [-15.6, -0.02, 19.2]
+size = [2.6, 0.9, 0.3]
+travel = [0.0, 0.9, 0.0]
+period = 3.6
+dwell = 1.3
+phase = 1.2
+[[mover]]
+position = [-15.6, -0.02, 22.8]
+size = [2.6, 0.9, 0.3]
+travel = [0.0, 0.9, 0.0]
+period = 3.6
+dwell = 1.3
+phase = 2.4
+
+# ---- Ahead right: a steel wire rail ------------------------------------------------------------------------------
+# From the hub's front edge, right of the avenue. Its funnel (3.2 m) stands on a slab and catches the marble; then two steel wires
+# carry it 66 m: a quarter turn right, once round to the left and under itself, an S, and out onto a pad. R goes back.
+
+[[platform]]
+position = [4.4, 0.0, -6.7]    # under the funnel, z -5..-8.4
+size = [2.7, 0.3, 3.4]
+
+[[wire]]
+position = [4.4, 0.0, -5.0]
+yaw = 0
+drop = 7
+bank = 28
+mouth = 2.4
+legs = [[5, 0], [7.07, 90], [3, 0], [25.13, -360], [4, 0], [9, 60], [9, -60], [4, 0]]
+
+[[platform]]
+position = [38.85, -7.0, -5.8] # the end
+size = [8.0, 0.3, 6.0]
+[[block]]                      # it comes in fast
+position = [42.65, -7.0, -5.8]
+size = [0.4, 1.0, 6.0]
+
 # ---- Behind: the spinner ------------------------------------------------------------------------------------
 # A 3 m approach (z 5..7), a 6 x 6 m pad (z 7..13) swept by two 2.8 m arms round a pivot at its centre, and
 # a 3 m exit (z 13..15) to a far pad. Cross between passes, either side of the hub. 45 degrees/s: the tips
@@ -431,6 +531,47 @@ direction = "back"
 [[platform]]
 position = [0.0, -3.3, 56.0]  # the end, z 53..59
 size = [6.0, 0.3, 6.0]
+
+# ---- Behind left: brass bumpers (Step 21) --------------------------------------------------------------------
+# A 1.4 m bridge from the hub's back edge to a yard, 10.4 x 10 m (x -14..-3.6, z 13..23), with walnut walls round it
+# to keep the kicks on it. A bumper throws the marble straight away at 6 m/s, however gently it is touched; on its top it is
+# an ordinary post. Near the way in: one alone. Then a pair, to bounce between, and a triangle of three.
+
+[[platform]]
+position = [-4.3, 0.0, 9.0]    # the bridge, z 5..13
+size = [1.4, 0.3, 8.0]
+
+[[platform]]
+position = [-8.8, 0.0, 18.0]   # the yard
+size = [10.4, 0.3, 10.0]
+
+[[block]]                      # its walls: left, right, far and near, open at the way in
+position = [-13.8, 0.0, 18.0]
+size = [0.4, 0.7, 10.0]
+[[block]]
+position = [-3.8, 0.0, 19.0]
+size = [0.4, 0.7, 8.0]
+[[block]]
+position = [-8.8, 0.0, 22.8]
+size = [9.6, 0.7, 0.4]
+[[block]]
+position = [-9.4, 0.0, 13.2]
+size = [8.4, 0.7, 0.4]
+
+[[bumper]]                     # alone
+position = [-6.0, 0.0, 16.5]
+
+[[bumper]]                     # the pair
+position = [-11.6, 0.0, 15.4]
+[[bumper]]
+position = [-9.0, 0.0, 15.4]
+
+[[bumper]]                     # the triangle
+position = [-9.0, 0.0, 18.4]
+[[bumper]]
+position = [-10.3, 0.0, 20.7]
+[[bumper]]
+position = [-7.7, 0.0, 20.7]
 
 # ---- Behind right: rails and banks (Step 10.2e) -------------------------------------------------------------
 # A railed bridge: 1.2 m wide like the bare one on the left, 8 m from the hub's back edge (x 3.8..5.0, z 5..13),
