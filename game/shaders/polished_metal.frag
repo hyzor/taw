@@ -7,7 +7,8 @@
 // Per draw: pc.color is its reflectance head on, pc.roughness its perceptual roughness, pc.params.x how much of what it sees below
 // the horizon is floor, beyond a wire's share (1: all), pc.params.y how much of its surroundings' colour is taken out: yellow
 // brass under a blue sky would look green. pc.params.z how much deeper its darks are (0: none): the environment has nothing dark
-// to mirror between the sky and the floor, which is what tells polished metal from yellow paint.
+// to mirror between the sky and the floor, which is what tells polished metal from yellow paint. pc.params.w how much of its own
+// colour it keeps where it is seen edge on (0: white there): a whole flat face seen so would look grey, not gold.
 
 #include "lighting.glsl"
 
@@ -32,7 +33,8 @@ void main()
     const vec3 dy = dFdy(n);
     const float turn = min(0.5 * (dot(dx, dx) + dot(dy, dy)), 0.18);
     const float roughness = sqrt(sqrt(clamp(pow(pc.roughness, 4.0) + turn * turn, 0.0, 1.0)));
-    const Conductor metal = Conductor(in_color.rgb, vec3(0.9), roughness, 0.0);
+    const vec3 edge_tint = mix(vec3(0.9), in_color.rgb, pc.params.w);
+    const Conductor metal = Conductor(in_color.rgb, edge_tint, roughness, 0.0);
 
     const vec3 direct = brdf_directional_conductor(metal, n, t, v, l, kSunSinRadius) * sun_light(in_world_position, n, l);
 
@@ -47,5 +49,5 @@ void main()
     mirrored *= mix(1.0, 0.10 + 1.15 * dark, pc.params.z);
     const vec2 ab = textureLod(brdf_lut, vec2(clamp(dot(n, v), 1e-4, 1.0), roughness), 0.0).rg;
     const vec3 ambient = ball_ambient(in_world_position, n) * screen_ambient();
-    out_color = vec4(direct + (metal.f0 * ab.x + ab.y) * mirrored * ambient, 1.0);
+    out_color = vec4(direct + (metal.f0 * ab.x + mix(vec3(1.0), in_color.rgb, pc.params.w) * ab.y) * mirrored * ambient, 1.0);
 }

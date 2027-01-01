@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <format>
@@ -130,6 +131,13 @@ Medal course_medal(const MenuCourse& menu_course, std::size_t index, const Progr
     return progress.unlocked(index) && best && menu_course.medals ? medal_for(*best, *menu_course.medals) : Medal::None;
 }
 
+// How many of a course's stars were taken, of those it has now.
+std::uint32_t stars_taken(const MenuCourse& menu_course, std::size_t index, const Progress& progress) noexcept
+{
+    const std::uint32_t there = menu_course.stars >= 32 ? ~0U : (1U << menu_course.stars) - 1U;
+    return static_cast<std::uint32_t>(std::popcount(progress.course(index).stars & there));
+}
+
 std::optional<std::size_t> tab_of(Menu::Screen screen) noexcept
 {
     const auto at = std::ranges::find(kTabs, screen);
@@ -147,6 +155,15 @@ SmallText seconds_text(double seconds)
 {
     SmallText text;
     const auto end = std::format_to_n(text.data.data(), static_cast<std::ptrdiff_t>(text.data.size()), "{:.2f} s", seconds);
+    text.length = std::min(static_cast<std::size_t>(end.size), text.data.size());
+    return text;
+}
+
+SmallText stars_text(std::uint32_t taken, std::uint32_t total)
+{
+    SmallText text;
+    const auto end =
+        std::format_to_n(text.data.data(), static_cast<std::ptrdiff_t>(text.data.size()), "{}/{}", taken, total);
     text.length = std::min(static_cast<std::size_t>(end.size), text.data.size());
     return text;
 }
@@ -194,6 +211,8 @@ struct Menu::Row {
     std::optional<double> seconds;
     std::optional<std::uint8_t> difficulty;
     Medal medal = Medal::None;
+    std::uint32_t stars = 0; // of them, `stars_taken`; 0: none shown
+    std::uint32_t stars_taken = 0;
     bool playing = false;
     bool locked = false;
     bool group_end = false;
@@ -438,6 +457,8 @@ Menu::Row Menu::make_row(std::size_t entry, const View& view) const
         return {.label = view.courses[course].name,
                 .seconds = locked ? std::nullopt : view.progress.course(course).best_seconds,
                 .medal = course_medal(view.courses[course], course, view.progress),
+                .stars = locked ? 0 : view.courses[course].stars,
+                .stars_taken = stars_taken(view.courses[course], course, view.progress),
                 .playing = view.current == course,
                 .locked = locked};
     }
@@ -512,6 +533,12 @@ float Menu::draw_rows(kiln::Ui& ui, std::span<const Row> rows, std::size_t first
         const SmallText seconds = row.seconds ? seconds_text(*row.seconds) : SmallText{};
         ui.text(value_right, y, row.seconds ? seconds.view() : row.value, chosen ? kSelectedColor : kTextColor,
                 kiln::Ui::Align::Right);
+        if (row.stars > 0) { // in a column of its own, left of the longest time
+            const SmallText stars = stars_text(row.stars_taken, row.stars);
+            const float stars_right = value_right - ui.text_width("000.00 s") - kMedalGap;
+            ui.text(stars_right, y, stars.view(), chosen ? kSelectedColor : kTextColor, kiln::Ui::Align::Right);
+            ui.icon(stars_right - ui.text_width("0/0") - (kMedalGap * 0.5f) - line, y, line, kStarIcon);
+        }
         if (const std::optional<std::uint32_t> disc = medal_disc_icon(row.medal)) {
             ui.icon(right - line, y, line, *disc);
         }
@@ -756,6 +783,21 @@ void Menu::draw_courses(kiln::Ui& ui, const View& view)
                                               : kTextColor,
                 kiln::Ui::Align::Left, TextSize::Medium);
         tab_x += tab_width + kTabGap;
+    }
+
+    // All the stars taken so far, at the tabs' other end.
+    std::uint32_t stars = 0;
+    std::uint32_t taken = 0;
+    for (std::size_t i = 0; i < std::min(view.courses.size(), Progress::kCourses); ++i) {
+        stars += view.courses[i].stars;
+        taken += stars_taken(view.courses[i], i, view.progress);
+    }
+    const SmallText total = stars_text(taken, stars);
+    const float total_right = x + width - kPadX;
+    const float star_x = total_right - ui.text_width(total.view(), TextSize::Medium) - kMedalGap - medium;
+    if (stars > 0 && star_x >= tab_x) { // a narrow window has no room beside the tabs
+        ui.text(total_right, y + kPadY, total.view(), kSelectedColor, kiln::Ui::Align::Right, TextSize::Medium);
+        ui.icon(star_x, y + kPadY, medium, kStarIcon);
     }
 
     const float top = y + kPadY + medium + kTitleGap;

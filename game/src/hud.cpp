@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <format>
+#include <numbers>
 #include <system_error>
 #include <utility>
 
@@ -145,7 +146,7 @@ bool fill_split_row(SplitRow& row, const HudSplit& split, std::size_t index, std
 }
 
 void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run,
-                  std::span<const HudSplit> splits)
+                  std::span<const HudSplit> splits, const HudStars& stars)
 {
     std::array<char, 32> time_buffer{};
     const std::string_view time = format_hud_time(time_buffer, run);
@@ -173,9 +174,15 @@ void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run,
                                               : timer + (number_width > 0.0f ? kNumberGap + number_width : 0.0f) +
                                                     (value_width > 0.0f ? kSplitGap + value_width : 0.0f);
     const float clock_x = timer + kTimerGap;
-    const float width =
-        std::max({ui.text_width(course_name), clock_x + clock_width(ui, time, TextSize::Medium), splits_width});
-    const float height = line + kLineGap + time_line + (static_cast<float>(row_count) * (kLineGap + line)) +
+    std::array<char, 16> stars_buffer{};
+    std::string_view star_count; // "2/5", as large as the clock
+    if (stars.total > 0) {
+        star_count = written(stars_buffer, std::format_to_n(stars_buffer.data(), static_cast<std::ptrdiff_t>(stars_buffer.size()),
+                                                            "{}/{}", stars.taken, stars.total));
+    }
+    const float width = std::max({ui.text_width(course_name), clock_x + clock_width(ui, time, TextSize::Medium),
+                                  clock_x + ui.text_width(star_count, TextSize::Medium), splits_width});
+    const float height = line + kLineGap + time_line + (star_count.empty() ? 0.0f : kLineGap + time_line) + (static_cast<float>(row_count) * (kLineGap + line)) +
                          (2.0f * kPadY);
     ui.plate(kMargin, kMargin, width + (2.0f * kPadX), height, kRacePanelStyle);
     const float left = kMargin + kPadX;
@@ -185,6 +192,12 @@ void draw_running(kiln::Ui& ui, std::string_view course_name, const Run& run,
     ui.icon(left, y + ((time_line - timer) * 0.5f), timer, kTimerIcon);
     draw_clock(ui, left + clock_x, y, time, kTitleColor, TextSize::Medium);
     y += time_line + kLineGap;
+    if (!star_count.empty()) {
+        ui.icon(left, y + ((time_line - timer) * 0.5f), timer, kStarIcon);
+        ui.text(left + clock_x, y, star_count, stars.taken == stars.total ? kRecordColor : kTitleColor, Align::Left,
+                TextSize::Medium);
+        y += time_line + kLineGap;
+    }
     for (const SplitRow& row : std::span{rows}.first(row_count)) {
         ui.icon(left + ((timer - line) * 0.5f), y, line, row.icon); // centred below the stopwatch
         ui.text(left + timer + kNumberGap, y, row.number, row.number_color);
@@ -236,6 +249,8 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
     } else if (finish.new_best && finish.previous_best.has_value() && !finish.tuned) {
         header = "New record!";
         header_color = kRecordColor;
+    } else if (finish.new_stars > 0) {
+        header = finish.new_stars == 1 ? "New star!" : "New stars!";
     }
 
     // One line under the time: a tuned run's notice, what a record gained, or the split against the best.
@@ -264,6 +279,19 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
                                              "{:.2f} s", goal->seconds))
                   : std::string_view{};
 
+    // Under it the stars, and how many of them this run found first.
+    std::array<char, 24> stars_buffer{};
+    std::array<char, 16> new_buffer{};
+    const bool has_stars = finish.stars.total > 0;
+    const std::string_view stars_text =
+        has_stars ? written(stars_buffer, std::format_to_n(stars_buffer.data(), static_cast<std::ptrdiff_t>(stars_buffer.size()), "{}/{}",
+                                                           finish.stars.taken, finish.stars.total))
+                  : std::string_view{};
+    const std::string_view new_text =
+        finish.new_stars > 0 ? written(new_buffer, std::format_to_n(new_buffer.data(), static_cast<std::ptrdiff_t>(new_buffer.size()),
+                                                                    "+{}", finish.new_stars))
+                             : std::string_view{};
+
     // The keys in their own colour. After the last course there is no next one: the menu is where to pick another.
     struct Piece {
         std::string_view text;
@@ -281,10 +309,12 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
     const float medium_line = ui.line_height(TextSize::Medium);
     const float line = ui.line_height();
     const float goal_width = goal_icon ? line + kDiscGap + ui.text_width(goal_text) : 0.0f;
+    const float stars_width =
+        has_stars ? line + kDiscGap + ui.text_width(stars_text) + (new_text.empty() ? 0.0f : kDiscGap + ui.text_width(new_text)) : 0.0f;
     const float column_width = std::max({clock_width(ui, time, TextSize::Large), ui.text_width(result, TextSize::Medium),
-                                         goal_width});
+                                         goal_width, stars_width});
     const float column_height = large_line + (result.empty() ? 0.0f : medium_line) +
-                                (goal_icon ? kCardRowGap + line : 0.0f);
+                                (goal_icon ? kCardRowGap + line : 0.0f) + (has_stars ? kCardRowGap + line : 0.0f);
     const float icon_width = icon ? (kMedalSize * kMedalIconAspect) + kMedalGap : 0.0f;
     const float body_width = icon_width + column_width;
     const float body_height = icon ? std::max(kMedalSize, column_height) : column_height;
@@ -298,6 +328,14 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
     const float centre = ui.width_units() * 0.5f;
     const FinishMotion motion = finish_motion(finish.seconds);
     const float top = ((kiln::Ui::kHeightUnits - height) * 0.5f) + motion.card_drop;
+    if (finish.seconds < kConfettiSeconds) { // behind the card, so that it comes out from under its edge
+        for (std::size_t i = 0; i < kConfettiPieces; ++i) {
+            const ConfettiPiece piece = confetti_piece(i, finish.seconds, width);
+            if (piece.color.a > 0.0f) {
+                ui.turned_panel(centre + piece.x, top + piece.y, piece.width, piece.height, piece.angle, piece.color, piece.radius);
+            }
+        }
+    }
     ui.set_opacity(motion.card_opacity);
     ui.plate(centre - (width * 0.5f), top, width, height, kWindowStyle);
 
@@ -320,6 +358,14 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
         const float x = line_x(goal_width);
         ui.icon(x, y, line, *goal_icon);
         ui.text(x + line + kDiscGap, y, goal_text, kStatusColor);
+        y += line;
+    }
+    if (has_stars) {
+        y += kCardRowGap;
+        const float x = line_x(stars_width) + line + kDiscGap;
+        ui.icon(x - line - kDiscGap, y, line, kStarIcon);
+        ui.text(x, y, stars_text, kStatusColor);
+        ui.text(x + ui.text_width(stars_text) + kDiscGap, y, new_text, kRecordColor);
     }
 
     float hint_x = centre - (hints_width * 0.5f);
@@ -340,6 +386,56 @@ void draw_finish(kiln::Ui& ui, const Run& run, const HudFinish& finish)
 }
 
 } // namespace
+
+ConfettiPiece confetti_piece(std::size_t index, double seconds, float card_width) noexcept
+{
+    constexpr std::array kColors{
+        glm::vec4{0.90f, 0.06f, 0.05f, 1.0f}, glm::vec4{1.00f, 0.50f, 0.03f, 1.0f}, glm::vec4{0.12f, 0.62f, 0.10f, 1.0f},
+        glm::vec4{0.05f, 0.30f, 0.90f, 1.0f}, glm::vec4{0.85f, 0.12f, 0.45f, 1.0f}, glm::vec4{0.35f, 0.10f, 0.75f, 1.0f},
+        glm::vec4{0.95f, 0.90f, 0.80f, 1.0f},
+    };
+    constexpr float kPi = std::numbers::pi_v<float>;
+    constexpr float kStart = 0.18f;  // s: the card is nearly in its place
+    constexpr float kSpread = 0.12f; // s: they don't all leave at once
+    constexpr float kDrag = 2.4f;    // 1/s: paper, fast away and soon floating
+    constexpr float kFall = 620.0f;  // units/s2: so it ends up sinking at kFall / kDrag
+    // Random numbers of the piece's own, 0 to 1: the fractions of its index times irrational numbers, which spread evenly.
+    const auto own = [n = static_cast<double>(index + 1)](double irrational) {
+        const double turns = n * irrational;
+        return static_cast<float>(turns - std::floor(turns));
+    };
+    const float t = static_cast<float>(seconds) - kStart - (kSpread * own(0.7548776662));
+    const float life = 2.4f + (1.5f * own(0.5698402910));
+    if (t <= 0.0f || t >= life) {
+        return {};
+    }
+    // By turns from the left corner, the top edge and the right corner. Angles from straight up, outwards.
+    const float side = static_cast<float>(index % 3) - 1.0f;
+    const float aim = side == 0.0f ? 0.9f * (own(0.6180339887) - 0.5f) : side * (0.45f + (0.65f * own(0.6180339887)));
+    const float speed = 750.0f + (1150.0f * own(0.4142135624));
+    const float from = side == 0.0f ? 0.8f * card_width * (own(0.7320508076) - 0.5f) : side * 0.44f * card_width;
+    const float flown = (1.0f - std::exp(-kDrag * t)) / kDrag; // s, at its first speed
+    const float flutter = own(0.2360679775) * 2.0f * kPi;
+    const float sway = 26.0f * std::min(t, 1.0f) * std::sin((3.2f * t) + flutter);
+    const float size = 9.0f + (17.0f * own(0.6457513111) * own(0.6457513111));
+    // It tumbles: seen edge on, then from the back, a little darker.
+    const float tumble = std::cos(((5.0f + (6.0f * own(0.3166247904))) * t) + flutter);
+    const bool round = index % 5 == 0;
+    const bool strip = index % 5 == 1;
+    glm::vec4 color = kColors.at(static_cast<std::size_t>(own(0.8284271247) * static_cast<float>(kColors.size())) % kColors.size());
+    const float shade = tumble < 0.0f ? 0.6f : 1.0f;
+    const float left = std::min((life - t) / 0.6f, 1.0f);
+    color = {color.r * shade, color.g * shade, color.b * shade, left};
+    const float width = strip ? 0.4f * size : size;
+    const float height = (strip ? 2.0f * size : round ? size : 0.7f * size) * std::max(std::abs(tumble), 0.12f);
+    return {.x = from + (std::sin(aim) * speed * flown) + sway,
+            .y = 20.0f - (std::cos(aim) * speed * flown) + ((kFall / kDrag) * (t - flown)),
+            .width = width,
+            .height = height,
+            .angle = (side == 0.0f ? 1.0f : side) * (flutter + ((1.0f + (2.5f * own(0.1231056256))) * t)),
+            .radius = round ? 0.5f * size : 1.5f,
+            .color = color};
+}
 
 FinishMotion finish_motion(double seconds) noexcept
 {
@@ -533,12 +629,12 @@ void draw_tutorial_finish(kiln::Ui& ui, const InputHints& keys)
 }
 
 void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run, const HudFinish& finish,
-              std::span<const HudSplit> splits)
+              std::span<const HudSplit> splits, const HudStars& stars)
 {
     if (run.state() == RunState::Finished) {
         draw_finish(ui, run, finish);
     } else {
-        draw_running(ui, course_name, run, splits);
+        draw_running(ui, course_name, run, splits, stars);
         if (run.missed_checkpoint()) {
             draw_missed(ui);
         }

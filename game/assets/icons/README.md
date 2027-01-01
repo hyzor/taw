@@ -8,6 +8,7 @@ What the game ships: 256x256 PNGs with a clear 4 px margin, copied to `<build>/i
 | `arrow_back`, `lock` | The way back in the menu; a locked marble | Drawn by `cmake -P tools/ui_icons.cmake` |
 | `timer` | The stopwatch beside the running clock | The `icon` command, below |
 | `flag_checkpoint`, `flag_finish` | Beside the splits | The `icon` command |
+| `star` | Beside how many stars are taken | A drawn placeholder, until one is made with the `icon` command |
 | `flag_checkpoint_taken` | A checkpoint once taken | `flag_checkpoint` with its cloth coloured green, by `tools/ui_icons.cmake` |
 | `menu_*` | Before the main menu's entries | The `icon` command |
 | `marble_*` | The designed marbles | `tools/marble_pictures.cmake` |

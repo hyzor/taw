@@ -299,6 +299,17 @@ direction = "forward"
 position = [29.05, 2.2, -83.55]
 size = [2.2, 0.3, 2.5]
 
+# ---- Golden stars (PLAN 19) ------------------------------------------------------------
+# Adding or moving one doesn't bump the revision. The saves know them by their order here.
+
+# At the top of the U-channel's far wall, past the hurdle.
+[[pickup]]
+position = [8.95, 3.4, -28.1]
+
+# On the shortcut's middle pad.
+[[pickup]]
+position = [21.2, 1.7, -42.2]
+
 # ---- Views (taw --screenshots --level game/levels/level3.toml) ------------------------------------------------
 
 [[view]]

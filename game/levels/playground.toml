@@ -20,6 +20,7 @@
 #   behind right: a 1.2 m bridge with walnut rails to a yard with two angled rails (0.15 and 0.3 m tall), and two
 #                 banked lanes off the yard, 15 and 25 degrees, their low edges flush with it
 #   behind left:  a bridge to a walled yard with brass bumpers: one alone, a pair and a triangle
+#   stars:        two on the hub, one over it to jump for, one on the 1.2 m bridge and one in the bumpers' triangle
 # A fall respawns at the start, or on the checkpoint (cherry pad, red flag) past the jump lanes once it is reached (Step
 # 10.3a); R restarts from the start.
 #
@@ -42,6 +43,16 @@ direction = "forward"
 [[platform]]
 position = [0.0, 0.0, 0.0]
 size = [10.0, 0.3, 10.0]
+
+# Golden stars (Step 19): roll or jump through them. `position` is their middle, 0.6 m up for a rolling marble.
+[[pickup]]
+position = [-1.8, 0.6, -2.0]
+[[pickup]]
+position = [1.8, 0.6, -2.0]
+[[pickup]]                     # only with a jump
+position = [0.0, 1.7, -3.2]
+[[pickup]]                     # on the 1.2 m bridge
+position = [-9.0, 0.6, -0.6]
 
 # ---- Right: the slope ladder ------------------------------------------------------------------------------
 # Five 1.8 m wide ramps rising towards +X over 4 m, from the hub's edge (x = 5) to pads at x 9..12.
@@ -572,6 +583,8 @@ position = [-9.0, 0.0, 18.4]
 position = [-10.3, 0.0, 20.7]
 [[bumper]]
 position = [-7.7, 0.0, 20.7]
+[[pickup]]                     # a star in their middle
+position = [-9.0, 0.6, 19.9]
 
 # ---- Behind right: rails and banks (Step 10.2e) -------------------------------------------------------------
 # A railed bridge: 1.2 m wide like the bare one on the left, 8 m from the hub's back edge (x 3.8..5.0, z 5..13),

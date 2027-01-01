@@ -68,8 +68,16 @@ void test_simulation(Checker& c)
                 std::abs(fallen[0].color.r - 0.5f) < 0.01f,
             "gravity pulls a particle down, and it fades over its life");
 
+    ParticleSystem mixed{100};
+    mixed.emit({.count = 100, .size_start = 0.1f, .scale_min = 0.5f, .scale_max = 2.0f}, glm::vec3{0.0f});
+    const auto [smallest, largest] = std::ranges::minmax(mixed.sprites(), {}, &ParticleSprite::size);
+    c.check(smallest.size >= 0.05f && smallest.size < 0.08f && largest.size > 0.15f && largest.size <= 0.2f,
+            "each has a size of its own within the effect's scales");
+
     const auto run = [&](std::uint64_t seed) {
         ParticleSystem s{100, seed};
+        s.emit(kEffect, glm::vec3{1.0f});
+        s.clear(); // back at its seed
         s.emit(kEffect, glm::vec3{0.0f});
         s.update(0.1f);
         const auto sprites = s.sprites();
@@ -163,6 +171,16 @@ void test_drawing(const GpuContext& gpu, Checker& c)
     c.check(!drawn_out.empty() && at(drawn_out, kMid, kMid + 10).r > 0.1f &&
                 at(drawn_out, kMid + 7, kMid) == glm::vec4{0.0f},
             "a streak is drawn out along its motion only");
+
+    ParticleSprite twinkle = round;
+    twinkle.size = 2.0f;
+    ParticleSprite wide = twinkle;
+    twinkle.twinkle = 1.0f;
+    const auto rayed = draw(twinkle);
+    const auto dot = draw(wide);
+    c.check(!rayed.empty() && !dot.empty() && at(rayed, kMid, kMid).r > 0.9f * round.color.r && at(rayed, kMid + 4, kMid).r > 0.5f &&
+                at(rayed, kMid + 4, kMid + 4) == glm::vec4{0.0f} && at(dot, kMid + 4, kMid + 4).r > 0.5f,
+            "a twinkle has rays, with nothing between them");
 
     ParticleSprite tiny = round;
     tiny.size = 0.02f; // a ninth of a pixel

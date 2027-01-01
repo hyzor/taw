@@ -32,6 +32,8 @@ struct GameTests {
     void test_switching();
     void test_splits();
     void test_view_after_fall();
+    void test_pickups();
+    void test_found_stars();
     void test_ghosts();
     void test_generated_courses();
     void test_collapse();   // collapse.cpp

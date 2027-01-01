@@ -114,6 +114,21 @@ void test_hud_format(Checker& c)
                 format_split(buffer, 6123) == "+61.23 s",
             "a split reads -1.23 s ahead, +0.45 s behind, 0.00 s even");
     // The finish card's entrance (PLAN 11.2): nothing at first, the card in place before the medal lands, then still.
+    const auto out = [](double seconds) {
+        std::array<int, 3> count{}; // left of the card's middle third, over it, and right of it
+        for (std::size_t i = 0; i < kConfettiPieces; ++i) {
+            const ConfettiPiece piece = confetti_piece(i, seconds, 600.0f);
+            if (piece.color.a > 0.0f && piece.y < 0.0f) {
+                ++count.at(piece.x < -200.0f ? 0 : piece.x > 200.0f ? 2 : 1);
+            }
+        }
+        return count;
+    };
+    const std::array<int, 3> bursting = out(0.7);
+    c.check(std::ranges::all_of(bursting, [](int n) { return n > 20; }) && out(0.0) == std::array<int, 3>{} &&
+                out(kConfettiSeconds) == std::array<int, 3>{},
+            std::format("confetti bursts out over the finish card and to both sides ({}, {} and {}), and is gone after it", bursting[0],
+                        bursting[1], bursting[2]));
     const FinishMotion start = finish_motion(0.0);
     const FinishMotion landed = finish_motion(0.5);
     c.check(start.card_opacity == 0.0f && start.card_drop > 0.0f && start.medal_opacity == 0.0f &&

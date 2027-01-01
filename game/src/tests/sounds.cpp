@@ -139,6 +139,10 @@ void test_impact_sound(Checker& c)
     }
     const auto landing = detector.update(glm::vec3{1.0f, -2.4f, 0.0f}, glm::vec3{1.0f, 0.7f, 0.0f}, gravity, kDt);
     c.check(landing.has_value(), "landing from a 0.3 m drop knocks, after the cooldown");
+    const glm::vec3 kicked{-6.0f, 0.0f, 0.0f};
+    const bool swallowed = !detector.update(rolling, kicked, gravity, kDt);
+    detector.rearm();
+    c.check(swallowed && detector.update(rolling, kicked, gravity, kDt).has_value(), "a bumper's kick knocks even right after a landing");
     for (int i = 0; i < static_cast<int>(kImpactCooldown / kDt) + 1; ++i) {
         static_cast<void>(detector.update(rolling, rolling, gravity, kDt));
     }

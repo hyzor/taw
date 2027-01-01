@@ -121,6 +121,9 @@ std::string serialize_progress(const Progress& progress)
             text += std::format("best_seconds = {}\nbest_falls = {}\nbest_revision = {}\n",
                                 format_seconds(*course.best_seconds), course.best_falls, *revision);
         }
+        if (course.stars != 0) {
+            text += std::format("stars = {}\n", course.stars);
+        }
     }
     // Unknown courses ride back out field-for-field, in the order the file held them. best_falls always
     // writes: a well-typed falls with no time is still part of the record (and 0 matches an absent falls).
@@ -132,6 +135,9 @@ std::string serialize_progress(const Progress& progress)
         text += std::format("best_falls = {}\n", course.best_falls);
         if (course.best_revision.has_value()) {
             text += std::format("best_revision = {}\n", *course.best_revision);
+        }
+        if (course.stars != 0) {
+            text += std::format("stars = {}\n", course.stars);
         }
     }
     return text;
@@ -185,6 +191,13 @@ std::expected<Progress, std::string> parse_progress(std::string_view text, const
                 return std::unexpected(std::format("'{}': 'best_falls' must be a non-negative integer", kCourses[i].id));
             }
             course.best_falls = static_cast<std::uint32_t>(*value);
+        }
+        if (const toml::node* stars = (*table)["stars"].node()) {
+            const auto value = stars->value_exact<std::int64_t>();
+            if (!value || *value < 0 || std::cmp_greater(*value, std::numeric_limits<std::uint32_t>::max())) {
+                return std::unexpected(std::format("'{}': 'stars' must be a non-negative integer", kCourses[i].id));
+            }
+            course.stars = static_cast<std::uint32_t>(*value);
         }
         std::int64_t revision = 1;
         if (const toml::node* node = (*table)["best_revision"].node()) {
@@ -268,6 +281,12 @@ std::expected<Progress, std::string> parse_progress(std::string_view text, const
                 unknown.best_revision = static_cast<std::uint32_t>(*value);
             }
         }
+        if (const toml::node* stars = (*table)["stars"].node()) {
+            if (const auto value = stars->value_exact<std::int64_t>();
+                value && *value >= 0 && !std::cmp_greater(*value, std::numeric_limits<std::uint32_t>::max())) {
+                unknown.stars = static_cast<std::uint32_t>(*value);
+            }
+        }
         if (unknown.best_seconds.has_value()) {
             unknown.finished = true;
         }
@@ -327,6 +346,7 @@ std::expected<Progress, std::string> save_progress_file(const std::filesystem::p
                 } else if (other.finished) {
                     merged.mark_finished(i);
                 }
+                merged.record_stars(i, other.stars);
                 if (other.newer.has_value()) {
                     merged.keep_newer(i, *other.newer);
                 }
@@ -338,6 +358,7 @@ std::expected<Progress, std::string> save_progress_file(const std::filesystem::p
                     if (mine.id == other.id) {
                         keep = mine;
                         keep.finished = keep.finished || other.finished;
+                        keep.stars |= other.stars;
                         // Bests compare only within one revision (absent counts as 1, as on load): across revisions
                         // the disk record stands, never a stale snapshot's faster obsolete-layout time — the owning
                         // build would drop that best on reload and the current-layout best would be lost. Within a

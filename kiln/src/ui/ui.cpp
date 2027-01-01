@@ -457,8 +457,8 @@ struct Ui::Impl {
         return {};
     }
 
-    // A quad from `min` to `max` (its position and uv); everything else comes from `min`.
-    void add_quad(const UiVertex& min, const UiVertex& max) noexcept
+    // A quad from `min` to `max` (its position and uv); everything else comes from `min`. Turned by `angle` radians round its middle.
+    void add_quad(const UiVertex& min, const UiVertex& max, float angle = 0.0f) noexcept
     {
         if (vertex_count + kVerticesPerQuad > vertices.size()) {
             if (!overflowed) {
@@ -477,6 +477,14 @@ struct Ui::Impl {
         v[1].uv.x = v[2].uv.x = v[4].uv.x = max.uv.x;
         v[2].position.y = v[4].position.y = v[5].position.y = max.position.y;
         v[2].uv.y = v[4].uv.y = v[5].uv.y = max.uv.y;
+        if (angle != 0.0f) {
+            const glm::vec2 middle = (min.position + max.position) * 0.5f;
+            const glm::vec2 way{std::cos(angle), std::sin(angle)};
+            for (std::size_t i = 0; i < kVerticesPerQuad; ++i) {
+                const glm::vec2 from = v[i].position - middle;
+                v[i].position = middle + glm::vec2{(from.x * way.x) - (from.y * way.y), (from.x * way.y) + (from.y * way.x)};
+            }
+        }
         for (std::size_t i = 0; i < kVerticesPerQuad; ++i) {
             v[i].position += offset;
         }
@@ -697,6 +705,22 @@ void Ui::panel(float x, float y, float width, float height, const glm::vec4& col
     }
     impl_->add_quad({.position = {x, y}, .uv = {0.0f, 0.0f}, .color = color, .kind = {kKindSolid, 0.0f, 0.0f, 0.0f}},
                     {.position = {x + width, y + height}, .uv = {0.0f, 0.0f}, .color = color});
+}
+
+void Ui::turned_panel(float x, float y, float width, float height, float angle, const glm::vec4& color, float radius) noexcept
+{
+    if (width <= 0.0f || height <= 0.0f) {
+        return;
+    }
+    const glm::vec2 half{width * 0.5f, height * 0.5f};
+    const glm::vec2 corner = half + glm::vec2{pixel()}; // room for the soft edge
+    const glm::vec2 centre{x, y};
+    impl_->add_quad({.position = centre - corner,
+                     .uv = -corner,
+                     .color = color,
+                     .shape = {half.x, half.y, std::clamp(radius, 0.0f, std::min(half.x, half.y)), 0.0f},
+                     .kind = {kKindPlate, 0.0f, 0.0f, 0.0f}}, // without a frame or a shadow
+                    {.position = centre + corner, .uv = corner, .color = color}, angle);
 }
 
 void Ui::plate(float x, float y, float width, float height, const UiPlateStyle& style) noexcept

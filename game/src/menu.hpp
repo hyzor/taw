@@ -29,11 +29,13 @@
 
 namespace taw {
 
-// A shipped course as the menu lists it: its name, its difficulty as dots, and (from Progress) its best time and medal.
+// A shipped course as the menu lists it: its name, its difficulty as dots, how many stars it has, and (from Progress)
+// its best time, its medal and the stars taken.
 struct MenuCourse {
     std::string name;
     std::optional<std::uint8_t> difficulty; // its 1-5 rating (PLAN 10.10), if rated
     std::optional<MedalTimes> medals;       // its medal times (PLAN 10.5), if any
+    std::uint32_t stars = 0;
 };
 
 // What the menu shows of generated courses, kept up to date by the game.

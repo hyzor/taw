@@ -73,7 +73,7 @@ finish → time + falls → next course, or retry for a cleaner run
 - **Finishing** stops the camera where it is and shows a card in the middle of the screen, short on text
   (user, 2026-12-22): one headline, the medal earned, the time large, under it the split against the best (green on a record, and to
   the millisecond, since the card's hundredths can show two ticks apart as equal), the next medal's disc and time, and the keys: R restart, Enter next (PLAN 10.3f,
-  11.1). The headline is the best news there is (user, 2026-12-31): "Creator's time beaten!", else "New record!", else "Course
+  11.1). The headline is the best news there is (user, 2026-12-31): "Creator's time beaten!", else "New record!", else "New star!", else "Course
   complete!", as on a first finish. The card
   rises in and the medal drops onto it, 0.75 s in all, while the keys already work (11.2). The marble no longer rolls on input and isn't respawned until the player picks one. A best
   (time, then falls) is recorded per course (PLAN 10.3e). Par times and medals come once
@@ -262,6 +262,7 @@ Status: ✅ exists · 🚧 Step 10 · ⏳ later. Cost is engine work, not level 
 | Spinner ✅ | Sweeping arm; wait or dash | `length`, `speed` (°/s), `direction` (clockwise or counterclockwise), `angle`, one or two `arms` (none: a disk, below); arm 0.6 m tall, over the marble's centre, so it sweeps instead of being ridden; or 0.3 m, to hop: then the post stands beside a narrow lane and the arm comes along the track (in the middle of a wide pad it is rolled past, level 4) | Kinematic rotation; arm and hub of enamelled steel in black and yellow stripes (§8) |
 | Peg ✅ | Round slalom, bumper deflection; **steel**, the metal fitting among the wood | `radius` (0.15 m default), `height` (0.6 m), spacing ≥ 1.4 m clear for the 1 m marble; steel bounces livelier than wood (restitution 0.7 vs 0.3) and grips less | Rounded cylinder mesh + collision; dark brushed steel, nearly new (fine brushing, a few scratches, a polished rim, a darker foot), with a sun glint and no mirrored surroundings, so pegs stand out against planks and sky (G-111) |
 | Bumper ✅ | Throws the marble straight away from itself, as a pinball machine's; danger | `[[bumper]]`: `position`, `radius` (0.45 m), `kick` (6 m/s, set and not added, however gently it is touched). On its top it is an ordinary post. In the playground only so far | Cylinder collision; a red lamp that pulses, and flares at a hit, over a brass ring that shoots out; black post and foot |
+| Golden star ✅ | Optional, off the safe line: fairly hard to collect, very hard to collect them all. A fall loses those taken since the last checkpoint; later they unlock marbles | `[[pickup]]`: `position`. Courses 1 to 5 have 1, 1, 2, 2 and 3 (playtested 2027-01-01), the playground five | No collision, swept touch, particles (PLAN Step 19) |
 | Rail ✅ | Channel edge; catches slow, hops fast | length, height (0.15 m default: hopped straight on from roughly 2 m/s, an estimate), width, yaw, `rise` (its -Z end higher: a fence down a slope, both ends upright) | Box mesh/collision, a hull when it slopes; grain turned with the yaw (10.2e) |
 | Checkpoint ✅ | Respawn point; section boundaries; splits | position, direction; a line across its flat platform (centred, its full width): a thin plain line with a rippling pennant on a thin wooden pole (no collision) at each end, pointing along the line, all red until taken, then green | Run state + line and flag drawing (10.3a, 11.4), swept line trigger (10.8a) |
 | Finish line ✅ | End of the run; the last split | `[goal]` position, direction; a line like a checkpoint's: three rows of black and cream squares with a checkered flag on a thin wooden pole at each end | Swept line trigger (10.8a; a round pad before), look 11.4 |
@@ -296,7 +297,6 @@ Mover design rules:
 | Surface types | Felt slows, polished varnish slides, rough wood grips | Per-shape material; readability of surfaces |
 | Bumper peg | Elastic deflection, pinball energy | Material variant of peg; chaos must stay fair |
 | Door / timed gate | Opens and closes a route | Spinner machinery covers most of this |
-| Pickups | Optional collectibles for completionists; a key that opens the finish | Ideas (user, 2026-12-24), PLAN Step 19 |
 | Seeded generation 🚧 | A new course from the menu, by difficulty and seed (PLAN Step 15); endless / daily later | Runs of leaning, winding track, each a long descent and sections taken at its speed; curves head back to the start; one table (`kSizes`) sizes everything by difficulty; a theme decides two runs in three (Speed, Jumps, Timing, Precision or Height) and shows in the course's name; a test driver checks that both ways round a fork can be finished. Insane is still too easy (user, 2026-12-29): it needs other obstacles, not only smaller numbers (G-127) |
 
 ---
@@ -493,5 +493,5 @@ Decisions for the user, to be recorded in HANDBOOK when made:
 7. **Seeded generation:** a daily/endless mode from the piece catalogue, or hand-made courses only?
 8. **Difficulty rating:** ✅ decided 2026-12-21, a 1-5 rating per course (§7, PLAN 10.10). Whether the unlock
    order follows it is still open.
-9. **Pickups** (user ideas 2026-12-24, PLAN Step 19): optional collectibles beside the times, and a key some courses can't be
-   finished without. Open: what they look like, and what a fall does to them. They count towards new marbles. No currency (§7) stands.
+9. **Golden stars** (user, 2027-01-01, PLAN Step 19): fairly hard to collect, and very hard to collect them all. Courses
+   1 to 5 get 1, 1, 2, 2 and 3; four or five need a longer, more complex course. A fall loses those taken since the last checkpoint. Later they count towards new marbles. No currency (§7) stands. A key that opens the finish stays an idea.

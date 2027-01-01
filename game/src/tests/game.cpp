@@ -8,6 +8,7 @@
 #include "hud.hpp"
 #include "marble.hpp"
 #include "menu.hpp"
+#include "pickup.hpp"
 #include "progress.hpp"
 #include "settings.hpp"
 #include "run.hpp"
@@ -216,6 +217,118 @@ void GameTests::test_view_after_fall()
                 restarted == game.camera_defaults_.yaw,
             std::format("a fall turns the camera along the course: at the start ({:.2f}, {:.2f}), at a checkpoint ({:.2f}, {:.2f})",
                         at_start.x, at_start.z, at_checkpoint.x, at_checkpoint.z));
+}
+
+// Stars (PLAN 19.1a): read and written, never skipped however fast the marble, taken once, lost in a fall before the next
+// checkpoint, and back on a restart.
+void GameTests::test_pickups()
+{
+    kiln::log::info("Taw self test: pickups");
+    constexpr std::string_view kStars = "[[platform]]\nposition = [0, 0, 0]\nsize = [8, 0.3, 40]\n"
+                                        "[[pickup]]\nposition = [0, 0.6, -2]\n[[pickup]]\nposition = [3, 0.6, -2]\n"
+                                        "[start]\nposition = [0, 0, 2]\n[[checkpoint]]\nposition = [0, 0, -12]\n[goal]\nposition = [0, 0, -18]\n";
+    auto level = parse_level(kStars, "stars.toml");
+    if (c.expect(level, "a level with pickups parses") == nullptr) {
+        return;
+    }
+    const auto again = parse_level(serialize_level(*level, ""), "again.toml");
+    c.check(level->pickups.size() == 2 && again && again->pickups.size() == 2 &&
+                again->pickups[1].position == level->pickups[1].position,
+            "pickups are read, and written back the same");
+    Level without = *level;
+    without.pickups.clear();
+    const std::int64_t counted = level_pieces(*level) - level_pieces(without);
+    const kiln::MeshData star = build_star();
+    c.check(std::cmp_less_equal(star.vertices.size(), counted * kPieceVertices) &&
+                std::cmp_less_equal(star.indices.size(), counted * kPieceIndices),
+            "the star's mesh fits what a level counts for it");
+
+    const Pickup& pickup = level->pickups[0];
+    const auto past = [&](float aside) {
+        return takes_pickup(pickup, pickup.position + glm::vec3{aside, 0.0f, 5.0f}, pickup.position + glm::vec3{aside, 0.0f, -5.0f});
+    };
+    c.check(past(0.0f) && past(kMarbleRadius + kPickupReach - 0.01f) && !past(kMarbleRadius + kPickupReach + 0.01f) &&
+                !takes_pickup(pickup, pickup.position + glm::vec3{0.0f, 0.0f, 5.0f}, pickup.position + glm::vec3{0.0f, 0.0f, 2.0f}),
+            "a marble takes a star it passes through in one tick, not one it passes by or hasn't reached");
+
+    const std::filesystem::path file = root / "stars.toml";
+    if (!kiln::write_file_atomic(file, std::as_bytes(std::span{kStars})) || !game.load_course_file(file, control) || game.pickups_.size() != 2) {
+        c.check(false, "the level with pickups loads");
+        return;
+    }
+    const auto roll_through = [&] {
+        game.physics().set_linear_velocity(game.marble_body_, {0.0f, 0.0f, -12.0f});
+        run_ticks(120);
+        game.respawn(game.spawn_position_); // not a fall
+    };
+    run_ticks(60);
+    const bool glitters = !game.particles_.sprites().empty();
+    roll_through();
+    const bool taken = game.pickups_[0].taken && !game.pickups_[1].taken && game.hud_stars().taken == 1 && game.hud_stars().total == 2;
+    run_ticks(360); // the burst is over; only the other one still glitters
+    const std::size_t left = game.particles_.size();
+    roll_through(); // where it was
+    c.check(glitters && taken && game.particles_.size() <= left + 10, "the marble takes the star in its way, once, and not the other");
+    game.restart_run();
+    const bool back = !game.pickups_[0].taken && game.hud_stars().taken == 0 && game.particles_.size() == 0 &&
+                      game.scene_.transform(game.pickups_[0].entity).scale == glm::vec3{1.0f};
+    roll_through();
+    c.check(back && game.pickups_[0].taken, "a restart brings it back, to be taken again");
+
+    const auto fall = [&] {
+        game.respawn({0.0f, game.kill_height_ - 1.0f, 0.0f});
+        run_ticks(1);
+    };
+    fall();
+    const bool lost = game.hud_stars().taken == 0;
+    roll_through();
+    place_on(game.checkpoints_[0]);
+    run_ticks(1);
+    fall();
+    c.check(lost && game.hud_stars().taken == 1, "a fall loses a star, unless a checkpoint was reached with it");
+
+    game.restart_run();
+    place_on(game.checkpoints_[0]);
+    game.last_marble_centre_ = glm::vec3{0.0f, 0.5f, 0.0f}; // fast enough to pass both in one tick
+    run_ticks(1);
+    fall();
+    c.check(game.hud_stars().taken == 1, "a star taken in the same tick as the checkpoint after it is kept");
+}
+
+void GameTests::test_found_stars()
+{
+    kiln::log::info("Taw self test: stars found on a course");
+    if (!game.change_course(1, control) || game.pickups_.empty() || !game.goal_) {
+        c.check(false, "course 2 loads, with a star");
+        return;
+    }
+    const std::size_t total = game.pickups_.size();
+    const auto finish = [&](bool with_star) {
+        game.restart_run();
+        game.pickups_[0].taken = with_star;
+        game.run_.pushed();
+        for (const CourseLine& line : game.checkpoints_) {
+            place_on(line);
+            run_ticks(1);
+        }
+        cross_finish();
+        return game.run_.state() == RunState::Finished;
+    };
+    const bool none = finish(false) && game.new_stars_ == 0 && game.finish_stars_.taken == 0 && !game.pickups_[0].found;
+    const bool first = finish(true) && game.new_stars_ == 1 && game.finish_stars_.taken == 1 && game.finish_stars_.total == total;
+    const auto saved = load_progress_file(root / "progress.toml", game.progress_.revisions());
+    c.check(none && first && saved && saved->course(1).stars == 1, "a star counts as new and is saved once its run finishes");
+    game.restart_run();
+    const bool kept = game.hud_stars().taken == 1;
+    const bool without = finish(false) && game.pickups_[0].found && game.new_stars_ == 0 && game.finish_stars_.taken == 1;
+    const bool again = finish(true) && game.new_stars_ == 0 && game.finish_stars_.taken == 1;
+    c.check(kept && without && again, "a star found before is a ghost from the next run on, still counts, and isn't new again");
+
+    Progress other{game.progress_.revisions()}; // another instance's
+    other.record_stars(2, 0b10);
+    const bool written = save_progress_file(root / "progress.toml", other).has_value();
+    c.check(written && game.change_course(2, control) && game.pickups_.size() == 2 && !game.pickups_[0].found && game.pickups_[1].found,
+            "stars another instance found are there on entering the course");
 }
 
 void GameTests::test_ghosts()
@@ -448,9 +561,11 @@ void game_tests(kiln::GpuContext& gpu, kiln::Window& window, Checker& c)
         t.test_switching();
         t.test_splits();
         t.test_view_after_fall();
+        t.test_pickups();
         t.test_ghosts();
         t.test_generated_courses();
         t.test_collapse();
+        t.test_found_stars();
     });
 }
 } // namespace taw::tests

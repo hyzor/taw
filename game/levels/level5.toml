@@ -378,6 +378,21 @@ direction = "back"
 position = [0.0, -24.42, -206.0]
 size = [3.2, 0.3, 5.0]
 
+# ---- Golden stars (PLAN 19) ------------------------------------------------------------
+# Adding or moving one doesn't bump the revision. The saves know them by their order here.
+
+# High on the left wall, where halfpipe one has no floor.
+[[pickup]]
+position = [-2.27, 1.37, -32.0]
+
+# On the shortcut's beam.
+[[pickup]]
+position = [3.3, -2.58, -66.0]
+
+# In the last jump, to the right of the middle.
+[[pickup]]
+position = [1.5, -18.9, -183.4]
+
 # ---- Views (taw --screenshots --level game/levels/level5.toml) ---------------------------------------------------
 
 [[view]]

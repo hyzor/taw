@@ -149,6 +149,80 @@ constexpr float kWireRoughness = 0.07f;
 constexpr glm::vec3 kBrassF0{0.86f, 0.52f, 0.14f};
 constexpr float kBrassRoughness = 0.13f;
 constexpr glm::vec3 kBumperBlackF0{0.035f}; // black enamel
+// Stars: polished gold, yellower than the brass.
+constexpr glm::vec3 kGoldF0{1.0f, 0.55f, 0.09f};
+constexpr float kGoldRoughness = 0.07f;
+constexpr float kFoundStarRoughness = 0.2f; // ghost.frag
+// The race ghost's blue, deeper and less faded: a star hangs in front of the sky, where the ghost's own would be lost.
+constexpr glm::vec3 kFoundStarTint{0.10f, 0.28f, 0.95f};
+constexpr float kFoundStarOpacity = 0.58f;
+// Around a star all the time, this many a second.
+constexpr float kGlitterRate = 26.0f;
+constexpr kiln::ParticleEffect kStarGlitter{.count = 1,
+                                            .radius = 0.55f,
+                                            .speed_min = 0.02f,
+                                            .speed_max = 0.15f,
+                                            .life_min = 0.5f,
+                                            .life_max = 1.1f,
+                                            .size_start = 0.035f,
+                                            .size_end = 0.02f,
+                                            .color_start = {9.0f, 5.5f, 1.2f},
+                                            .color_end = {7.0f, 3.2f, 0.4f},
+                                            .fade_in = 0.3f,
+                                            .gravity = -0.25f};
+// When it is taken it dissolves, and doesn't burst: dust and twinkles where it was, drifting up and fading.
+constexpr kiln::ParticleEffect kStarDust{.count = 26,
+                                         .radius = 0.38f,
+                                         .speed_min = 0.02f,
+                                         .speed_max = 0.3f,
+                                         .life_min = 0.5f,
+                                         .life_max = 1.3f,
+                                         .size_start = 0.035f,
+                                         .size_end = 0.015f,
+                                         .scale_min = 0.4f,
+                                         .scale_max = 1.5f,
+                                         .color_start = {6.0f, 3.6f, 0.8f},
+                                         .color_end = {4.5f, 1.9f, 0.25f},
+                                         .fade_in = 0.1f,
+                                         .gravity = -0.7f,
+                                         .drag = 1.2f};
+constexpr kiln::ParticleEffect kStarTwinkles{.count = 9,
+                                             .radius = 0.42f,
+                                             .speed_min = 0.02f,
+                                             .speed_max = 0.2f,
+                                             .life_min = 0.6f,
+                                             .life_max = 1.5f,
+                                             .size_start = 0.15f,
+                                             .size_end = 0.06f,
+                                             .scale_min = 0.5f,
+                                             .scale_max = 1.4f,
+                                             .color_start = {9.0f, 6.0f, 1.8f},
+                                             .color_end = {7.0f, 3.4f, 0.6f},
+                                             .fade_in = 0.3f,
+                                             .gravity = -0.5f,
+                                             .drag = 1.2f,
+                                             .twinkle = 1.0f};
+// The same off a star found before: in the ghost's blue, and fainter.
+constexpr kiln::ParticleEffect as_ghost(kiln::ParticleEffect effect) noexcept
+{
+    effect.color_start = {1.2f, 2.1f, 3.5f};
+    effect.color_end = {0.5f, 1.0f, 2.0f};
+    return effect;
+}
+// Where the marble hits a bumper.
+constexpr kiln::ParticleEffect kBumperSparks{.count = 28,
+                                             .speed_min = 0.5f,
+                                             .speed_max = 3.0f,
+                                             .life_min = 0.15f,
+                                             .life_max = 0.45f,
+                                             .size_start = 0.025f,
+                                             .size_end = 0.01f,
+                                             .color_start = {14.0f, 9.0f, 4.0f},
+                                             .color_end = {9.0f, 2.5f, 0.4f},
+                                             .gravity = 9.8f,
+                                             .stretch = 0.035f};
+// The pickup's cue is the checkpoint's chime, higher, until it has a clip of its own.
+constexpr float kPickupCueRate = 1.5f;
 constexpr glm::vec3 kLampRed{0.80f, 0.003f, 0.002f};
 constexpr float kLampFlare = 5.0f; // times its usual light, when hit
 // Its ring shoots out this far, this fast, and springs back slowly: only drawn, and slower than the kick, so it never cuts into
@@ -313,6 +387,11 @@ std::expected<void, std::string> TawGame::load()
     if (!enamel) {
         return std::unexpected("enamel material: " + enamel.error());
     }
+    auto ghost = renderer_.add_material(
+        {.fragment_shader = "ghost.frag", .debug_name = "ghost", .pass = kiln::MaterialPass::Transparent});
+    if (!ghost) {
+        return std::unexpected("ghost material: " + ghost.error());
+    }
     auto lamp = renderer_.add_material({.fragment_shader = "lamp.frag", .debug_name = "lamp"});
     if (!lamp) {
         return std::unexpected("lamp material: " + lamp.error());
@@ -323,6 +402,7 @@ std::expected<void, std::string> TawGame::load()
     }
     const Materials materials{.wood = *wood, .brushed_steel = *brushed_steel, .polished_metal = *polished_metal, .lamp = *lamp,
                               .enamel = *enamel,
+                              .ghost = *ghost,
                               .line = *line};
     materials_ = materials; // course switching rebuilds scenes with these (PLAN 10.3d)
     // Glass casts no shadow map shadow: it shades the sun as a SunOccluder (render()).
@@ -589,6 +669,8 @@ void TawGame::update_impact(const glm::vec3& velocity_before, bool kicked, float
     }
     if (kicked) {
         hit = {.surface = ImpactSurface::Brass};
+        impact_detector_.rearm();
+        rumble_detector_.rearm();
     }
     const ImpactSurface surface = hit.surface;
     const bool metal = is_metal(surface);
@@ -1018,6 +1100,9 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
     if (auto bumpers = load_bumpers(upload, *level, geometry); !bumpers) {
         return bumpers;
     }
+    if (auto pickups = load_pickups(upload, *level); !pickups) {
+        return pickups;
+    }
     spawn_position_ = level->start + glm::vec3{0.0f, kMarbleRadius, 0.0f};
     views_ = level->views;
     prompts_ = level->prompts;
@@ -1052,7 +1137,9 @@ std::expected<void, std::string> TawGame::build_course_scene(kiln::UploadBatch& 
                     geometry.mesh.indices.size() / 3, geometry.shapes.size(), size.x, size.y, size.z, kill_height_);
     if (course_index_.has_value() && !options_.benchmark && !options_.screenshots) {
         progress_.set_last_course(*course_index_); // a shipped course was entered (PLAN 10.3e)
-        save_progress_now();
+        if (save_progress_now()) {
+            reset_pickups(); // another instance may have found some
+        }
     }
     if (times != nullptr) {
         kiln::log::info("The track falls away in {} pieces, up to the finish in {:.1f} s", falling_tracks_.front().broken.pieces.size(),
@@ -1110,6 +1197,8 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     wires_.clear();
     bumpers_.clear();
     bumper_draws_.clear();
+    pickups_.clear();
+    particles_.clear();
     walnut_.clear();
     walnut_blocks_ = 0;
     scene_.clear();
@@ -1159,6 +1248,7 @@ bool TawGame::rebuild_course(PreparedCourse& prepared, std::string& error)
     taa_reset_ = true;
     run_.restart();
     new_best_ = false;
+    new_stars_ = 0;
     run_tuned_ = false;
     previous_best_.reset();
     parked_marble_.reset();
@@ -1438,6 +1528,7 @@ void TawGame::load_menu_courses()
                 }
                 entry.difficulty = level->difficulty;
                 entry.medals = level->medals;
+                entry.stars = static_cast<std::uint32_t>(level->pickups.size());
             }
         }
         menu_courses_.push_back(std::move(entry));
@@ -1448,6 +1539,7 @@ void TawGame::restart_run()
 {
     run_.restart(); // first: the restarted run has no checkpoint, so the marble goes back to the start
     new_best_ = false;
+    new_stars_ = 0;
     run_tuned_ = false;
     lessons_ = {};
     previous_best_.reset();
@@ -1456,6 +1548,7 @@ void TawGame::restart_run()
     respawn(spawn_position_);
     reset_movers();
     reset_collapse();
+    reset_pickups();
     restart_ghost();
     kiln::log::info("Run restarted");
 }
@@ -1938,6 +2031,129 @@ void TawGame::update_bumpers(float dt)
         scene_.set_mesh_renderer(bumper.lamp, look);
         const float wider = 1.0f + (out * kBumperPush / bumper.radius);
         scene_.transform(bumper.ring).scale = {wider, 1.0f, wider};
+    }
+}
+
+std::expected<void, std::string> TawGame::load_pickups(kiln::UploadBatch& upload, const Level& level)
+{
+    if (level.pickups.empty()) {
+        return {};
+    }
+    const auto star = renderer_.meshes().add(upload, build_star()); // one for all
+    if (!star) {
+        return std::unexpected("star mesh: " + star.error());
+    }
+    for (const Pickup& pickup : level.pickups) {
+        const kiln::Entity entity = scene_.create(pickup_pose(pickup, pickups_.size(), 0.0));
+        pickups_.push_back({.pickup = pickup, .entity = entity});
+    }
+    star_mesh_ = *star;
+    reset_pickups(); // gives them their look
+    return {};
+}
+
+kiln::MeshRenderer TawGame::star_look(bool found) const noexcept
+{
+    if (found) {
+        // Not in the motion pass, and no shadow: as ghost_draw().
+        return {.mesh = star_mesh_,
+                .color = glm::vec4{kFoundStarTint, kFoundStarOpacity},
+                .roughness = kFoundStarRoughness,
+                .material = materials_.ghost,
+                .casts_shadow = false};
+    }
+    return {.mesh = star_mesh_,
+            .color = glm::vec4{kGoldF0, 1.0f},
+            .roughness = kGoldRoughness,
+            .material = materials_.polished_metal,
+            .params = {1.0f, 1.0f, 1.0f, 0.85f}, // no blue sky in it, or it looks olive
+            .dynamic = true};
+}
+
+void TawGame::update_pickups(double dt)
+{
+    pickup_seconds_ += dt;
+    glitter_due_ += kGlitterRate * static_cast<float>(dt);
+    const bool glitters = glitter_due_ >= 1.0f;
+    glitter_due_ -= glitters ? 1.0f : 0.0f;
+    for (std::size_t i = 0; i < pickups_.size(); ++i) {
+        const ActivePickup& star = pickups_[i];
+        if (star.taken) {
+            continue;
+        }
+        scene_.transform(star.entity) = pickup_pose(star.pickup, i, pickup_seconds_);
+        if (glitters && !star.found) {
+            particles_.emit(kStarGlitter, star.pickup.position);
+        }
+    }
+}
+
+void TawGame::reset_pickups()
+{
+    pickup_seconds_ = 0.0;
+    glitter_due_ = 0.0f;
+    particles_.clear();
+    const std::uint32_t found = course_index_ ? progress_.course(*course_index_).stars : 0U;
+    for (std::size_t i = 0; i < pickups_.size(); ++i) {
+        pickups_[i].taken = false;
+        pickups_[i].kept = false;
+        pickups_[i].found = (found >> i & 1U) != 0;
+        scene_.set_mesh_renderer(pickups_[i].entity, star_look(pickups_[i].found)); // in place after the first time
+        scene_.teleport(pickups_[i].entity, pickup_pose(pickups_[i].pickup, i, 0.0));
+    }
+}
+
+HudStars TawGame::hud_stars() const noexcept
+{
+    const auto collected = [](const ActivePickup& star) { return star.taken || star.found; };
+    return {.taken = static_cast<std::size_t>(std::ranges::count_if(pickups_, collected)), .total = pickups_.size()};
+}
+
+std::uint32_t TawGame::taken_stars() const noexcept
+{
+    std::uint32_t stars = 0;
+    for (std::size_t i = 0; i < pickups_.size(); ++i) { // kMaxPickups: 32
+        stars |= pickups_[i].taken ? 1U << i : 0U;
+    }
+    return stars;
+}
+
+void TawGame::keep_pickups() noexcept
+{
+    for (ActivePickup& star : pickups_) {
+        star.kept = star.taken;
+    }
+}
+
+void TawGame::lose_pickups()
+{
+    for (std::size_t i = 0; i < pickups_.size(); ++i) {
+        ActivePickup& star = pickups_[i];
+        if (star.taken && !star.kept) {
+            star.taken = false;
+            scene_.teleport(star.entity, pickup_pose(star.pickup, i, pickup_seconds_));
+        }
+    }
+}
+
+void TawGame::take_pickups(const glm::vec3& marble)
+{
+    if (!last_marble_centre_ || run_.state() == RunState::Finished) {
+        return;
+    }
+    const glm::vec3 from = *last_marble_centre_;
+    for (ActivePickup& star : pickups_) {
+        if (star.taken || !takes_pickup(star.pickup, from, marble)) {
+            continue;
+        }
+        star.taken = true;
+        scene_.teleport(star.entity, {.position = star.pickup.position, .scale = glm::vec3{0.0f}}); // not drawn
+        const glm::vec3 carried = 0.1f * physics().linear_velocity(marble_body_);
+        particles_.emit(star.found ? as_ghost(kStarDust) : kStarDust, star.pickup.position, carried);
+        particles_.emit(star.found ? as_ghost(kStarTwinkles) : kStarTwinkles, star.pickup.position, carried);
+        play_cue(checkpoint_sound_, sound_tuning_.checkpoint_gain, kPickupCueRate);
+        const HudStars stars = hud_stars();
+        kiln::log::info("Star taken: {} of {}", stars.taken, stars.total);
     }
 }
 
@@ -2750,8 +2966,14 @@ void TawGame::tick(const kiln::TickContext& ctx)
         kick_off_bumpers(physics(), marble_body_, velocity_before, bumpers_, marble_tuning_.bumper_kick);
     if (kicked) {
         bumper_draws_[*kicked].since_hit = 0.0f;
+        const glm::vec3 centre = physics().position(marble_body_);
+        const glm::vec3 post = bumpers_[*kicked].position;
+        const glm::vec3 off = glm::normalize(glm::vec3{centre.x - post.x, 0.0f, centre.z - post.z}); // never on its axis
+        particles_.emit(kBumperSparks, centre - (kMarbleRadius * off), 1.5f * off + glm::vec3{0.0f, 1.0f, 0.0f});
     }
     update_bumpers(static_cast<float>(ctx.dt));
+    particles_.update(static_cast<float>(ctx.dt));
+    update_pickups(ctx.dt);
     step_time_total_ += step_time;
     step_time_max_ = std::max(step_time_max_, step_time);
     if (++step_count_ == kStepReportTicks) {
@@ -2793,6 +3015,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
             face_course();
             respawn(respawn_position());
             reset_collapse();
+            lose_pickups();
             ghost_recorder_.cut();
             respawned = true;
         }
@@ -2803,6 +3026,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
             follow_camera_.update(position, static_cast<float>(ctx.dt), physics().linear_velocity(marble_body_));
         }
         probe_anchor_.update(position, follow_camera_.settings().yaw, static_cast<float>(ctx.dt));
+        take_pickups(position); // before the checkpoints, which keep what is taken by then
         // Swept from the last tick's centre (PLAN 10.8a): no speed skips a line. A held marble (a view) crosses none.
         for (std::size_t i = 0; i < checkpoints_.size() && last_marble_centre_.has_value(); ++i) {
             const auto index = static_cast<std::uint32_t>(i);
@@ -2816,6 +3040,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
                                           i + 1 < checkpoint_falls_.size() ? checkpoint_falls_[i + 1] : kNeverFalls);
                 }
                 camera_turn_.aim(heading_over(checkpoints_[i], *last_marble_centre_, position));
+                keep_pickups();
                 play_cue(checkpoint_sound_, sound_tuning_.checkpoint_gain);
                 ghost_recorder_.reach_checkpoint(index, run_.seconds());
                 kiln::log::info("Checkpoint {} of {}", i + 1, checkpoints_.size());
@@ -2826,6 +3051,7 @@ void TawGame::tick(const kiln::TickContext& ctx)
             crosses_line(*goal_, *last_marble_centre_, position, kMarbleRadius) &&
             run_.finish(may_skip_checkpoints() ? 0 : checkpoints_.size())) {
             finish_seconds_ = 0.0;
+            finish_stars_ = hud_stars();
             play_cue(finish_sound_, sound_tuning_.finish_gain);
             if (run_tuned_ || layout_changed_) {
                 // previous_best_ stays empty: a tuned run's card shows no split, and a changed file's saved best is
@@ -2835,6 +3061,9 @@ void TawGame::tick(const kiln::TickContext& ctx)
             } else if (course_index_.has_value() && !options_.benchmark && !options_.screenshots) {
                 previous_best_ = progress_.course(*course_index_).best_seconds;
                 new_best_ = progress_.record_finish(*course_index_, run_.seconds(), run_.falls());
+                progress_.record_stars(*course_index_, taken_stars());
+                new_stars_ = static_cast<std::size_t>(
+                    std::ranges::count_if(pickups_, [](const ActivePickup& star) { return star.taken && !star.found; }));
                 // On the finishing tick (PLAN 10.3e). A best that didn't reach the disk gets no ghost either: the
                 // ghost on disk stays the saved best's run (PLAN 10.7).
                 if (save_progress_now()) {
@@ -3074,6 +3303,7 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
     renderer_.draw_meshes(*frame, draws); // transparent: the glass marble, refracting the copy
     renderer_.end_scene(*frame);
     renderer_.draw_motion_vectors(*frame, draws); // the marble, movers and spinners: TAA by their own motion
+    renderer_.draw_particles(*frame, particles_.sprites());
     // Overlays in the order they stack: the game's own UI (HUD) first, then the debug panel on top (PLAN 10.3b/c).
     std::array<kiln::OverlayDraw, 2> overlays{};
     std::size_t overlay_count = 0;
@@ -3094,14 +3324,16 @@ bool TawGame::render_frame(const kiln::FrameContext& ctx)
                 .medals = course_index_ && *course_index_ < menu_courses_.size() && !run_tuned_ && !layout_changed_
                               ? menu_courses_[*course_index_].medals
                               : std::nullopt,
-                .seconds = settings_.animations ? finish_seconds_ : kFinishMotionSeconds,
+                .stars = finish_stars_,
+                .new_stars = new_stars_,
+                .seconds = settings_.animations ? finish_seconds_ : kConfettiSeconds,
                 .keys = input_hints_,
             };
             std::array<HudSplit, kGhostMaxCheckpoints + 1> splits{};
             if (on_tutorial()) {
                 draw_tutorial(marble);
             } else {
-                draw_hud(*ui_, level_name_, run_, finish, hud_splits(splits));
+                draw_hud(*ui_, level_name_, run_, finish, hud_splits(splits), hud_stars());
             }
         }
         if (menu_.open()) {
@@ -3210,6 +3442,7 @@ void TawGame::show_view(const View& view)
     // (--view) or after others. A held marble never crosses a checkpoint line, so every flag stays red.
     run_.restart();
     reset_collapse();
+    reset_pickups();
     last_marble_centre_.reset();
     update_lines(0.0); // now, not on the next tick: a frame rendered before it must not show the old flags
     flag_seconds_ = 0.0; // the flags sway from the same start in every view, like the movers

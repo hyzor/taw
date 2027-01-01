@@ -107,7 +107,7 @@ Kept in `~/.local/share/Taw/` on Linux and `%APPDATA%\Taw\` on Windows:
 
 | File | Contents |
 |---|---|
-| `progress.toml` | Best times, unlocks, last course. An unparsable file is renamed `progress.toml.bad` and play starts fresh |
+| `progress.toml` | Best times, unlocks, stars taken, last course. An unparsable file is renamed `progress.toml.bad` and play starts fresh |
 | `ghosts/<course>-r<revision>.ghost` | Each course's best run. Unreadable or outdated ones are ignored |
 | `settings.toml` | The race ghost, controller rumble and animations on/off settings, and the marble picked |
 | `generated/` | The newest 10 generated courses |

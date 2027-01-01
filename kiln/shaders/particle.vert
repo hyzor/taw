@@ -10,7 +10,7 @@ struct Sprite { // kiln::ParticleSprite
     vec3 position;
     float size;
     vec3 streak;
-    float reserved;
+    float twinkle;
     vec4 color;
 };
 
@@ -26,6 +26,7 @@ layout(push_constant) uniform Push {
 
 layout(location = 0) out vec2 out_corner; // -1..1 across the quad
 layout(location = 1) out vec4 out_color;
+layout(location = 2) flat out float out_twinkle;
 
 const vec2 kCorners[6] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
 const float kMinPixels = 1.0; // a smaller sprite would fall between pixel centres and blink
@@ -52,4 +53,5 @@ void main()
     gl_Position = clip;
     out_corner = corner;
     out_color = sprite.color * dim;
+    out_twinkle = sprite.twinkle;
 }
