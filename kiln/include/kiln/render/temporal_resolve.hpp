@@ -24,7 +24,8 @@ class GpuContext;
 
 // Image usage the resolve needs: on each history image, and on the depth target in addition to rendering into it.
 inline constexpr VkImageUsageFlags kTemporalHistoryUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                                                           VK_IMAGE_USAGE_SAMPLED_BIT;
+                                                           VK_IMAGE_USAGE_SAMPLED_BIT |
+                                                           VK_IMAGE_USAGE_TRANSFER_SRC_BIT; // particles go on a copy
 inline constexpr VkImageUsageFlags kTemporalDepthUsage = VK_IMAGE_USAGE_SAMPLED_BIT;
 
 inline constexpr std::uint32_t kMaxTemporalSamples = 16;

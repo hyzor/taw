@@ -51,6 +51,7 @@ constexpr std::array kTopics{
     Topic{.name = "platform",
           .run = [](kiln::GpuContext&, kiln::Window& window) { return kiln::run_platform_self_test(window); }},
     Topic{.name = "audio", .run = [](kiln::GpuContext&, kiln::Window&) { return kiln::run_audio_self_test(); }},
+    Topic{.name = "particles", .run = kiln::run_particles_self_test},
     Topic{.name = "presentation", .run = kiln::run_presentation_self_test},
     Topic{.name = "debug-ui", .run = kiln::run_debug_ui_self_test},
 };

@@ -2,6 +2,7 @@ add_executable(kiln-tests
     audio.cpp
     debug_ui.cpp
     main.cpp
+    particles.cpp
     physics.cpp
     platform.cpp
     presentation.cpp

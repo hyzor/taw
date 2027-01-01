@@ -3231,3 +3231,10 @@ than the DualSense.
     when it leans on one wire (HANDBOOK G-133).
   - *Playground:* stations for bumpers, disks, sliders, gates and a wire rail. A level whose track doesn't fall may have 2900 pieces instead of 1400.
   - *Done when:* the user has played it and likes how it kicks, looks and sounds.
+
+## Step 22: Particles (from PLAN 22.1)
+
+- 22.1 ✅ done (2027-01-01) **The system and its drawing:** `kiln/render/particles.{hpp,cpp}`, `particle.{vert,frag}`, the pass in `renderer`, a GPU timing of its own, a
+  burst in `examples/falling_boxes`. Tests: particles die on time, a full system stays within its size, the same seed gives the same result, and the
+  GPU draws one where expected and hides one behind a wall.
+  - *Done when:* the verify wrapper passes without validation messages, and the cost of a full system is measured and in PERF.md.

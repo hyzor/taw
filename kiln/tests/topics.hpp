@@ -45,6 +45,10 @@ namespace physics {
 // the mixing callback.
 [[nodiscard]] bool run_audio_self_test();
 
+// Particles: the simulation (CPU), one sprite drawn offscreen, and the renderer's pass on `window`, with and without
+// temporal anti-aliasing. Call when nothing else renders to the window.
+[[nodiscard]] bool run_particles_self_test(GpuContext& gpu, Window& window);
+
 // Presentation on `window`'s real swapchain: a FIFO Renderer whose frame_ready() never blocks, frames started from its
 // early-acquired images, and a swapchain rebuild and a shutdown while it holds one, validation clean. Call when
 // nothing else renders to the window.

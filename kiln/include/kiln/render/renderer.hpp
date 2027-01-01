@@ -15,7 +15,8 @@
 //       renderer.draw_meshes(*frame, draws);           // after the capture: the transparent draws
 //       renderer.end_scene(*frame);
 //       renderer.draw_motion_vectors(*frame, draws);   // TAA: the dynamic draws' own motion (optional)
-//       renderer.end_frame(*frame);                    // TAA resolve, tonemaps → swapchain (AgX), presents
+//       renderer.draw_particles(*frame, sprites);      // optional: sparks and dust (particles.hpp)
+//       renderer.end_frame(*frame);                    // TAA resolve, particles, tonemaps → swapchain (AgX), presents
 //   }
 //
 // begin_frame() waits for the frame-in-flight slot as late as possible (right before recording), and returns
@@ -42,6 +43,7 @@
 #include "kiln/render/mesh.hpp"
 #include "kiln/render/mesh_draw.hpp"
 #include "kiln/render/motion_vectors.hpp"
+#include "kiln/render/particles.hpp"
 #include "kiln/render/pipeline.hpp"
 #include "kiln/render/reflection_probe.hpp"
 #include "kiln/render/scene_color.hpp"
@@ -92,7 +94,7 @@ struct Frame {
 // GPU time of one frame, in seconds: the whole frame and each pass (named by Renderer::kGpuPassNames).
 struct GpuFrameTimes {
     double total = 0.0;
-    std::array<double, 7> passes{};
+    std::array<double, 8> passes{};
     // The tag the measured frame was begun with (begin_frame()): the times arrive frames later, so a caller that
     // needs to know which of its frames they describe tags them.
     std::uint64_t tag = 0;
@@ -126,9 +128,9 @@ public:
     static constexpr VkFormat kHdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
     static constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
     // "transparent" is the capture plus the transparent draws (0 without a capture); "overlay" is end_frame()'s
-    // overlays (0 without one).
-    static constexpr std::array<std::string_view, 7> kGpuPassNames{"shadow", "probe", "occlusion", "scene", "transparent",
-                                                                   "tonemap", "overlay"};
+    // overlays (0 without one); "tonemap" includes the temporal resolve; "particles" is 0 without any.
+    static constexpr std::array<std::string_view, 8> kGpuPassNames{"shadow", "probe", "occlusion", "scene", "transparent",
+                                                                   "particles", "tonemap", "overlay"};
 
     [[nodiscard]] static std::expected<std::unique_ptr<Renderer>, std::string> create(GpuContext& gpu, Window& window,
                                                                                       const RendererDesc& desc);
@@ -184,6 +186,9 @@ public:
     // moves things (a frame without it resolves dynamic pixels by camera motion). Records
     // nothing with TAA off or without dynamic draws. Timed with the "tonemap" pass (kGpuPassNames keeps its shape).
     void draw_motion_vectors(const Frame& frame, std::span<const MeshDraw> draws) noexcept;
+    // Particles for this frame, which end_frame() draws over the resolved scene, before tonemapping (particles.hpp). Call
+    // between end_scene() and end_frame(), as often as wanted: up to kMaxParticleSprites in all, in order.
+    void draw_particles(const Frame& frame, std::span<const ParticleSprite> sprites) noexcept;
     // Tonemaps the HDR target into the swapchain image, draws `overlays` over it in order (OverlayDraw), submits and
     // presents.
     void end_frame(const Frame& frame, std::span<const OverlayDraw> overlays = {});
@@ -270,6 +275,7 @@ private:
         bool timestamps_written = false;
         std::uint64_t tag = 0;                        // begin_frame()'s tag, for the timestamps and the capture
         Buffer frame_data;                            // FrameData, mapped; written only after in_flight signals
+        Buffer particles;                             // kMaxParticleSprites ParticleSprites, mapped, likewise
         Buffer capture;                               // request_capture()'s copy of this slot's frame, if any
         VkExtent2D capture_extent{};
         bool capture_bgra = true;
@@ -288,6 +294,9 @@ private:
     [[nodiscard]] std::expected<void, std::string> create_lit_pipeline();
     [[nodiscard]] std::expected<void, std::string> create_targets();
     void write_timestamp(VkCommandBuffer cmd, std::uint32_t query) noexcept;
+    // Draws this frame's particles into the HDR target and returns it. With `resolved` (the temporal resolve's output),
+    // onto a copy of that: it is the next frame's history, where they would leave trails.
+    const Image& record_particle_pass(const Frame& frame, const Image* resolved) noexcept;
     // Tonemaps `source` (COLOR_ATTACHMENT_OPTIMAL, written by the scene or the resolve) into the swapchain image.
     void record_tonemap(const Frame& frame, const Image& source) noexcept;
     // Draws `overlays` over the tonemapped swapchain image (end_frame()), timed as the "overlay" pass.
@@ -313,6 +322,7 @@ private:
     SkyPipeline sky_;
     TemporalResolve temporal_; // created only when taa_samples_ > 1
     MotionVectorPipelines motion_; // likewise
+    GraphicsPipeline particles_;
     LitPipelines lit_;
     MeshPool meshes_;
     Environment environment_;
@@ -340,6 +350,7 @@ private:
     bool motion_drawn_ = false;          // this frame
     bool previous_motion_drawn_ = false; // the frame the history was resolved in
     bool motion_recorded_ = false;       // draw_motion_vectors() was called this frame
+    std::uint32_t particle_count_ = 0; // draw_particles(), this frame
     std::uint32_t taa_samples_ = 1;
     float exposure_ = 1.0f;
     bool in_scene_ = false;
