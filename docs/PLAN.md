@@ -531,53 +531,39 @@ grid of cards.
 **Done when:** everything the old list did is reachable in at most three presses beyond moving, on keyboard, controller and mouse; the user approved the look
 and the motion; no allocation in a steady menu frame; the preview's GPU cost is measured (PERF.md); the marble choice survives a restart.
 
-### Step 19: Pickups on the courses · ⏳ idea (user, 2026-12-24), started 2027-01-01 with a gold star
-Things to roll through on a course. Two kinds, on one shared piece:
+### Step 19: Golden stars on the courses · 🚧 in progress (user, 2026-12-24; stars chosen 2027-01-01)
+Golden stars to roll or jump through on every course, counted on the way and on the finish card. Later, stars unlock new marbles (18.6).
 
-- **Collectibles, optional:** an incentive for completionists, beside the times.
-- **A key, mandatory:** the course can't be finished without it.
+**The star (19.1):** a `[[pickup]]` in the level file with a position. Taken by touch, with the path swept between ticks as the lines are, so no
+speed skips one; no collision, so it never disturbs the marble.
 
-**The shared piece (19.1):** a `[[pickup]]` in the level file with a position and a `kind`. Taken by touch, with the path swept between ticks as the
-lines are, so no speed skips one; no collision, so it never disturbs the marble. A slow turn and a glow to be seen from far, a sound and a small
-burst when taken.
+- 19.1a ✅ **The star itself,** in the playground: shiny gold with sharp facets, a turn and a bob, glitter around it; taken, it dissolves into drifting dust and twinkles (no burst: user) with a cue,
+  back on `R`, lost in a fall unless a checkpoint was reached with it, and counted in the HUD's panel (star icon, "2/5"). Look and particles approved by the user (2027-01-01).
+  Two placeholders, both to be generated (user, 2027-01-01): the icon (`star.png`, drawn) and the cue (the checkpoint's chime, played higher).
+- 19.2 🚧 **Stars on every course, counted** (user, 2027-01-01):
+  - **fairly hard to collect, and very hard to collect them all** (user, 2027-01-01): the five courses get stars off the safe line, each at a risk
+    of its own (a narrow ledge, a jump, the far side of a spinner), and the longer, harder ones some that take real skill. Never a trail along the line the player rolls anyway. No new layout, so no new revision: times and ghosts stay;
+  - **how many follows the course** (user, 2027-01-01): courses 1 to 5 get 1, 1, 2, 2 and 3. Four or five
+    need a longer and more complex course than any of these. The level file says where they are, and the HUD's total is how many it has.
+    Placed, and found good by the user in a playtest of every course (2027-01-01);
+  - ✅ the finish card shows the stars collected and the new ones ("2/3 +1"), and says "New star!" unless there is a record to tell;
+  - ✅ one found in an earlier run is drawn as a blue ghost of itself, more solid than the race ghost so that the sky doesn't swallow it, and doesn't glitter (user). It can still be taken. The HUD counts it
+    from the start, so its number is the menu's and the card's;
+  - ✅ confetti bursts out from behind the finish card, up and to both sides (user, 2027-01-01), off with the animations;
+  - ✅ which ones have been taken in a finished run is saved in `progress.toml`, so they add up over several runs. The menu shows each course's
+    count as "x/y", and the total over all of them (user, 2027-01-01). They never change the clock or the medals.
+  - *Files:* `levels/*.toml`, `run`, `hud`, `taw_game`, `progress`, `menu`, an icon, their tests.
+  - *Done when:* the count is right through falls, restarts and finishes, an older `progress.toml` still loads with nothing lost, and the
+    user finds that the stars make a finished course worth another run.
+- 19.3 ⏳ later: **stars unlock marbles** (18.6), by their total over all courses. And perhaps **a key** that opens a closed finish, on a few courses built
+  for it: seen before the finish is (pillar 3), with a way back to it.
 
-**Collectibles (19.2), proposed:**
-- **Few and placed, not a trail:** three per course, each on a small risk of its own (a ledge, a tight lane, the far side of a spinner), as shortcuts
-  are (G-099). A trail of coins only marks the line the player rolls anyway.
-- **What they are:** small glass marbles ("mibs", the target marbles in a game of marbles; the taw is the one that hits them). They fit the
-  theme and reuse the glass; coins suggest a currency, which GAME_DESIGN rules out, and fruit has no tie to the workshop.
-- **What they give:** the menu shows them per course (●●○). Their total over all courses unlocks marbles (user, 2026-12-24; 18.6).
-- **Times stay apart:** they never change the clock or the medals, so a fast run and a full one are two goals.
-
-**The key (19.3), proposed:**
-- The finish is visibly closed (a bar across it) until the key is taken; it opens with a sound. The HUD shows the key as missing, then held.
-- It gives a course a second goal besides the line: a detour, or a way back over the same track. It also stops a shortcut from skipping the course's
-  main idea.
-- Used on a few courses built for it, not on all: on a straight course a key on the line is no decision at all.
-- The key must be seen before the finish is (pillar 3), and there must be a way back to it: reaching a closed finish without one, then
-  having to restart, would only annoy.
-
-**To decide:**
+**To decide for 19.2:**
 
 | Question | Proposed |
 |---|---|
-| A fall after taking one | A key stays taken; a collectible counts from the next checkpoint or the finish, so falling off with it loses it |
-| All collectibles in one run, or over several | Over several; "all in one run" could be a badge of its own later |
-| Collected ones on a later run | Shown faded, still there to take |
-| Restart (`R`) | Everything is back, as with checkpoints |
-| Saved where | `progress.toml`, per course and dropped with its revision, as bests are |
-| The ghost and the splits | The ghost ignores pickups; the key gets a split like a checkpoint |
-| Random courses | Collectibles later, on the bold route; a key only once the test driver can fetch it |
-| Shipped courses | Collectibles fit all five without a new layout; a key only on a new course |
-
-**Order** (approved 2027-01-01, with the particle system beside it; the user chose a gold star to start with):
-- 19.1a ⏳ **The shared piece, as a gold star:** `[[pickup]]` with a `position`, the swept touch, taken and restored on `R`, a turn and a
-  bob, a cue. The star is yellow, a shiny gold metal, with particles around it all the time and a burst when taken (Step 22). In the playground only; nothing is saved, counted or shown on the HUD.
-  - *Files:* `level`, new `pickup.{hpp,cpp}`, `taw_game`, `playground.toml`, `tests/pieces.cpp`.
-  - *Done when:* tests show that a marble at full speed can't skip one, that one is taken once, and that `R` brings it back.
-- 19.2 and 19.3 follow once the user has tried the star: saving, the menu, courses and the key. The questions above stay open until then.
-
-**Done when:** the user finds that they make a finished course worth another run.
+| Towards the marbles | Each star once, taken in any finished run, so they can be collected over several; all of a course's in one run could earn more, as that is the very hard part |
+| Random courses | Later, on the bold route |
 
 ### Step 20: Kiln, an engine for other games too · ✅ done (2026-12-29)
 Kiln is developed here, in `kiln/`, builds and tests by itself, has nothing of Taw in it, and is published with its history to
@@ -615,8 +601,8 @@ Goal: short bursts and trails of small glowing or dusty sprites, general enough 
 **Sub-steps:**
 - 22.1 ✅ done (2027-01-01) **The system and its drawing** ([archived](plan-history.md#step-22-particles-from-plan-221)): a burst of 200 sparks costs 0.07 ms
   on the GPU and 9 µs on the CPU (PERF.md).
-- 22.2 ⏳ **Taw's first effects:** the star's glitter and burst (19.1a) and sparks off a bumper. Judged by the user in the playground.
-- *Later, each when wanted:* the finish, falling off, dust where the track falls away, impacts.
+- 22.2 ✅ done (2027-01-01) **Taw's first effects:** the star's glitter and dust (19.1a) and sparks off a bumper, judged by the user in the playground.
+- *Later, each when wanted:* falling off, dust where the track falls away, impacts.
 
 **Not in it:** collisions, lit or shadow-casting particles, textures, an editor, bloom (so a glow is the sprite's own soft edge).
 

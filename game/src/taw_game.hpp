@@ -12,6 +12,7 @@
 #include "hud.hpp"
 #include "level.hpp"
 #include "menu.hpp"
+#include "pickup.hpp"
 #include "probe_anchor.hpp"
 #include "progress.hpp"
 #include "settings.hpp"
@@ -28,6 +29,7 @@
 #include <kiln/render/camera.hpp>
 #include <kiln/render/fly_camera.hpp>
 #include <kiln/render/follow_camera.hpp>
+#include <kiln/render/particles.hpp>
 #include <kiln/render/renderer.hpp>
 #include <kiln/render/scene_draws.hpp>
 #include <kiln/scene/scene.hpp>
@@ -166,6 +168,7 @@ private:
         std::uint32_t polished_metal = 0;
         std::uint32_t lamp = 0;
         std::uint32_t enamel = 0;
+        std::uint32_t ghost = 0;
         std::uint32_t line = 0;
     };
     // Scene contents, after the materials exist: the level file's merged mesh, or the lighting test scene.
@@ -257,6 +260,17 @@ private:
     // the lamp flares when hit, and one body.
     [[nodiscard]] std::expected<void, std::string> load_bumpers(kiln::UploadBatch& upload, const Level& level,
                                                                 const LevelGeometry& geometry);
+    [[nodiscard]] std::expected<void, std::string> load_pickups(kiln::UploadBatch& upload, const Level& level);
+    void update_pickups(double dt); // turning, and glittering
+    // How one looks: gold, or as the race ghost does once it was found in an earlier run.
+    [[nodiscard]] kiln::MeshRenderer star_look(bool found) const noexcept;
+    void reset_pickups();           // all there again, from the start of their clock, and no particle left in the air
+    [[nodiscard]] HudStars hud_stars() const noexcept;
+    [[nodiscard]] std::uint32_t taken_stars() const noexcept; // as CourseProgress::stars
+    void keep_pickups() noexcept; // at a checkpoint: those taken so far
+    void lose_pickups();          // after a fall: the others are back in their places
+    // Takes those the marble touched on its way here from its last centre.
+    void take_pickups(const glm::vec3& marble);
     void update_bumpers(float dt); // springing back, and calming down
     // The test scene's floor, blocks, ramp and spheres as one static body (its pegs are their own, steel).
     [[nodiscard]] std::expected<void, std::string> add_test_scene_body();
@@ -412,6 +426,8 @@ private:
     bool run_tuned_ = false;
     // The loaded course's file has another revision than at startup (edited while running): its runs save nothing.
     bool layout_changed_ = false;
+    HudStars finish_stars_;     // what the finish card says of the stars
+    std::size_t new_stars_ = 0; // of them, those this run found first
     std::optional<double> previous_best_; // the course's best before this run's finish (the card's "(Best ...)")
     // The race ghost (PLAN 10.7): this run's recording, the course's saved best run, the ghost's own clock (the run's
     // while it runs, going on after the finish so the ghost completes its line), its pose at the last two ticks
@@ -575,6 +591,18 @@ private:
         float since_hit = kBumperHitSeconds; // s
     };
     std::vector<BumperDraw> bumper_draws_; // in bumpers_ order
+    struct ActivePickup {
+        Pickup pickup;
+        kiln::Entity entity;
+        bool taken = false;
+        bool found = false; // in an earlier finished run: a ghost of itself, without glitter
+        bool kept = false; // a checkpoint was reached with it: a fall no longer loses it
+    };
+    std::vector<ActivePickup> pickups_;
+    kiln::MeshRange star_mesh_; // all of them draw it
+    double pickup_seconds_ = 0.0; // their clock
+    float glitter_due_ = 0.0f;    // glitters each star still has to give off, below 1
+    kiln::ParticleSystem particles_{2048};
     std::vector<Peg> pegs_; // the level's (or test scene's) steel pegs: an impact against one knocks in steel
     // Walnut an impact knocks on, not floor: the level's blocks, then each spinner's boxes posed every tick (the
     // capacity is reserved at load, so the per-tick refill doesn't allocate).

@@ -142,6 +142,13 @@ direction = "back"
 position = [0.8, 0.0, -46.0]
 size = [3.5, 0.3, 5.0]
 
+# ---- Golden stars (PLAN 19) ------------------------------------------------------------
+# Adding or moving one doesn't bump the revision. The saves know them by their order here.
+
+# Over the second gap, on the side away from the bridge: only with a jump.
+[[pickup]]
+position = [3.0, 1.9, -33.25]
+
 # ---- Views (taw --screenshots --level game/levels/level1.toml) ------------------------------------------------
 
 [[view]]

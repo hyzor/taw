@@ -272,6 +272,12 @@ struct Bumper {
 };
 inline constexpr float kBumperHeight = 0.85f; // the marble's middle, 0.5 m up, always meets its upright side
 
+// Something to take on the way (`[[pickup]]`, PLAN Step 19): a golden star, floating with its middle at `position` (pickup.hpp).
+struct Pickup {
+    glm::vec3 position{0.0f};
+};
+inline constexpr std::size_t kMaxPickups = 32;
+
 // The rounding of a peg's rims (mesh and collision alike).
 inline constexpr float kPegRimRadius = 0.02f;
 
@@ -365,6 +371,7 @@ struct Level {
     std::vector<Spinner> spinners;
     std::vector<Peg> pegs;
     std::vector<Bumper> bumpers;
+    std::vector<Pickup> pickups;
     std::vector<View> views; // benchmark views, in file order
 };
 

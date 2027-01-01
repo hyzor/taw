@@ -17,6 +17,7 @@ add_executable(taw
     src/marble.cpp
     src/medals.cpp
     src/menu.cpp
+    src/pickup.cpp
     src/progress.cpp
     src/settings.cpp
     src/main.cpp
@@ -57,6 +58,7 @@ kiln_add_shaders(taw SOURCES
     shaders/enamel.frag
     shaders/lamp.frag
     shaders/line.frag
+    shaders/ghost.frag
     shaders/polished_metal.frag
     shaders/wood.frag
     INCLUDE_DIRS ${KILN_SHADER_INCLUDE_DIR})
@@ -132,7 +134,7 @@ add_dependencies(taw taw_fonts)
 # Icons (PLAN 11.1), copied next to the executable (<build>/icons); assets/icons/README.md says how each is made.
 set(TAW_ICON_SOURCES assets/icons/medal_bronze.png assets/icons/medal_silver.png assets/icons/medal_gold.png
     assets/icons/medal_creator.png assets/icons/disc_bronze.png assets/icons/disc_silver.png assets/icons/disc_gold.png
-    assets/icons/disc_creator.png assets/icons/timer.png
+    assets/icons/disc_creator.png assets/icons/timer.png assets/icons/star.png
     assets/icons/flag_checkpoint.png assets/icons/flag_checkpoint_taken.png assets/icons/flag_finish.png
     assets/icons/arrow_back.png assets/icons/lock.png
     assets/icons/menu_resume.png assets/icons/menu_restart.png assets/icons/menu_courses.png

@@ -155,6 +155,13 @@ direction = "forward"
 position = [14.7, 2.2, -59.0]
 size = [2.4, 0.3, 4.0]
 
+# ---- Golden stars (PLAN 19) ------------------------------------------------------------
+# Adding or moving one doesn't bump the revision. The saves know them by their order here.
+
+# On the pad inside the second corner.
+[[pickup]]
+position = [11.7, 1.1, -33.0]
+
 # ---- Views (taw --screenshots --level game/levels/level2.toml) ------------------------------------------------
 
 [[view]]

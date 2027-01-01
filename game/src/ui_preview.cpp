@@ -95,11 +95,13 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
         std::ranges::copy(courses.first(sample.size()), sample.begin());
         for (MenuCourse& course : sample) {
             course.medals = course.medals.value_or(kSampleMedals);
+            course.stars = std::max(course.stars, 2U);
         }
         for (std::size_t i = 0; i + 2 < courses.size(); ++i) {
             const MedalTimes medals = sample[i].medals.value_or(kSampleMedals);
             const double seconds = i == 0 ? medals.creator * 0.99 : i == 1 ? medals.gold : medals.silver;
             (void)progress.record_finish(i, seconds, static_cast<std::uint32_t>(i));
+            progress.record_stars(i, 0b101);
         }
         // Made once: a benchmark counts the menu's own allocations. Thirty saved courses are enough to scroll.
         static Menu menu = [] {
@@ -156,7 +158,7 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
     if (preview == UiPreview::Finish) {
         run.finish();
         draw_hud(ui, course_name, run,
-                 {.enter_next = true, .previous_best = 42.05, .new_best = true, .medals = kSampleMedals});
+                 {.enter_next = true, .previous_best = 42.05, .new_best = true, .medals = kSampleMedals, .stars = {.taken = 2, .total = 3}, .new_stars = 1, .seconds = 0.9}); // with its confetti
         return;
     }
     if (preview == UiPreview::FinishPad) {
@@ -180,7 +182,7 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
     if (preview == UiPreview::FinishSlow) {
         run.tick(20.0);
         run.finish();
-        draw_hud(ui, course_name, run, {.enter_next = true, .previous_best = 42.05, .medals = kSampleMedals});
+        draw_hud(ui, course_name, run, {.enter_next = true, .previous_best = 42.05, .medals = kSampleMedals, .stars = {.taken = 2, .total = 3}, .new_stars = 1});
         return;
     }
     if (preview == UiPreview::Tutorial) {
@@ -200,7 +202,7 @@ void draw_ui_preview(kiln::Ui& ui, UiPreview preview, std::string_view course_na
     }
     const std::array<HudSplit, 3> splits{HudSplit{.taken = true, .best = 18.42, .run = 18.00}, HudSplit{.best = 31.10},
                                          HudSplit{.best = 42.05}};
-    draw_hud(ui, course_name, run, {}, splits);
+    draw_hud(ui, course_name, run, {}, splits, {.taken = 1, .total = 3});
 }
 
 } // namespace taw

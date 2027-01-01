@@ -1,6 +1,6 @@
 #pragma once
 
-// The in-game HUD (PLAN 10.3c, 11.1): while running, a small top-left panel with the course name, the clock and the best
+// The in-game HUD (PLAN 10.3c, 11.1): while running, a small top-left panel with the course name, the clock, the stars taken and the best
 // run's split times, with how far ahead or behind them this run is (10.8b), and "Checkpoint missed" at the top while one
 // is (17.1); on finish, a card in the middle of the
 // screen: one headline ("Course complete!", "New record!" or "Creator's time beaten!"), the medal earned, the time, the
@@ -66,6 +66,12 @@ struct HudSplit {
     std::optional<double> run;  // this run's, once it crossed the line
 };
 
+// How many of the course's stars are collected: in earlier finished runs, and by the marble in this one. The panel shows none of it on a course without stars.
+struct HudStars {
+    std::size_t taken = 0;
+    std::size_t total = 0;
+};
+
 // The finish card's entrance (PLAN 11.2): the card fades in while it rises into place, then the medal falls onto it, from
 // nearer the eye, and gives a small bounce. Only a look: the keys work from the first frame.
 inline constexpr double kFinishMotionSeconds = 0.75;
@@ -79,6 +85,22 @@ struct FinishMotion {
 // `seconds` after the finish; settled from kFinishMotionSeconds on.
 [[nodiscard]] FinishMotion finish_motion(double seconds) noexcept;
 
+// The confetti that bursts out from behind the card: up from its top edge, and up and outwards from its two top corners. Each
+// piece's flight follows from its index and the time alone.
+inline constexpr std::size_t kConfettiPieces = 150;
+inline constexpr double kConfettiSeconds = 4.5; // none is left by then
+struct ConfettiPiece {
+    float x = 0.0f; // units from the card's middle, right
+    float y = 0.0f; // units from its top edge, down
+    float width = 0.0f;
+    float height = 0.0f;
+    float angle = 0.0f;  // radians
+    float radius = 0.0f; // of its corners: a round one's is half its width
+    glm::vec4 color{0.0f}; // alpha 0: not out yet, or gone
+};
+// Piece `index`, `seconds` after the finish, from a card `card_width` units wide.
+[[nodiscard]] ConfettiPiece confetti_piece(std::size_t index, double seconds, float card_width) noexcept;
+
 // What the finish card shows besides the run: whether there is a next course to load, the course's best as it was before
 // this finish (none outside the shipped courses or on a first finish) and whether this finish beat it.
 struct HudFinish {
@@ -90,8 +112,12 @@ struct HudFinish {
     // The course's medal times (PLAN 10.5): the card shows the medal this run earned and the next one's time. None: no
     // medals here, or a run that isn't saved.
     std::optional<MedalTimes> medals;
-    // Since the finish, for finish_motion(); by default the card has settled.
-    double seconds = kFinishMotionSeconds;
+    // The course's stars found so far, this run's included (only this run's where nothing is saved), and how many of them are new.
+    // None of it on a course without stars.
+    HudStars stars;
+    std::size_t new_stars = 0;
+    // Since the finish, for finish_motion() and the confetti; by default both are over.
+    double seconds = kConfettiSeconds;
     InputHints keys; // what the hints name
 };
 
@@ -102,7 +128,7 @@ struct HudFinish {
 // without a best is left out. The card shows its own split against `finish.previous_best`, except on a record
 // (`finish.new_best`: what it gained, to the millisecond).
 void draw_hud(kiln::Ui& ui, std::string_view course_name, const Run& run,
-              const HudFinish& finish = {}, std::span<const HudSplit> splits = {});
+              const HudFinish& finish = {}, std::span<const HudSplit> splits = {}, const HudStars& stars = {});
 
 // What the player has done of what the tutorial teaches (PLAN 17.4).
 struct LessonsDone {

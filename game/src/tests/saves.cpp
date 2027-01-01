@@ -120,6 +120,19 @@ void test_progress(Checker& c)
                 serialize_progress(*unjudged).contains(kept_best) && !unjudged->record_finish(0, 25.0, 0),
             "a best on a course with no known revision is kept and written back untouched");
 
+    // Stars add up over runs and instances, and outlive a layout change; a file from before them has none.
+    write(file, on_revision(kRevision - 1) + "stars = 2\n");
+    Progress starry{revs};
+    starry.record_stars(0, 0b100);
+    starry.record_stars(0, 0b1);
+    auto stars = save_progress_file(file, starry) ? load(file) : std::unexpected(std::string{});
+    c.check(stars && stars->course(0).stars == 0b111 && older && older->course(0).stars == 0,
+            "stars taken in different runs, and by another instance, add up in the file");
+    write(file, "[level9]\nfinished = true\nstars = 2\n");
+    auto later = parse("[level9]\nfinished = true\nstars = 1\n");
+    c.check(later && save_progress_file(file, *later) && read(file).contains("stars = 3"),
+            "the stars of a course only a newer build knows are kept");
+
     // A course only a newer build knows: an older build saving this file never drops its record (A-099).
     constexpr std::string_view kUnknown = "[level9]\nfinished = true\nbest_seconds = 42.25\nbest_falls = 2\nbest_revision = 3\n";
     const fs::path downgrade = root / "downgrade.toml";

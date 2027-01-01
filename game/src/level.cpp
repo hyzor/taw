@@ -2035,7 +2035,7 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
                                {"name", "revision", "difficulty", "medals", "marble", "collapse", "kill_height", "camera_yaw",
                                 "start", "prompt", "goal", "checkpoint",
                                 "platform", "ramp", "halfpipe", "bend", "hill", "twist", "board", "loop", "wire",
-                                "block", "rail", "mover", "spinner", "peg", "bumper",
+                                "block", "rail", "mover", "spinner", "peg", "bumper", "pickup",
                                 "view"},
                                "the level");
         !ok) {
@@ -2285,6 +2285,25 @@ std::expected<Level, std::string> parse_level(std::string_view text, std::string
     if (!bumpers) {
         return std::unexpected(std::move(bumpers.error()));
     }
+    auto pickups = p.each(root, "pickup", [&](const toml::table& t) -> std::expected<void, std::string> {
+        constexpr std::string_view kWhat = "a [[pickup]]";
+        if (auto ok = p.check_keys(t, {"position"}, kWhat); !ok) {
+            return std::unexpected(std::move(ok.error()));
+        }
+        auto position = p.vec3(t, "position", kWhat, -kMaxCoordinate, kMaxCoordinate);
+        if (!position) {
+            return std::unexpected(std::move(position.error()));
+        }
+        level.pickups.push_back({.position = *position});
+        return {};
+    });
+    if (!pickups) {
+        return std::unexpected(std::move(pickups.error()));
+    }
+    if (level.pickups.size() > kMaxPickups) {
+        return std::unexpected(
+            p.error_at(root.source(), std::format("a level may have at most {} [[pickup]]s", kMaxPickups)));
+    }
     auto views = p.each(root, "view", [&](const toml::table& t) -> std::expected<void, std::string> {
         auto view = parse_view(p, t);
         if (!view) {
@@ -2351,6 +2370,7 @@ std::int64_t level_pieces(const Level& level)
     // What isn't made of planks counts as as many as its mesh is worth, by the larger of kPieceVertices and kPieceIndices.
     constexpr std::int64_t kPeg = 6;
     constexpr std::int64_t kBumper = 44; // its turned parts
+    constexpr std::int64_t kStar = 1; // one mesh for all the pickups
     constexpr std::int64_t kArms = 2; // and their hub
     constexpr std::int64_t kDisk = 10;
     constexpr std::int64_t kLoop = 114;       // whatever its size
@@ -2364,7 +2384,7 @@ std::int64_t level_pieces(const Level& level)
     };
     auto pieces = static_cast<std::int64_t>(level.blocks.size() + level.rails.size()) +
                   (kPeg * static_cast<std::int64_t>(level.pegs.size())) +
-                  (kBumper * static_cast<std::int64_t>(level.bumpers.size()));
+                  (kBumper * static_cast<std::int64_t>(level.bumpers.size())) + (level.pickups.empty() ? 0 : kStar);
     for (const Spinner& spinner : level.spinners) {
         pieces += spinner.arms == 0 ? kDisk : kArms;
     }
@@ -2548,6 +2568,9 @@ std::string serialize_level(const Level& level, std::string_view comment)
     }
     for (const Peg& p : level.pegs) {
         add("\n[[peg]]\nposition = {}\nradius = {}\nheight = {}\n", vec3(p.position), p.radius, p.height);
+    }
+    for (const Pickup& pickup : level.pickups) {
+        add("\n[[pickup]]\nposition = {}\n", vec3(pickup.position));
     }
     for (const Bumper& b : level.bumpers) {
         add("\n[[bumper]]\nposition = {}\nradius = {}\nkick = {}\n", vec3(b.position), b.radius, b.kick);

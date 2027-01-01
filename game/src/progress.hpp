@@ -36,6 +36,7 @@ struct CourseProgress {
     bool finished = false;
     std::optional<double> best_seconds; // set once finished
     std::uint32_t best_falls = 0;
+    std::uint32_t stars = 0; // those taken in a finished run so far, a bit each in the level file's order
     std::optional<NewerBest> newer; // written in place of this build's best while it exists
 };
 
@@ -48,6 +49,7 @@ struct UnknownCourse {
     std::optional<double> best_seconds;
     std::uint32_t best_falls = 0;
     std::optional<std::uint32_t> best_revision; // absent in files from before revisions
+    std::uint32_t stars = 0;
 };
 
 class Progress {
@@ -80,6 +82,10 @@ public:
     // Returns true when it became the new best. A course with no known revision gets no best (it couldn't be saved
     // under the right one).
     bool record_finish(std::size_t index, double seconds, std::uint32_t falls) noexcept;
+
+    // Adds stars taken in a finished run (CourseProgress::stars). Unlike a best they outlive the course's revision: what they
+    // earn is never taken back.
+    void record_stars(std::size_t index, std::uint32_t stars) noexcept { courses_[index].stars |= stars; }
 
     // Marks a course finished without a best (a merge of a file whose best was dropped for an old revision).
     void mark_finished(std::size_t index) noexcept { courses_[index].finished = true; }

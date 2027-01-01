@@ -263,6 +263,17 @@ direction = "right"
 position = [21.2, -1.5, -75.0]
 size = [3.0, 0.3, 3.0]
 
+# ---- Golden stars (PLAN 19) ------------------------------------------------------------
+# Adding or moving one doesn't bump the revision. The saves know them by their order here.
+
+# Left of the lane: ride the shuttle to the end of its slide.
+[[pickup]]
+position = [-2.8, -0.9, -27.75]
+
+# Over the second spinner's post.
+[[pickup]]
+position = [8.2, -2.4, -76.8]
+
 # ---- Views (taw --screenshots --level game/levels/level4.toml) ---------------------------------------------------
 [[view]]
 name = "hole"

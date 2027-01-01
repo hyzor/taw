@@ -22,10 +22,17 @@ static_assert(sizeof(ParticlePush) == 24, "ParticlePush must match particle.vert
 
 } // namespace
 
-ParticleSystem::ParticleSystem(std::size_t capacity, std::uint64_t seed) : capacity_{capacity}, random_state_{seed}
+ParticleSystem::ParticleSystem(std::size_t capacity, std::uint64_t seed)
+    : capacity_{capacity}, seed_{seed}, random_state_{seed}
 {
     particles_.reserve(capacity);
     sprites_.reserve(capacity);
+}
+
+void ParticleSystem::clear() noexcept
+{
+    particles_.clear();
+    random_state_ = seed_;
 }
 
 // SplitMix64. Not <random>: its distributions differ between standard libraries.
@@ -57,6 +64,7 @@ void ParticleSystem::emit(const ParticleEffect& effect, const glm::vec3& positio
         const glm::vec3 way = random_direction();
         const float speed = random(effect.speed_min, effect.speed_max);
         const float life = random(effect.life_min, effect.life_max);
+        const float scale = random(effect.scale_min, effect.scale_max);
         glm::vec3 offset{0.0f};
         if (effect.radius > 0.0f) {
             offset = random_direction();
@@ -66,15 +74,16 @@ void ParticleSystem::emit(const ParticleEffect& effect, const glm::vec3& positio
                               .velocity = velocity + (way * speed),
                               .age = 0.0f,
                               .life = life,
-                              .size_start = effect.size_start,
-                              .size_end = effect.size_end,
+                              .size_start = effect.size_start * scale,
+                              .size_end = effect.size_end * scale,
                               .color_start = effect.color_start,
                               .color_end = effect.color_end,
                               .cover = effect.cover,
                               .fade_in = effect.fade_in,
                               .gravity = effect.gravity,
                               .drag = effect.drag,
-                              .stretch = effect.stretch}); // within the reserved capacity: doesn't allocate
+                              .stretch = effect.stretch,
+                              .twinkle = effect.twinkle}); // within the reserved capacity: doesn't allocate
     }
 }
 
@@ -98,6 +107,7 @@ std::span<const ParticleSprite> ParticleSystem::sprites() noexcept
         sprites_.push_back({.position = p.position,
                             .size = glm::mix(p.size_start, p.size_end, t),
                             .streak = p.velocity * p.stretch,
+                            .twinkle = p.twinkle,
                             .color = glm::vec4{glm::mix(p.color_start, p.color_end, t), p.cover} * fade});
     }
     return sprites_;

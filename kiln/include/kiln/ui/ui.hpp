@@ -109,6 +109,10 @@ public:
 
     // A solid rectangle in units, top-left origin.
     void panel(float x, float y, float width, float height, const glm::vec4& color) noexcept;
+    // One turned by `angle` radians (clockwise) round its middle, (x, y), its corners rounded by `radius` units: soft-edged at
+    // any angle.
+    void turned_panel(float x, float y, float width, float height, float angle, const glm::vec4& color,
+                      float radius = 0.0f) noexcept;
     // A rounded slab in a bevelled frame, with a soft shadow round it: a backing for panels, cards and buttons.
     void plate(float x, float y, float width, float height, const UiPlateStyle& style = {}) noexcept;
     // Icon `index` (UiDesc::icons) in a square of `size` units, faded by `alpha`. Sharpest up to its own pixel size.

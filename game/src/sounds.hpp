@@ -403,6 +403,8 @@ public:
         cooldown_ = kImpactCooldown;
         return delta;
     }
+    // The next impact counts however soon after the last it comes: a bumper's kick, right after landing beside it.
+    void rearm() noexcept { cooldown_ = 0.0f; }
 
 private:
     float cooldown_ = 0.0f;

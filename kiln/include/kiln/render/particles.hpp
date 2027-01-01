@@ -40,6 +40,8 @@ struct ParticleEffect {
     float life_max = 0.8f;
     float size_start = 0.03f; // from the middle to the edge
     float size_end = 0.0f;
+    float scale_min = 1.0f; // each one's size, times this
+    float scale_max = 1.0f;
     glm::vec3 color_start{1.0f}; // the light it adds
     glm::vec3 color_end{1.0f};
     float cover = 0.0f;   // the share of the light behind it that it blocks: 0 for sparks, towards 1 for dust
@@ -47,6 +49,7 @@ struct ParticleEffect {
     float gravity = 0.0f; // m/s² downwards
     float drag = 0.0f;    // the share of its speed lost per second, as a rate (1/s)
     float stretch = 0.0f; // drawn as a streak this many seconds of its motion long
+    float twinkle = 0.0f; // its shape: 0 a soft dot, 1 a small light with four thin rays, upright unless it is a streak
 };
 
 // One particle as particle.vert reads it (std430).
@@ -54,7 +57,7 @@ struct ParticleSprite {
     glm::vec3 position{0.0f};
     float size = 0.0f;
     glm::vec3 streak{0.0f}; // world space, from one end of the streak to the other; 0: round
-    float reserved = 0.0f;
+    float twinkle = 0.0f; // ParticleEffect::twinkle
     glm::vec4 color{0.0f}; // rgb: the light it adds, a: the share of the light behind it that it blocks
 };
 static_assert(sizeof(ParticleSprite) == 48, "ParticleSprite must match particle.vert");
@@ -67,7 +70,8 @@ public:
     void emit(const ParticleEffect& effect, const glm::vec3& position, const glm::vec3& velocity = glm::vec3{0.0f}) noexcept;
     // Ages and moves them all by `dt` seconds and drops those past their life.
     void update(float dt) noexcept;
-    void clear() noexcept { particles_.clear(); }
+    // Empty, and back at its seed: the same calls after it look the same again.
+    void clear() noexcept;
 
     [[nodiscard]] std::size_t size() const noexcept { return particles_.size(); }
     [[nodiscard]] std::size_t capacity() const noexcept { return capacity_; }
@@ -89,12 +93,14 @@ private:
         float gravity;
         float drag;
         float stretch;
+        float twinkle;
     };
 
     [[nodiscard]] float random(float from, float to) noexcept;
     [[nodiscard]] glm::vec3 random_direction() noexcept;
 
     std::size_t capacity_;
+    std::uint64_t seed_;
     std::uint64_t random_state_;
     std::vector<Particle> particles_;     // reserved once
     std::vector<ParticleSprite> sprites_; // likewise

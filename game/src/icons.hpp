@@ -20,7 +20,7 @@
 
 namespace taw {
 
-inline constexpr std::array<std::string_view, 29> kIconFiles{
+inline constexpr std::array<std::string_view, 30> kIconFiles{
     // Whole medals: tall, for the finish card.
     "medal_bronze.png", "medal_silver.png", "medal_gold.png", "medal_creator.png",
     // The discs alone: readable at a text row's height.
@@ -37,6 +37,7 @@ inline constexpr std::array<std::string_view, 29> kIconFiles{
     // The designed marbles (kNamedMarbles), in order; tools/marble_pictures.cmake takes them.
     "marble_1.png", "marble_2.png", "marble_3.png", "marble_4.png", "marble_5.png", "marble_6.png", "marble_7.png",
     "marble_8.png",
+    "star.png", // beside how many stars are taken
 };
 
 // The share of its square a whole medal's icon fills across (its height fills it, but for the margin).
@@ -56,7 +57,8 @@ inline constexpr std::uint32_t kControlsIcon = 18;
 inline constexpr std::uint32_t kSettingsIcon = 19;
 inline constexpr std::uint32_t kQuitIcon = 20;
 inline constexpr std::uint32_t kFirstMarbleIcon = 21;
-static_assert(kFirstMarbleIcon + kNamedMarbles.size() == kIconFiles.size());
+inline constexpr std::uint32_t kStarIcon = kFirstMarbleIcon + kNamedMarbles.size();
+static_assert(kStarIcon + 1 == kIconFiles.size());
 static_assert(kIconFiles[kTimerIcon] == "timer.png" && kIconFiles[kCheckpointFlagIcon] == "flag_checkpoint.png" &&
               kIconFiles[kFinishFlagIcon] == "flag_finish.png" && kIconFiles[kBackIcon] == "arrow_back.png" &&
               kIconFiles[kLockIcon] == "lock.png" && kIconFiles[kTakenFlagIcon] == "flag_checkpoint_taken.png" &&
@@ -64,7 +66,7 @@ static_assert(kIconFiles[kTimerIcon] == "timer.png" && kIconFiles[kCheckpointFla
               kIconFiles[kCoursesIcon] == "menu_courses.png" && kIconFiles[kMarblesIcon] == "menu_marbles.png" &&
               kIconFiles[kControlsIcon] == "menu_controls.png" && kIconFiles[kSettingsIcon] == "menu_settings.png" &&
               kIconFiles[kQuitIcon] == "menu_quit.png" &&
-              kIconFiles[kFirstMarbleIcon] == "marble_1.png");
+              kIconFiles[kFirstMarbleIcon] == "marble_1.png" && kIconFiles[kStarIcon] == "star.png");
 
 // Kiln::Ui icon indices. None for no medal.
 [[nodiscard]] std::optional<std::uint32_t> medal_icon(Medal medal) noexcept;
