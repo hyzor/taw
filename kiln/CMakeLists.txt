@@ -58,6 +58,7 @@ add_library(kiln STATIC
     src/render/mesh.cpp
     src/render/mesh_draw.cpp
     src/render/motion_vectors.cpp
+    src/render/particles.cpp
     src/render/pipeline.cpp
     src/render/reflection_probe.cpp
     src/render/renderer.cpp
@@ -125,6 +126,8 @@ kiln_add_shaders(kiln SOURCES
     shaders/mesh.vert
     shaders/motion.frag
     shaders/motion.vert
+    shaders/particle.frag
+    shaders/particle.vert
     shaders/shadow.vert
     shaders/sky.frag
     shaders/specular.comp

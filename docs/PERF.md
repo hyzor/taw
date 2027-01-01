@@ -77,6 +77,19 @@ Another machine, not comparable with the rows above: the Ryzen 7 9800X3D's integ
 | 2026-12-31 | 18.8, tried | black marble veins | 0.808 | 4.328 | 5.528 | 31.256 | not shipped |
 | 2026-12-31 | 18.8 | slate, thick carved walnut frames | 0.241 | 1.133 | 1.756 | 6.829 | |
 
+## Particles (PLAN 22.1)
+
+Radeon 780M (RADV, Mesa 26.3.3), **Release**, the commit that added the particles, 1280×720, an empty scene with 4 TAA samples, clocks not pinned,
+1200 frames each, measured by a temporary patch to `kiln-tests particles`: its `draw_frame()` in a loop, with that many sprites in view. The `particles` pass includes the copy of the resolved image, which is most of a small burst's cost; without particles it
+is 0.000 ms.
+
+| Date | Step | Particles | GPU (ms) | CPU, update and sprites (µs) |
+|---|---|---|---|---|
+| 2027-01-01 | 22.1 | 1 | 0.068 | 2 |
+| 2027-01-01 | 22.1 | 200 sparks of 3 cm | 0.073 | 9 |
+| 2027-01-01 | 22.1 | 4096 sparks of 3 cm | 0.120 | 142 |
+| 2027-01-01 | 22.1 | 4096 puffs of 30 cm, 6 m away | 0.559 | 147 |
+
 ## Benchmark runs
 
 `taw --benchmark` (PLAN 10.2i): `levels/benchmark.toml`'s views, each averaged over 3 s after a 1 s settle. All rows:

@@ -866,6 +866,11 @@ Courses screen's overlay five times as slow (5.8 to 31 ms at 1080p on a Ryzen 98
 one style (`game/assets/icons/README.md` says how each is made), not renders of the game's glass, apart from the marble on the Courses track and the creator's
 medal. Medals are real metal in a thin walnut ring.
 
+### A-119 · 2027-01-01 · Particles run on the CPU and are drawn after TAA, onto a copy
+User decision: simulated on the CPU, drawn after the temporal resolve, no bloom. The resolved image is also the next frame's
+history, so sparks drawn into it would leave trails: when there are any, it is copied to the HDR target (free by then) and
+they go there, before tonemapping. Accepted price: glass neither refracts nor hides them, as it writes no depth.
+
 ## Findings
 
 ### F-003 · 2026-12-10 · Dependency build quirks: Jolt and SDL

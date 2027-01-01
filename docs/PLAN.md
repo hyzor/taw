@@ -531,7 +531,7 @@ grid of cards.
 **Done when:** everything the old list did is reachable in at most three presses beyond moving, on keyboard, controller and mouse; the user approved the look
 and the motion; no allocation in a steady menu frame; the preview's GPU cost is measured (PERF.md); the marble choice survives a restart.
 
-### Step 19: Pickups on the courses · ⏳ idea (user, 2026-12-24), plan to be approved by the user
+### Step 19: Pickups on the courses · ⏳ idea (user, 2026-12-24), started 2027-01-01 with a gold star
 Things to roll through on a course. Two kinds, on one shared piece:
 
 - **Collectibles, optional:** an incentive for completionists, beside the times.
@@ -570,8 +570,14 @@ burst when taken.
 | Random courses | Collectibles later, on the bold route; a key only once the test driver can fetch it |
 | Shipped courses | Collectibles fit all five without a new layout; a key only on a new course |
 
-**Order:** 19.1 with 19.2 on one course as a trial, judged by the user; then the other courses and saving; then the key on a new course.
-After 18.5, since collectibles unlock marbles. **Done when:** the user finds that they make a finished course worth another run.
+**Order** (approved 2027-01-01, with the particle system beside it; the user chose a gold star to start with):
+- 19.1a ⏳ **The shared piece, as a gold star:** `[[pickup]]` with a `position`, the swept touch, taken and restored on `R`, a turn and a
+  bob, a cue. The star is yellow, a shiny gold metal, with particles around it all the time and a burst when taken (Step 22). In the playground only; nothing is saved, counted or shown on the HUD.
+  - *Files:* `level`, new `pickup.{hpp,cpp}`, `taw_game`, `playground.toml`, `tests/pieces.cpp`.
+  - *Done when:* tests show that a marble at full speed can't skip one, that one is taken once, and that `R` brings it back.
+- 19.2 and 19.3 follow once the user has tried the star: saving, the menu, courses and the key. The questions above stay open until then.
+
+**Done when:** the user finds that they make a finished course worth another run.
 
 ### Step 20: Kiln, an engine for other games too · ✅ done (2026-12-29)
 Kiln is developed here, in `kiln/`, builds and tests by itself, has nothing of Taw in it, and is published with its history to
@@ -592,6 +598,30 @@ Brass gets one meaning (user, 2026-12-31): **brass reacts to the marble** (HANDB
 
 **Not in it:** brass on movers' edges (below, under Later): it would say "this reacts" where nothing does.
 
+### Step 22: Particles, in Kiln · 🚧 in progress (plan approved 2027-01-01)
+Goal: short bursts and trails of small glowing or dusty sprites, general enough for any game. Built beside Step 19, whose pickups are the first to need it.
+
+**Approach:**
+- **Simulated on the CPU,** in fixed-size arrays (4096 particles proposed): speed, gravity, drag, and size and colour over life. It allocates nothing per
+  frame, can be tested without a GPU, and repeats exactly from a seed, so screenshots do too. The GPU would only pay off at far higher counts.
+- **Effects are plain data** (`ParticleEffect`: count, speed and its spread, life, size, colours, gravity, drag, stretch along the motion).
+  The game calls `burst(effect, position, velocity)`. Kiln has no named effects; Taw's values live in `game/`. When the arrays are full, new ones are dropped.
+- **One instanced draw** of camera-facing quads, read from a mapped buffer per frame in flight. Premultiplied alpha, so one pipeline draws both additive
+  sparks and covering dust, with a round shape computed in the shader: no textures.
+- **Drawn after the TAA resolve, before tonemapping,** tested against the scene's depth. TAA has no motion for particles and would probably dim a spark a few
+  pixels wide to almost nothing (expected from its clip, not measured). The price: the glass marble doesn't refract them, and one behind it shows in front,
+  as the marble writes no depth. Decided by the user, 2027-01-01.
+
+**Sub-steps:**
+- 22.1 ✅ done (2027-01-01) **The system and its drawing** ([archived](plan-history.md#step-22-particles-from-plan-221)): a burst of 200 sparks costs 0.07 ms
+  on the GPU and 9 µs on the CPU (PERF.md).
+- 22.2 ⏳ **Taw's first effects:** the star's glitter and burst (19.1a) and sparks off a bumper. Judged by the user in the playground.
+- *Later, each when wanted:* the finish, falling off, dust where the track falls away, impacts.
+
+**Not in it:** collisions, lit or shadow-casting particles, textures, an editor, bloom (so a glow is the sprite's own soft edge).
+
+**Order:** 22.1, then 19.1a with 22.2; one PR each.
+
 ### Track A: Audio
 A.1 rolling, A.2 impacts, A.3 checkpoint and finish sounds and A.4 moving pieces and wind are built and tuned by ear
 ([archived](plan-history.md#track-a-audio-completed-sub-steps)). Later sounds follow the same pattern: a recorded or generated clip with minimal live
@@ -599,7 +629,7 @@ changes, compared by ear.
 
 ### Later (not in the first pass)
 - **Ideas of the user** (2026-12-31), each needs a plan first:
-  - *A particle system* in Kiln, general, as any game wants one. Planned uses here: pickups when taken (Step 19), an effect for dying, on spikes or
+  - *A particle system* in Kiln, general, as any game wants one: now Step 22. Planned uses here: pickups when taken (Step 19), an effect for dying, on spikes or
     by falling, a celebration at the finish line; also dust and splinters where the track falls (15.4e3) and at impacts.
   - *Spikes:* an obstacle that kills: touching one counts as a fall, back to the last checkpoint. Some stand still, others go up and down through the
     platform, as the cherry blocks do (`[[mover]]`).

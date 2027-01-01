@@ -1,5 +1,5 @@
 // Boxes falling on a floor: the smallest complete game on Kiln. A window, the renderer, physics, a scene drawn at the
-// interpolated transforms, a turning camera and a line of text; copy it to start your own.
+// interpolated transforms, a burst of sparks, a turning camera and a line of text; copy it to start your own.
 //
 //   falling-boxes [--run-for <seconds>]
 //
@@ -16,6 +16,7 @@
 #include <kiln/procgen/box.hpp>
 #include <kiln/render/camera.hpp>
 #include <kiln/render/gpu_context.hpp>
+#include <kiln/render/particles.hpp>
 #include <kiln/render/renderer.hpp>
 #include <kiln/render/scene_draws.hpp>
 #include <kiln/render/upload.hpp>
@@ -56,6 +57,21 @@ constexpr int kColumns = 3; // boxes in each layer: kColumns x kColumns
 constexpr int kLayers = 3;
 constexpr kiln::SunLight kSun{.direction = {0.5f, 0.8f, 0.4f}, .color = {3.6f, 3.3f, 2.9f}};
 constexpr kiln::ShadowBounds kShadowBounds{.centre = {0.0f, 2.0f, 0.0f}, .radius = 10.0f};
+
+// Thrown out of the pile whenever the boxes drop.
+constexpr kiln::ParticleEffect kSparks{.count = 200,
+                                       .speed_min = 2.0f,
+                                       .speed_max = 7.0f,
+                                       .life_min = 0.5f,
+                                       .life_max = 1.4f,
+                                       .size_start = 0.03f,
+                                       .size_end = 0.01f,
+                                       .color_start = {12.0f, 7.0f, 2.0f},
+                                       .color_end = {5.0f, 1.0f, 0.2f},
+                                       .gravity = 6.0f,
+                                       .drag = 0.8f,
+                                       .stretch = 0.03f};
+constexpr glm::vec3 kSparksFrom{0.0f, 3.5f, 0.0f};
 
 // Where a box starts: loose layers, each turned a little further, so they tumble.
 kiln::Transform start_transform(int column, int row, int layer)
@@ -134,6 +150,7 @@ public:
             return std::unexpected(ui.error());
         }
         ui_ = std::move(*ui);
+        particles_.emit(kSparks, kSparksFrom);
         return {};
     }
 
@@ -150,6 +167,8 @@ public:
                 world_.reset(box.body, box.start.position, box.start.rotation);
                 scene_.teleport(box.entity, box.start);
             }
+            particles_.clear();
+            particles_.emit(kSparks, kSparksFrom);
             cut_ = true;
         }
         world_.step(static_cast<float>(ctx.dt));
@@ -158,6 +177,7 @@ public:
             transform.position = world_.position(box.body);
             transform.rotation = world_.rotation(box.body);
         }
+        particles_.update(static_cast<float>(ctx.dt));
         seconds_ += ctx.dt;
     }
 
@@ -211,6 +231,7 @@ public:
         renderer_.draw_meshes(*frame, draws);
         renderer_.end_scene(*frame);
         renderer_.draw_motion_vectors(*frame, draws);
+        renderer_.draw_particles(*frame, particles_.sprites());
 
         if (ui_->begin_frame(frame->extent)) {
             ctx.control.mark_one_off(); // a new window height rebuilds the font's atlas, which allocates
@@ -241,6 +262,7 @@ private:
     kiln::MotionHistory motion_history_;
     std::unique_ptr<kiln::Ui> ui_;
     std::vector<Box> boxes_;
+    kiln::ParticleSystem particles_{512};
     double seconds_ = 0.0;
     bool cut_ = true; // the next frame doesn't continue the last one
     std::uint32_t jitter_index_ = 0;

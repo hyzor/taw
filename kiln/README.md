@@ -16,7 +16,7 @@ A small game and rendering engine in C++23 on Vulkan 1.3, for Linux and Windows.
 
 | Module | Contents |
 |---|---|
-| `render` | Forward renderer: physically based materials, image-based lighting, sun shadows, glass spheres with caustics, a reflection probe, ambient occlusion, temporal anti-aliasing |
+| `render` | Forward renderer: physically based materials, image-based lighting, sun shadows, glass spheres with caustics, a reflection probe, ambient occlusion, temporal anti-aliasing, particles |
 | `physics` | Rigid bodies on Jolt Physics |
 | `ui`, `debug_ui` | Text, plates and pictures for the player; Dear ImGui for debug panels |
 | `audio`, `platform` | Sound; window, keyboard, mouse, controllers and files, on SDL3 |
