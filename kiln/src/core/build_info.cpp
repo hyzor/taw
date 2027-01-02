@@ -3,7 +3,6 @@
 #include "kiln/core/log.hpp"
 #include "kiln_config.hpp"
 
-#include <Jolt/Core/Core.h>
 #include <SDL3/SDL_version.h>
 #include <glm/detail/setup.hpp>
 #include <volk.h>
@@ -51,7 +50,6 @@ void log_build_info()
 
     const int sdl = SDL_GetVersion();
     log::info("  SDL {}.{}.{}", SDL_VERSIONNUM_MAJOR(sdl), SDL_VERSIONNUM_MINOR(sdl), SDL_VERSIONNUM_MICRO(sdl));
-    log::info("  Jolt {}.{}.{}", JPH_VERSION_MAJOR, JPH_VERSION_MINOR, JPH_VERSION_PATCH);
     log::info("  GLM {}.{}.{}", GLM_VERSION_MAJOR, GLM_VERSION_MINOR, GLM_VERSION_PATCH);
     log::info("  Vulkan headers {}.{}.{}", VK_API_VERSION_MAJOR(VK_HEADER_VERSION_COMPLETE),
               VK_API_VERSION_MINOR(VK_HEADER_VERSION_COMPLETE), VK_API_VERSION_PATCH(VK_HEADER_VERSION_COMPLETE));

@@ -291,6 +291,13 @@ jobs:
           cmake --preset release -DKILN_WARNINGS_AS_ERRORS=ON "${sources[@]}"
           cmake --build --preset release
           ctest --preset release --output-on-failure
+          # Rendering alone: the parts a program leaves out must be neither needed nor fetched.
+          cmake --preset minimal -DKILN_WARNINGS_AS_ERRORS=ON "${sources[@]}"
+          cmake --build --preset minimal
+          ctest --preset minimal --output-on-failure
+          for library in joltphysics imgui stb; do
+            test ! -e "build/minimal/_deps/$library-build"
+          done
 
   # Static analysis with clang-tidy (.clang-tidy, tools/tidy.sh): Clang Static Analyzer (leaks, use-after-free,
   # use-after-move, null dereference), bugprone, performance, modernize and naming checks. Configure only; no build.

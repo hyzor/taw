@@ -277,6 +277,17 @@ seconds each. Frame work = the line's `work avg` (CPU per frame).
 | 2026-12-10 | Step 5.2 | Environment cube generation 0.39 ms GPU (Debug), 0.17 ms GPU (Release) | 256², 9 mips; CPU 1.1 ms incl. pipeline creation (Release, cache hit) |
 | 2026-12-10 | Step 5.3 | IBL generation 5.5 ms GPU (Release and Debug alike) | 13 ms CPU for environment + IBL, incl. pipeline creation (Release) |
 
+## Program size (PLAN 23.1)
+
+Arch Linux x86-64, clang 23.1.7, Release with LTO, `strip -s`, then `xz -9e`. Without shaders and fonts. The `minimal` rows are this step's PR (the first with
+only SDL's audio off); the first row is the Release build that was there before it, on a commit that wasn't noted.
+
+| Date | Program | Stripped | Compressed | Notes |
+|---|---|---|---|---|
+| 2027-01-02 | `falling-boxes`, before the split | 5,544,096 | 1,749,612 | every part |
+| 2027-01-02 | `minimal` | 4,379,976 | 1,335,076 | core and render only; its 20 shaders: 189,756, compressed 34,300 |
+| 2027-01-02 | `minimal`, SDL without render, GPU and camera | 3,741,888 | 1,147,548 | what is built now |
+
 ## Generated courses
 
 What `taw --generator-sweep 1000` logs (PLAN 15.4a), Release build. From 15.4b on, Time also gives the shortest and longest course. The test driver takes each course the safe way round its forks, keeping to the

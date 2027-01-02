@@ -42,6 +42,17 @@
       }
     },
     {
+      "name": "minimal",
+      "displayName": "Release with core and render only",
+      "inherits": "release",
+      "cacheVariables": {
+        "KILN_PHYSICS": "OFF",
+        "KILN_AUDIO": "OFF",
+        "KILN_UI": "OFF",
+        "KILN_DEBUG_UI": "OFF"
+      }
+    },
+    {
       "name": "windows-clangcl",
       "hidden": true,
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
@@ -76,6 +87,7 @@
     { "name": "debug", "configurePreset": "debug" },
     { "name": "release", "configurePreset": "release" },
     { "name": "profile", "configurePreset": "profile" },
+    { "name": "minimal", "configurePreset": "minimal" },
     { "name": "windows-debug", "configurePreset": "windows-debug" },
     { "name": "windows-release", "configurePreset": "windows-release" },
     { "name": "windows-profile", "configurePreset": "windows-profile" }
@@ -84,6 +96,7 @@
     { "name": "debug", "configurePreset": "debug" },
     { "name": "release", "configurePreset": "release" },
     { "name": "profile", "configurePreset": "profile" },
+    { "name": "minimal", "configurePreset": "minimal" },
     { "name": "windows-debug", "configurePreset": "windows-debug" },
     { "name": "windows-release", "configurePreset": "windows-release" },
     { "name": "windows-profile", "configurePreset": "windows-profile" }
@@ -108,6 +121,13 @@
       "steps": [
         { "type": "configure", "name": "profile" },
         { "type": "build", "name": "profile" }
+      ]
+    },
+    {
+      "name": "minimal",
+      "steps": [
+        { "type": "configure", "name": "minimal" },
+        { "type": "build", "name": "minimal" }
       ]
     },
     {

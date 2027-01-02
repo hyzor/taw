@@ -52,6 +52,20 @@ target_link_libraries(my-game PRIVATE kiln::kiln)
 kiln_configure_executable(my-game)
 ```
 
+`kiln::kiln` is every part. To take less, link the parts you use and turn the others off before `add_subdirectory(kiln)`, so their
+libraries aren't downloaded:
+
+| Target | Contents | Option (on by default) |
+|---|---|---|
+| `kiln::core` | `core`, `platform` | always built |
+| `kiln::render` | `render`, `procgen`, `scene` | always built |
+| `kiln::physics` | `physics` | `KILN_PHYSICS` |
+| `kiln::audio` | `audio` | `KILN_AUDIO` |
+| `kiln::ui` | `ui` | `KILN_UI` |
+| `kiln::debug_ui` | `debug_ui` | `KILN_DEBUG_UI` |
+
+[`examples/minimal`](examples/minimal/main.cpp) draws with `kiln::render` alone; `cmake --workflow --preset minimal` builds just that.
+
 The example loads `fonts/Roboto-Medium.ttf` from beside the program; [`examples/CMakeLists.txt`](examples/CMakeLists.txt) shows how to
 copy a font there.
 

@@ -434,6 +434,7 @@ Runtime::Runtime()
     g_factory = std::make_unique<JPH::Factory>();
     JPH::Factory::sInstance = g_factory.get();
     JPH::RegisterTypes();
+    log::info("Jolt {}.{}.{}", JPH_VERSION_MAJOR, JPH_VERSION_MINOR, JPH_VERSION_PATCH);
 }
 
 Runtime::~Runtime()

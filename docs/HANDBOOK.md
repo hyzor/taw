@@ -871,6 +871,14 @@ User decision: simulated on the CPU, drawn after the temporal resolve, no bloom.
 history, so sparks drawn into it would leave trails: when there are any, it is copied to the HDR target (free by then) and
 they go there, before tonemapping. Accepted price: glass neither refracts nor hides them, as it writes no depth.
 
+### A-120 · 2027-01-02 · Kiln leads, in parts and soon in its own repository; Taw is a first-class game on it
+**Supersedes:** A-116's home for Kiln, once PLAN 23.2 is done; until then it is developed here as before.
+**Decision (user):** Kiln becomes a project of its own: a modern, cross-platform engine with a low footprint and advanced rendering, driven by visual
+demos that live in its repository. Taw stays fully supported and takes Kiln at a pinned commit.
+**Why now:** A-116 kept them together because no second project changed Kiln; the demos do.
+**Parts:** each is a static library (`kiln::core`, `render`, `physics`, `audio`, `ui`, `debug_ui`), chosen at build time, and a part that is off isn't
+downloaded. Turned down: plugins or virtual interfaces (cost in hot paths), and 64 KB demos (SDL, Vulkan setup and the C++ runtime rule them out).
+
 ## Findings
 
 ### F-003 · 2026-12-10 · Dependency build quirks: Jolt and SDL

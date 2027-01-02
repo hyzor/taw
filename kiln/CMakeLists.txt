@@ -19,15 +19,42 @@ elseif(NOT COMMAND kiln_configure_target)
     message(FATAL_ERROR "Kiln: include(<kiln>/cmake/KilnOptions.cmake) before add_subdirectory(<kiln>)")
 endif()
 
-option(KILN_BUILD_TESTS "Build kiln-tests, Kiln's self tests" ${PROJECT_IS_TOP_LEVEL})
+# The parts beyond core and render. Off: not built, and the libraries only they need aren't downloaded.
+option(KILN_PHYSICS "Build kiln::physics (Jolt)" ON)
+option(KILN_AUDIO "Build kiln::audio" ON)
+option(KILN_UI "Build kiln::ui, text and plates for the player" ON)
+option(KILN_DEBUG_UI "Build kiln::debug_ui (Dear ImGui)" ON)
+set(kiln_all_parts OFF)
+if(KILN_PHYSICS AND KILN_AUDIO AND KILN_UI AND KILN_DEBUG_UI)
+    set(kiln_all_parts ON)
+endif()
+
+set(kiln_tests_default OFF)
+if(PROJECT_IS_TOP_LEVEL AND kiln_all_parts)
+    set(kiln_tests_default ON)
+endif()
+option(KILN_BUILD_TESTS "Build kiln-tests, Kiln's self tests (needs every part)" ${kiln_tests_default})
+if(KILN_BUILD_TESTS AND NOT kiln_all_parts)
+    message(FATAL_ERROR "Kiln: kiln-tests needs every part: turn KILN_BUILD_TESTS off, or KILN_PHYSICS, KILN_AUDIO, KILN_UI and KILN_DEBUG_UI on")
+endif()
 option(KILN_BUILD_EXAMPLES "Build the programs in examples/" ${PROJECT_IS_TOP_LEVEL})
 
 include(cmake/KilnDependencies.cmake)
 include(cmake/KilnShaders.cmake)
 include(cmake/KilnTesting.cmake)
 
-add_library(kiln STATIC
-    src/audio/audio.cpp
+# A static library of its own for each part, so that a program links only what it names: kiln_add_part(<part> SOURCES ...)
+# makes kiln_<part>, known as kiln::<part>.
+function(kiln_add_part part)
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "SOURCES")
+    add_library(kiln_${part} STATIC ${ARG_SOURCES})
+    add_library(kiln::${part} ALIAS kiln_${part})
+    target_include_directories(kiln_${part} PUBLIC include PRIVATE src)
+    kiln_configure_target(kiln_${part})
+endfunction()
+
+# --- core: the game loop, logging, files; the window and input (src/platform), which the loop reads ---
+kiln_add_part(core SOURCES
     src/core/alloc_tracker.cpp
     src/core/assert.cpp
     src/core/build_info.cpp
@@ -35,15 +62,37 @@ add_library(kiln STATIC
     src/core/frame_arena.cpp
     src/core/frame_stats.cpp
     src/core/log.cpp
-    src/debug_ui/debug_ui.cpp
     src/platform/events.cpp
     src/platform/gamepad.cpp
     src/platform/image.cpp
     src/platform/keyboard.cpp
     src/platform/platform.cpp
     src/platform/virtual_gamepad.cpp
-    src/platform/window.cpp
-    src/physics/physics.cpp
+    src/platform/window.cpp)
+configure_file(src/kiln_config.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/kiln_config.hpp @ONLY)
+target_include_directories(kiln_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+target_link_libraries(kiln_core
+    PUBLIC
+        SDL3::SDL3
+        glm::glm
+        $<$<BOOL:${KILN_PROFILE}>:Tracy::TracyClient>
+    PRIVATE
+        volk::volk) # the versions log_build_info() reports
+target_compile_definitions(kiln_core PUBLIC
+    GLM_FORCE_DEPTH_ZERO_TO_ONE
+    GLM_FORCE_RADIANS
+    VK_NO_PROTOTYPES
+    $<$<BOOL:${KILN_PROFILE}>:KILN_PROFILE>
+    $<$<AND:$<BOOL:${KILN_TRACK_ALLOCATIONS}>,$<NOT:$<AND:$<CONFIG:Debug>,$<BOOL:${KILN_SANITIZE}>>>>:KILN_TRACK_ALLOCATIONS>)
+# Compiled into each executable that links Kiln (not the static libraries): it must override a libc symbol,
+# and the linker wouldn't pull an otherwise unreferenced object out of the archive.
+set(kiln_is_executable $<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>)
+target_sources(kiln_core INTERFACE
+    $<${kiln_is_executable}:${CMAKE_CURRENT_SOURCE_DIR}/src/core/sanitizer_support.cpp>
+    $<${kiln_is_executable}:${CMAKE_CURRENT_SOURCE_DIR}/src/core/new_delete.cpp>)
+
+# --- render: the renderer, with the generated meshes and the scene it draws ---
+kiln_add_part(render SOURCES
     src/procgen/box.cpp
     src/procgen/cylinder.cpp
     src/procgen/icosphere.cpp
@@ -72,50 +121,50 @@ add_library(kiln STATIC
     src/render/upload.cpp
     src/render/vma.cpp
     src/render/vulkan.cpp
-    src/scene/scene.cpp
-    src/ui/ui.cpp)
-add_library(kiln::kiln ALIAS kiln)
-
-configure_file(src/kiln_config.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/kiln_config.hpp @ONLY)
-
-target_include_directories(kiln
-    PUBLIC  include
-    PRIVATE src ${CMAKE_CURRENT_BINARY_DIR}/generated)
-# stb_truetype: font rasterisation for the game's own UI; header-only, SYSTEM so its code is quiet.
-target_include_directories(kiln SYSTEM PRIVATE ${stb_SOURCE_DIR})
-
-target_link_libraries(kiln
+    src/scene/scene.cpp)
+target_link_libraries(kiln_render
     PUBLIC
-        SDL3::SDL3
+        kiln::core
         Vulkan::Headers
         volk::volk
         GPUOpen::VulkanMemoryAllocator
-        glm::glm
-        Jolt
-        $<$<BOOL:${KILN_PROFILE}>:Tracy::TracyClient>
-        kiln_imgui # public: the game builds its debug panels with ImGui calls (debug_ui.hpp)
     PRIVATE
         vk-bootstrap::vk-bootstrap)
 
-target_compile_definitions(kiln PUBLIC
-    GLM_FORCE_DEPTH_ZERO_TO_ONE
-    GLM_FORCE_RADIANS
-    VK_NO_PROTOTYPES
-    $<$<BOOL:${KILN_PROFILE}>:KILN_PROFILE>
-    $<$<AND:$<BOOL:${KILN_TRACK_ALLOCATIONS}>,$<NOT:$<AND:$<CONFIG:Debug>,$<BOOL:${KILN_SANITIZE}>>>>:KILN_TRACK_ALLOCATIONS>)
+# --- The optional parts ---
+if(KILN_PHYSICS)
+    kiln_add_part(physics SOURCES src/physics/physics.cpp)
+    target_link_libraries(kiln_physics PUBLIC kiln::core Jolt)
+endif()
+if(KILN_AUDIO)
+    kiln_add_part(audio SOURCES src/audio/audio.cpp)
+    target_link_libraries(kiln_audio PUBLIC kiln::core)
+endif()
+if(KILN_UI)
+    kiln_add_part(ui SOURCES src/ui/ui.cpp)
+    # stb_truetype: font rasterisation; header-only, SYSTEM so its code is quiet.
+    target_include_directories(kiln_ui SYSTEM PRIVATE ${stb_SOURCE_DIR})
+    target_link_libraries(kiln_ui PUBLIC kiln::render)
+endif()
+if(KILN_DEBUG_UI)
+    kiln_add_part(debug_ui SOURCES src/debug_ui/debug_ui.cpp)
+    # kiln_imgui is public: the game builds its debug panels with ImGui calls (debug_ui.hpp).
+    target_link_libraries(kiln_debug_ui PUBLIC kiln::render kiln_imgui)
+endif()
 
-kiln_configure_target(kiln)
-
-# Compiled into each executable that links Kiln (not the static library): it must override a libc symbol,
-# and the linker wouldn't pull an otherwise unreferenced object out of the archive.
-target_sources(kiln INTERFACE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/sanitizer_support.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/new_delete.cpp)
+# Every part that is built, for a program that doesn't choose.
+add_library(kiln INTERFACE)
+add_library(kiln::kiln ALIAS kiln)
+foreach(part IN ITEMS core render physics audio ui debug_ui)
+    if(TARGET kiln_${part})
+        target_link_libraries(kiln INTERFACE kiln_${part})
+    endif()
+endforeach()
 
 # Kiln's GLSL includes (lighting.glsl, brdf.glsl, ...), for game shaders: kiln_add_shaders(... INCLUDE_DIRS ...).
 set(KILN_SHADER_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shaders CACHE INTERNAL "Kiln's GLSL include directory")
 
-kiln_add_shaders(kiln SOURCES
+kiln_add_shaders(kiln_render SOURCES
     shaders/brdf_lut.comp
     shaders/env.comp
     shaders/irradiance.comp
@@ -135,9 +184,10 @@ kiln_add_shaders(kiln SOURCES
     shaders/taa_resolve.frag
     shaders/ambient_occlusion.frag
     shaders/ambient_occlusion_upsample.frag
-    shaders/tonemap.frag
-    shaders/ui.frag
-    shaders/ui.vert)
+    shaders/tonemap.frag)
+if(KILN_UI)
+    kiln_add_shaders(kiln_ui SOURCES shaders/ui.frag shaders/ui.vert)
+endif()
 
 # The clang-cl ASan build (Debug, KilnOptions) links LLVM's dynamic ASan runtime, whose DLL ships in the compiler's
 # resource directory rather than next to the linker: copied beside the executables, so the Debug build runs without
