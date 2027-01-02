@@ -6,14 +6,14 @@ What the game ships: 256x256 PNGs with a clear 4 px margin, copied to `<build>/i
 |---|---|---|
 | `medal_*`, `disc_*` | Whole medals; the disc alone, for rows of text | The same model, one medal turned into the others, below |
 | `arrow_back`, `lock` | The way back in the menu; a locked marble | Drawn by `cmake -P tools/ui_icons.cmake` |
-| `timer` | The stopwatch beside the running clock | The `icon` command, below |
-| `flag_checkpoint`, `flag_finish` | Beside the splits | The `icon` command |
-| `star` | Beside how many stars are taken | A drawn placeholder, until one is made with the `icon` command |
+| `timer` | The stopwatch beside the running clock | The `gfx taw` command, below |
+| `flag_checkpoint`, `flag_finish` | Beside the splits | The `gfx taw` command |
+| `star` | Beside how many stars are taken | A drawn placeholder, until one is made with the `gfx taw` command |
 | `flag_checkpoint_taken` | A checkpoint once taken | `flag_checkpoint` with its cloth coloured green, by `tools/ui_icons.cmake` |
-| `menu_*` | Before the main menu's entries | The `icon` command |
+| `menu_*` | Before the main menu's entries | The `gfx taw` command |
 | `marble_*` | The designed marbles | `tools/marble_pictures.cmake` |
 
-The `icon` command is in DevNotes (`_shared/game-icons`): it runs FLUX 3 Image Klein locally, in one style of maple, walnut and
+The `gfx taw` command is in DevNotes (`_shared/gfx`): it runs FLUX 3 Image Klein locally, in one style of maple, walnut and
 brass. The same description, shape and take give the same picture again:
 
 | File | Description | Shape | Take |
