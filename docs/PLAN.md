@@ -109,22 +109,7 @@ taw/
   CMakeLists.txt
   CMakePresets.json
   cmake/              # the game's own dependencies
-  kiln/               # the engine (static library), a CMake project of its own
-    cmake/            # build options, dependencies, shader compile and run test helpers
-    tests/            # kiln-tests, the engine's self tests
-    examples/         # small programs on Kiln alone
-    include/kiln/     # public headers, mirroring src/
-    src/
-      platform/       # SDL3 window, keyboard and controller input, timing
-      core/           # logging, allocators, frame stats, files
-      scene/          # entities and transforms
-      render/         # Vulkan context, swapchain, pipelines, meshes, lighting, IBL, shadows, post, cameras
-      physics/        # thin wrapper over Jolt
-      procgen/        # mesh generators (icosphere, bevelled box, ramp), noise
-      audio/          # device, looping and one-shot voices
-      ui/             # the game's UI drawing
-      debug_ui/       # Dear ImGui for the debug panel
-    shaders/          # engine shaders (post, IBL, shadows)
+  kiln/               # the engine, a submodule (hyzor/kiln); its AGENTS.md has the layout
   game/               # Taw (executable)
     src/              # the game, levels, generator, marble, menu and HUD, saved files
     shaders/          # game shaders (glass marble, wood)
@@ -566,9 +551,9 @@ speed skips one; no collision, so it never disturbs the marble.
 | Random courses | Later, on the bold route |
 
 ### Step 20: Kiln, an engine for other games too · ✅ done (2026-12-29)
-Kiln is developed here, in `kiln/`, builds and tests by itself, has nothing of Taw in it, and is published with its history to
-[hyzor/kiln](https://github.com/hyzor/kiln) after each merge that changes it (HANDBOOK A-116; [archived](plan-history.md#step-20-kiln-in-its-own-repository-completed-sub-steps)).
-The rules that keep it agnostic are in AGENTS.md ("Kiln stays agnostic"). **Open:** the real split, now step 23.2.
+Kiln builds and tests by itself and has nothing of Taw in it. Until Step 23 it was developed here and published with its history to
+[hyzor/kiln](https://github.com/hyzor/kiln) (HANDBOOK A-116; [archived](plan-history.md#step-20-kiln-in-its-own-repository-completed-sub-steps)).
+The rules that keep it agnostic are now in Kiln's own AGENTS.md.
 
 ### Step 21: Brass, the pieces that react · 🚧 in progress (plan approved 2026-12-31)
 Brass gets one meaning (user, 2026-12-31): **brass reacts to the marble** (HANDBOOK G-132). First a bumper; the speed boost (under
@@ -608,91 +593,11 @@ Goal: short bursts and trails of small glowing or dusty sprites, general enough 
 
 **Order:** 22.1, then 19.1a with 22.2; one PR each.
 
-### Step 23: Kiln in parts, with advanced rendering, for visual demos · 🚧 in progress (plan approved 2027-01-02)
-Goal (user, 2027-01-02): a modern, cross-platform, fast engine with a low footprint and advanced rendering techniques, used for procedurally generated
-visual demos as well as Taw. **Kiln is now the main driver, and Taw stays a first-class game on it** (HANDBOOK A-120). A program takes only the parts it
-wants, from everything down to pure rendering.
-
-**Before 23.1:** one library always brought in Jolt, ImGui, SDL and audio. **Still so:** `Renderer` has a fixed order of passes, creates all of them at startup, and gives a
-program no place for a pass of its own. `falling-boxes` was 5.5 MB stripped, 1.75 MB compressed (Release, Linux, without its shaders and font).
-Size is measured and kept low, but 64 KB is not a goal: Vulkan setup, SDL and the C++ runtime rule it out.
-
-**Approach:**
-- **One CMake target per part:** `kiln::core` (with `platform`), `kiln::render` (with `procgen` and `scene`), `kiln::physics`, `kiln::audio`, `kiln::ui`,
-  `kiln::debug_ui`; `kiln::kiln` stays as all of them, so Taw doesn't change. `KILN_PHYSICS`, `KILN_AUDIO`, `KILN_UI` and `KILN_DEBUG_UI` (on by default)
-  decide what is built and downloaded. Parts are chosen at build time: no plugins, no virtual interfaces.
-- **A small render graph:** a pass names the images and buffers it reads and writes; the graph places the barriers, shares memory between short-lived
-  images and times each pass. Built once and again on resize or a settings change, so a frame allocates nothing. Today's passes move onto it, and a
-  program adds its own. Without it every new technique adds barriers by hand to `renderer.cpp`.
-- **Passes are optional:** one that isn't asked for creates no pipeline, image or shader file.
-- **Techniques come when a demo needs them,** each with its GPU cost in PERF.md and a switch. Ray tracing stays optional: Kiln must run without it.
-
-**Sub-steps,** one PR or more each:
-- 23.1 ✅ done (2027-01-02) **Kiln in parts** ([archived](plan-history.md#step-23-kiln-in-parts-from-plan-231)): `minimal` is 3.7 MB stripped, 1.15 MB compressed
-  (PERF.md). **Open:** `minimal` hasn't been built on Windows.
-- 23.2 **Kiln in its own repository** (⏳ planned; plan below approved 2027-01-02, with the submodule). *Done when* both repositories' CI is green, and Taw builds and passes
-  its verify wrapper from a fresh clone. The steps below then move to Kiln's plan.
-- 23.3 **The render graph,** with today's passes on it. *Done when* Taw's benchmark views look the same, its GPU times are within the noise, and
-  there are no validation messages or allocations per frame.
-- 23.4 **Passes of a program's own, and optional passes.** Fullscreen and compute passes, and shaders reloaded when saved (development builds only).
-  *Done when* `minimal` draws a raymarched scene that hides and is hidden by a mesh, and creates none of the unused passes.
-- 23.5 **The first demos: single scenes,** each one place with a fixed or slowly circling camera (user, 2027-01-02). The first is a raymarched landscape with
-  fog, and brings bloom. Each later scene adds one or two techniques, order open: volumetric light and clouds; depth of field; GPU particles in the
-  millions; meshes generated on the GPU, drawn indirectly; global illumination; ray-traced shadows and reflections.
-  *Done when* the user likes the first scene and it runs at 60 fps at 1080p on the laptop.
-- 23.6 **A scripted camera and a timeline:** camera paths, cuts and values over time, motion blur, and a fixed-step mode that writes frames for video.
-  *Done when* a demo plays from start to end and every run draws the same frames.
-- 23.7 **Skeletal animation:** joints, poses blended and made in code (walk cycles, inverse kinematics), skinned on the GPU, with motion vectors for TAA.
-  *Done when* a generated creature walks through a scene.
-- 23.8 **Physics in the demos,** on `kiln::physics`: many bodies drawn instanced, then ragdolls on 23.7's skeletons.
-
-#### 23.2 in detail: the extraction
-**Starting point:** `hyzor/kiln` already holds `kiln/` with its whole history, published after each merge, so nothing has to be rewritten. What it lacks is
-everything a project needs around its code: CI, tools, agent rules, plan, handbook. Since 2026-12-29, 6 of the 8 commits that changed `kiln/` also changed
-`game/`; each of those would now be two PRs. That is the price of the split.
-
-**Decisions** (approved by the user, 2027-01-02):
-- **Taw takes Kiln as a submodule at `kiln/`,** not through FetchContent: every path stays as it is, the pinned commit shows in each diff, and the engine can be
-  changed and tried from inside Taw's checkout. Price: clones need `--recurse-submodules`.
-- **Taw only merges a pin that is on Kiln's `main`;** CI checks it. Kiln also merges with merge commits only, so a commit tried on a branch keeps its hash.
-- **A change to both:** branch in `kiln/` and in Taw; Kiln's PR merges first, then Taw's with the new pin.
-- **Kiln's handbook starts fresh,** numbered from K-001, with a short entry for each decision that still binds (A-119's particles, A-120). The 54 entries Kiln's
-  comments cite stay in Taw's handbook, as Kiln's README already says; moving them would copy history for no gain.
-- **Each repository checks its own code.** Taw stops building `kiln-tests` and Kiln's examples, and its clang-tidy and CodeQL cover `game/` only.
-- **Taw tries Kiln's `main` once a week** in a scheduled job that isn't required, so a break shows up before Taw needs the update.
-
-**Order:** nothing may change `kiln/` in Taw between a and d.
-- a. **Freeze.** 23.1 is merged and published, and no open PR touches `kiln/`. Check that Taw's `kiln/` and `hyzor/kiln` are the same tree
-  (`git rev-parse main:kiln`), then disable the publishing workflow (not deleted yet).
-- b. **Kiln stands alone** (PR in `hyzor/kiln`, which tests its own CI): CI with Taw's jobs for Linux, Windows and lavapipe, plus `minimal`; clang-tidy, CodeQL, the review
-  workflow and `cubic.yaml`; `.clang-tidy`, `.editorconfig`, `.gitattributes`; `tools/verify` and `tools/tidy` for both systems, and the neutrality check;
-  AGENTS.md with the shared DevNotes fragments; PLAN (23.3 on), HANDBOOK, PERF and BUGS; a README that no longer sends changes to Taw.
-- c. **Settings of `hyzor/kiln`** (user): merge commits only, a ruleset for `main` with the new required checks, Cubic and CodeRabbit,
-  the `CLAUDE_CODE_OAUTH_TOKEN` secret, a description.
-- d. **Taw switches** (PR in Taw): `kiln/` is replaced by the submodule at Kiln's `main`; checkouts in CI fetch it; the "Kiln by itself" step, the neutrality check
-  and `publish-kiln.yml` go; the pin check and the weekly job come; cache keys, CodeQL, tidy, AGENTS.md, README and this plan follow. Required checks
-  keep their names.
-- e. **Clean up** (user): delete the publishing deploy key and the `publish-kiln` environment.
-
-**Checks before d merges:** a fresh recursive clone passes the verify wrapper on Linux, Windows CI is green, and the benchmark views look the same as before.
-
-**Going back:** until b merges, enabling the publishing again is enough. After b, Taw still builds from its own `kiln/` until d, but publishing would fail, as
-`hyzor/kiln` has commits of its own: they would first have to come into Taw. After d, reverting it brings `kiln/` back as files, without later engine work.
-
-**Risks:** a forgotten `git submodule update` builds an old engine (CMake warns when `kiln/` isn't at the pin, and stops if it is empty); rules and CI that are
-now in two places drift apart (the shared text already comes from DevNotes; CI is accepted as a copy).
-
-**What decides in the demos:** visual fidelity first, within a budget each demo states before it is built (frame time on the laptop, program size); both
-are measured and go in PERF.md.
-
-**Where the demos live:** in Kiln's repository, under `demos/`, so an engine change and the demo that needs it are one PR. Kiln's CI doesn't build Taw: Taw
-moves to a newer Kiln in a PR of its own, where its full checks run, and a change that breaks Taw is fixed before that merges.
-
-**Not in it:** an editor, a scripting language (camera scripts are C++ data), a scene file format, networking, other graphics APIs, and asset import (glTF):
-models and animations are generated, which keeps programs small. Reconsider import if generated characters don't look good enough (23.7).
-
-**Risks:** 23.3 touches every pass Taw draws, so it must not overlap other rendering work. From 23.2 on, a change to both engine and game
-takes two PRs. Each technique costs upkeep; one no demo uses is removed.
+### Step 23: Kiln in parts, and in its own repository · ✅ done (2027-01-02)
+Kiln leads, driven by visual demos, and Taw is a first-class game on it (HANDBOOK A-120). It is built in parts (23.1) and lives in
+[hyzor/kiln](https://github.com/hyzor/kiln), which Taw takes as a submodule (23.2; [archived](plan-history.md#step-23-kiln-in-its-own-repository-from-plan-232)). The steps after that, from
+the render graph on, are in [Kiln's plan](https://github.com/hyzor/kiln/blob/main/docs/PLAN.md). **Open:** the publishing key and its environment are to be deleted (user). When the
+render graph comes in, Taw's benchmark views and GPU times are compared before and after.
 
 ### Track A: Audio
 A.1 rolling, A.2 impacts, A.3 checkpoint and finish sounds and A.4 moving pieces and wind are built and tuned by ear

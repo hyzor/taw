@@ -9,6 +9,20 @@ if(PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR)
     message(FATAL_ERROR "In-source builds are not supported. Use a preset: cmake --preset debug")
 endif()
 
+# Kiln, the engine, is a git submodule (HANDBOOK A-120).
+if(NOT EXISTS ${PROJECT_SOURCE_DIR}/kiln/CMakeLists.txt)
+    message(FATAL_ERROR "kiln/ is empty. Run: git submodule update --init")
+endif()
+# After a pull or a branch switch kiln/ stays where it was. Only a warning: trying Taw with another Kiln is how both are developed.
+find_package(Git QUIET)
+if(GIT_FOUND)
+    execute_process(COMMAND ${GIT_EXECUTABLE} submodule status kiln WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        OUTPUT_VARIABLE kiln_status ERROR_QUIET)
+    if(kiln_status MATCHES "^\\+")
+        message(WARNING "kiln/ isn't at the commit Taw pins. Unless you meant that, run: git submodule update")
+    endif()
+endif()
+
 # Kiln's build options and toolchain settings; they apply to every target, so they come first.
 include(kiln/cmake/KilnOptions.cmake)
 
@@ -21,10 +35,8 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
 
 include(cmake/TawDependencies.cmake)
 
-# Kiln is developed here (HANDBOOK A-116), so its tests and examples are part of this build.
-set(KILN_BUILD_TESTS ON)
-set(KILN_BUILD_EXAMPLES ON)
+# Kiln's own CI runs its tests and examples. FORCE: build directories from before the submodule have them on.
+set(KILN_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(KILN_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 add_subdirectory(kiln)
 add_subdirectory(game)
-
-add_test(NAME kiln-neutral COMMAND ${CMAKE_COMMAND} -P ${PROJECT_SOURCE_DIR}/tools/check_kiln_neutral.cmake)

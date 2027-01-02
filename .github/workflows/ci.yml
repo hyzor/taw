@@ -4,7 +4,7 @@
 # GitHub's Ubuntu images ship an older clang that cannot build our C++23 code. Warnings are errors in our
 # code, so a warning fails the build.
 #
-# Docs-only PRs (only *.md, docs/, kiln/docs/, course layouts game/levels/*.toml (A-101), changed course pictures
+# Docs-only PRs (only *.md, docs/, course layouts game/levels/*.toml (A-101), changed course pictures
 # game/assets/courses/*.png (A-114) or files no job here reads: cubic.yaml,
 # the other workflows, .github/codeql/, .editorconfig and .gitignore (A-111)) skip the build, tidy, runtime and Windows jobs, and so does a docs-only push to a PR whose previous head passed this workflow
 # (HANDBOOK A-087): the `changes` job below classifies the PR or push (renames count both paths) and the rest
@@ -31,11 +31,11 @@ concurrency:
 jobs:
   # Classifies PRs for the jobs below. Runs no repository code (no checkout): it only asks the API which
   # files changed, and for a push to a PR, how the previous head's run of this workflow ended. `code=false`
-  # when every changed file of the PR, or of a qualifying push (A-087), is documentation (*.md, docs/ or kiln/docs/), a file
+  # when every changed file of the PR, or of a qualifying push (A-087), is documentation (*.md or docs/), a file
   # no job here reads (A-111; .github/scripts/ and this workflow are read, so they count as code)
   # or a course layout (game/levels/*.toml: checked by the local self test and in playtest, HANDBOOK A-101)
   # or its menu picture (game/assets/courses/*.png, only when modified: the build lists them by name, A-114).
-  # `kiln=false` when nothing in kiln/ changed: building Kiln by itself would repeat what main already did.
+  # A new pin of Kiln (the file `kiln`) counts as code.
   changes:
     name: changes
     runs-on: ubuntu-latest
@@ -46,7 +46,6 @@ jobs:
       pull-requests: read
     outputs:
       code: ${{ steps.filter.outputs.code }}
-      kiln: ${{ steps.filter.outputs.kiln }}
     steps:
       - name: Classify changed files
         id: filter
@@ -68,16 +67,12 @@ jobs:
           # game/levels/ (*.toml). The check of main's movement since the previous run passes false: a layout change on
           # main must still re-test a code PR against it (review of PR #120). A course's picture goes with its layout, but only a
           # modified one: adding, removing or renaming one can break the build, which lists them by name (A-114).
-          classify='def docs: startswith("docs/") or startswith("kiln/docs/") or endswith(".md") or
+          classify='def docs: startswith("docs/") or endswith(".md") or
                       IN("cubic.yaml", ".editorconfig", ".gitignore") or startswith(".github/codeql/") or
                       (startswith(".github/workflows/") and . != ".github/workflows/ci.yml") or
                       ($levels and startswith("game/levels/") and endswith(".toml") and (ltrimstr("game/levels/") | contains("/") | not));
                     def picture: $levels and .status == "modified" and (.filename | startswith("game/assets/courses/") and endswith(".png"));
                     .files | if length >= 300 then "true" else (if any(.[]; ((.filename | docs | not) and (picture | not)) or (.previous_filename != null and (.previous_filename | docs | not))) then "true" else "false" end) end'
-
-          # Whether Kiln by itself has to be built again: a file in kiln/ changed, or this workflow. Like above, true from 300 files.
-          kiln='.files | length >= 300 or any(.[] | .filename, (.previous_filename // empty);
-                                              startswith("kiln/") or . == ".github/workflows/ci.yml")'
 
           # The last run of this workflow for commit $2, on event $1: its id if it succeeded, else nothing.
           passed_run() {
@@ -152,9 +147,8 @@ jobs:
           fi
           code=$(printf '%s' "$json" | jq -r --argjson levels true "$classify") || code=true
           echo "changed files:"; printf '%s' "$json" | jq '.files[] | .filename, (.previous_filename // empty)'
-          kiln_changed=$(printf '%s' "$json" | jq -r "$kiln") || kiln_changed=true
-          echo "code changes: $code; in kiln/: $kiln_changed"
-          { echo "code=$code"; echo "kiln=$kiln_changed"; } >> "$GITHUB_OUTPUT"
+          echo "code changes: $code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
 
   build:
     name: build (${{ matrix.name }})
@@ -183,7 +177,6 @@ jobs:
             cxx: clang++
             pch_flags: -Xclang -fno-pch-timestamp
             self_test: true
-            kiln_alone: true
           # Keeps the code portable across compilers. LTO turns itself off here: lld can't link GCC LTO objects.
           - name: gcc release
             preset: release
@@ -220,6 +213,8 @@ jobs:
       - name: Check out
         if: env.RUN_CODE == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
 
       # Dependency sources (FetchContent) only change when the two files in the key do. With CMP0168
       # (CMake 4), population stamps live in CMakeFiles/fc-stamp and fc-tmp; without them the sources are recloned.
@@ -268,36 +263,7 @@ jobs:
           SDL_VIDEO_DRIVER: offscreen
           VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.json
         run: |
-          "$BUILD_DIR/kiln-tests"
           "$BUILD_DIR/taw" --self-test
-
-      # Kiln is published on its own (publish-kiln.yml, HANDBOOK A-116), so it must build and pass its tests without the
-      # rest of this repository: a copy of kiln/ outside it, with only the dependency sources reused. A step rather than
-      # a job, so the required checks keep their names. Skipped only when `changes` said that nothing in kiln/ changed.
-      - name: Kiln by itself (lavapipe)
-        if: (matrix.kiln_alone) && env.RUN_CODE == 'true' && needs.changes.outputs.kiln != 'false'
-        shell: bash
-        env:
-          SDL_VIDEO_DRIVER: offscreen
-          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.json
-        run: |
-          sources=()
-          for dir in "$PWD/$BUILD_DIR"/_deps/*-src; do
-            name=$(basename "$dir" -src)
-            sources+=("-DFETCHCONTENT_SOURCE_DIR_${name^^}=$dir")
-          done
-          cp -r kiln "$RUNNER_TEMP/kiln"
-          cd "$RUNNER_TEMP/kiln"
-          cmake --preset release -DKILN_WARNINGS_AS_ERRORS=ON "${sources[@]}"
-          cmake --build --preset release
-          ctest --preset release --output-on-failure
-          # Rendering alone: the parts a program leaves out must be neither needed nor fetched.
-          cmake --preset minimal -DKILN_WARNINGS_AS_ERRORS=ON "${sources[@]}"
-          cmake --build --preset minimal
-          ctest --preset minimal --output-on-failure
-          for library in joltphysics imgui stb; do
-            test ! -e "build/minimal/_deps/$library-build"
-          done
 
   # Static analysis with clang-tidy (.clang-tidy, tools/tidy.sh): Clang Static Analyzer (leaks, use-after-free,
   # use-after-move, null dereference), bugprone, performance, modernize and naming checks. Configure only; no build.
@@ -322,6 +288,23 @@ jobs:
 
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+
+      # Taw must build from commits that stay in Kiln's history, not from a branch that can go away. Here because this job is required.
+      - name: Kiln's pin is on its main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          api() { curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$1"; }
+          pin=$(api "$REPO/contents/kiln?ref=$GITHUB_SHA" | python3 -c 'import json, sys; print(json.load(sys.stdin)["sha"])')
+          status=$(api "hyzor/kiln/compare/$pin...main" | python3 -c 'import json, sys; print(json.load(sys.stdin)["status"])')
+          echo "Kiln's main is '$status' compared with the pin $pin"
+          if [ "$status" != ahead ] && [ "$status" != identical ]; then
+            echo "::error::Kiln $pin isn't on hyzor/kiln's main yet: merge its PR first, then run this again"; exit 1
+          fi
 
       # Same key and paths as the Linux build jobs, so all four share one copy of the dependency sources.
       - name: Restore dependency sources
@@ -371,6 +354,8 @@ jobs:
 
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
 
       # tools/verify.sh builds the debug preset into build/debug; same dependency sources as the build jobs.
       - name: Restore dependency sources
@@ -425,6 +410,8 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
 
       # The pinned toolchain, unpacked (~1 min to download and install): cached, keyed on the install script, which
       # holds every version and checksum (PLAN Track C.7). Shared by the Windows jobs; the install script is the
@@ -573,6 +560,8 @@ jobs:
       - name: Check out
         if: env.RUN_CODE == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
 
       - name: Restore pinned tools
         id: tools-cache

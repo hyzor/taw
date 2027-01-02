@@ -1,6 +1,6 @@
 #pragma once
 
-// Every self test of Taw, by topic (Kiln's are in kiln-tests). Run by `taw --self-test [topic]`.
+// Every self test of Taw, by topic (Kiln's are in its own repository). Run by `taw --self-test [topic]`.
 
 #include <string_view>
 

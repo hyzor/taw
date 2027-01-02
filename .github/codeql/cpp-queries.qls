@@ -1,6 +1,6 @@
-# CodeQL query suite for Kiln and Taw: GitHub's security-and-quality suite, minus rules that only produce noise
+# CodeQL query suite for Taw: GitHub's security-and-quality suite, minus rules that only produce noise
 # here. Each exclusion has a reason; security queries are never excluded.
-- description: Kiln/Taw C++ security and quality queries
+- description: Taw C++ security and quality queries
 - import: codeql-suites/cpp-security-and-quality.qls
   from: codeql/cpp-queries
 - exclude:

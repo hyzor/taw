@@ -23,7 +23,7 @@ Building and the game's controls are in the [README](../README.md).
 | `--probe-interval <frames>` | That probe's capture cadence (default: every 3rd frame) |
 | `--debug-menu` | Start with the debug panel open (never in benchmark and screenshot runs) |
 | `--run-for <seconds>` | Exit after this long |
-| `--self-test [topic]` | Run Taw's self tests, or only one topic's (`camera`, `saves`, `controller`, ...; an unknown name lists them all; the engine's are `kiln-tests [topic]`, beside `taw`); exits with 0 on success |
+| `--self-test [topic]` | Run Taw's self tests, or only one topic's (`camera`, `saves`, `controller`, ...; an unknown name lists them all); exits with 0 on success |
 | `--benchmark` | See [Benchmark](#benchmark) |
 | `--screenshots`, `--screenshot` | See [Screenshots](#screenshots) |
 | `--ui hud\|hud-missed\|tutorial\|tutorial-finish\|finish\|finish-creator\|finish-slow\|finish-pad\|menu\|menu-courses\|menu-tutorial\|menu-locked\|menu-random\|menu-saved\|menu-marbles\|menu-marbles-locked\|menu-controls\|menu-controls-pad\|menu-settings` | Draw that piece of UI with sample data over a benchmark or screenshot run |

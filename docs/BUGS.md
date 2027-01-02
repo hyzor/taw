@@ -5,35 +5,21 @@ Minor and Trivial review findings (from PR reviews or our own) that were deferre
 Fix them in a later PR: delete the line in the PR that fixes it (the commit is the history). Declined findings are not
 listed here; their reasoning lives in the review thread.
 
+The engine's are in [Kiln's list](https://github.com/hyzor/kiln/blob/main/docs/BUGS.md).
 `PR #n` links point at the finding's thread (or the PR when the finding was only in a review body).
 
-## Debug overlay (Kiln `debug_ui`, F1 panel)
+## Debug overlay (F1 panel)
 
-- [ ] F1 can't close the panel while an ImGui text field has keyboard capture: reserve the toggle key before capture
-  ([PR #102](https://github.com/hyzor/taw/pull/102#discussion_r4984211767)).
-- [ ] A failed ImGui Vulkan device-object creation or descriptor allocation doesn't fail `DebugUi::create`
-  ([PR #102](https://github.com/hyzor/taw/pull/102#discussion_r4984211771),
-  [PR #104](https://github.com/hyzor/taw/pull/104#discussion_r4985201733)).
-- [ ] The ImGui pipeline isn't rebuilt when the swapchain format changes
-  ([PR #102](https://github.com/hyzor/taw/pull/102#discussion_r4984211776)).
-- [ ] SDL text input stays on when the panel closes mid-entry
-  ([PR #102](https://github.com/hyzor/taw/pull/102#discussion_r4984396858)).
-- [ ] Mouse-button releases aren't forwarded to ImGui while the panel is closed (a drag released after F1 sticks)
-  ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985206835)).
 - [ ] Ctrl-click input on the camera sliders isn't clamped, unlike the marble sliders
   ([PR #102](https://github.com/hyzor/taw/pull/102#discussion_r4984396842)).
 
-## Game UI (Kiln `ui`, HUD, menu)
+## Game UI (HUD, menu)
 
 - [ ] A very long course name fills the UI batch and drops the HUD's time and falls line: elide the title at a UTF-8
   boundary ([PR #103](https://github.com/hyzor/taw/pull/103#discussion_r4985208199),
   [PR #104](https://github.com/hyzor/taw/pull/104#discussion_r4985201680)).
 - [ ] A very long load error widens the menu panel and pushes the entries off screen
   ([PR #104](https://github.com/hyzor/taw/pull/104#discussion_r4985201682)).
-- [ ] After a failed atlas build at one size, `rebuild_atlas` never retries that size
-  ([PR #103](https://github.com/hyzor/taw/pull/103#discussion_r4985208207)).
-- [ ] Invalid UTF-8 isn't rejected before a glyph is picked
-  ([PR #105](https://github.com/hyzor/taw/pull/105#discussion_r4985206841)).
 
 ## Course switching and runs (10.3d, 10.3e)
 
@@ -114,8 +100,6 @@ listed here; their reasoning lives in the review thread.
 
 ## Screenshots and tests
 
-- [ ] The pointer's self test pushes SDL events from `kiln/tests/debug_ui.cpp`; platform APIs belong in
-  `kiln/src/platform/` ([PR #127](https://github.com/hyzor/taw/pull/127#pullrequestreview-6451502649)).
 - [ ] View runs rotate `latest/` → `previous/` before the UI's startup checks, so a failed start can cost the previous
   set ([PR #103](https://github.com/hyzor/taw/pull/103)).
 - [ ] The switching self test calls `game.physics()` even when both the switch and the restore failed
@@ -142,3 +126,5 @@ listed here; their reasoning lives in the review thread.
   one does ([PR #142](https://github.com/hyzor/taw/pull/142#discussion_r5026085593)).
 - [ ] Two running instances: toggling the ghost in one writes the rumble setting it read at startup over the other's
   change ([PR #142](https://github.com/hyzor/taw/pull/142#pullrequestreview-6471291753)).
+- [ ] The course menu's star icon would overlap a count with two digits: its place is measured from "0/0"
+  ([PR #203](https://github.com/hyzor/taw/pull/203#discussion_r5114666983)).

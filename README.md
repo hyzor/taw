@@ -9,7 +9,7 @@
 
 A desktop marble game: roll a glass marble through wooden courses, against the clock.
 
-Taw runs on [**Kiln**](https://github.com/hyzor/kiln), its own small game and rendering engine built on Vulkan. The marble, the wood and the
+Taw runs on [**Kiln**](https://github.com/hyzor/kiln), a small game and rendering engine built on Vulkan and made alongside it. The marble, the wood and the
 course geometry are generated procedurally: no textures and no hand-made models.
 
 > *A taw is the shooter marble, the one you play with. Glass marbles are made in a kiln.*
@@ -47,7 +47,13 @@ You need:
 - `glslc` (shaderc), and the Vulkan validation layers for debug builds
 - A GPU and driver with Vulkan 1.3 and `VK_KHR_push_descriptor`
 
-CMake downloads the other libraries on the first run.
+Clone with the engine, which is a git submodule:
+
+```sh
+git clone --recurse-submodules https://github.com/hyzor/taw.git
+```
+
+In a clone without it, and after every pull, run `git submodule update --init`. CMake downloads the other libraries on the first run.
 
 ### Building on Linux
 
@@ -87,7 +93,7 @@ The UI font is Fira Sans (SIL Open Font License 1.1).
 
 | Path | Contents |
 |---|---|
-| `kiln/` | The engine; does not depend on the game and builds alone (in `kiln/`: `cmake --workflow --preset debug`, on Windows `windows-debug`). Published as [hyzor/kiln](https://github.com/hyzor/kiln) for other games; see [its README](kiln/README.md) |
+| `kiln/` | The engine, a submodule: [hyzor/kiln](https://github.com/hyzor/kiln), with its own plan, rules and tests |
 | `game/` | Taw itself: marble, levels, gameplay |
 | `cmake/` | The game's own dependency pins; the rest of the build is in `kiln/cmake/` |
 | `tools/` | Verification and lint scripts |

@@ -40,5 +40,7 @@ jobs:
             while IFS=$'\t' read -r id ref key size; do
               echo "$ref $key ($((size / 1000000)) MB)"
               # Already gone (evicted, or deleted by another run) is fine.
-              gh api -X DELETE "repos/$REPO/actions/caches/$id" --silent || echo "  not deleted"
+              if ! error=$(gh api -X DELETE "repos/$REPO/actions/caches/$id" --silent 2>&1) && [[ "$error" != *"HTTP 404"* ]]; then
+                echo "::warning::cache $id not deleted: $error"
+              fi
             done

@@ -63,8 +63,8 @@ for preset in "${presets[@]}"; do
         && cmake --build --preset "$preset" 2>&1 | progress "$logs/build-$preset.log"; then
         pass "$preset builds without warnings"
     else
-        fail "$preset build (full log: $logs/build-$preset.log)"
-        grep -E "error|warning:" "$logs/build-$preset.log" "$logs/configure-$preset.log" | grep -v "_deps/" | head -40
+        fail "$preset build (full logs: $logs/configure-$preset.log and, if it got that far, $logs/build-$preset.log)"
+        grep -isE "error|warning:" "$logs/build-$preset.log" "$logs/configure-$preset.log" | grep -v "_deps/" | head -40
     fi
 done
 
@@ -95,7 +95,7 @@ fi
 
 echo "== Run"
 for preset in "${presets[@]}"; do
-    if ctest --preset "$preset" --output-on-failure 2>&1 | progress "$logs/ctest-$preset.log"; then
+    if ctest --preset "$preset" --no-tests=error --output-on-failure 2>&1 | progress "$logs/ctest-$preset.log"; then
         pass "$preset ctest: self tests, game, playground and screenshot runs clean"
     else
         fail "$preset ctest (full log: $logs/ctest-$preset.log)"
