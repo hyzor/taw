@@ -596,8 +596,8 @@ Goal: short bursts and trails of small glowing or dusty sprites, general enough 
 ### Step 23: Kiln in parts, and in its own repository · ✅ done (2027-01-02)
 Kiln leads, driven by visual demos, and Taw is a first-class game on it (HANDBOOK A-120). It is built in parts (23.1) and lives in
 [hyzor/kiln](https://github.com/hyzor/kiln), which Taw takes as a submodule (23.2; [archived](plan-history.md#step-23-kiln-in-its-own-repository-from-plan-232)). The steps after that, from
-the render graph on, are in [Kiln's plan](https://github.com/hyzor/kiln/blob/main/docs/PLAN.md). **Open:** the publishing key and its environment are to be deleted (user). When the
-render graph comes in, Taw's benchmark views and GPU times are compared before and after.
+the render graph on, are in [Kiln's plan](https://github.com/hyzor/kiln/blob/main/docs/PLAN.md). **Open:** the publishing key and its environment are to be deleted (user). The render
+graph came in on 2027-01-02 with the same views and GPU times.
 
 ### Track A: Audio
 A.1 rolling, A.2 impacts, A.3 checkpoint and finish sounds and A.4 moving pieces and wind are built and tuned by ear
