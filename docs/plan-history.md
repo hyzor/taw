@@ -3238,3 +3238,10 @@ than the DualSense.
   burst in `examples/falling_boxes`. Tests: particles die on time, a full system stays within its size, the same seed gives the same result, and the
   GPU draws one where expected and hides one behind a wall.
   - *Done when:* the verify wrapper passes without validation messages, and the cost of a full system is measured and in PERF.md.
+
+## Step 23: Kiln in parts (from PLAN, 23.1)
+
+- 23.1 ✅ done (2027-01-02) **Kiln in parts.** Targets and options as above, and an example `minimal` (a window and a turning box) on `kiln::render` alone.
+  *Done when* `minimal` configures without downloading Jolt or ImGui, CI builds it that way, its size is in PERF.md, and Taw passes unchanged.
+  *As built:* SDL's 2D renderer, GPU layer and camera are off in every build, as nothing uses them (0.6 MB less). CodeQL's list of Kiln's object folders follows
+  the parts.

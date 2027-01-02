@@ -183,7 +183,7 @@ Kiln is an engine for other games too (user decision, HANDBOOK A-116), developed
 - **No game words** (Taw, marble, course) and no PLAN references in `kiln/`, comments and tests included; give the reason
   instead. HANDBOOK references are fine. The `kiln-neutral` test (`tools/check_kiln_neutral.cmake`) checks this; only
   `kiln/README.md` may name Taw.
-- **Only what Taw needs now, in its general form.** No features for games that don't exist yet.
+- **Only what Taw or a demo needs now, in its general form** (PLAN Step 23, HANDBOOK A-120). No features for programs that don't exist yet.
 - **`kiln/` builds and passes its tests by itself.** Engine behaviour is tested in `kiln/tests/`, not only through the game.
   CI builds a copy of it alone. When a public API changes, update `kiln/examples/` too, and `kiln/README.md` if it mentions it.
 - **Every merge that changes `kiln/` is published** to `hyzor/kiln` (`.github/workflows/publish-kiln.yml`), with its commit
