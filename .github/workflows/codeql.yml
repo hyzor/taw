@@ -2,7 +2,7 @@
 # Results appear in the repository's Security tab (Code scanning).
 #
 # Two jobs, so repository code never runs with a write-capable token:
-#   codeql-build    (contents: read)          builds, and creates the CodeQL database while compiling Kiln and Taw
+#   codeql-build    (contents: read)          builds, and creates the CodeQL database while compiling Taw
 #   codeql-analyze  (security-events: write)  runs no repository code: analyzes the database, uploads the SARIF
 #
 # CodeQL extracts every file the compiler builds, and path filters don't apply to compiled languages, so
@@ -21,9 +21,9 @@ on:
   push:
     branches: [main]
     # Nothing here is compiled as C++, so none of it can change the analysis (course layouts: A-101; their pictures: A-114; the rest: A-111).
-    paths-ignore: ["**.md", "docs/**", "kiln/docs/**", "game/levels/*.toml", "game/assets/**", "tools/**",
+    paths-ignore: ["**.md", "docs/**", "game/levels/*.toml", "game/assets/**", "tools/**",
                    "**.vert", "**.frag", "**.comp", "**.glsl", "cubic.yaml", ".editorconfig", ".gitignore",
-                   ".github/workflows/ci.yml", ".github/workflows/claude-review.yml", ".github/workflows/publish-kiln.yml",
+                   ".github/workflows/ci.yml", ".github/workflows/claude-review.yml", ".github/workflows/kiln-next.yml",
                    ".github/workflows/clean-caches.yml"]
   workflow_dispatch:
   schedule:
@@ -61,6 +61,7 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          submodules: true
           persist-credentials: false
 
       - name: Restore CodeQL bundle
@@ -90,17 +91,13 @@ jobs:
       - name: Build dependencies (not analyzed)
         run: cmake --build "$BUILD_DIR"
 
-      # Remove only our object files so the traced build recompiles Kiln and Taw and nothing else. ccache is off
+      # Remove only our object files so the traced build recompiles Taw and nothing else (Kiln is analyzed in its own repository). ccache is off
       # here: a cache hit skips the compiler, and CodeQL would see nothing.
-      - name: Create CodeQL database from Kiln and Taw
+      - name: Create CodeQL database from Taw
         env:
           CCACHE_DISABLE: "1"
         run: |
-          for part in core render physics audio ui debug_ui; do
-            rm -r "$BUILD_DIR/kiln/CMakeFiles/kiln_$part.dir" # no -f: a renamed part must fail here, not go unanalyzed
-          done
-          rm -rf "$BUILD_DIR/kiln/tests/CMakeFiles/kiln-tests.dir" "$BUILD_DIR/kiln/examples/CMakeFiles/minimal.dir" \
-            "$BUILD_DIR/kiln/examples/CMakeFiles/falling-boxes.dir" "$BUILD_DIR/game/CMakeFiles/taw.dir"
+          rm -r "$BUILD_DIR/game/CMakeFiles/taw.dir"
           "$RUNNER_TEMP/codeql-dist/codeql/codeql" database create "$RUNNER_TEMP/codeql-db" \
             --language=cpp --source-root=. --threads=0 --command="cmake --build $BUILD_DIR"
           "$RUNNER_TEMP/codeql-dist/codeql/codeql" database bundle "$RUNNER_TEMP/codeql-db" \
@@ -162,15 +159,15 @@ jobs:
           "$CODEQL" database analyze "$RUNNER_TEMP/codeql-db" .github/codeql/cpp-queries.qls \
             --threads=0 --format=sarif-latest --output=results-all.sarif --sarif-category=/language:c-cpp
 
-      # Our code includes third-party headers (FetchContent sources under build/); alerts located there aren't
+      # Our code includes third-party headers (FetchContent sources under build/) and Kiln's; alerts located there aren't
       # ours to fix, so they are dropped before upload.
       - name: Drop results in third-party code
         run: |
           jq '.runs[].results |= map(select(
-                (.locations[0].physicalLocation.artifactLocation.uri // "") | startswith("build/") | not))' \
+                (.locations[0].physicalLocation.artifactLocation.uri // "") | (startswith("build/") or startswith("kiln/")) | not))' \
             results-all.sarif > results.sarif
           echo "results: $(jq '[.runs[].results[]] | length' results-all.sarif) total," \
-               "$(jq '[.runs[].results[]] | length' results.sarif) in Kiln/Taw"
+               "$(jq '[.runs[].results[]] | length' results.sarif) in Taw"
 
       - name: Upload results
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6

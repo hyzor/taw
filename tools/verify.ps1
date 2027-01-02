@@ -136,7 +136,7 @@ try {
 
     Write-Host "== Run"
     foreach ($preset in $presets) {
-        ctest --preset $preset --output-on-failure 2>&1 | Tee-Object "$logs/ctest-$preset.log" | Show-Progress
+        ctest --preset $preset --no-tests=error --output-on-failure 2>&1 | Tee-Object "$logs/ctest-$preset.log" | Show-Progress
         if (Test-NativeOk) {
             Pass "$preset ctest: self tests, game, playground and screenshot runs clean"
         } else {

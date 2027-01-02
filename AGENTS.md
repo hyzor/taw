@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for AI coding agents (and humans) working on **Taw**, a glass-marble game, and **Kiln**, its engine.
+Guidance for AI coding agents (and humans) working on **Taw**, a glass-marble game on the engine **Kiln**.
 This project is largely LLM-driven: these rules keep it coherent, fast and maintainable across many sessions.
 
 <!-- BEGIN SHARED: devnotes-pointer source=DevNotes/_shared/agent-workflow/devnotes-pointer.md -->
@@ -168,26 +168,19 @@ piece catalogue, open questions) before proposing or tuning anything.
 - **Don't reinvent the wheel.** If a well-maintained library fits the need, use it instead of writing our own
   (current stack: SDL3, Vulkan + volk + VMA, GLM, Jolt, Tracy). Custom code is justified only when it is
   a core goal of the project (the renderer and game engine themselves), or when it is measurably faster or simpler.
-- **Adding a dependency** requires: pinning an exact release tag in `kiln/cmake/KilnDependencies.cmake` (the engine's)
-  or `cmake/TawDependencies.cmake` (only the game's),
-  declaring it `SYSTEM`, disabling its tests/examples/unused features, and a HANDBOOK entry explaining why.
-- Generic, game-agnostic code belongs in **Kiln**; marble/level/gameplay code belongs in **game/**.
-  Kiln must never include game headers.
+- **Adding a dependency** requires: pinning an exact release tag in `cmake/TawDependencies.cmake`
+  (the engine's dependencies are Kiln's own), declaring it `SYSTEM`, disabling its tests/examples/unused features, and a HANDBOOK entry explaining why.
 
-### Kiln stays agnostic
-Kiln is an engine for other games too (user decision, HANDBOOK A-116), developed here with Taw as its first game.
-- **Ask of every change in `kiln/`:** would a game without a marble want this, as it is? If not, put the general part in Kiln
-  and Taw's part in `game/`.
-- **Name things by what they do,** not by Taw's use of them (`grain`, not `wood`). Looks and tuning are parameters with
-  plain defaults; Taw's values live in `game/`.
-- **No game words** (Taw, marble, course) and no PLAN references in `kiln/`, comments and tests included; give the reason
-  instead. HANDBOOK references are fine. The `kiln-neutral` test (`tools/check_kiln_neutral.cmake`) checks this; only
-  `kiln/README.md` may name Taw.
-- **Only what Taw or a demo needs now, in its general form** (PLAN Step 23, HANDBOOK A-120). No features for programs that don't exist yet.
-- **`kiln/` builds and passes its tests by itself.** Engine behaviour is tested in `kiln/tests/`, not only through the game.
-  CI builds a copy of it alone. When a public API changes, update `kiln/examples/` too, and `kiln/README.md` if it mentions it.
-- **Every merge that changes `kiln/` is published** to `hyzor/kiln` (`.github/workflows/publish-kiln.yml`), with its commit
-  messages. Never push there by hand: a commit that didn't come from here stops the publishing.
+### Kiln, the engine, is a submodule
+Kiln is a project of its own (HANDBOOK A-120): [hyzor/kiln](https://github.com/hyzor/kiln), a submodule at `kiln/` pinned to one commit. Taw is a first-class game on it.
+- **Engine work happens in Kiln's repository,** by its own rules (`kiln/AGENTS.md`), plan and handbook. Search `kiln/` before writing something general here; what any
+  game could use belongs there, without Taw's words in it.
+- **Clone with `--recurse-submodules`.** After a pull or a branch switch run `git submodule update`; CMake warns when `kiln/` isn't at the pin.
+- **A newer Kiln comes in by a PR that moves the pin:** `git -C kiln fetch`, `git -C kiln checkout <commit>`, `git add kiln`. It runs all of CI, and gets the
+  verify wrapper and the benchmark views like any other engine change. Never move the pin by accident: check `git status` before `git add -A`.
+- **A change to both** is a branch in `kiln/` and one here, pinned to it. Kiln's PR merges first; CI refuses a pin that isn't on Kiln's `main`.
+- **Once a week** Taw is built with Kiln's `main` (`.github/workflows/kiln-next.yml`). A failure means: fix Kiln, or adapt Taw when it moves its pin.
+- Entries A-, F- and G- that Kiln's code cites are in this repository's handbook: don't renumber or remove them.
 
 ### Modern C++ (C++23)
 - Use the standard library first: `std::span`, `std::array`, `std::expected`, `std::optional`, `std::string_view`,
@@ -310,14 +303,13 @@ tools\verify.ps1       # Windows: the same steps with the windows-* presets
 ```
 
 The wrappers pair up (`verify.sh`/`verify.ps1`, `tidy.sh`/`tidy.ps1`: same behaviour, each shell's flag idiom).
-They configure and build the Debug and Release presets (zero warnings in `kiln/` and `game/`), run clang-tidy
-(`tools/tidy.sh`; by hand, `--changed` checks only changed files), then `kiln-tests`, `taw --self-test` and `taw --run-for 5` on Debug (exit 0; no sanitizer,
+They configure and build the Debug and Release presets (zero warnings in Kiln and `game/`), run clang-tidy
+(`tools/tidy.sh`; by hand, `--changed` checks only changed files), then `taw --self-test` and `taw --run-for 5` on Debug (exit 0; no sanitizer,
 GPU-leak or validation errors). Run steps by hand only to debug one; in PowerShell, without `&&` chains (they need
 PowerShell 7, which the documented setup doesn't require).
 
-- **While working on one thing**, run only its tests: `kiln-tests <topic>` for the engine, `taw --self-test <topic>` for the game (under a
-  second; the topics are the files in `kiln/tests/` and `game/src/tests/`, and an unknown name lists them; on
-  Linux with `SDL_VIDEO_DRIVER=offscreen`, so no window opens). Run them all before the push.
+- **While working on one thing**, run only its tests: `taw --self-test <topic>` (under a second; the topics are the files in `game/src/tests/`, and an unknown name
+  lists them; on Linux with `SDL_VIDEO_DRIVER=offscreen`, so no window opens). Run them all before the push. The engine's tests are in Kiln's repository.
 - **Keep the self tests small:** one test per behaviour, not one per possible bad input, and none for what another test
   already covers. Always worth a test: anything that could lose a player's saves, what the GPU draws, leaks, and bugs
   that really happened.
@@ -328,13 +320,13 @@ PowerShell 7, which the documented setup doesn't require).
   `// NOLINT(check-name)` or `// NOLINTNEXTLINE(check-name)` and a reason on the line above. Disabling a check in
   `.clang-tidy` needs a one-line reason in that file.
 - **CI** runs on every PR: builds (clang Debug/Release, GCC Release, Windows), clang-tidy and runtime checks
-  (lavapipe). Docs-only PRs (only `*.md`/`docs/`/`kiln/docs/`, course layouts `game/levels/*.toml`, A-101, modified course pictures
+  (lavapipe). Docs-only PRs (only `*.md`/`docs/`, course layouts `game/levels/*.toml`, A-101, modified course pictures
   `game/assets/courses/*.png`, A-114, and
   files CI doesn't read: `cubic.yaml`, `.github/workflows/` except `ci.yml`, `.github/codeql/`, `.editorconfig` and
   `.gitignore`, A-111) skip the
   build/tidy/runtime jobs (A-060; skipped required
   checks pass), and so does a docs-only push that fast-forwards a head whose run succeeded (A-087), on a PR or on `main`; a
-  force-push, or a docs push on a failed or cancelled run, runs everything. Kiln is built by itself only when a PR changes `kiln/` or `ci.yml`. All must be green before asking the
+  force-push, or a docs push on a failed or cancelled run, runs everything. A new pin of Kiln counts as code; `clang-tidy` checks that it is on Kiln's `main`. All must be green before asking the
   user to merge (`main`'s ruleset enforces it). Required checks: `build (clang debug)`, `build (clang release)`,
   `build (gcc release)`, `build (windows release)`, `clang-tidy`, `runtime (lavapipe, sanitizers)` and
   `runtime (windows, lavapipe)` (also builds Windows Debug with warnings as errors); the reviews aren't required.
@@ -344,7 +336,7 @@ PowerShell 7, which the documented setup doesn't require).
   `docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint` and `uvx zizmor .github/workflows/<file>`,
   and add no findings to those `main` already has.
 - **CodeQL** doesn't run on PRs (HANDBOOK A-093): it runs on pushes to `main` that change code, weekly, and by hand
-  (`gh workflow run codeql.yml`). It analyzes all of Kiln and Taw, as compiled by the Debug preset without
+  (`gh workflow run codeql.yml`). It analyzes all of Taw (Kiln has its own), as compiled by the Debug preset without
   sanitizers or profiling: code only built in Release, with `KILN_SANITIZE` or with `KILN_PROFILE` isn't analyzed
   (A-026). At the start of a session, check for open alerts
   (`gh api --paginate "repos/<owner>/<repo>/code-scanning/alerts?state=open"`) and fix them or dismiss them with a reason.

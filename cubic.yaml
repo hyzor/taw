@@ -15,10 +15,9 @@ reviews:
   custom_instructions: |
     Report only real problems this PR introduces, each with a concrete failure scenario and the smallest fix. No style
     nits: clang-tidy and warnings-as-errors cover them.
-    C++ (kiln/, game/): every resource has one RAII owner, moves leave the source empty, and early returns release what
+    C++ (game/; Kiln, the engine in kiln/, is a submodule reviewed in its own repository): every resource has one RAII owner, moves leave the source empty, and early returns release what
     was already created. GPU resources are destroyed only after the GPU is done with them. Check Vulkan barriers, stage
-    and access masks, image layouts and ignored VkResults. No heap allocation in the steady-state frame loop. Kiln
-    never includes game headers.
+    and access masks, image layouts and ignored VkResults. No heap allocation in the steady-state frame loop.
     Scripts, CMake and CI: .sh and .ps1 scripts come in pairs with the same behaviour, and checks must not be able to
     pass without testing anything.
   ignore:

@@ -1,7 +1,7 @@
 <#
-Runs clang-tidy (configuration: .clang-tidy) on Kiln and Taw sources, using the Debug compile database.
+Runs clang-tidy (configuration: .clang-tidy) on Taw's sources (Kiln's are checked in its own repository), using the Debug compile database.
 Exits non-zero on any finding. Third-party code is never analyzed. The Windows counterpart of tools/tidy.sh,
-with the same behaviour (PLAN Track X.1).
+with the same behaviour.
 
 Usage: tools/tidy.ps1 [-Changed] [-Fix] [-Preset windows-debug] [-BuildDir <dir>]
   -Changed   only files changed against origin/main (faster while iterating)
@@ -37,37 +37,47 @@ if ($Changed -and -not (Get-Command git -ErrorAction SilentlyContinue)) {
     exit 2
 }
 
-# Configuring is enough: the compile database and generated headers (kiln_config.hpp) come from configure.
-if (-not (Test-Path "$BuildDir/compile_commands.json")) {
-    cmake --preset $Preset -B $BuildDir *> $null
-    if (-not (Test-NativeOk)) { [Console]::Error.WriteLine("tidy: configuring $Preset failed"); exit 2 }
-}
+# Configuring is enough: the compile database and generated headers (kiln_config.hpp) come from configure. Every time, as
+# run-clang-tidy silently skips a new file that the database doesn't list yet.
+cmake --preset $Preset -B $BuildDir *> $null
+if (-not (Test-NativeOk)) { [Console]::Error.WriteLine("tidy: configuring $Preset failed"); exit 2 }
 
 # Only our translation units (the compile database also contains every dependency's sources).
 # sanitizer_support.cpp overrides libc symbols on purpose and is excluded.
-$filterPattern = '/(kiln/(src|tests|examples)|game/src)/.*\.cpp$'
+$filterPattern = '^' + [regex]::Escape(($PWD.Path -replace '\\', '/')) + '/game/src/.*\.cpp$'
 $changedFiles = $null
+# Every source on disk: one that CMake doesn't know would otherwise go unchecked.
+$expected = @(Get-ChildItem game/src -Recurse -Filter *.cpp -File).Count
 if ($Changed) {
     # A failing git diff (e.g. no origin/main) must not look like "nothing changed".
-    $changedFiles = git diff --name-only --diff-filter=d origin/main -- kiln game
+    $changedFiles = git diff --name-only --diff-filter=d origin/main -- game kiln
     if (-not (Test-NativeOk)) {
         [Console]::Error.WriteLine("tidy: can't list changes against origin/main (run 'git fetch origin' or use full mode)")
         exit 2
     }
-    if ($changedFiles | Where-Object { $_ -match '\.(hpp|h|inl)$' }) {
+    if ($changedFiles | Where-Object { $_ -match '\.(hpp|h|inl)$|^kiln$' }) {
         # A header can affect any translation unit; finding exactly which isn't worth it at ~8 s for a full run.
-        Write-Host "tidy: headers changed, analyzing everything"
+        Write-Host "tidy: headers or Kiln changed, analyzing everything"
         $changedFiles = $null
     } else {
-        $files = @($changedFiles | Where-Object { $_ -match '^(kiln/(src|tests|examples)|game/src)/.*\.cpp$' -and $_ -notmatch 'sanitizer_support\.cpp' })
+        $files = @($changedFiles | Where-Object { $_ -match '^game/src/.*\.cpp$' -and $_ -notmatch 'sanitizer_support\.cpp' })
         if ($files.Count -eq 0) {
             Write-Host "tidy: no changed sources"
             exit 0
         }
         $escaped = ($files | ForEach-Object { [regex]::Escape($_) }) -join '|'
         $filterPattern = "/($escaped)$"
+        $expected = $files.Count
         $changedFiles = $files
     }
+}
+
+# run-clang-tidy succeeds when its filter matches nothing, which would look like "no findings".
+$ourFiles = @(Get-Content "$BuildDir/compile_commands.json" -Raw | ConvertFrom-Json | ForEach-Object { $_.file -replace '\\', '/' } |
+    Where-Object { $_ -match $filterPattern } | Sort-Object -Unique)
+if ($ourFiles.Count -lt $expected) {
+    [Console]::Error.WriteLine("tidy: only $($ourFiles.Count) of our sources are in $BuildDir/compile_commands.json, expected at least $expected (is a new file missing in CMake?)")
+    exit 2
 }
 
 $jobs = [Environment]::ProcessorCount
