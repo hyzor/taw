@@ -124,6 +124,11 @@ listed here; their reasoning lives in the review thread.
   direction depends on which joint `add_seam()` handles first (corner pixels at middle distance; not visible so far)
   ([PR #133](https://github.com/hyzor/taw/pull/133#discussion_r5019883201)).
 
+## Pieces
+
+- [ ] A disk's pull (`drag_round()`) also acts on a marble that rides on top of a spinner's arm or hub, at most 1.8 m/s²: only disks should
+  have it ([PR #201](https://github.com/hyzor/taw/pull/201#discussion_r5107022180)).
+
 ## Random courses
 
 - [ ] `--generate 5-56` can't be finished on the bold route in the clang Release build (the loop at (-161, -43, -31)), but can in the GCC
